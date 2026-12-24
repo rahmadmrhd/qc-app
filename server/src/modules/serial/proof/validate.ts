@@ -16,12 +16,14 @@ export function validateUploadSerialProof(raw: unknown): UploadSerialProofInput 
 export function validateGetSerialProof(raw: unknown): GetSerialProofInput {
   const reader = readObject(raw);
   const id = reader.str('id', { required: true, max: 100 });
+  const size = reader.str('size', { max: 20 });
   reader.done();
-  return { id };
+  return size === '' ? { id } : { id, size };
 }
 
 export function validateRemoveSerialProof(raw: unknown): RemoveSerialProofInput {
-  return validateGetSerialProof(raw);
+  const { id } = validateGetSerialProof(raw);
+  return { id };
 }
 
 export function validateRetrySerialProof(raw: unknown): RetrySerialProofInput {

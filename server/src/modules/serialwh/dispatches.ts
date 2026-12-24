@@ -242,14 +242,16 @@ export async function updateWarehouseDispatch(
     if (!buRow) {
       throw appError('VALIDATION', 'BU tidak aktif', { buId: 'BU tidak aktif' });
     }
+    // Lintas BU diizinkan: Item cukup tertaut ke salah satu BU tulis pengguna (seperti Catat Serial Number).
+    const writable = whLiveBuIds(user, 'edit');
     const itemLinked = await env.DB.prepare(
-      'SELECT 1 AS ok FROM item_business_units WHERE item_id = ? AND bu_id = ?',
+      `SELECT 1 AS ok FROM item_business_units WHERE item_id = ? AND bu_id IN (${placeholders(writable.length)})`,
     )
-      .bind(existing.item_id.trim(), nextBuId)
+      .bind(existing.item_id.trim(), ...writable)
       .first<{ ok: number }>();
     if (!itemLinked) {
-      throw appError('VALIDATION', 'Item ini bukan milik BU tersebut', {
-        buId: 'Item ini bukan milik BU tersebut',
+      throw appError('VALIDATION', 'Item ini tidak dapat dipakai di BU tersebut', {
+        buId: 'Item ini tidak dapat dipakai di BU tersebut',
       });
     }
     const reservation = await reserveDispatchNumber(

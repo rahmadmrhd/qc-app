@@ -22,7 +22,7 @@ interface Condition {
 }
 
 function conditions(ctx: WidgetCtx): Condition {
-  const parts: string[] = [];
+  const parts: string[] = [" AND c.removed_at = ''"];
   const binds: string[] = [];
   const add = (column: string, values: readonly string[] | undefined) => {
     if (values === undefined) return;
@@ -148,7 +148,7 @@ const oldest: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT c.id AS id, c.number AS number, s.status AS status, DATEDIFF(?, c.opened_on) AS days, CASE WHEN l.deleted_at = '' THEN l.name ELSE CONCAT(l.name, ' (terhapus)') END AS location FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN locations l ON l.id = s.location_id WHERE ${liveWhere('s')}${where.sql} AND c.closed_on = '' ORDER BY c.opened_on, c.id LIMIT ${OLDEST_ROWS}`,
+        `SELECT c.id AS id, COALESCE(NULLIF(r.number, ''), c.number) AS number, s.status AS status, DATEDIFF(?, c.opened_on) AS days, CASE WHEN l.deleted_at = '' THEN l.name ELSE CONCAT(l.name, ' (terhapus)') END AS location FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN serial_reports r ON r.id = c.report_id LEFT JOIN locations l ON l.id = s.location_id WHERE ${liveWhere('s')}${where.sql} AND c.closed_on = '' ORDER BY c.opened_on, c.id LIMIT ${OLDEST_ROWS}`,
       )
       .bind(ctx.scope.today, ...where.binds)
       .all<{

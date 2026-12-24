@@ -3,7 +3,10 @@
 // punya `onChange` (task 5) -- status hanya dimuat saat `brandId` berubah, atau diperbarui OPTIMISTIK setelah
 // `switchTo` sukses (lihat di bawah), tanpa polling latar (operator memicu sendiri lewat tombol/dropdown).
 
-import { ROUTER_ROTATION_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import {
+  ROUTER_BRAND_MOVE_BRIDGE_VERSION,
+  ROUTER_ROTATION_BRIDGE_VERSION,
+} from '@countrylock/bridge-channels';
 import type {
   QcBridge,
   RotationResult,
@@ -11,6 +14,7 @@ import type {
   RouterInterface,
 } from '@countrylock/bridge-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 export function supportsRouterRotation(bridge: QcBridge | null): bridge is QcBridge {
   return (
@@ -19,6 +23,11 @@ export function supportsRouterRotation(bridge: QcBridge | null): bridge is QcBri
     typeof bridge.routerRotation === 'object' &&
     bridge.routerRotation !== null
   );
+}
+
+/** Jembatan bisa memindahkan port ke bridge Merk lain (v21); tanpa itu Merk beda bridge tetap dikunci. */
+export function supportsBrandMove(bridge: QcBridge | null): bridge is QcBridge {
+  return supportsRouterRotation(bridge) && bridge.version >= ROUTER_BRAND_MOVE_BRIDGE_VERSION;
 }
 
 export interface UseRouterRotation {
@@ -32,6 +41,17 @@ export interface UseRouterRotation {
    */
   computerPort: string | null;
   switchTo(target: string): Promise<RotationResult>;
+  /** Port tujuan `switchTo` terakhir yang sukses: membedakan "port dipindah" dari "port akhirnya terbaca". */
+  movedTo: string | null;
+  /** Baca ulang status, kandidat, dan daftar interface. */
+  reload(): void;
+  /** Pindahkan `port` dari bridge Merk `fromBrandId` ke bridge Merk `toBrandId`. */
+  moveTo(
+    fromBrandId: string,
+    toBrandId: string,
+    port: string,
+    routerKey: string,
+  ): Promise<RotationResult>;
   setCandidates(selected: string[]): void;
   switching: boolean;
 }
@@ -49,6 +69,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
   const [candidates, setCandidatesState] = useState<string[]>([]);
   const [computerPort, setComputerPort] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
+  const [movedTo, setMovedTo] = useState<string | null>(null);
   const aliveRef = useRef(true);
   // I-3 (review akhir): `switching` STATE React tidak sinkron -- dua klik sangat cepat (sebelum React sempat
   // me-render ulang closure `switchTo` setelah `setSwitching(true)` yang pertama) berdua membaca closure LAMA
@@ -63,15 +84,18 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     };
   }, []);
 
-  useEffect(() => {
+  const loadInterfaces = useCallback(() => {
     if (!supported) return;
     bridge.routerRotation
       .interfaces()
       .then((next) => {
-        if (aliveRef.current) setInterfaces(next);
+        // Router tak terbaca juga menghasilkan daftar kosong; jangan menimpa daftar yang sudah baik.
+        if (aliveRef.current && next.length > 0) setInterfaces(next);
       })
       .catch(() => undefined);
   }, [bridge, supported]);
+
+  useEffect(loadInterfaces, [loadInterfaces]);
 
   const loadStatusAndCandidates = useCallback(() => {
     if (!supported || !brandId) return;
@@ -102,14 +126,18 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     loadStatusAndCandidates();
   }, [supported, brandId, loadStatusAndCandidates]);
 
+  const reload = useCallback(() => {
+    loadStatusAndCandidates();
+    loadInterfaces();
+  }, [loadStatusAndCandidates, loadInterfaces]);
+
   useEffect(() => {
     // I-4a (review akhir): operator bisa berpindah tab/aplikasi lama (mis. WinBox) dan mengubah router di luar
     // sepengetahuan aplikasi ini; tanpa ini status/candidates bisa tampil basi sampai `brandId` berganti.
     if (!supported || !brandId) return;
-    const onFocus = () => loadStatusAndCandidates();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [supported, brandId, loadStatusAndCandidates]);
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [supported, brandId, reload]);
 
   const switchTo = useCallback(
     async (target: string): Promise<RotationResult> => {
@@ -132,9 +160,17 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
         // menunjuk posisi LAMA sampai dipanggil ulang, dan task 8 (G6) akan menargetkan ULANG interface yang
         // sama tiap kali inject sukses alih-alih maju ke kandidat berikutnya.
         if (result.ok) {
+          toast.success(`Interface aktif: ${result.active}`);
+          if (aliveRef.current) setMovedTo(result.active);
           if (aliveRef.current)
             setStatus((prev) => (prev ? { ...prev, activePort: result.active } : prev));
         } else {
+          toast.error(`Interface belum pindah ke ${target}`, {
+            description:
+              result.outcome === 'busy'
+                ? 'Router sedang dipakai proses lain. Coba lagi setelah selesai.'
+                : 'Cek koneksi router dan interface aktif.',
+          });
           // I-4a (review akhir): transaksi gagal bisa menyisakan drift NYATA di router (mis. 'half' -- port
           // lama dan baru sama-sama aktif, lihat `switchTo` layanan task 4) yang tidak bisa ditebak dari hasil
           // `{ok:false}` saja. Baca ulang `status()` dari router, bukan membiarkan state lama (yang sudah basi)
@@ -155,6 +191,34 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     [bridge, supported, brandId],
   );
 
+  const moveTo = useCallback(
+    async (
+      fromBrandId: string,
+      toBrandId: string,
+      port: string,
+      routerKey: string,
+    ): Promise<RotationResult> => {
+      if (switchingRef.current) return { ok: false, outcome: 'busy' };
+      if (!supportsBrandMove(bridge)) return { ok: false, outcome: 'unreachable' };
+      switchingRef.current = true;
+      setSwitching(true);
+      try {
+        const result = await bridge.routerRotation
+          .moveTo(fromBrandId, toBrandId, port, routerKey)
+          .catch((): RotationResult => ({ ok: false, outcome: 'unreachable' }));
+        // Gagal bisa menyisakan port di luar bridge: baca ulang keadaan nyata untuk Merk yang tetap dipilih.
+        if (!result.ok) loadStatusAndCandidates();
+        // Keanggotaan bridge berubah: tanpa ini dialog kandidat menganggap port masih milik bridge lama.
+        loadInterfaces();
+        return result;
+      } finally {
+        switchingRef.current = false;
+        if (aliveRef.current) setSwitching(false);
+      }
+    },
+    [bridge, loadStatusAndCandidates, loadInterfaces],
+  );
+
   const setCandidates = useCallback(
     (selected: string[]) => {
       setCandidatesState(selected);
@@ -167,5 +231,16 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     [bridge, supported, brandId],
   );
 
-  return { status, interfaces, candidates, computerPort, switchTo, setCandidates, switching };
+  return {
+    status,
+    interfaces,
+    candidates,
+    computerPort,
+    switchTo,
+    moveTo,
+    movedTo,
+    reload,
+    setCandidates,
+    switching,
+  };
 }

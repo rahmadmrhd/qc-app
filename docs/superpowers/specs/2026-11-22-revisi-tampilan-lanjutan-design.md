@@ -2,6 +2,8 @@
 
 Tanggal: 2026-11-22. Pemilik produk: pengguna sesi ini. Lanjutan `2026-11-20-redesain-tampilan-design.md` dan `2026-11-20-soft-delete-design.md` (PR #152 sudah di `dev`). Satu PR ke `dev`.
 
+> **Catatan revisi (2026-12-17):** `FilterChip` (popover desktop & lembar bawah ponsel) kini menampilkan tombol **Batal** (membuang draf tanpa komit lewat `FilterDraftApi.discard`) dan **Terapkan** (menguras draf lalu menutup) apabila memuat kontrol berdraf (`useChipDraft`), selain tetap menerapkan draf saat ditutup biasa (Esc/klik luar/X/seret/kembali). Selain itu, dialog form ubah (`autoFocusField={false}`), `DialogContent`, `SheetContent`, layar sempit, dan perangkat sentuh (`pointer: coarse`) memfokus kontainer alih-alih field pertama agar tidak otomatis memunculkan papan ketik.
+
 Peta kode per butir: `.superpowers/sdd/2026-11-22-revisi-tampilan-lanjutan/peta-kode.md` (git-ignored, arsip kerja). Nomor butir di bawah = nomor di peta itu.
 
 ## 1. Keputusan pemilik (2026-11-22)

@@ -327,6 +327,7 @@ describe('postelFiles.get', () => {
       await insertFileStmt(env.DB, {
         id,
         driveId,
+        storage: 'drive',
         mime: 'image/png',
         size: 3,
         width: 1,
@@ -436,6 +437,7 @@ describe('postels.save: lampiran', () => {
     await insertFileStmt(env.DB, {
       id: 'f-item',
       driveId,
+      storage: 'drive',
       mime: 'image/png',
       size: 3,
       width: 1,
@@ -652,6 +654,7 @@ describe('postelFiles.upload: dimensi dan batas unggahan tertunda', () => {
       await insertFileStmt(env.DB, {
         id: `pending-${index}`,
         driveId: 'd',
+        storage: 'drive',
         mime: 'application/pdf',
         size: 1,
         width: 0,
@@ -687,6 +690,7 @@ describe('pembuangan lampiran yang dilepas', () => {
       await insertFileStmt(env.DB, {
         id: `stale-${index}`,
         driveId,
+        storage: 'drive',
         mime: 'application/pdf',
         size: 1,
         width: 0,

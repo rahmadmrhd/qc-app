@@ -1,3 +1,4 @@
+import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { memo, useMemo } from 'react';
 import {
   LongPressHint,
@@ -10,18 +11,39 @@ import { AttachmentView } from '@/components/file-dialog';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { MobileCard } from '@/components/mobile/mobile-card';
 import { useRegisterSelectMode } from '@/components/page/select-mode';
+import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import type { StagingRow } from '../lib/draft';
+import type { StagingRow, StagingSticker } from '../lib/draft';
+import { serialLabel } from '../lib/labels';
+import { rowVerdict } from '../lib/qc-form';
+import type { StampPreviewInput } from '../lib/stamp-preview';
+import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
+import { QcFormBadge } from './qc-form-badge';
+import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
 import { RowBadges, rowStatus, type StagingTableProps, TONE_CLASS } from './staging-table';
 
 export type StagingCardsProps = Pick<
   StagingTableProps,
-  'rows' | 'onSelect' | 'onSelectAll' | 'onSelectMany' | 'onOpenDetail' | 'disabled'
+  | 'rows'
+  | 'onSelect'
+  | 'onSelectAll'
+  | 'onSelectMany'
+  | 'onOpenDetail'
+  | 'disabled'
+  | 'defaultStickers'
+  | 'qcFormByItem'
+  | 'failReportProblems'
 > & {
+  /** Mengubah hasil baris; ada = tiap kartu punya tombol Lolos / Tidak lolos. */
+  onVerdict?: StagingTableProps['onVerdict'];
   /** Unggahan foto bukti yang berjalan/gagal; tiap kartu menampilkan milik barisnya dengan Ulangi/Buang/Batalkan. */
   uploadEntries?: readonly UploadEntry[];
   onRetryUpload?: (key: string) => void;
   onCancelUpload?: (key: string) => void;
+  /** Mengantrekan berkas foto bukti untuk satu baris; ada = tiap kartu punya tombol Tambah foto (Ambil/Upload). */
+  onUploadFiles?: StagingTableProps['onUploadFiles'];
+  /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
+  actorName?: string;
 };
 
 const NO_UPLOADS: readonly UploadEntry[] = [];
@@ -31,6 +53,7 @@ interface CardViewProps {
   index: number;
   onSelect: StagingTableProps['onSelect'];
   onOpenDetail: StagingTableProps['onOpenDetail'];
+  onVerdict?: StagingTableProps['onVerdict'];
   disabled: boolean;
   /** Mode pilih (tekan lama): kotak centang tampil dan ketukan kartu mengubah pilihan. */
   selecting: boolean;
@@ -38,6 +61,11 @@ interface CardViewProps {
   uploads: readonly UploadEntry[];
   onRetryUpload: ((key: string) => void) | undefined;
   onCancelUpload: ((key: string) => void) | undefined;
+  onUploadFiles: StagingTableProps['onUploadFiles'] | undefined;
+  actorName: string;
+  defaultStickers: readonly StagingSticker[] | undefined;
+  formRequired: boolean;
+  failReportProblem: string | null;
 }
 
 const CardView = memo(function CardView({
@@ -45,14 +73,38 @@ const CardView = memo(function CardView({
   index,
   onSelect,
   onOpenDetail,
+  onVerdict,
   disabled,
   selecting,
   bind,
   uploads,
   onRetryUpload,
   onCancelUpload,
+  onUploadFiles,
+  actorName,
+  defaultStickers,
+  formRequired,
+  failReportProblem,
 }: CardViewProps) {
-  const status = rowStatus(row);
+  const status = rowStatus(row, { formRequired, failReportProblem });
+  const stampSerial = serialLabel(row);
+  const stamp = useMemo<StampPreviewInput | undefined>(
+    () =>
+      actorName === ''
+        ? undefined
+        : {
+            serial: stampSerial,
+            itemLabel: row.itemLabel,
+            buLabel: row.buLabel,
+            locationLabel: row.locationLabel,
+            actorName,
+            actorTeam: 'QC',
+          },
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+  );
+  // Foto selesai + unggahan yang berjalan sudah mengisi kuota; yang gagal tidak.
+  const reserved = uploads.filter((entry) => entry.phase !== 'failed').length;
+  const room = Math.max(0, SERIAL_PROOF_LIMITS.perEntryMax - row.proofPhotos.length - reserved);
   const place = [row.locationLabel, row.testDate].filter((part) => part !== '').join(' · ');
   const itemLine = [row.itemLabel, row.buLabel].filter((part) => part !== '').join(' · ');
   return (
@@ -122,7 +174,7 @@ const CardView = memo(function CardView({
                 <span
                   id={`row-status-${row.clientId}`}
                   className={cn(
-                    'rounded-full border px-1.5 py-px font-medium',
+                    'max-w-full break-words rounded-lg border px-1.5 py-px font-medium',
                     TONE_CLASS[status.tone],
                   )}
                 >
@@ -136,21 +188,72 @@ const CardView = memo(function CardView({
               ) : null}
             </span>
           ) : null}
-          <RowBadges row={row} />
+          {row.needsFormRefill === true ? (
+            <span className="block pt-0.5" data-testid="row-qc-form">
+              <Badge variant="soft" color="warning">
+                Form berubah, isi ulang
+              </Badge>
+            </span>
+          ) : formRequired && row.qcForm === undefined ? (
+            <span className="block pt-0.5" data-testid="row-qc-form">
+              <Badge variant="soft" color="warning">
+                Form belum diisi
+              </Badge>
+            </span>
+          ) : row.qcForm ? (
+            <span className="block pt-0.5" data-testid="row-qc-form">
+              <QcFormBadge qcForm={row.qcForm} />
+            </span>
+          ) : null}
+          <RowBadges row={row} defaultStickers={defaultStickers} />
         </button>
       }
       footer={
-        // Di luar tombol (tombol tak boleh bersarang): unggahan baris ini dapat diulang/dibuang/dibatalkan.
-        uploads.length > 0 ? (
-          <AttachmentView
-            items={[]}
-            pending={uploads}
-            layout="list"
-            label={`foto ${row.serial}`}
-            disabled={disabled}
-            onRetry={onRetryUpload}
-            onCancel={onCancelUpload}
-          />
+        // Di luar tombol (tombol tak boleh bersarang): tambah foto langsung dari kartu, dan unggahan baris ini dapat
+        // diulang/dibuang/dibatalkan.
+        onVerdict || onUploadFiles || uploads.length > 0 ? (
+          <div className="space-y-2">
+            {onVerdict ? (
+              <div className="space-y-1">
+                <RowVerdictControl
+                  row={row}
+                  formPending={formRequired && row.qcForm === undefined}
+                  disabled={disabled || selecting}
+                  onChange={(verdict, failNote) => onVerdict(row.clientId, verdict, failNote)}
+                />
+                {rowVerdict(row) === 'fail' ? (
+                  <p className="text-xs text-warning-text">{FAIL_REPORT_HINT}</p>
+                ) : null}
+              </div>
+            ) : null}
+            {onUploadFiles ? (
+              <ProofPhotoAdder
+                room={room}
+                disabled={disabled || selecting}
+                stamp={stamp}
+                onAdd={(files) => onUploadFiles(row.clientId, files)}
+              >
+                {(triggers) => (
+                  <PhotoAddMenu
+                    triggers={triggers}
+                    size="sm"
+                    label={`Foto (${row.proofPhotos.length + reserved})`}
+                  />
+                )}
+              </ProofPhotoAdder>
+            ) : null}
+            {uploads.length > 0 ? (
+              <AttachmentView
+                items={[]}
+                pending={uploads}
+                layout="list"
+                label={`foto ${row.serial}`}
+                disabled={disabled}
+                onRetry={onRetryUpload}
+                onCancel={onCancelUpload}
+              />
+            ) : null}
+          </div>
         ) : undefined
       }
     />
@@ -168,10 +271,16 @@ export function StagingCards({
   onSelectAll,
   onSelectMany,
   onOpenDetail,
+  onVerdict,
   disabled = false,
   uploadEntries,
   onRetryUpload,
   onCancelUpload,
+  onUploadFiles,
+  actorName = '',
+  defaultStickers,
+  qcFormByItem,
+  failReportProblems,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -226,12 +335,18 @@ export function StagingCards({
             index={index}
             onSelect={onSelect}
             onOpenDetail={onOpenDetail}
+            {...(onVerdict ? { onVerdict } : {})}
             disabled={disabled}
             selecting={selecting}
             bind={bind}
             uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}
             onRetryUpload={onRetryUpload}
             onCancelUpload={onCancelUpload}
+            onUploadFiles={onUploadFiles}
+            actorName={actorName}
+            defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
+            formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
+            failReportProblem={failReportProblems?.get(row.clientId) ?? null}
           />
         ))}
       </ul>

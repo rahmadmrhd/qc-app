@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
+import { withSubmitToast } from '@/lib/submit-toast';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { todayWib } from '../lib/locations';
 import {
@@ -191,17 +192,26 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
     setConflicts({});
     setFieldErrors({});
     try {
-      await update.mutateAsync({
-        id: serial.id,
-        expectedUpdatedAt: base.updatedAt,
-        serial: normalized,
-        ...(showPair ? { serial2: normalized2 } : {}),
-        itemId: item.id,
-        testDate,
-        sample,
-        note: noteOut,
-        locationId: location.id,
-      });
+      await withSubmitToast(
+        'serial-edit-submit',
+        () =>
+          update.mutateAsync({
+            id: serial.id,
+            expectedUpdatedAt: base.updatedAt,
+            serial: normalized,
+            ...(showPair ? { serial2: normalized2 } : {}),
+            itemId: item.id,
+            testDate,
+            sample,
+            note: noteOut,
+            locationId: location.id,
+          }),
+        {
+          loading: 'Menyimpan perubahan serial...',
+          success: 'Serial Number diperbarui',
+          errorToast: false,
+        },
+      );
       onClose();
     } catch (caught) {
       if (isStaleSaveError(caught)) {

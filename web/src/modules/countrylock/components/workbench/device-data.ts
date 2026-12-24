@@ -1,7 +1,8 @@
 // Baris data perangkat untuk tab "Data perangkat" panel bawah (butir 60): penyusun murni, tanpa JSX. Bidang kosong
 // atau tak tersedia SELALU tampil "—" (Review Focus 5), tidak pernah "undefined" atau string kosong.
 
-import type { DeviceInfo } from '@countrylock/device-info';
+import { formatStamp } from '@/lib/format-stamp';
+import { countryLabel, type DeviceRecord } from '../../lib/device-records';
 import type { InjectLastResult } from '../../use-country-lock';
 import type { MultiRow } from './multi-device-table';
 
@@ -70,21 +71,20 @@ const SINGLE_STATUS: Record<InjectLastResult['outcome'], string> = {
   cancelled: 'Dibatalkan',
 };
 
-export function deviceDataFromSingle(
-  info: DeviceInfo | null,
-  last: InjectLastResult | null,
-  address: string,
-  inDraft: boolean,
-): DeviceDataRow[] {
-  // Hasil baca-ulang verifikasi (bila ada) menang atas info ping terakhir; keduanya dibersihkan hook setelah sukses.
-  const verified = last?.info;
-  const fallback = last?.device ?? info ?? null;
-  return deviceDataRows({
-    address,
-    model: verified?.model ?? fallback?.model,
-    serial: verified?.serial ?? fallback?.serial,
-    country: verified?.country ?? fallback?.country,
-    status: last ? SINGLE_STATUS[last.outcome] : info ? 'Terbaca' : '',
-    inDraft,
-  });
+export function deviceDataFromRecord(record: DeviceRecord, inDraft: boolean): DeviceDataRow[] {
+  const { info, last } = record;
+  return [
+    { label: 'Interface', value: textOr(record.interface) },
+    ...deviceDataRows({
+      address: record.address,
+      model: info?.model ?? last?.device?.model,
+      serial: record.serial,
+      country: countryLabel(info?.country ?? last?.device?.country ?? ''),
+      firmware: record.firmware,
+      status: last ? SINGLE_STATUS[last.outcome] : 'Terbaca',
+      inDraft,
+      lastActivity: formatStamp(new Date(record.updatedAt).toISOString()),
+      credentialSource: record.credential,
+    }),
+  ];
 }

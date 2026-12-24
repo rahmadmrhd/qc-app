@@ -50,6 +50,7 @@ function meWith(): MeDto {
       serial: 'edit' as const,
       serialservice: 'none' as const,
       serialwh: 'none' as const,
+      arrival: 'none' as const,
     },
   });
   return {
@@ -70,8 +71,10 @@ function meWith(): MeDto {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [bu('b1', 'BU1'), bu('b2', 'BU2'), bu('b3', 'BU3')],
     locations: [],
@@ -170,6 +173,22 @@ beforeEach(() => {
     }
     if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
     if (id === 'serials.locationOptions') return Promise.resolve({ locations: [] });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
+    if (id === 'serials.itemOptions') {
+      return Promise.resolve({
+        items: [
+          {
+            id: 'i1',
+            label: 'Cisco C9200',
+            buIds: ['b2'],
+            buOptions: [{ id: 'b2', code: 'BU2' }],
+            proofRequired: false,
+            proofMin: 1,
+          },
+        ],
+        nextCursor: null,
+      });
+    }
     return Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 });

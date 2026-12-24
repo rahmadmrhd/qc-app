@@ -12,7 +12,7 @@ export function LogoThumb({
   /** Mengganti kelas gambar (mis. untuk pratinjau besar). */
   className?: string;
 }) {
-  const { url, isLoading, isError } = useFileUrl(id);
+  const { url, isLoading, isError } = useFileUrl(id, className === undefined ? 160 : 640);
   if (isLoading) {
     return (
       <span className="flex h-16 w-16 items-center justify-center text-xs text-muted-foreground">

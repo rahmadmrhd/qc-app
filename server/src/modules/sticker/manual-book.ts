@@ -3,6 +3,7 @@ import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError } from '@server/core/errors';
+import type { FileStorage } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { insertFileStmt } from '@server/modules/files/repo';
 import type { QrDesignRecord } from '@server/modules/qrcode/repo';
@@ -95,9 +96,11 @@ export interface ManualBookCommitInput {
   reason: string;
   actor: string;
   now: string;
-  /** Gambar contoh (berkas Drive yang sudah dibuat); wajib bila versi baru lahir. */
+  /** Gambar contoh (berkas yang sudah dibuat di penyimpanan; Drive atau lokal); wajib bila versi baru lahir. */
   preview: {
     fileId: string;
+    storage: FileStorage;
+    /** Hanya Drive; lokal kosong. */
     driveId: string;
     size: number;
     width: number;
@@ -183,6 +186,7 @@ export async function manualBookCommitStatements(
     insertFileStmt(env.DB, {
       id: input.preview.fileId,
       driveId: input.preview.driveId,
+      storage: input.preview.storage,
       mime: 'image/png',
       size: input.preview.size,
       width: input.preview.width,

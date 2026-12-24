@@ -61,8 +61,10 @@ function me(): MeDto {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [

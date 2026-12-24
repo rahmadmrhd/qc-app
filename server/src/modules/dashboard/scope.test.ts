@@ -13,6 +13,7 @@ const noBu = {
   serial: 'none',
   serialservice: 'none',
   serialwh: 'none',
+  arrival: 'none',
   countrylock: 'none',
 } as const;
 const noLoc: LocationPermissionMap = {

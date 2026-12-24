@@ -83,7 +83,13 @@ describe('GET /api/v1/me', () => {
         code: 'AA',
         name: 'Alfa',
         status: 'inactive',
-        permissions: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'edit',
+          serial: 'none',
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
         deleted: false,
       },
       {
@@ -91,7 +97,13 @@ describe('GET /api/v1/me', () => {
         code: 'ZZ',
         name: 'Zed',
         status: 'active',
-        permissions: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'view',
+          serial: 'none',
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
         deleted: false,
       },
     ]);
@@ -165,6 +177,7 @@ describe('GET /api/v1/me', () => {
           serial: 'manage',
           serialservice: 'edit',
           serialwh: 'edit',
+          arrival: 'edit',
         },
         deleted: false,
       },

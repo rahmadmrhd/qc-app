@@ -274,6 +274,49 @@ describe('riwayat gabungan: daftar dan detail', () => {
     expect(diffBu.data.number).toBe('WH/B/2611-0001');
   });
 
+  test('ubah catatan Gudang lintas BU: ditolak bila Item tak tertaut ke BU tulis pengguna', async () => {
+    const created = await call(E, 'serialWarehouse.submit', {
+      clientId: crypto.randomUUID(),
+      chunkIndex: 0,
+      header: {
+        mode: 'note',
+        boxStart: 1,
+        boxSize: 10,
+        dispatchedOn: '2026-11-12',
+        orderNumber: '',
+        buId: 'bu-a',
+        customerName: '',
+        itemId: 'i-a1',
+        note: '',
+        handoverIds: [],
+        total: 1,
+        chunkSize: 200,
+      },
+      rows: [
+        {
+          kind: 'new',
+          clientId: crypto.randomUUID(),
+          serial: 'XBU-1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-12',
+        },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    await env.DB.prepare('DELETE FROM item_business_units WHERE item_id = ?').bind('i-a1').run();
+    const res = await call(WH_USERS.both, 'serialWarehouse.dispatchUpdate', {
+      id: created.data.dispatchId,
+      dispatchedOn: '2026-11-12',
+      buId: 'bu-b',
+      boxStart: 1,
+      boxSize: 10,
+      note: '',
+      handoverIds: [],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error.code).toBe('VALIDATION');
+  });
+
   test('ubah catatan Gudang: menolak jenis penjualan atau ready', async () => {
     const order = await submitDispatch(env, E, { fresh: ['O-1'], orderNumber: 'SO-EDIT' });
     const res = await call(E, 'serialWarehouse.dispatchUpdate', {

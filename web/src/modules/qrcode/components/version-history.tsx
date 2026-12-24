@@ -39,6 +39,7 @@ export function VersionHistory({
                   id={entry.fileId}
                   alt={`Gambar contoh ${entry.name}`}
                   className="size-16 shrink-0"
+                  size="thumb"
                 />
               ) : (
                 <div

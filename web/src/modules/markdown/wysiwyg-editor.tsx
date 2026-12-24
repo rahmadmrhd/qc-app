@@ -53,10 +53,14 @@ export interface WysiwygEditorProps {
   /** Id elemen label dari form induk; bila ada dipakai sebagai nama field (menggantikan aria-label bawaan). */
   labelledBy?: string;
   /**
-   * `item`: toolbar lengkap + gambar; `note`: tanpa gambar, centang dikunci (catatan Serah Terima); `message`: toolbar
+   * `item`: toolbar lengkap + gambar; `note`: tanpa gambar (centang dikunci hanya bila `lockChecklist`, catatan Serah Terima); `message`: toolbar
    * ringkas + gambar, centang dapat diubah (pesan kejadian Serial Number; gambar memakai pemilik berkas `serial`).
    */
   mode?: 'item' | 'note' | 'message';
+  /** Kunci kotak centang (hanya catatan Serah Terima: centang dimiliki QC). Bawaan: dapat dicentang di semua mode. */
+  lockChecklist?: boolean;
+  /** Izinkan menyisipkan/menempel/drop gambar `qcfile:` ke editor (bawaan: true pada `item` dan `message`). */
+  allowImages?: boolean;
   /** Maks. gambar pada isi (mis. pesan Serial Number); sisipan melebihi batas ditolak dengan pesan. Bawaan: tanpa batas. */
   maxImages?: number;
   /** Dipanggil saat ada unggahan gambar berjalan (true) dan saat semuanya selesai/dibuang (false); form induk menahan Simpan. */
@@ -106,13 +110,15 @@ export function WysiwygEditor({
   required = false,
   labelledBy,
   mode = 'item',
+  lockChecklist = false,
+  allowImages,
   maxImages,
   onBusyChange,
   extraExtensions,
   editorClassName,
   onReady,
 }: WysiwygEditorProps) {
-  const imagesEnabled = mode === 'item' || mode === 'message';
+  const imagesEnabled = allowImages ?? (mode === 'item' || mode === 'message');
   // Berkas yang ditolak saat masuk (jenis/ukuran) dan pesan batas jumlah gambar.
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
   const [maxMessage, setMaxMessage] = useState<string | null>(null);
@@ -245,7 +251,7 @@ export function WysiwygEditor({
           '[&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:font-semibold',
           '[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1',
           '[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0',
-          mode === 'note' &&
+          lockChecklist &&
             '[&_input[type=checkbox]]:pointer-events-none [&_ul[data-type=taskList]_label]:pointer-events-none',
           '[&_ul[data-type=taskList]_li]:flex [&_ul[data-type=taskList]_li]:items-start [&_ul[data-type=taskList]_li]:gap-2',
           '[&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
@@ -260,7 +266,7 @@ export function WysiwygEditor({
       // Catatan: klik pada kotak ATAU labelnya tidak boleh mengubah centang (CSS saja tidak cukup: label meneruskan aktivasi).
       handleDOMEvents: {
         click: (_view, event) => {
-          if (mode !== 'note') return false;
+          if (!lockChecklist) return false;
           const target = event.target as HTMLElement | null;
           if (target?.closest('ul[data-type=taskList] label, input[type=checkbox]')) {
             event.preventDefault();
@@ -271,7 +277,7 @@ export function WysiwygEditor({
       },
       // Catatan: centang dimiliki QC, jadi kotak di editor tidak dapat diubah (juga lewat keyboard).
       handleKeyDown: (_view, event) => {
-        if (mode !== 'note') return false;
+        if (!lockChecklist) return false;
         const target = event.target as HTMLElement | null;
         if (target instanceof HTMLInputElement && target.type === 'checkbox') {
           if (event.key === ' ' || event.key === 'Enter') {
@@ -386,7 +392,13 @@ export function WysiwygEditor({
 
   return (
     <div ref={rootRef} className="space-y-2">
-      <WysiwygToolbar editor={editor} mode={mode} disabled={disabled} onPickImage={pickImages} />
+      <WysiwygToolbar
+        editor={editor}
+        mode={mode}
+        allowImages={imagesEnabled}
+        disabled={disabled}
+        onPickImage={pickImages}
+      />
       <EditorContent editor={editor} />
       <div className="flex items-center justify-between gap-2 text-xs">
         <span aria-live="polite" className="text-muted-foreground">

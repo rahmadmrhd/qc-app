@@ -19,16 +19,19 @@ export type AuditTargetKind =
   | 'businessUnit'
   | 'dashboardShare'
   | 'dashboardReport'
+  | 'qcForm'
   | 'serial'
+  | 'serialReport'
   | 'handover'
   | 'warehouseOrder'
-  | 'warehouseReady';
+  | 'warehouseReady'
+  | 'arrival';
 
 /**
- * Jenis entitas yang riwayatnya dibaca lewat `activity.list` (panel aktivitas View). Serial TIDAK termasuk: riwayatnya
- * `serial_events` (`serials.history`).
+ * Jenis entitas yang riwayatnya dibaca lewat `activity.list` (panel aktivitas View). Serial dan LP TIDAK termasuk:
+ * riwayatnya dibaca dari `serial_events` / `serial_report_events`.
  */
-export type ActivityKind = Exclude<AuditTargetKind, 'serial'>;
+export type ActivityKind = Exclude<AuditTargetKind, 'serial' | 'serialReport'>;
 
 export const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'item',
@@ -46,8 +49,10 @@ export const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'handover',
   'warehouseOrder',
   'warehouseReady',
+  'arrival',
   'dashboardShare',
   'dashboardReport',
+  'qcForm',
 ];
 
 /** Awalan aksi (sebelum titik pertama) -> jenis entitas. Awalan BU memang `businessunit` (huruf kecil semua). */
@@ -64,9 +69,11 @@ const PREFIX_KINDS: Readonly<Record<string, AuditTargetKind>> = {
   location: 'location',
   businessunit: 'businessUnit',
   serial: 'serial',
+  serialreport: 'serialReport',
   handover: 'handover',
   // Keluar Gudang: semua aksi `serialwh.*` bertarget id catatan SO (panel aktivitas detail SO di Riwayat).
   serialwh: 'warehouseOrder',
+  qcform: 'qcForm',
 };
 
 /**
@@ -78,6 +85,10 @@ const ACTION_KINDS: Readonly<Record<string, AuditTargetKind>> = {
   // dan diterima log ready lewat `activity.list` (id target berbeda, jadi tak bercampur).
   'serialwh.ready_create': 'warehouseReady',
   'serialwh.ready_done': 'warehouseReady',
+  'arrival.import': 'arrival',
+  'arrival.update': 'arrival',
+  'arrival.delete': 'arrival',
+  'arrival.restore': 'arrival',
   'dashboard.share_create': 'dashboardShare',
   'dashboard.share_update': 'dashboardShare',
   'dashboard.share_revoke': 'dashboardShare',
@@ -102,6 +113,7 @@ export const AUDIT_NON_ENTITY_ACTIONS: ReadonlySet<string> = new Set([
   'qrcode.logo_library_update',
   'qrcode.pdf_upload',
   'qrcode.pdf_clone',
+  'files.sweep_unattached',
 ]);
 
 /** Jenis entitas yang diubah oleh `action`, atau `undefined` bila aksi itu tak menaut ke entitas ber-View. */

@@ -24,6 +24,8 @@ const MODULES_WITHOUT_GUIDE_YET: readonly string[] = [
   'serialservice',
   // Keluar Gudang (serialwh): panduan menyusul setelah fitur diuji di perangkat.
   'serialwh',
+  // Barang Masuk (arrival): panduan interaktif belum dicakup.
+  'arrival',
   // Dashboard: panduan interaktif di luar cakupan v1.
   'dashboard',
 ];

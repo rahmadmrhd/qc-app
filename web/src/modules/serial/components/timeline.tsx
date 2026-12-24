@@ -4,12 +4,14 @@ import {
   WAREHOUSE_SOURCE,
   warehouseRecordedNote,
 } from '@shared/serial-warehouse';
-import type { SerialStatus } from '@shared/serials';
+import { readSerialInject, type SerialInject, type SerialStatus } from '@shared/serials';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Components } from 'react-markdown';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useFileUrl } from '@/modules/files/queries';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import {
   EVENT_LABEL,
@@ -60,6 +62,24 @@ const DIAGNOSIS_STAGE_LABEL: Record<string, string> = {
   done: 'Selesai, kembali ke QC untuk cek ulang',
 };
 
+const INJECT_OUTCOME: Record<SerialInject['outcome'], string> = {
+  success: 'berhasil',
+  failed: 'gagal, perlu dicek ulang',
+  cancelled: 'dibatalkan',
+};
+
+/** "Inject Country Lock berhasil: negara Indonesia, firmware AC, ether3 (24 Des 2026 10.00)". */
+function injectDetail(inject: SerialInject): string {
+  const parts = [
+    inject.country && `negara ${inject.country}`,
+    inject.model,
+    inject.firmware && `firmware ${inject.firmware}`,
+    inject.interface,
+  ].filter((part) => part !== '');
+  const info = parts.length > 0 ? `: ${parts.join(', ')}` : '';
+  return `Inject Country Lock ${INJECT_OUTCOME[inject.outcome]}${info} (${formatStamp(inject.at)})`;
+}
+
 /** Judul kartu: kirim/terima menurut leg, selain itu label jenis riwayat. */
 function eventTitle(event: SerialEventDto): string {
   if (event.type === 'send' || event.type === 'receive') {
@@ -83,15 +103,23 @@ function eventDetails(event: SerialEventDto): string[] {
   const caseNumber = text(data.caseNumber);
   const damage = text(data.damage);
   const details: string[] = [];
+  const inject = readSerialInject(data.inject);
+  if (inject) details.push(injectDetail(inject));
   switch (event.type) {
     case 'recorded':
       if (data.status === 'failed') {
         details.push(`Dicatat langsung sebagai Tidak lolos${damage ? `: ${damage}` : ''}`);
       }
       break;
-    case 'report_failure':
+    case 'report_failure': {
       details.push(`Laporan ${caseNumber || '—'} dibuka${damage ? `: ${damage}` : ''}`);
+      // G5: catatan baris cek ulang disimpan di `data.note` (internal saja, tidak masuk `message` publik).
+      const rowNote = text(data.note).trim();
+      if (rowNote !== '' && rowNote !== event.message.trim()) {
+        details.push(`Catatan cek ulang: ${rowNote}`);
+      }
       break;
+    }
     case 'identify_damage':
     case 'service_diagnosis': {
       const stage = DIAGNOSIS_STAGE_LABEL[text(data.stage)];
@@ -115,6 +143,11 @@ function eventDetails(event: SerialEventDto): string[] {
         details.push(`Hasil: ${data.result === 'pass' ? 'Lolos' : 'Tidak lolos'}`);
       }
       break;
+    case 'removed_from_report': {
+      const reason = text(data.reason);
+      details.push(`Dikeluarkan dari ${caseNumber || 'laporan'}${reason ? `: ${reason}` : ''}`);
+      break;
+    }
     case 'send':
     case 'receive': {
       const from = text(data.fromLocationName);
@@ -147,20 +180,65 @@ const show = (value: string | null) => (value === null || value === '' ? '—' :
 const shownChange = (field: string, value: string | null) =>
   field === 'note' && value !== null ? noteSummary(value) : value;
 
+function EventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
+  const { url, isLoading } = useFileUrl(id, 160);
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(id)}
+      className="size-16 overflow-hidden rounded-md border bg-muted/30 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {isLoading ? (
+        <span className="block size-full animate-pulse bg-muted" />
+      ) : url ? (
+        <img src={url} alt="Foto kejadian" className="size-full object-cover" />
+      ) : (
+        <span className="flex size-full items-center justify-center text-[10px] text-muted-foreground">
+          Foto
+        </span>
+      )}
+    </button>
+  );
+}
+
+function EventPhotoLightbox({ id }: { id: string }) {
+  const { url, isLoading } = useFileUrl(id);
+  if (isLoading) return <p className="text-sm text-muted-foreground">Memuat foto…</p>;
+  if (!url) return <p className="text-sm text-destructive-text">Foto tidak tersedia.</p>;
+  return (
+    <img
+      src={url}
+      alt="Foto lampiran"
+      className="max-h-[75dvh] max-w-full rounded object-contain"
+    />
+  );
+}
+
+function eventPhotoIds(event: SerialEventDto): string[] {
+  const raw = event.data.photoIds;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === 'string' && v !== '');
+}
+
 function EventCard({
   event,
   showLatestBadge,
   markdownComponents,
+  onOpenPhoto,
+  onOpenQcResult,
 }: {
   event: SerialEventDto;
   showLatestBadge: boolean;
   markdownComponents: Components | undefined;
+  onOpenPhoto: (id: string) => void;
+  onOpenQcResult: ((resultId: string) => void) | undefined;
 }) {
   const hasProof = event.proofPhotos.length > 0;
   const proofProblems = event.proofPhotos.filter((photo) => photo.state === 'failed').length;
   const stickers = recordedStickers(event);
   const location = recordedLocation(event);
   const details = eventDetails(event);
+  const photos = eventPhotoIds(event);
   return (
     <li className="relative rounded-lg border bg-card p-4" data-seq={event.seq}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -225,6 +303,26 @@ function EventCard({
         <p className="mt-3 text-sm text-muted-foreground">
           Stiker ditempel dan stok dipotong: {stickers.join(', ')}
         </p>
+      ) : null}
+      {photos.length > 0 ? (
+        <section className="mt-3 flex flex-wrap gap-1.5" aria-label="Foto lampiran kejadian">
+          {photos.map((pid) => (
+            <EventPhotoThumb key={pid} id={pid} onOpen={onOpenPhoto} />
+          ))}
+        </section>
+      ) : null}
+      {event.qcResultId && onOpenQcResult ? (
+        <div className="mt-3">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            color="primary"
+            onClick={() => onOpenQcResult(event.qcResultId as string)}
+          >
+            Lihat hasil
+          </Button>
+        </div>
       ) : null}
       {hasProof ? <ProofGallery photos={event.proofPhotos} /> : null}
     </li>
@@ -292,6 +390,7 @@ export function Timeline({
   loadOlder,
   caseGroups,
   foldPrevious = true,
+  onOpenQcResult,
 }: {
   events: readonly SerialEventDto[];
   markLatest?: boolean;
@@ -301,8 +400,11 @@ export function Timeline({
   caseGroups?: CaseGrouping;
   /** Bawaan true: riwayat lama dilipat dan ada judul "Riwayat saat ini". False: semua entri terbuka tanpa pelipat. */
   foldPrevious?: boolean;
+  /** Membuka hasil Form QC kejadian (`qcResultId`); tanpa ini tombol "Lihat hasil" tidak tampil (halaman publik, laporan). */
+  onOpenQcResult?: (resultId: string) => void;
 }) {
   const [previousOpen, setPreviousOpen] = useState(false);
+  const [lightboxId, setLightboxId] = useState<string | null>(null);
   if (events.length === 0) {
     return <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>;
   }
@@ -324,6 +426,8 @@ export function Timeline({
           event={event}
           showLatestBadge={badge}
           markdownComponents={markdownComponents}
+          onOpenPhoto={setLightboxId}
+          onOpenQcResult={onOpenQcResult}
         />
       ),
     });
@@ -347,36 +451,58 @@ export function Timeline({
   }
   const ordered = [...rows].sort((a, b) => a.seq - b.seq);
   const current = ordered[ordered.length - 1] as Row;
+  const lightbox = lightboxId ? (
+    <Dialog open onOpenChange={(next) => !next && setLightboxId(null)}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Lampiran Foto</DialogTitle>
+        </DialogHeader>
+        <div className="flex justify-center">
+          <EventPhotoLightbox id={lightboxId} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  ) : null;
   if (!foldPrevious) {
     return (
-      <ol aria-label="Linimasa" className="space-y-3">
-        {loadOlder ? <li className="list-none">{loadOlder}</li> : null}
-        {ordered.map((row) => row.render(markLatest && row === current))}
-      </ol>
+      <>
+        <ol aria-label="Linimasa" className="space-y-3">
+          {loadOlder ? <li className="list-none">{loadOlder}</li> : null}
+          {ordered.map((row) => row.render(markLatest && row === current))}
+        </ol>
+        {lightbox}
+      </>
     );
   }
   const previous = ordered.slice(0, -1);
   return (
-    <ol aria-label="Linimasa" className="space-y-3">
-      {previous.length > 0 || loadOlder ? (
-        <>
-          <GroupToggle
-            label={previousOpen ? 'Sembunyikan riwayat sebelumnya' : 'Tampilkan riwayat sebelumnya'}
-            open={previousOpen}
-            onToggle={() => setPreviousOpen((value) => !value)}
-          />
-          {previousOpen ? (
-            <>
-              {loadOlder ? <li className="list-none">{loadOlder}</li> : null}
-              {previous.map((row) => row.render(false))}
-            </>
-          ) : null}
-        </>
-      ) : null}
-      <li className="list-none">
-        <h3 className="px-2 py-1.5 text-sm font-medium text-muted-foreground">Riwayat saat ini</h3>
-      </li>
-      {current.render(markLatest)}
-    </ol>
+    <>
+      <ol aria-label="Linimasa" className="space-y-3">
+        {previous.length > 0 || loadOlder ? (
+          <>
+            <GroupToggle
+              label={
+                previousOpen ? 'Sembunyikan riwayat sebelumnya' : 'Tampilkan riwayat sebelumnya'
+              }
+              open={previousOpen}
+              onToggle={() => setPreviousOpen((value) => !value)}
+            />
+            {previousOpen ? (
+              <>
+                {loadOlder ? <li className="list-none">{loadOlder}</li> : null}
+                {previous.map((row) => row.render(false))}
+              </>
+            ) : null}
+          </>
+        ) : null}
+        <li className="list-none">
+          <h3 className="px-2 py-1.5 text-sm font-medium text-muted-foreground">
+            Riwayat saat ini
+          </h3>
+        </li>
+        {current.render(markLatest)}
+      </ol>
+      {lightbox}
+    </>
   );
 }

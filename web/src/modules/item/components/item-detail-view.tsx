@@ -150,6 +150,16 @@ export function ItemDetailView({
             { label: 'Country lock', value: item.isCountryLock ? 'Ya' : 'Tidak' },
             { label: 'Firmware', value: firmwareLabel, hidden: !item.isCountryLock },
             {
+              label: 'Template Form QC',
+              hidden: !item.qcFormId,
+              value: (
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  {item.qcFormName ?? item.qcFormId}
+                  {item.qcFormDeleted ? <DeletedBadge /> : null}
+                </span>
+              ),
+            },
+            {
               label: 'Boleh inject paralel',
               value: item.parallelInject ? 'Ya' : 'Tidak',
               hidden: !item.isCountryLock,
@@ -221,7 +231,12 @@ export function ItemDetailView({
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
           {item.attachments.map((id, index) => (
             <li key={id}>
-              <ImageThumb id={id} alt={`Gambar ${index + 1}`} className="aspect-square w-full" />
+              <ImageThumb
+                id={id}
+                alt={`Gambar ${index + 1}`}
+                className="aspect-square w-full"
+                size={640}
+              />
             </li>
           ))}
         </ul>

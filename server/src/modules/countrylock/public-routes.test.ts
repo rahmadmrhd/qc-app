@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { app } from '@server/app';
 import { nowOf } from '@server/core/env';
+import { createLocalFileStore } from '@server/core/file-store';
 import { seedClBinaryFile, seedClFile } from '@server-test/countrylock-files';
 import { settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
@@ -389,5 +390,52 @@ describe('berkas lama yang kini terlarang (spek 2026-12-04 §7.8)', () => {
     const res = await get(`/files/${await sha256Hex('lama')}`, auth);
     expect(res.status).toBe(200);
     expect(new TextDecoder().decode(await readBytes(res))).toBe('lama');
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  test('biner terunduh persis dan Range 206/416 dari disk; tanpa berkas atau unggahan di Drive', async () => {
+    const { binarySha } = await publishBundle();
+    expect(env.BRIDGE.calls.some((call) => call.action === 'uploadFile')).toBe(false);
+    const row = await env.DB.prepare('SELECT drive_file_id, storage FROM cl_blobs WHERE sha256 = ?')
+      .bind(binarySha)
+      .first<{ drive_file_id: string; storage: string }>();
+    expect(row).toMatchObject({ drive_file_id: '', storage: 'local' });
+
+    const full = await get(`/files/${binarySha}`, auth);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('content-length')).toBe(String(BINARY.length));
+    expect(await readBytes(full)).toEqual(BINARY);
+
+    const part = await get(`/files/${binarySha}`, { ...auth, range: 'bytes=2-4' });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe(`bytes 2-4/${BINARY.length}`);
+    expect(part.headers.get('content-length')).toBe('3');
+    expect(await readBytes(part)).toEqual(BINARY.slice(2, 5));
+
+    const clamped = await get(`/files/${binarySha}`, { ...auth, range: 'bytes=8-999' });
+    expect(clamped.headers.get('content-range')).toBe(`bytes 8-9/${BINARY.length}`);
+    expect(await readBytes(clamped)).toEqual(BINARY.slice(8));
+
+    const bad = await get(`/files/${binarySha}`, { ...auth, range: 'bytes=999999-' });
+    expect(bad.status).toBe(416);
+  });
+
+  test('404 seragam: tanpa token, blob tak tercatat, dan berkas lokal hilang dari disk', async () => {
+    const { binarySha } = await publishBundle();
+    expect((await get(`/files/${binarySha}`)).status).toBe(404);
+    expect((await get(`/files/${'f'.repeat(64)}`, auth)).status).toBe(404);
+    await createLocalFileStore(env.FILES_DIR as string).delete(binarySha);
+    const missing = await get(`/files/${binarySha}`, auth);
+    expect(missing.status).toBe(404);
+    const strip = async (response: Response) => {
+      const { requestId: _id, ...rest } = (await response.json()) as Record<string, unknown>;
+      return rest;
+    };
+    expect(await strip(missing)).toEqual(await strip(await get(`/files/${'f'.repeat(64)}`, auth)));
   });
 });

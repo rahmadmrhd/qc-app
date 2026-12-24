@@ -29,7 +29,9 @@ export type FileOwnerType =
   | 'stickerguide'
   | 'postel'
   | 'serial'
-  | 'serialproof';
+  | 'serialproof'
+  | 'serialqc'
+  | 'serialreport';
 
 /** Lampiran Postel (stiker 4b): gambar dan PDF. */
 export const POSTEL_FILE_MIME_TYPES = [
@@ -186,4 +188,25 @@ export function isPdfBytes(bytes: Uint8Array): boolean {
 /** Berkas diawali tanda tangan PNG. */
 export function isPngBytes(bytes: Uint8Array): boolean {
   return bytesHaveSignature(bytes, PNG_FILE_SIGNATURE);
+}
+
+/** Lebar sasaran tetap untuk `files.get?size=` (piksel; tidak ada lebar bebas, agar cache turunan terbatas). */
+export const FILE_SIZES = [160, 320, 640, 1280] as const;
+export type FileSize = (typeof FILE_SIZES)[number];
+/** Lebar alias `size=thumb`. */
+export const FILE_SIZE_THUMB: FileSize = 320;
+
+export type ParsedFileSize =
+  | { kind: 'original' }
+  | { kind: 'width'; width: FileSize }
+  | { kind: 'invalid' };
+
+/** Mengurai query `size`: kosong atau `original` = asli, `thumb` = 320, angka dibulatkan ke atas ke `FILE_SIZES`. */
+export function parseFileSize(value: string | undefined): ParsedFileSize {
+  if (value === undefined || value === 'original') return { kind: 'original' };
+  if (value === 'thumb') return { kind: 'width', width: FILE_SIZE_THUMB };
+  if (!/^\d{1,9}$/.test(value)) return { kind: 'invalid' };
+  const n = Number(value);
+  const width = FILE_SIZES.find((w) => w >= n);
+  return n > 0 && width ? { kind: 'width', width } : { kind: 'invalid' };
 }

@@ -1,8 +1,73 @@
-import { type ReactNode, useCallback, useRef } from 'react';
+import { type ReactNode, type Ref, useCallback, useImperativeHandle, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { partitionByType } from './accept';
 import type { RejectedFile } from './types';
+
+export interface FilePickerHandle {
+  /** Membuka dialog pemilih berkas OS; wajib dipanggil langsung dari gestur pengguna (handler klik). */
+  open: () => void;
+}
+
+export interface FilePickerInputProps {
+  /** Jenis (mime) yang diterima. */
+  accept: readonly string[];
+  anyType?: boolean;
+  multiple?: boolean;
+  directory?: boolean;
+  onFiles(files: File[], rejected: RejectedFile[]): void;
+  /** Dipakai tes untuk menemukan input tersembunyi. */
+  testId?: string;
+  ref?: Ref<FilePickerHandle>;
+}
+
+/**
+ * Input berkas tersembunyi tanpa tombol: untuk pintasan (mis. item dropdown "Upload dari berkas") yang membuka pemilih
+ * berkas OS dari gestur kliknya sendiri, sambil mempertahankan `file-picker.tsx` sebagai satu-satunya pembuat
+ * `<input type="file">` di aplikasi.
+ */
+export function FilePickerInput({
+  accept,
+  anyType = false,
+  multiple,
+  directory = false,
+  onFiles,
+  testId = 'file-picker-input',
+  ref,
+}: FilePickerInputProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  useImperativeHandle(ref, () => ({ open: () => inputRef.current?.click() }), []);
+  // `webkitdirectory` bukan atribut yang dikenal React, jadi dipasang lewat elemennya.
+  const attach = useCallback(
+    (input: HTMLInputElement | null) => {
+      inputRef.current = input;
+      if (directory) input?.setAttribute('webkitdirectory', '');
+    },
+    [directory],
+  );
+  return (
+    <input
+      ref={attach}
+      type="file"
+      hidden
+      multiple={multiple}
+      accept={anyType ? undefined : accept.join(',')}
+      data-testid={testId}
+      onChange={(event) => {
+        const files = Array.from(event.target.files ?? []);
+        // Pilihan yang sama dapat dipilih lagi.
+        event.target.value = '';
+        if (files.length === 0) return;
+        if (anyType) {
+          onFiles(files, []);
+          return;
+        }
+        const split = partitionByType(files, accept);
+        onFiles(split.files, split.rejected);
+      }}
+    />
+  );
+}
 
 export interface FilePickerProps {
   /** Jenis (mime) yang diterima. Pemilih berkas dapat lolos dari filter `accept` (mis. "Semua berkas"), jadi dipisah lagi. */
@@ -40,15 +105,7 @@ export function FilePicker({
   children,
   className,
 }: FilePickerProps) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  // `webkitdirectory` bukan atribut yang dikenal React, jadi dipasang lewat elemennya.
-  const attach = useCallback(
-    (input: HTMLInputElement | null) => {
-      inputRef.current = input;
-      if (directory) input?.setAttribute('webkitdirectory', '');
-    },
-    [directory],
-  );
+  const pickerRef = useRef<FilePickerHandle | null>(null);
   const button = (
     <Button
       type="button"
@@ -57,7 +114,7 @@ export function FilePicker({
       disabled={disabled}
       className={className}
       {...(iconLabel === undefined ? {} : { size: 'icon' as const, 'aria-label': iconLabel })}
-      onClick={() => inputRef.current?.click()}
+      onClick={() => pickerRef.current?.open()}
     >
       {children}
     </Button>
@@ -72,25 +129,13 @@ export function FilePicker({
           <TooltipContent>{iconLabel}</TooltipContent>
         </Tooltip>
       )}
-      <input
-        ref={attach}
-        type="file"
-        hidden
+      <FilePickerInput
+        ref={pickerRef}
+        accept={accept}
+        anyType={anyType}
         multiple={multiple}
-        accept={anyType ? undefined : accept.join(',')}
-        data-testid="file-picker-input"
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          // Pilihan yang sama dapat dipilih lagi.
-          event.target.value = '';
-          if (files.length === 0) return;
-          if (anyType) {
-            onFiles(files, []);
-            return;
-          }
-          const split = partitionByType(files, accept);
-          onFiles(split.files, split.rejected);
-        }}
+        directory={directory}
+        onFiles={onFiles}
       />
     </>
   );

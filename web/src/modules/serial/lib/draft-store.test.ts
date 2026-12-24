@@ -159,7 +159,12 @@ test('draf lama tanpa status dipulihkan; baris berstatus selain Lolos (draf 5b) 
 test('foto bukti: bolak-balik simpan-muat, draf lama tanpa field = tanpa foto, entri rusak dibuang', () => {
   const [row] = rows(1);
   if (!row) throw new Error('seed');
-  const photo = { id: 'p1', mime: 'image/webp', size: 100, thumbUrl: '/api/v1/serial-proofs/p1' };
+  const photo = {
+    id: 'p1',
+    mime: 'image/webp',
+    size: 100,
+    thumbUrl: '/api/v1/serial-proofs/p1?size=thumb',
+  };
   saveDraft('a@x.com', [{ ...row, proofPhotos: [photo] }]);
   expect(loadDraft('a@x.com')[0]?.proofPhotos).toEqual([photo]);
 
@@ -204,7 +209,7 @@ test('thumbUrl tersimpan diabaikan: pratinjau selalu diturunkan dari id foto', (
     JSON.stringify([{ ...row, proofPhotos: [tampered] }]),
   );
   expect(loadDraft('a@x.com')[0]?.proofPhotos).toEqual([
-    { id: 'p9', mime: 'image/webp', size: 10, thumbUrl: '/api/v1/serial-proofs/p9' },
+    { id: 'p9', mime: 'image/webp', size: 10, thumbUrl: '/api/v1/serial-proofs/p9?size=thumb' },
   ]);
 });
 
@@ -247,4 +252,12 @@ test('parseDraftRows: bukan larik = kosong; entri rusak dan clientId kembar dibu
   expect(parsed.map((row) => row.serial)).toEqual(rows(2).map((row) => row.serial));
   expect(parsed.every((row) => row.selected === false)).toBe(true);
   expect(parseDraftRows(rows(1005))).toHaveLength(1000);
+});
+
+test('draf lama tanpa verdict dibaca sebagai Lolos; verdict fail + catatan baris tanpa form terbawa', () => {
+  const base = rows(2).map((row) => ({ ...row }));
+  const raw = [base[0], { ...base[1], verdict: 'fail', failNote: 'Layar retak' }];
+  const parsed = parseDraftRows(JSON.parse(JSON.stringify(raw)));
+  expect(parsed[0]?.verdict).toBeUndefined();
+  expect(parsed[1]).toMatchObject({ verdict: 'fail', failNote: 'Layar retak' });
 });

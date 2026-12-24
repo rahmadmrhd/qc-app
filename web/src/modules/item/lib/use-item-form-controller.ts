@@ -8,7 +8,7 @@ import type {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { describeError } from '@/lib/api/describe-error';
-import { itemFormLinkAccess } from '@/lib/link-access';
+import { itemFormLinkAccess, qcFormLinkAccess } from '@/lib/link-access';
 import { pickFieldErrors } from '@/modules/access/lib/field-errors';
 import { useSaveBusinessUnit } from '@/modules/access/queries';
 import { can, liveBuIdsWithLevelOf, locationsWith } from '@/modules/auth/permissions';
@@ -49,6 +49,14 @@ export interface ItemFormLists {
   stickerTypes: readonly StickerTypeDto[];
 }
 
+export interface ItemFormInitialValues {
+  brandId: string;
+  model: string;
+  businessUnitIds: readonly string[];
+  /** Pcs per kardus awal (mis. dari file Barang Masuk); bawaan 0 = belum diisi. */
+  boxSize?: number | undefined;
+}
+
 /**
  * Menyatukan semua yang dibutuhkan `ItemForm` oleh pembungkus halaman (`ItemFormPage`) maupun dialog
  * (`ItemFormDialog`): izin Tambah/Buka field relasi, mutasi simpan beserta galatnya, dan nilai awal. Pembungkus hanya
@@ -59,6 +67,7 @@ export function useItemFormController({
   lists,
   onSaved,
   allowedBusinessUnitIds,
+  initialValues,
 }: {
   /** Item yang diubah; kosong = item baru. */
   item?: ItemDto | undefined;
@@ -66,6 +75,8 @@ export function useItemFormController({
   onSaved: (saved: ItemDto) => void | Promise<void>;
   /** Membatasi BU yang boleh dipilih (irisan dengan BU `item: edit` user); kosong = semua BU yang boleh diedit. */
   allowedBusinessUnitIds?: readonly string[] | undefined;
+  /** Nilai awal untuk pembuatan cepat (mis. tombol "Buat tipe" di impor Barang Masuk): Brand dan BU dikunci ke nilai ini. */
+  initialValues?: ItemFormInitialValues | undefined;
 }) {
   const me = useMe();
   const saveItem = useSaveItem();
@@ -75,6 +86,7 @@ export function useItemFormController({
   const saveStickerType = useSaveStickerType();
   // Tanpa tombol "Buka untuk ekspor": pindah halaman akan membuang isian form item.
   const links = itemFormLinkAccess(me);
+  const qcLinks = qcFormLinkAccess(me);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Gambar yang masih diunggah di form: pembungkus menahan Simpan selama true (`blocking`).
   const [blocking, setBlocking] = useState(false);
@@ -85,7 +97,9 @@ export function useItemFormController({
     setFieldErrors({});
     try {
       const saved = await saveItem.mutateAsync(
-        item ? toSaveItemInput(values, item.id, item.updatedAt) : toSaveItemInput(values),
+        item
+          ? toSaveItemInput(values, item.id, item.updatedAt, { qcForm: qcLinks.canEditQcForm })
+          : toSaveItemInput(values, undefined, undefined, { qcForm: qcLinks.canEditQcForm }),
       );
       toast.success('Item disimpan');
       await onSaved(saved);
@@ -96,20 +110,54 @@ export function useItemFormController({
     }
   }
 
+  const lockedBrandId = !item && initialValues ? initialValues.brandId : undefined;
+  const lockedBuIds = !item && initialValues ? initialValues.businessUnitIds : undefined;
+  const baseDefaults = toItemFormDefaults(item);
+  const defaultValues =
+    !item && initialValues
+      ? {
+          ...baseDefaults,
+          brandId: initialValues.brandId,
+          model: initialValues.model,
+          businessUnitIds: [...initialValues.businessUnitIds],
+          ...(initialValues.boxSize !== undefined ? { boxSize: initialValues.boxSize } : {}),
+        }
+      : baseDefaults;
+
   const formProps = {
-    brands: mergeItemBrand(lists.brands, item),
+    brands: lockedBrandId
+      ? lists.brands.filter((brand) => brand.id === lockedBrandId)
+      : mergeItemBrand(lists.brands, item),
     businessUnits: item
       ? mergeBusinessUnits(lists.businessUnits, item.businessUnits)
       : lists.businessUnits,
     editableBusinessUnitIds: liveBuIdsWithLevelOf(me, 'item', 'edit').filter(
-      (id) => !allowedBusinessUnitIds || allowedBusinessUnitIds.includes(id),
+      (id) =>
+        (!allowedBusinessUnitIds || allowedBusinessUnitIds.includes(id)) &&
+        (!lockedBuIds || lockedBuIds.includes(id)),
     ),
-    onCreateBrand: can(me, 'item', 'edit') ? (input) => saveBrand.mutateAsync(input) : undefined,
-    onCreateBusinessUnit: links.canCreateBusinessUnit
-      ? (input) => saveBusinessUnit.mutateAsync(input)
-      : undefined,
+    onCreateBrand:
+      !lockedBrandId && can(me, 'item', 'edit')
+        ? (input) => saveBrand.mutateAsync(input)
+        : undefined,
+    onCreateBusinessUnit:
+      !lockedBuIds && links.canCreateBusinessUnit
+        ? (input) => saveBusinessUnit.mutateAsync(input)
+        : undefined,
     openBrandHref: links.openBrandHref,
     openBusinessUnitHref: links.openBusinessUnitHref,
+    canViewQcForm: qcLinks.canViewQcForm,
+    canEditQcForm: qcLinks.canEditQcForm,
+    openQcFormHref: qcLinks.openQcFormHref,
+    ...(item?.qcFormId
+      ? {
+          currentQcForm: {
+            id: item.qcFormId,
+            name: item.qcFormName ?? item.qcFormId,
+            deleted: item.qcFormDeleted === true,
+          },
+        }
+      : {}),
     stickers: lists.stickers,
     stickerTypes: lists.stickerTypes,
     onCreateSticker: links.canCreateSticker ? (input) => saveSticker.mutateAsync(input) : undefined,
@@ -137,7 +185,7 @@ export function useItemFormController({
           })),
         }
       : {}),
-    defaultValues: toItemFormDefaults(item),
+    defaultValues,
     submitError,
     fieldErrors,
     onSubmit,

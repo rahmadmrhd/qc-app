@@ -93,8 +93,6 @@ export function readGuideName(reader: ObjectReader, key: string): string {
   return text;
 }
 
-const THUMB_MIME_TYPES = ['image/webp', 'image/jpeg'] as const;
-
 function isDimension(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -105,22 +103,18 @@ function isDimension(value: unknown): value is number {
 }
 
 /**
- * Unggah gambar pustaka: gambar (JPEG/PNG/WebP, maks. `MAX_IMAGE_BYTES`) dan thumbnail (WebP/JPEG, maks.
- * `thumbMaxBytes`, sisi terpanjang <= `thumbMaxSide` dari header) divalidasi dengan tanda tangan byte terhadap MIME yang diklaim; lebar/tinggi bilangan bulat
- * 1..`MAX_IMAGE_DIMENSION`. Isi bukan gambar = `VALIDATION` per field.
+ * Unggah gambar pustaka: gambar (JPEG/PNG/WebP, maks. `MAX_IMAGE_BYTES`) divalidasi dengan tanda tangan byte terhadap
+ * MIME yang diklaim; lebar/tinggi bilangan bulat 1..`MAX_IMAGE_DIMENSION`. Isi bukan gambar = `VALIDATION` per field.
+ * `thumbMime` dan `thumbnail` dari klien lama DIABAIKAN (tanpa validasi): thumbnail dibuat server.
  */
 export function validateUploadGuide(raw: unknown): UploadStickerGuideInput {
   const reader = readObject(raw);
   const name = readGuideName(reader, 'name');
   const mime = reader.raw('mime');
-  const thumbMime = reader.raw('thumbMime');
   const width = reader.raw('width');
   const height = reader.raw('height');
   const image = reader.raw('image');
-  const thumbnail = reader.raw('thumbnail');
   if (!isImageMime(mime)) reader.fail('mime', 'Hanya JPEG, PNG, atau WebP');
-  const thumbType = THUMB_MIME_TYPES.find((item) => item === thumbMime);
-  if (thumbType === undefined) reader.fail('thumbMime', 'Thumbnail hanya WebP atau JPEG');
   if (!isDimension(width)) reader.fail('width', 'Lebar tidak valid');
   if (!isDimension(height)) reader.fail('height', 'Tinggi tidak valid');
   if (!(image instanceof Uint8Array) || image.length === 0) {
@@ -129,23 +123,6 @@ export function validateUploadGuide(raw: unknown): UploadStickerGuideInput {
     reader.fail('image', 'Ukuran gambar maksimal 10 MB');
   } else if (isImageMime(mime) && !matchesImageBytesSignature(mime, image)) {
     reader.fail('image', 'Isi berkas tidak sesuai jenis gambar');
-  }
-  if (!(thumbnail instanceof Uint8Array) || thumbnail.length === 0) {
-    reader.fail('thumbnail', 'Thumbnail tidak valid');
-  } else if (thumbnail.length > GUIDE_LIMITS.thumbMaxBytes) {
-    reader.fail('thumbnail', 'Thumbnail terlalu besar');
-  } else if (thumbType !== undefined && !matchesImageBytesSignature(thumbType, thumbnail)) {
-    reader.fail('thumbnail', 'Isi thumbnail tidak sesuai jenis gambar');
-  } else if (thumbType !== undefined) {
-    // Dimensi dibaca dari header byte (tanpa mendekode piksel): sisi terpanjang <= `thumbMaxSide`.
-    const size = readImageDimensions(thumbType, thumbnail);
-    if (size === null) reader.fail('thumbnail', 'Header thumbnail tidak terbaca');
-    else if (Math.max(size.width, size.height) > GUIDE_LIMITS.thumbMaxSide) {
-      reader.fail(
-        'thumbnail',
-        `Dimensi thumbnail terlalu besar (sisi terpanjang maksimal ${GUIDE_LIMITS.thumbMaxSide} px)`,
-      );
-    }
   }
   // Dimensi gambar utama dibaca dari header byte, bukan dipercaya dari klaim klien (lihat `validateUploadFile`).
   let actual: { width: number; height: number } | null = null;
@@ -159,11 +136,9 @@ export function validateUploadGuide(raw: unknown): UploadStickerGuideInput {
   return {
     name,
     mime: mime as string,
-    thumbMime: thumbMime as string,
     width: actual?.width ?? (width as number),
     height: actual?.height ?? (height as number),
     image: image as Uint8Array,
-    thumbnail: thumbnail as Uint8Array,
   };
 }
 

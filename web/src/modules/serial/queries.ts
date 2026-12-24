@@ -1,8 +1,11 @@
 import type { IdBatchInput } from '@shared/batch';
 import type {
+  AddSerialReportUnitsInput,
   ApplyStickersBatchInput,
+  CreateSerialReportInput,
   GetSerialOutput,
   ListSerialItemOptionsInput,
+  RemoveSerialReportUnitsInput,
   ReplaceSerialProofInput,
   SaveSerialBatchInput,
   SaveSerialServiceSettingsInput,
@@ -15,10 +18,18 @@ import type {
   SerialHistoryOutput,
   SerialListInput,
   SerialListOutput,
+  SerialQcResultDto,
+  SerialReportActBatchInput,
+  SerialReportDetailDto,
+  SerialReportListInput,
+  SerialReportListOutput,
   SerialReportNewInput,
+  SerialReportServiceBatchInput,
   SerialSummaryDto,
   UpdateSerialBatchInput,
   UpdateSerialInput,
+  UpdateSerialReportInput,
+  UpdateSerialReportUnitInput,
 } from '@shared/contract';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import {
@@ -111,6 +122,8 @@ export function serialLookupManyQueryOptions(serials: readonly string[]) {
   return queryOptions({
     queryKey: serialKeys.lookupMany(serials),
     queryFn: () => api('serials.lookupMany', { serials: [...serials] }),
+    // Selalu jalankan juga saat onlineManager offline agar gagal jaringan langsung ke error (tidak paused/pending).
+    networkMode: 'always',
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -139,6 +152,28 @@ export function serialCaseDetailQueryOptions(id: string) {
   });
 }
 
+/** Daftar Laporan Rusak banyak unit (satu baris per LP induk). */
+export type SerialReportFilter = Omit<SerialReportListInput, 'cursor'>;
+
+export function serialReportListQueryOptions(filter: SerialReportFilter = {}) {
+  return infiniteQueryOptions({
+    queryKey: serialKeys.reportPage(filter),
+    queryFn: ({ pageParam }) =>
+      api('serialReports.list', { ...filter, ...(pageParam ? { cursor: pageParam } : {}) }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: SerialReportListOutput) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Detail satu LP banyak unit; menerima id `serial_reports` maupun legacy `serial_cases.id`. */
+export function serialReportDetailQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: serialKeys.reportOne(id),
+    queryFn: () => api('serialReports.get', { id }),
+  });
+}
+
 export function serialDetailQueryOptions(id: string) {
   return queryOptions({
     queryKey: serialKeys.one(id),
@@ -146,6 +181,41 @@ export function serialDetailQueryOptions(id: string) {
   });
 }
 
+/** Kunci cache hasil Form QC (satu entri per id hasil); di bawah awalan `serial` agar ikut kebijakan cache serial. */
+const qcResultKey = (id: string) => ['serial', 'qc-result', id] as const;
+
+/** Satu hasil Form QC lengkap (dialog "Lihat hasil" untuk hasil lama; foto bukti dan nomor unit ikut). */
+export function serialQcResultQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: qcResultKey(id),
+    queryFn: () => api('serialQcResults.get', { id }),
+  });
+}
+
+/** Menyegarkan detail serial dan hasil QC itu setelah buat ulang PDF atau cabut tautan (status langsung terlihat). */
+function refreshQcResult(queryClient: QueryClient, result: SerialQcResultDto): void {
+  void queryClient.invalidateQueries({ queryKey: serialKeys.one(result.serialId) });
+  void queryClient.invalidateQueries({ queryKey: qcResultKey(result.id) });
+  markStale(queryClient, serialKeys.history(result.serialId), accessKeys.audit);
+}
+
+/** Membuat ulang PDF hasil QC (`serial: manage`); status kembali `pending` dan tautan publik tetap sama. */
+export function useRegenerateQcPdf() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api('serialQcResults.regenerate', { id }),
+    onSuccess: (result) => refreshQcResult(queryClient, result),
+  });
+}
+
+/** Mencabut tautan publik hasil QC (`serial: manage`); tautan lama tidak berfungsi lagi. */
+export function useRevokeQcLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api('serialQcResults.revoke', { id }),
+    onSuccess: (result) => refreshQcResult(queryClient, result),
+  });
+}
 /** Opsi item untuk pemilih pencatat serial: pencarian di server (hanya item pada BU yang boleh ditulis). */
 export function serialItemOptionsQueryOptions(query: string) {
   return queryOptions({
@@ -235,6 +305,7 @@ export function toSerialSummary(serial: SerialDto): SerialSummaryDto {
     buCode: serial.buCode,
     ...(serial.buName === undefined ? {} : { buName: serial.buName }),
     serial: serial.serial,
+    ...(serial.serial2 === undefined ? {} : { serial2: serial.serial2 }),
     itemId: serial.itemId,
     itemLabel: serial.itemLabel,
     testDate: serial.testDate,
@@ -247,6 +318,11 @@ export function toSerialSummary(serial: SerialDto): SerialSummaryDto {
     transitToLocationName: serial.transitToLocationName,
     transitOn: serial.transitOn,
     openCaseNumber: serial.openCaseNumber,
+    ...(serial.openReportId === undefined
+      ? serial.openCase?.reportId
+        ? { openReportId: serial.openCase.reportId }
+        : {}
+      : { openReportId: serial.openReportId }),
     hasProofPhotos: serial.hasProofPhotos,
     proofProblemCount: serial.proofProblemCount,
     createdAt: serial.createdAt,
@@ -282,6 +358,7 @@ function applySaved(queryClient: QueryClient, saved: SerialDto): void {
   void queryClient.invalidateQueries({ queryKey: serialKeys.history(saved.id) });
   // Status Serial kini, penutup, dan hasil laporan ikut berubah: detail laporan dan daftar Laporan dimuat ulang.
   void queryClient.invalidateQueries({ queryKey: serialKeys.cases });
+  void queryClient.invalidateQueries({ queryKey: serialKeys.reports });
 }
 
 /** Membuang id dari SEMUA halaman daftar serial yang sudah termuat (hapus/pulihkan: baris pindah tampilan). */
@@ -305,7 +382,7 @@ function dropFromLists(queryClient: QueryClient, ids: readonly string[]): void {
 /** Hapus/Pulihkan mengubah keberadaan serial: detail, riwayat, daftar (tampilan lain), laporan, dan audit ditandai basi. */
 function markSerialsChanged(queryClient: QueryClient, ids: readonly string[]): void {
   dropFromLists(queryClient, ids);
-  markStale(queryClient, serialKeys.list, serialKeys.cases, accessKeys.audit);
+  markStale(queryClient, serialKeys.list, serialKeys.cases, serialKeys.reports, accessKeys.audit);
   for (const id of ids) markStale(queryClient, serialKeys.one(id), serialKeys.history(id));
 }
 
@@ -397,7 +474,13 @@ export function useActSerial() {
     onSuccess: (saved) => {
       applySaved(queryClient, saved);
       // Laporan berubah status/penutupannya: daftar Laporan ditandai basi.
-      markStale(queryClient, stickerKeys.all, accessKeys.audit, serialKeys.cases);
+      markStale(
+        queryClient,
+        stickerKeys.all,
+        accessKeys.audit,
+        serialKeys.cases,
+        serialKeys.reports,
+      );
     },
   });
 }
@@ -411,8 +494,85 @@ export function useReportNewSerial() {
       queryClient.setQueryData<GetSerialOutput>(serialKeys.one(saved.id), (current) =>
         current ? { ...current, serial: saved } : current,
       );
-      markStale(queryClient, serialKeys.list, serialKeys.cases, accessKeys.audit);
+      markStale(
+        queryClient,
+        serialKeys.list,
+        serialKeys.cases,
+        serialKeys.reports,
+        accessKeys.audit,
+      );
     },
+  });
+}
+
+function applySavedReport(queryClient: QueryClient, saved: SerialReportDetailDto): void {
+  queryClient.setQueryData<SerialReportDetailDto>(serialKeys.reportOne(saved.id), saved);
+  markStale(
+    queryClient,
+    serialKeys.reports,
+    serialKeys.cases,
+    serialKeys.list,
+    stickerKeys.all,
+    accessKeys.audit,
+  );
+  for (const unit of saved.units) {
+    markStale(queryClient, serialKeys.one(unit.serialId), serialKeys.history(unit.serialId));
+  }
+}
+
+export function useCreateSerialReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateSerialReportInput) => api('serialReports.create', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
+  });
+}
+
+export function useUpdateSerialReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateSerialReportInput) => api('serialReports.update', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
+  });
+}
+
+export function useUpdateSerialReportUnit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateSerialReportUnitInput) => api('serialReports.updateUnit', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
+  });
+}
+
+export function useAddSerialReportUnits() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AddSerialReportUnitsInput) => api('serialReports.addUnits', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
+  });
+}
+
+export function useRemoveSerialReportUnits() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RemoveSerialReportUnitsInput) => api('serialReports.removeUnits', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
+  });
+}
+
+export function useActSerialReportBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SerialReportActBatchInput) => api('serialReports.actBatch', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
+  });
+}
+
+export function useServiceBatchSerialReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SerialReportServiceBatchInput) => api('serialReports.serviceBatch', input),
+    onSuccess: (saved) => applySavedReport(queryClient, saved),
   });
 }
 

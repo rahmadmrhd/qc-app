@@ -61,7 +61,13 @@ const lastInput = () => listCalls().at(-1)?.[1] as Record<string, unknown>;
 
 beforeEach(() => {
   apiMock.mockReset();
-  const perms = { item: 'none', serial: 'none', serialservice: 'none', serialwh: 'edit' } as const;
+  const perms = {
+    item: 'none',
+    serial: 'none',
+    serialservice: 'none',
+    serialwh: 'edit',
+    arrival: 'none',
+  } as const;
   me = {
     email: 'a@gmail.com',
     name: 'A',
@@ -80,8 +86,10 @@ beforeEach(() => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [
       { id: 'b1', code: 'BU1', name: 'Satu', status: 'active', permissions: perms },

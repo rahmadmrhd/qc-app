@@ -1,26 +1,24 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialEventDto } from '@shared/contract';
-import { parseFileRef } from '@shared/files';
+import type { SerialReportTimelineItemDto } from '@shared/contract';
 import type { SerialPublicEventDto } from '@shared/serial-public';
+import { normalizeSerial } from '@shared/serials';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
-import type { Components } from 'react-markdown';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatDay, STATUS_LABEL, serialLabel } from '../lib/labels';
+import { cn } from '@/lib/utils';
+import { MarkdownView } from '@/modules/markdown/markdown-view';
+import { formatDay, SERVICE_STAGE_LABEL, STATUS_LABEL, serialLabel } from '../lib/labels';
 import { fetchPublicReport, PublicReportError, publicFileUrl } from '../lib/public-api';
-import { Timeline } from './timeline';
+import { ReportPhotoGallery } from './report-photo-gallery';
+import { ReportTimelineList } from './report-timeline-list';
 
 export interface PublicReportPageProps {
   token: string;
-  /** Pemegang tautan yang login dan berizin: pindah ke halaman biasa (semua izinnya berlaku). */
+  /** Pemegang tautan yang login dan berizin: pindah ke halaman biasa (`reportId` atau `caseId`). */
   onOpenSerial: (serialId: string, caseId: string) => void;
 }
 
-/**
- * Token ada di URL halaman ini: peramban tidak boleh mengirimnya sebagai Referer ke situs lain (tautan di catatan,
- * sumber daya luar). Meta `referrer` dipasang selama halaman tampil dan dilepas sesudahnya.
- */
 function useNoReferrer(): void {
   useEffect(() => {
     const meta = document.createElement('meta');
@@ -31,50 +29,57 @@ function useNoReferrer(): void {
   }, []);
 }
 
-/** Kejadian publik dalam bentuk kartu linimasa biasa: tanpa `data` mentah dan tanpa stempel "dicatat". */
-function toTimelineEvent(event: SerialPublicEventDto, caseNumber: string): SerialEventDto {
+function toTimelineItem(event: SerialPublicEventDto): SerialReportTimelineItemDto {
   return {
-    id: `seq-${event.seq}`,
-    caseId: null,
+    id: event.id ?? `seq-${event.seq}`,
+    kind: event.kind ?? 'unit',
     seq: event.seq,
     type: event.type,
     occurredOn: event.occurredOn,
-    createdAt: '',
+    createdAt: event.createdAt ?? '',
     actorName: event.actorName,
     actorTeam: event.actorTeam,
     message: event.message,
     changes: event.changes,
-    // Semua kejadian publik berada dalam lingkup satu laporan: nomornya mengisi rincian "Laporan LP/... dibuka/ditutup".
-    data: { caseNumber },
-    // Foto bukti QC tidak pernah tampil di halaman publik (rancangan 2026-11-16 §5.2).
+    units: (event.unitNotes ?? []).map((un, i) => ({
+      caseId: `pub-u-${event.seq}-${i}`,
+      serialId: `pub-s-${event.seq}-${i}`,
+      serial: un.serial,
+      ...(un.serial2 ? { serial2: un.serial2 } : {}),
+      itemLabel: un.itemLabel,
+      ...(un.stage ? { stage: un.stage } : {}),
+      ...(un.message ? { message: un.message } : {}),
+      ...(un.photoIds.length > 0 ? { photoIds: un.photoIds } : {}),
+      ...(un.changes && un.changes.length > 0 ? { changes: un.changes } : {}),
+    })),
+    photoIds: event.photoIds ?? [],
     proofPhotos: [],
+    data: {
+      ...(event.leg ? { leg: event.leg } : {}),
+      ...(event.fromLocationName ? { fromLocationName: event.fromLocationName } : {}),
+      ...(event.toLocationName ? { toLocationName: event.toLocationName } : {}),
+      ...(event.shipmentNote ? { shipmentNote: event.shipmentNote } : {}),
+      ...(event.stage ? { stage: event.stage } : {}),
+    },
   };
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-svh bg-muted/40 p-4">
-      <main className="mx-auto max-w-3xl space-y-5 py-4">{children}</main>
-    </div>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm">{children}</dd>
+      <main className="mx-auto max-w-4xl space-y-5 py-4">{children}</main>
     </div>
   );
 }
 
 /**
- * Halaman publik laporan rusak lewat tautan bertanda tangan (rancangan §4.8): hanya baca, tanpa tombol aksi.
- * Detail unit dan linimasa dalam lingkup nomor LP itu (§5a). Semua kegagalan token (salah, kedaluwarsa, laporan tak
- * ada) dan batas laju memakai SATU pesan, sama seperti jawaban server.
+ * Halaman publik laporan rusak lewat tautan bertanda tangan: hanya baca, mendukung 1..100 unit, catatan global dengan
+ * tautan `@SN`, galeri foto global & unit bertoken, ringkasan per unit, serta linimasa terpadu.
  */
 export function PublicReportPage({ token, onOpenSerial }: PublicReportPageProps) {
   useNoReferrer();
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
   const report = useQuery({
     queryKey: ['serial', 'public-report', token],
     queryFn: () => fetchPublicReport(token),
@@ -82,12 +87,47 @@ export function PublicReportPage({ token, onOpenSerial }: PublicReportPageProps)
     staleTime: 0,
     gcTime: 0,
   });
+
   const viewerCanOpen = report.data?.viewerCanOpen === true;
   const serialId = report.data?.serialId;
-  const caseId = report.data?.caseId;
+  const targetReportId = report.data?.reportId || report.data?.caseId;
   useEffect(() => {
-    if (viewerCanOpen && serialId && caseId) onOpenSerial(serialId, caseId);
-  }, [viewerCanOpen, serialId, caseId, onOpenSerial]);
+    if (viewerCanOpen && serialId !== undefined && targetReportId) {
+      onOpenSerial(serialId, targetReportId);
+    }
+  }, [viewerCanOpen, serialId, targetReportId, onOpenSerial]);
+
+  const data = report.data;
+  const unitSerialSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const u of data?.units ?? []) {
+      set.add(normalizeSerial(u.serial));
+      if (u.serial2) set.add(normalizeSerial(u.serial2));
+    }
+    return set;
+  }, [data?.units]);
+
+  const handleMentionClick = useCallback(
+    (sn: string) => {
+      const norm = normalizeSerial(sn);
+      const match = (data?.units ?? []).find(
+        (u) =>
+          normalizeSerial(u.serial) === norm ||
+          (u.serial2 !== undefined && normalizeSerial(u.serial2) === norm),
+      );
+      if (!match) return;
+      setHighlightedId(match.serialId);
+      document
+        .getElementById(`pub-unit-${match.serialId}`)
+        ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    },
+    [data?.units],
+  );
+
+  const mentionsConfig = useMemo(
+    () => ({ serials: unitSerialSet, onMentionClick: handleMentionClick }),
+    [unitSerialSet, handleMentionClick],
+  );
 
   if (report.isPending || viewerCanOpen) {
     return (
@@ -96,7 +136,7 @@ export function PublicReportPage({ token, onOpenSerial }: PublicReportPageProps)
       </Shell>
     );
   }
-  if (report.isError) {
+  if (report.isError || !data) {
     const invalid = report.error instanceof PublicReportError && report.error.isInvalidLink;
     return (
       <Shell>
@@ -125,21 +165,6 @@ export function PublicReportPage({ token, onOpenSerial }: PublicReportPageProps)
     );
   }
 
-  const data = report.data;
-  // Gambar pesan dilayani rute berkas bertoken; rujukan lain tidak dirender.
-  const components: Components = {
-    img: ({ src, alt }) => {
-      const id = typeof src === 'string' ? parseFileRef(src) : null;
-      return id ? (
-        <img
-          src={publicFileUrl(token, id)}
-          alt={alt ?? ''}
-          referrerPolicy="no-referrer"
-          className="my-2 max-h-96 max-w-full rounded-md border"
-        />
-      ) : null;
-    },
-  };
   const outcome =
     data.outcome === 'broken'
       ? { label: 'Rusak', variant: 'soft' as const, color: 'destructive' as const }
@@ -147,44 +172,113 @@ export function PublicReportPage({ token, onOpenSerial }: PublicReportPageProps)
         ? { label: 'Selesai: lolos', variant: 'soft' as const, color: 'secondary' as const }
         : { label: 'Masih terbuka', variant: 'outline' as const, color: 'primary' as const };
 
+  const timelineItems = data.events.map(toTimelineItem);
+  const hasAnyPhoto = data.photoIds.length > 0 || data.units.some((u) => u.unitPhotoIds.length > 0);
+  const fileUrlForToken = (fileId: string) => publicFileUrl(token, fileId);
+
   return (
     <Shell>
       <header className="space-y-2">
         <p className="text-xs text-muted-foreground">Laporan Serial Number rusak</p>
-        <h1 className="font-mono text-2xl font-semibold">{data.number}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-mono text-2xl font-semibold">{data.number}</h1>
+          <Badge variant="outline" color="primary">
+            {formatBuLabel({ code: data.buCode, name: data.buName })}
+          </Badge>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={outcome.variant} color={outcome.color}>
             {outcome.label}
           </Badge>
           <span className="text-xs text-muted-foreground">
-            Dibuka {formatDay(data.openedOn)}
+            Dibuka {formatDay(data.openedOn)} · Pelapor {data.reporterName}
             {data.closedOn ? ` · selesai ${formatDay(data.closedOn)}` : ''}
           </span>
         </div>
       </header>
+
       <p role="note" className="rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground">
-        Tampilan baca-saja lewat tautan. Tautan ini berlaku sampai {formatDay(data.expiresOn)}.
+        {data.isOpen || data.expiresOn === null
+          ? 'Tampilan baca-saja lewat tautan. Tautan ini tetap berlaku selama laporan terbuka hingga 60 hari setelah seluruh unit selesai.'
+          : `Tampilan baca-saja lewat tautan. Tautan ini berlaku sampai ${formatDay(data.expiresOn)}.`}
       </p>
-      <section aria-label="Unit" className="rounded-lg border bg-card p-4">
-        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Fact label="Serial Number">
-            <span className="font-mono">{serialLabel(data.unit)}</span>
-          </Fact>
-          <Fact label="Item">{data.unit.itemLabel}</Fact>
-          <Fact label="Business Unit">
-            {formatBuLabel({ code: data.unit.buCode, name: data.unit.buName })}
-          </Fact>
-          <Fact label="Lokasi">{data.unit.locationName || '—'}</Fact>
-          <Fact label="Tanggal uji">{formatDay(data.unit.testDate)}</Fact>
-          <Fact label="Sample">{data.unit.sample ? 'Ya' : 'Tidak'}</Fact>
-          <Fact label="Status unit">{STATUS_LABEL[data.unit.status]}</Fact>
-        </dl>
+
+      {data.note.trim() !== '' ? (
+        <section aria-label="Catatan laporan" className="space-y-2 rounded-lg border bg-card p-4">
+          <h2 className="text-sm font-semibold">Catatan laporan</h2>
+          <MarkdownView source={data.note} className="text-sm" mentions={mentionsConfig} />
+        </section>
+      ) : null}
+
+      {hasAnyPhoto ? (
+        <ReportPhotoGallery
+          reportPhotoIds={data.photoIds}
+          unitPhotos={data.units.map((u) => ({
+            key: u.caseId,
+            serial: serialLabel(u),
+            itemLabel: u.itemLabel,
+            photoIds: u.unitPhotoIds,
+            editable: false,
+          }))}
+          canEditGlobal={false}
+          publicFileUrl={fileUrlForToken}
+        />
+      ) : null}
+
+      <section aria-label="Daftar unit" className="space-y-2.5">
+        <h2 className="text-sm font-semibold">Unit pada laporan ({data.units.length})</h2>
+        <ul className="space-y-2.5">
+          {data.units.map((u) => (
+            <li
+              key={u.caseId}
+              id={`pub-unit-${u.serialId}`}
+              className={cn(
+                'space-y-2 rounded-lg border bg-card p-4',
+                highlightedId === u.serialId && 'ring-2 ring-primary bg-primary/5',
+              )}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-mono text-sm font-semibold">{serialLabel(u)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {u.itemLabel} · {u.locationName || '—'} · Uji {formatDay(u.testDate)}
+                    {u.sample ? ' · Sample' : ''}
+                  </p>
+                </div>
+                <Badge variant="outline" color="primary">
+                  {STATUS_LABEL[u.status]}
+                </Badge>
+              </div>
+              {u.unitNote.trim() !== '' ? (
+                <div className="rounded-md border bg-muted/30 p-2.5 text-xs">
+                  <MarkdownView source={u.unitNote} className="text-xs" />
+                </div>
+              ) : null}
+              {u.lastServiceSummary ? (
+                <p className="text-xs text-muted-foreground">
+                  Servis terakhir ({formatDay(u.lastServiceSummary.occurredOn)}):{' '}
+                  {SERVICE_STAGE_LABEL[
+                    u.lastServiceSummary.stage as keyof typeof SERVICE_STAGE_LABEL
+                  ] ?? u.lastServiceSummary.stage}
+                  {u.lastServiceSummary.messageSummary
+                    ? ` — ${u.lastServiceSummary.messageSummary}`
+                    : ''}
+                  {u.lastServiceSummary.photoCount > 0
+                    ? ` · ${u.lastServiceSummary.photoCount} foto`
+                    : ''}
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       </section>
+
       <section aria-label="Linimasa laporan" className="space-y-3">
         <h2 className="text-sm font-semibold">Linimasa laporan</h2>
-        <Timeline
-          events={data.events.map((event) => toTimelineEvent(event, data.number))}
-          markdownComponents={components}
+        <ReportTimelineList
+          items={timelineItems}
+          mentions={mentionsConfig}
+          publicFileUrl={fileUrlForToken}
         />
       </section>
     </Shell>

@@ -27,8 +27,11 @@ import { BundleActiveFiles, BundleProgressBar } from './bundle-progress';
 export function BundleSyncDialog({
   status,
   network = null,
+  quiet = false,
 }: {
   status: BundleStatus | null;
+  /** Inject atau batch berjalan: unduhan langsung di background, dialog terkunci tak boleh menghalanginya. */
+  quiet?: boolean;
   /** Status jaringan komputer; bila belum sesuai, satu baris pengingatnya ikut tampil di hasil sinkron. */
   network?: NetworkStatus | null;
 }) {
@@ -40,16 +43,19 @@ export function BundleSyncDialog({
 
   const syncing = status?.state === 'syncing';
   const progressing = syncing && status?.phase !== 'manifest';
+  useEffect(() => {
+    if (progressing && quiet) setBundleBackgrounded(true);
+  }, [progressing, quiet]);
   /** Menyala sejak dialog menampilkan progres satu sinkron sampai hasilnya ditutup. */
   const [watching, setWatching] = useState(false);
   useEffect(() => {
-    if (progressing) setWatching(!backgrounded);
+    if (progressing) setWatching(!backgrounded && !quiet);
     // Sinkron berikutnya mulai memeriksa: hasil lama tak berlaku lagi.
     else if (syncing) setWatching(false);
-  }, [progressing, syncing, backgrounded]);
+  }, [progressing, syncing, backgrounded, quiet]);
 
   const result = watching && status ? bundleSyncResult(status) : null;
-  const open = (progressing && !backgrounded) || result !== null;
+  const open = (progressing && !backgrounded && !quiet) || result !== null;
   const percent = status ? bundleProgressPercent(status) : null;
   // Bundel baru bisa membawa IP komputer yang berbeda: ingatkan bila jaringan belum cocok (sedang diperiksa tidak dihitung).
   const networkNote =

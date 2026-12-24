@@ -11,8 +11,6 @@ const DAY_MS = 86_400_000;
 const WIB_OFFSET_MS = 7 * 3_600_000;
 
 export const SHARE_LIMITS = {
-  /** Jumlah widget maksimum dalam satu tautan. */
-  widgetsMax: 30,
   /** Tautan aktif per pembagi (tautan terbitan laporan terjadwal tidak dihitung). */
   activePerSharer: 50,
   /** Plafon masa berlaku (K4). */

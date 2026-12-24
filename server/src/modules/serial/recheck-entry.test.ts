@@ -413,7 +413,9 @@ describe('serials.lookupMany', () => {
     expect(typeof first.unitLocationLabel).toBe('string');
     expect(first.lastActorName).toBe('Seed');
     expect(typeof first.lastEventAt).toBe('string');
-    const { unitLocationId, unitLocationLabel, lastEventAt, lastActorName, ...core } = first;
+    const { custody, unitLocationId, unitLocationLabel, lastEventAt, lastActorName, ...core } =
+      first;
+    expect(custody).toBe('qc');
     expect(out.data.found).toHaveLength(1);
     expect([core]).toEqual([
       {
@@ -493,7 +495,13 @@ describe('serials.lookupMany', () => {
     );
     // Pencatat hanya-A tidak membaca BU B (BU saat ini): semua field tambahan tidak ada.
     const hidden = (await call(W, 'serials.lookupMany', { serials: ['AB12'] })).data.found[0];
-    for (const key of ['unitLocationId', 'unitLocationLabel', 'lastEventAt', 'lastActorName']) {
+    for (const key of [
+      'custody',
+      'unitLocationId',
+      'unitLocationLabel',
+      'lastEventAt',
+      'lastActorName',
+    ]) {
       expect(key in hidden).toBe(false);
     }
   });

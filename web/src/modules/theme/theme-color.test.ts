@@ -68,9 +68,11 @@ test('index.html memuat dua meta theme-color bermedia sebelum skrip inline', () 
 });
 
 function inlineScript(): string {
-  const match = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/);
-  if (!match?.[1]) throw new Error('skrip inline tidak ditemukan di index.html');
-  return match[1];
+  const script = new DOMParser()
+    .parseFromString(INDEX_HTML, 'text/html')
+    .querySelector('script:not([src])')?.textContent;
+  if (!script) throw new Error('skrip inline tidak ditemukan di index.html');
+  return script;
 }
 
 function runAntiFlash(saved: string | null, systemDark: boolean): void {

@@ -278,6 +278,7 @@ export function accessRoutes(): Pick<RouteTable, AccessMethod> {
           { module: 'item', level: 'view' },
           { module: 'sticker', level: 'view' },
           { module: 'qrcode', level: 'view' },
+          { module: 'arrival', level: 'view' },
         ],
       },
       validate: expectNull,

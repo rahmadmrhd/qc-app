@@ -381,3 +381,33 @@ test('multi-BU label dan tooltip penanda tampil di grid serta dialog pratinjau',
   expect(dialogMarker).toHaveAttribute('aria-pressed', 'true');
   expect(dialogMarker.className).toContain('ring-4');
 });
+
+test('titik penanda terpusat independen dari label, label tepi kanan membalik ke kiri, tanpa containerType size', async () => {
+  renderView([
+    photo({
+      guideId: 'g1',
+      width: 800,
+      height: 600,
+      rotation: 90,
+      marks: [mark({ x: 200, y: 300 }), mark({ x: 800, y: 400 })],
+    }),
+  ]);
+  const group = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  const frame = group.querySelector('img')?.parentElement as HTMLElement;
+  expect(frame.style.containerType).toBe('');
+
+  const m1 = within(group).getByRole('button', { name: 'Penanda 1' });
+  const m2 = within(group).getByRole('button', { name: 'Penanda 2' });
+  const w1 = m1.parentElement as HTMLElement;
+  const w2 = m2.parentElement as HTMLElement;
+  expect(w1.className).toContain('size-0');
+  expect(w1.className).not.toContain('-translate-x-1/2');
+  expect(m1.className).toContain('-translate-x-1/2');
+  expect(m1.className).toContain('-translate-y-1/2');
+
+  const l1 = w1.querySelector('[data-mark-label]') as HTMLElement;
+  const l2 = w2.querySelector('[data-mark-label]') as HTMLElement;
+  expect(l1.className).toContain('absolute');
+  expect(l1.className).toContain('left-3.5');
+  expect(l2.className).toContain('right-3.5');
+});

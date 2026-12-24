@@ -9,7 +9,7 @@ import type { CameraScanButtonProps } from './camera-scan-button';
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
 }));
 
 let me: MeDto;
@@ -84,8 +84,10 @@ beforeEach(() => {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [],
@@ -174,7 +176,7 @@ test('ringkasan Simpan dialog kamera yang murni sukses memakai toast yang sama (
   expect(screen.queryByText('2 serial ditambahkan')).toBeNull();
 });
 
-test('Lapor Rusak: pemindai kamera memakai mode satu-serial (tanpa tabel dan tanpa Simpan)', async () => {
+test('Lapor Rusak: pemindai kamera mendukung banyak unit sesuai kuota LP (tanpa mode satu-serial)', async () => {
   const { ReportPage } = await import('./report-page');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -182,8 +184,8 @@ test('Lapor Rusak: pemindai kamera memakai mode satu-serial (tanpa tabel dan tan
       <ReportPage onOpenSerial={() => undefined} onCancel={() => undefined} />
     </QueryClientProvider>,
   );
-  expect(captured.props?.single).toBe(true);
-  expect(captured.props?.onSaved).toBeUndefined();
+  expect(captured.props?.single).toBeUndefined();
+  expect(captured.props?.draftCapacity?.()).toBe(100);
 });
 
 test('kapasitas draft diberikan ke pemindai kamera (sisa baris) dan Simpan yang terbentur batas diringkas jujur', async () => {

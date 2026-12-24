@@ -480,10 +480,17 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   // Bundel Country Lock dari server. `bundleGet` tak pernah melempar: tak ada bundel = `null` (halaman menawarkan sinkron).
-  // Promosi bundel `ready` terjadi di sini bila tak ada inject/Multi (lihat `BundleSession.refresh`).
+  // Promosi bundel `ready` terjadi di sini bila senggang dan bundelnya tak menunggu Terapkan (lihat `BundleSession.refresh`).
   handle(BRIDGE_CHANNELS.bundleGet, async (_event, ...args): Promise<BundleDto | null> => {
     parseArgs(BRIDGE_ARGS.bundleGet, args);
     const bundle = deps.bundles.refresh();
+    return bundle ? toBundleDto(bundle) : null;
+  });
+
+  // Tombol Terapkan: bundel yang diunduh selama inject/batch dipakai sekarang (ditolak diam-diam selama masih sibuk).
+  handle(BRIDGE_CHANNELS.bundleApply, async (_event, ...args): Promise<BundleDto | null> => {
+    parseArgs(BRIDGE_ARGS.bundleApply, args);
+    const bundle = deps.bundles.apply();
     return bundle ? toBundleDto(bundle) : null;
   });
 
@@ -807,6 +814,26 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     },
   );
 
+  handle(BRIDGE_CHANNELS.routerRotationMoveTo, async (_event, ...args): Promise<RotationResult> => {
+    const [fromBrandId, toBrandId, port, routerKey] = parseArgs(
+      BRIDGE_ARGS.routerRotationMoveTo,
+      args,
+    );
+    const from = await deps.currentBundleOptions(fromBrandId);
+    const to = await deps.currentBundleOptions(toBrandId);
+    // Router ditukar sejak operator melihatnya, atau di antara dua pembacaan: jangan menulis apa pun.
+    if (!from || !to || from.routerKey !== routerKey || to.routerKey !== routerKey) {
+      return { ok: false, outcome: 'unreachable' };
+    }
+    return deps.rotationService.moveBridge(
+      to.options,
+      to.routerKey,
+      from.bridgeName,
+      to.bridgeName,
+      port,
+    );
+  });
+
   // `RotationStatus | null` (BUKAN status drift palsu) saat tak ada bundel/brandId aktif -- tipe balik
   // `QcBridgeRouterRotation.status` sudah mendeklarasikan `| null` sejak task 5.
   handle(
@@ -814,7 +841,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     async (_event, ...args): Promise<RotationStatus | null> => {
       const [brandId] = parseArgs(BRIDGE_ARGS.routerRotationStatus, args);
       const ctx = await deps.currentBundleOptions(brandId);
-      return ctx ? deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName) : null;
+      if (!ctx) return null;
+      const status = await deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName);
+      return { ...status, routerKey: ctx.routerKey };
     },
   );
 
@@ -930,7 +959,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       });
       if (result.ok || result.error !== 'PERMISSION_DENIED') {
         deps.credentials.touch(attempt.id);
-        return result;
+        return result.ok
+          ? { ...result, credential: { id: attempt.id, username: attempt.username } }
+          : result;
       }
     }
     // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.

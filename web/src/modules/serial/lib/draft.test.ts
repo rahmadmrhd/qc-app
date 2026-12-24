@@ -163,6 +163,54 @@ test('toBatches: 450 baris menjadi 200/200/50', () => {
   expect(toBatches([])).toEqual([]);
 });
 
+test('G4/O9: toBatches memecah baris berform besar menurut estimasi ukuran JSON UTF-8, menjaga urutan & clientId, dan mengirim baris tunggal raksasa sendirian', () => {
+  const bigAnswer = 'A'.repeat(400_000);
+  const makeLargeRow = (index: number, answer: string): StagingRow => {
+    const [base] = seed([`BIG-${index}`]);
+    if (!base) throw new Error('seed');
+    return {
+      ...base,
+      clientId: `cid-big-${index}`,
+      stickers: [],
+      qcForm: {
+        versionId: 'v1',
+        version: 1,
+        formName: 'Form Besar',
+        answers: { note: answer },
+        verdict: 'pass',
+        failNote: '',
+      },
+    };
+  };
+
+  // 5 baris @ ~400 KB: batas ~1,2 MB -> maks. 2 baris per batch (2 + 2 + 1).
+  const five = Array.from({ length: 5 }, (_, index) => makeLargeRow(index, bigAnswer));
+  const batches = toBatches(five, 200, undefined, toRowInput);
+  expect(batches.length).toBeGreaterThan(1);
+  expect(batches.map((batch) => batch.length)).toEqual([2, 2, 1]);
+  expect(batches.flat().map((row) => row.clientId)).toEqual(five.map((row) => row.clientId));
+  for (const batch of batches) {
+    const bodyBytes = new TextEncoder().encode(
+      JSON.stringify({ rows: batch.map(toRowInput) }),
+    ).byteLength;
+    expect(bodyBytes).toBeLessThanOrEqual(1_200_000);
+  }
+
+  // Karakter UTF-8 multibyte (3 byte per karakter): 250.000 karakter = ~750 KB UTF-8 (bukan 250 KB UTF-16).
+  const multiByte = '中'.repeat(250_000);
+  const utf8Rows = [makeLargeRow(10, multiByte), makeLargeRow(11, multiByte)];
+  const utf8Batches = toBatches(utf8Rows, 200, undefined, toRowInput);
+  expect(utf8Batches).toHaveLength(2);
+
+  // Satu baris tunggal yang sendiri > 1,2 MB tetap dikirim sendiri sebagai batch 1 baris, tak menggabung dengan baris lain.
+  const huge = [makeLargeRow(20, 'X'.repeat(1_300_000)), makeLargeRow(21, 'kecil')];
+  const hugeBatches = toBatches(huge, 200, undefined, toRowInput);
+  expect(hugeBatches.map((batch) => batch.map((row) => row.clientId))).toEqual([
+    ['cid-big-20'],
+    ['cid-big-21'],
+  ]);
+});
+
 test('fromQcsnRows: melewati serial dan clientId yang sudah ada', () => {
   const existing = seed(['A1']);
   const base = {

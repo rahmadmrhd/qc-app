@@ -1,4 +1,5 @@
 import { formatBuLabel } from '@shared/business-units';
+import type { SerialItemQcFormDto } from '@shared/contract';
 import {
   isIsoDate,
   normalizeSerial,
@@ -7,17 +8,28 @@ import {
   serialProblem,
 } from '@shared/serials';
 import { type KeyboardEvent, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
+import { ClampedText } from '@/components/clamped-text';
 import { useRangeSelect } from '@/components/data-table';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { existingBuProblem, existingProblem, isIncomplete, type StagingRow } from '../lib/draft';
+import {
+  existingBuProblem,
+  existingProblem,
+  isIncomplete,
+  type StagingRow,
+  type StagingSticker,
+} from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { noteSummary } from '../lib/note-summary';
+import { type QcVerdict, rowFailNoteMissing } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PairSerialField, type PairSerialValue } from './pair-serial-field';
 import { type ProofFieldUploads, ProofPhotoField } from './proof-photo-field';
+import { QcFormBadge } from './qc-form-badge';
+import { RowVerdictControl } from './row-verdict';
 
 export interface StagingTableProps {
   rows: readonly StagingRow[];
@@ -34,6 +46,8 @@ export interface StagingTableProps {
   /** Slot yang berikutnya diisi scan: baris dan nomor slot (hanya untuk menyorot field). */
   activeSlot?: { clientId: string; slot: 1 | 2 } | null;
   onOpenDetail: (clientId: string) => void;
+  /** Mengubah hasil baris (Lolos / Tidak lolos + catatan); baris berform ikut mengubah verdict Form QC-nya. */
+  onVerdict?: (clientId: string, verdict: QcVerdict, failNote: string) => void;
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
   disabled?: boolean;
@@ -41,6 +55,15 @@ export interface StagingTableProps {
   actorName?: string;
   /** Unggahan foto bukti yang berjalan/gagal (semua baris; dikelompokkan per `clientId` baris di sini). */
   uploadEntries: readonly UploadEntry[];
+  /**
+   * Daftar stiker bawaan per pasangan `"<itemId>|<buId>"` untuk baris yang pilihan stikernya belum diubah
+   * (`stickers: null`); tanpa entri = tak ada lencana stiker bagi baris itu.
+   */
+  defaultStickers?: ReadonlyMap<string, readonly StagingSticker[]>;
+  /** Definisi Form QC per `itemId` untuk baris yang Tipenya berform (menandai baris yang belum mengisi form). */
+  qcFormByItem?: ReadonlyMap<string, SerialItemQcFormDto>;
+  /** Pesan per `clientId` bagi baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif (tidak menahan baris lain). */
+  failReportProblems?: ReadonlyMap<string, string>;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -50,7 +73,10 @@ export interface StagingTableProps {
 const NO_UPLOADS: readonly UploadEntry[] = [];
 
 /** Penanda sebuah baris: hasil dari server, rujukan yang harus dipilih ulang, atau kolom wajib yang kosong. */
-export function rowStatus(row: StagingRow): { tone: 'error' | 'warn' | 'ok'; text: string } {
+export function rowStatus(
+  row: StagingRow,
+  options?: { formRequired?: boolean; failReportProblem?: string | null },
+): { tone: 'error' | 'warn' | 'ok'; text: string } {
   if (row.unresolved && row.unresolved.length > 0) {
     const names = row.unresolved.map((key) =>
       key === 'item' ? 'item' : key === 'location' ? 'lokasi' : 'stiker',
@@ -60,6 +86,9 @@ export function rowStatus(row: StagingRow): { tone: 'error' | 'warn' | 'ok'; tex
   // Baris Cek ulang yang serialnya punya laporan aktif atau sudah Rusak: tidak dapat disimpan dari Catat.
   const blocked = existingProblem(row);
   if (blocked !== null) return { tone: 'error', text: blocked };
+  if (options?.failReportProblem) {
+    return { tone: 'error', text: options.failReportProblem };
+  }
   if (row.result === 'duplicate') {
     return { tone: 'warn', text: row.message || 'Serial sudah terdaftar' };
   }
@@ -76,6 +105,13 @@ export function rowStatus(row: StagingRow): { tone: 'error' | 'warn' | 'ok'; tex
   if (row.buId === '') return { tone: 'warn', text: 'Business Unit belum dipilih' };
   if (row.locationId === '') return { tone: 'warn', text: 'Lokasi belum dipilih' };
   if (!isIsoDate(row.testDate)) return { tone: 'warn', text: 'Tanggal uji belum diisi' };
+  if (row.needsFormRefill === true) {
+    return { tone: 'error', text: 'Perlu isi ulang Form QC' };
+  }
+  if ((options?.formRequired || row.qcFormRequired === true) && row.qcForm === undefined) {
+    return { tone: 'error', text: 'Lengkapi Form QC' };
+  }
+  if (rowFailNoteMissing(row)) return { tone: 'error', text: 'Catatan Tidak lolos belum diisi' };
   const needed = (row.proofMin ?? 0) - row.proofPhotos.length;
   if (needed > 0) return { tone: 'error', text: `Butuh ${needed} foto lagi` };
   return { tone: 'ok', text: '' };
@@ -173,15 +209,32 @@ function SerialCell({ clientId, serial, onCommitSerial, disabled, locked }: Seri
  * Lencana kecil untuk kolom yang tidak punya sel sendiri: Cek ulang (serial sudah tercatat; plus perpindahan BU bila
  * BU baris beda dari BU saat ini), Sample, pilihan stiker eksplisit, dan catatan.
  */
-export function RowBadges({ row }: { row: StagingRow }) {
-  const stickers = stickerSummary(row);
+export function RowBadges({
+  row,
+  defaultStickers,
+}: {
+  row: StagingRow;
+  /** Daftar stiker bawaan baris ini (hanya dipakai saat pilihan stiker belum diubah). */
+  defaultStickers?: readonly StagingSticker[] | undefined;
+}) {
+  const stickerList = row.stickers ?? defaultStickers;
+  const noSticker = row.stickers !== null && row.stickers.length === 0;
+  const stickerChips =
+    stickerList && stickerList.length > 0
+      ? stickerList.map((sticker) => ({
+          key: sticker.stickerId,
+          label: `${sticker.name} ×${sticker.qty}`,
+        }))
+      : [];
   // Catatan berbentuk Markdown: tabel dan kartu hanya menampilkan ringkasan teks polosnya.
   const note = noteSummary(row.note);
   const existing = row.existing;
-  if (!existing && !row.sample && stickers === null && note === '') return null;
+  if (!existing && !row.sample && !noSticker && stickerChips.length === 0 && note === '') {
+    return null;
+  }
   const moving = existing && row.buId !== '' && row.buId !== existing.buId;
   return (
-    <span className="mt-0.5 flex flex-wrap gap-1 text-xs text-muted-foreground">
+    <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
       {existing ? (
         <span
           className="rounded-full border border-primary/50 bg-primary/10 px-1.5 py-px font-medium text-foreground"
@@ -199,9 +252,16 @@ export function RowBadges({ row }: { row: StagingRow }) {
       {row.sample ? (
         <span className="rounded-full border px-1.5 py-px text-foreground">Sample</span>
       ) : null}
-      {stickers !== null ? (
-        <span className="rounded-full border px-1.5 py-px">{stickers}</span>
-      ) : null}
+      {noSticker ? <span className="rounded-full border px-1.5 py-px">Tanpa stiker</span> : null}
+      {stickerChips.map((chip) => (
+        <span
+          key={chip.key}
+          title={chip.label}
+          className="inline-flex max-w-full items-center truncate rounded-md border bg-muted/40 px-1.5 py-0.5 text-[11px] leading-tight text-foreground"
+        >
+          {chip.label}
+        </span>
+      ))}
       {note !== '' ? (
         <span className="max-w-full truncate rounded-full border px-1.5 py-px" title={note}>
           Catatan: {note}
@@ -228,6 +288,12 @@ interface RowViewProps
   disabled: boolean;
   row: StagingRow;
   index: number;
+  /** Kolom "Form QC" tampil (ada baris berform di draft). */
+  showQc: boolean;
+  /** Tipe baris ini memerlukan Form QC. */
+  formRequired: boolean;
+  /** Pesan baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif. */
+  failReportProblem: string | null;
   /** Unggahan baris ini saja (identitas tetap bila tak berubah, agar `memo` tidak menggambar ulang baris lain). */
   uploads: readonly UploadEntry[];
 }
@@ -242,6 +308,7 @@ const RowView = memo(function RowView({
   onCommitPair,
   activeSlot,
   onOpenDetail,
+  onVerdict,
   onRemove,
   disabled,
   actorName,
@@ -249,8 +316,12 @@ const RowView = memo(function RowView({
   onUploadFiles,
   onRetryUpload,
   onCancelUpload,
+  defaultStickers,
+  showQc,
+  formRequired,
+  failReportProblem,
 }: RowViewProps) {
-  const status = rowStatus(row);
+  const status = rowStatus(row, { formRequired, failReportProblem });
   const clientId = row.clientId;
   const rangeProps = checkboxProps(clientId);
   const selectedRef = useRef(row.selected);
@@ -287,7 +358,7 @@ const RowView = memo(function RowView({
       data-tour="serial-row"
       data-result={row.result ?? (status.tone === 'ok' ? 'ok' : 'incomplete')}
       className={cn(
-        'border-b align-top',
+        'align-top',
         status.tone === 'error' && 'bg-destructive/5',
         status.tone === 'warn' && 'bg-warning-text/5',
         row.selected && 'bg-muted/50',
@@ -356,13 +427,40 @@ const RowView = memo(function RowView({
           />
         )}
       </td>
-      <td className="max-w-44 px-2 py-1.5 text-sm">
+      <td className="max-w-56 px-2 py-1.5 text-sm">
         <span className="block truncate" title={row.itemLabel}>
           {row.itemLabel || '—'}
         </span>
         {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-        <RowBadges row={row} />
+        <RowBadges row={row} defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)} />
       </td>
+      {showQc ? (
+        <td className="max-w-56 px-2 py-1.5">
+          {row.needsFormRefill === true ? (
+            <Badge variant="soft" color="warning">
+              Form berubah, isi ulang
+            </Badge>
+          ) : formRequired && row.qcForm === undefined ? (
+            <Badge variant="soft" color="warning">
+              Form belum diisi
+            </Badge>
+          ) : row.qcForm ? (
+            <QcFormBadge qcForm={row.qcForm} />
+          ) : (
+            <span className="text-xs text-muted-foreground">-</span>
+          )}
+        </td>
+      ) : null}
+      {onVerdict ? (
+        <td className="px-2 py-1.5">
+          <RowVerdictControl
+            row={row}
+            formPending={formRequired && row.qcForm === undefined}
+            disabled={disabled}
+            onChange={(verdict, failNote) => onVerdict(row.clientId, verdict, failNote)}
+          />
+        </td>
+      ) : null}
       <td className="max-w-44 px-2 py-1">
         <span className="block truncate text-sm" title={row.locationLabel}>
           {row.locationLabel || '—'}
@@ -387,7 +485,9 @@ const RowView = memo(function RowView({
           onChange={(proofPhotos) => onEdit(row.clientId, { proofPhotos })}
         />
       </td>
-      <td className={cn('min-w-28 px-2 py-1.5 text-xs', TONE_CLASS[status.tone])}>{status.text}</td>
+      <td className={cn('min-w-28 max-w-56 px-2 py-1.5 text-xs', TONE_CLASS[status.tone])}>
+        {status.text !== '' ? <ClampedText text={status.text} /> : null}
+      </td>
       <td className="whitespace-nowrap px-2 py-1 text-right" data-tour="serial-row-actions">
         <Button
           type="button"
@@ -427,6 +527,7 @@ export function StagingTable({
   onCommitPair,
   activeSlot,
   onOpenDetail,
+  onVerdict,
   onRemove,
   disabled = false,
   actorName = '',
@@ -434,8 +535,22 @@ export function StagingTable({
   onUploadFiles,
   onRetryUpload,
   onCancelUpload,
+  defaultStickers,
+  qcFormByItem,
+  failReportProblems,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
+  const showQc = useMemo(
+    () =>
+      rows.some(
+        (row) =>
+          row.qcForm !== undefined ||
+          row.needsFormRefill === true ||
+          row.qcFormRequired === true ||
+          qcFormByItem?.has(row.itemId) === true,
+      ),
+    [rows, qcFormByItem],
+  );
   const ids = useMemo(() => rows.map((row) => row.clientId), [rows]);
   const selectedIds = useMemo(
     () => new Set(rows.filter((row) => row.selected).map((row) => row.clientId)),
@@ -459,10 +574,10 @@ export function StagingTable({
     return grouped;
   }, [uploadEntries]);
   return (
-    <div className="relative overflow-x-auto rounded-md border">
-      <table className="w-full text-left">
+    <div className="relative isolate max-h-[max(16rem,min(70dvh,calc(100dvh-var(--headroom-offset,3.5rem)-7rem)))] overflow-x-auto overflow-y-auto rounded-md border">
+      <table className="w-full border-separate border-spacing-0 text-left [&_td]:border-b [&_th]:border-b [&_tbody_tr:last-child_td]:border-b-0">
         <caption className="sr-only">Draft serial yang akan disimpan</caption>
-        <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+        <thead className="text-xs text-muted-foreground [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
           <tr>
             <th scope="col" className="px-2 py-2">
               <input
@@ -483,6 +598,16 @@ export function StagingTable({
             <th scope="col" className="px-2 py-2 font-medium">
               Item
             </th>
+            {showQc ? (
+              <th scope="col" className="px-2 py-2 font-medium">
+                Form QC
+              </th>
+            ) : null}
+            {onVerdict ? (
+              <th scope="col" className="px-2 py-2 font-medium">
+                Lolos QC
+              </th>
+            ) : null}
             <th scope="col" className="px-2 py-2 font-medium">
               Lokasi dan tanggal uji
             </th>
@@ -503,6 +628,9 @@ export function StagingTable({
               key={row.clientId}
               row={row}
               index={index}
+              showQc={showQc}
+              formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
+              failReportProblem={failReportProblems?.get(row.clientId) ?? null}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}
@@ -510,6 +638,7 @@ export function StagingTable({
               {...(onCommitPair ? { onCommitPair } : {})}
               activeSlot={activeSlot?.clientId === row.clientId ? activeSlot : null}
               onOpenDetail={onOpenDetail}
+              {...(onVerdict ? { onVerdict } : {})}
               onRemove={onRemove}
               disabled={disabled}
               actorName={actorName}
@@ -517,6 +646,7 @@ export function StagingTable({
               onUploadFiles={onUploadFiles}
               onRetryUpload={onRetryUpload}
               onCancelUpload={onCancelUpload}
+              {...(defaultStickers ? { defaultStickers } : {})}
             />
           ))}
         </tbody>

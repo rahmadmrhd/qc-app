@@ -8,6 +8,9 @@ import {
   markLabel,
   moveEntry,
   pointToPermil,
+  rotatedImageStyle,
+  rotateMarkPoint,
+  rotatePhoto,
 } from './sticker-instructions';
 
 const rect = { left: 100, top: 50, width: 400, height: 200 };
@@ -174,4 +177,42 @@ test('isInactiveTarget: benar hanya bila stiker/jenis ada di katalog dan nonakti
   // tak dikenal atau kosong: bukan "nonaktif" (ditangani validasi/label lain)
   expect(isInactiveTarget({ kind: 'sticker', stickerId: 'x' }, stickers, types)).toBe(false);
   expect(isInactiveTarget({ kind: 'type', typeId: '' }, stickers, types)).toBe(false);
+});
+
+test('rotatedImageStyle: memakai persentase eksak tanpa cqh/cqw dan fallback 4/3 bila tanpa dimensi', () => {
+  expect(rotatedImageStyle(0, 800, 400)).toBeUndefined();
+  expect(rotatedImageStyle(180, 800, 400)).toEqual({ transform: 'rotate(180deg)' });
+  expect(rotatedImageStyle(90, 800, 400)).toEqual({
+    top: '50%',
+    left: '50%',
+    right: 'auto',
+    bottom: 'auto',
+    width: '200%',
+    height: '50%',
+    maxWidth: 'none',
+    maxHeight: 'none',
+    transform: 'translate(-50%, -50%) rotate(90deg)',
+  });
+  expect(rotatedImageStyle(270, 0, 0)).toMatchObject({
+    width: `${(4 / 3) * 100}%`,
+    height: `${(3 / 4) * 100}%`,
+    maxWidth: 'none',
+    maxHeight: 'none',
+    transform: 'translate(-50%, -50%) rotate(270deg)',
+  });
+});
+
+test('rotatePhoto dan rotateMarkPoint memutar penuh 4x90 kembali ke titik awal', () => {
+  let rot: 0 | 90 | 180 | 270 = 0;
+  let pt = { x: 120, y: 340 };
+  for (let i = 0; i < 4; i++) {
+    rot = rotatePhoto(rot, 'cw');
+    pt = rotateMarkPoint(pt, 'cw');
+  }
+  expect(rot).toBe(0);
+  expect(pt).toEqual({ x: 120, y: 340 });
+  rot = rotatePhoto(rotatePhoto(0, 'cw'), 'ccw');
+  pt = rotateMarkPoint(rotateMarkPoint({ x: 120, y: 340 }, 'cw'), 'ccw');
+  expect(rot).toBe(0);
+  expect(pt).toEqual({ x: 120, y: 340 });
 });

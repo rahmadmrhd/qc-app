@@ -11,6 +11,8 @@ export interface WindowOptions {
   preloadPath: string;
   /** Rute awal, mis. `/country-lock`. */
   route: string;
+  /** Ikon jendela saat pengembangan; terkemas = ikon exe. */
+  iconPath?: string;
   /** `false` untuk smoke tanpa antarmuka. */
   show?: boolean;
   /** Pintasan muat ulang (F5, Ctrl+R) diblokir selama ini mengembalikan true (inject berjalan). */
@@ -27,6 +29,7 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
     minWidth: WINDOW_MIN.width,
     minHeight: WINDOW_MIN.height,
     show: opts.show ?? true,
+    ...(opts.iconPath ? { icon: opts.iconPath } : {}),
     webPreferences: {
       preload: opts.preloadPath,
       contextIsolation: true,

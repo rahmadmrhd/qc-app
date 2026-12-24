@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { hasUiBridge, startUiUpdateWatch, useUiUpdateReady } from '@/app/ui-update-store';
+import { useAutoUiReload } from '@/app/use-auto-ui-reload';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { getBridge } from '@/lib/platform';
 
 /**
  * Spanduk "Versi UI baru tersedia" di aplikasi desktop: bundel UI baru sudah diunduh dan diverifikasi
- * (pengumuman `bridge.ui.onUpdateReady`, ditampung `ui-update-store` sejak aplikasi start); tombol "Muat ulang"
- * menerapkannya lewat `bridge.ui.reload()` (proses utama menunda bila ada inject berjalan). Tidak menampilkan
+ * (pengumuman `bridge.ui.onUpdateReady`, ditampung `ui-update-store` sejak aplikasi start). Dipasang sendiri begitu aman
+ * (`useAutoUiReload`); tombol "Muat ulang" menerapkannya sekarang lewat `bridge.ui.reload()` (proses utama menunda bila ada inject berjalan). Tidak menampilkan
  * apa pun di peramban atau pada jembatan tanpa `bridge.ui` (versi < 3).
  */
 export function UiUpdateBanner() {
@@ -21,17 +22,24 @@ export function UiUpdateBanner() {
   }, []);
 
   const bridge = getBridge();
-  if (!hasUiBridge(bridge) || !ready) return null;
-
-  async function reload() {
-    if (!hasUiBridge(bridge)) return;
-    setBusy(true);
-    setFailed(false);
+  /** `false` = galat; ditunda proses utama (inject berjalan) tetap `true`. */
+  async function apply(): Promise<boolean> {
+    if (!hasUiBridge(bridge)) return false;
     try {
       await bridge.ui.reload();
+      return true;
     } catch {
       setFailed(true);
+      return false;
     }
+  }
+  const auto = useAutoUiReload(ready, apply);
+  if (!hasUiBridge(bridge) || ready === null) return null;
+
+  async function reload() {
+    setBusy(true);
+    setFailed(false);
+    await apply();
     // Berhasil = jendela dimuat ulang; bila ditunda (inject berjalan) tombol aktif lagi agar dapat diulang.
     setBusy(false);
   }
@@ -43,7 +51,10 @@ export function UiUpdateBanner() {
       data-app-banner=""
       className="flex flex-wrap items-center gap-2 rounded-none border-x-0 border-t-0 px-4"
     >
-      <span>Versi UI baru tersedia.</span>
+      <span>
+        Versi UI baru tersedia.
+        {auto && !failed ? ' Dipasang otomatis begitu pekerjaan yang berjalan selesai.' : ''}
+      </span>
       {failed ? <span className="text-destructive-text">Muat ulang gagal. Coba lagi.</span> : null}
       <Button
         type="button"

@@ -63,7 +63,7 @@ function ProofThumb({
   }
   return variant === 'thumb' ? (
     <img
-      src={proofThumbUrl(photo.id)}
+      src={proofThumbUrl(photo.id, 'thumb')}
       alt={`Foto bukti ${index + 1}${suffix}`}
       className="size-full object-cover"
       loading="lazy"

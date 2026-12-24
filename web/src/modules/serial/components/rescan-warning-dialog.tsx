@@ -27,6 +27,14 @@ function summaryText(summary: SaveConfirmSummary): { label: string; value: strin
       label: 'Serial Number',
       value: `${summary.total}${summary.newCount > 0 ? ` (${summary.newCount} baru)` : ''}`,
     },
+    ...(summary.failCount
+      ? [
+          {
+            label: 'Tidak lolos',
+            value: `${summary.failCount} (wajib dibuatkan laporan rusak sebelum disimpan)`,
+          },
+        ]
+      : []),
   ];
 }
 

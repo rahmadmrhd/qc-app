@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   normalizePublicKeyInput,
@@ -86,7 +86,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   try {
-    if (!statSync(keyFile).isFile()) throw new Error('bukan berkas');
     const publicKey = process.env.UI_PUBLIC_KEY_PEM;
     signDistManifest(distDir, keyFile, {
       publicKey,

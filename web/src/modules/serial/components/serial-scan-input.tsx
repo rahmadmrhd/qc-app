@@ -1,7 +1,9 @@
 import { splitSerialPairInput } from '@shared/serials';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { DRAFT_FULL_NOTE } from '../lib/draft';
 import {
@@ -18,12 +20,11 @@ import {
   type CameraScanButtonProps,
   type StrictScan,
 } from './camera-scan-button';
-
-const StrictScanDialog = lazy(() =>
-  import('./strict-scan-dialog').then((module) => ({ default: module.StrictScanDialog })),
-);
+import { StrictScanHost } from './strict-scan-host';
 
 const STRICT_MANY_NOTE = 'Item ini wajib foto: satu serial per kali';
+const PAIR_BOTH_NOTE =
+  'Tipe pair: isi SN 1 dan SN 2 sekaligus (pisahkan dengan tab), atau pindai dengan kamera';
 
 export type { ScanFeedback };
 
@@ -122,10 +123,46 @@ export function SerialScanInput({
       inputRef.current?.focus();
       return;
     }
+    // Tipe berform pair: satu form untuk satu pasangan, jadi kedua nomor harus sudah ada sebelum form dibuka.
+    if (pair && context.qc && serial2 === '') {
+      setStrictNote(PAIR_BOTH_NOTE);
+      announce('rejected');
+      inputRef.current?.focus();
+      return;
+    }
     setStrictNote(null);
+    void openIfArrivalOk(context, pick.serial, serial2);
+  }
+
+  /**
+   * Gerbang tipe Barang Masuk SEBELUM dialog wajib foto/Form QC terbuka: serial salah tipe ditolak dengan toast saja,
+   * tanpa dialog (galat jaringan tidak memblokir; server tetap penegak saat simpan).
+   */
+  async function openIfArrivalOk(context: StrictScan, serial: string, serial2: string) {
+    const itemId = context.info.itemId ?? '';
+    const numbers = [serial, serial2].filter((entry) => entry.trim() !== '');
+    if (itemId !== '' && numbers.length > 0) {
+      try {
+        const results = await api('arrivals.checkSerials', {
+          items: numbers.map((entry) => ({ serial: entry, itemId })),
+        });
+        const bad = results.find((result) => !result.ok);
+        if (bad) {
+          toast.error(`${bad.message ?? 'Tipe tidak cocok'} Serial tidak ditambahkan.`, {
+            id: 'arrival-gate-scan',
+            duration: 10_000,
+          });
+          announce('rejected');
+          inputRef.current?.focus();
+          return;
+        }
+      } catch {
+        // Cek gagal (jaringan): lanjut, server menegakkan saat simpan.
+      }
+    }
     setStrictOwner(context.newOwnerId());
     setStrictSerial2(serial2);
-    setStrictSerial(pick.serial);
+    setStrictSerial(serial);
   }
 
   function submitTyped() {
@@ -203,25 +240,16 @@ export function SerialScanInput({
           : ''}
       </p>
       {strict && strictSerial !== null ? (
-        <Suspense fallback={null}>
-          <StrictScanDialog
-            open
-            onOpenChange={(open) => {
-              if (!open) {
-                setStrictSerial(null);
-                inputRef.current?.focus();
-              }
-            }}
-            initialSerial={strictSerial}
-            initialSerial2={strictSerial2}
-            info={strict.info}
-            ownerId={strictOwner}
-            proof={strict.proof}
-            isKnown={strict.isKnown}
-            onConfirm={strict.onConfirm}
-            capacity={strict.capacity}
-          />
-        </Suspense>
+        <StrictScanHost
+          strict={strict}
+          ownerId={strictOwner}
+          initialSerial={strictSerial}
+          initialSerial2={strictSerial2}
+          onClose={() => {
+            setStrictSerial(null);
+            inputRef.current?.focus();
+          }}
+        />
       ) : null}
     </div>
   );

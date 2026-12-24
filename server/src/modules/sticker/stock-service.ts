@@ -18,11 +18,12 @@ import type {
 import type { StockCount, StockEntryKind } from '@shared/stickers';
 import { isLowStock, piecesOfCount } from '@shared/stickers';
 import { stockTotalsFromResult, stockTotalsStatement, toStickerStatus } from './repo';
-import type { StockEntryRow } from './stock-repo';
+import type { HistoryParams, StockEntryRow } from './stock-repo';
 import {
   addStockStmt,
   encodeStockCursor,
   entriesByClientIdsStatement,
+  historyBoundStatement,
   historyStatement,
   inactivateDeprecatedIfEmptyStmt,
   insertEntryStmt,
@@ -283,7 +284,32 @@ export async function listStickerStock(
   return rows.sort((a, b) => a.typeName.localeCompare(b.typeName) || a.name.localeCompare(b.name));
 }
 
-/** Riwayat stok terbaru dahulu pada lokasi yang diminta (berkursor `(ts, id)`), opsional per stiker. */
+/**
+ * Satu halaman grup riwayat (`limit + 1` grup teratas). Penggabungan entri `serial` hanya bisa dibatasi dengan jendela
+ * waktu: `historyBoundStatement` mencari `ts` baris mentah ke-N, lalu `historyStatement` menggabung baris dari detik
+ * itu ke atas (grup selalu utuh karena kuncinya satu detik). Bila jendela memuat < `limit + 1` grup (banyak entri
+ * tergabung) dan riwayat masih ada di bawahnya, N dikalikan empat dan dicoba lagi; jendela yang memuat sekurangnya
+ * `limit + 1` grup atau seluruh riwayat dijamin benar (grup di luar jendela selalu lebih tua).
+ */
+async function historyGroups(env: Env, params: HistoryParams): Promise<StockEntryRow[]> {
+  let rows = params.limit + 1;
+  for (;;) {
+    const bound = await historyBoundStatement(env.DB, params, rows).first<{ ts: string }>();
+    const from = bound ? bound.ts.slice(0, 19) : undefined;
+    const result = await historyStatement(env.DB, {
+      ...params,
+      ...(from === undefined ? {} : { from }),
+    }).all<StockEntryRow>();
+    if (from === undefined || result.results.length > params.limit) return result.results;
+    rows *= 4;
+  }
+}
+
+/**
+ * Riwayat stok terbaru dahulu pada lokasi yang diminta (berkursor `(ts, id)` dari baris terakhir), opsional per stiker.
+ * Entri `serial` yang disimpan pelaku yang sama pada detik yang sama (stiker + lokasi yang sama) digabung menjadi satu
+ * baris dengan `entryCount` (lihat `historyStatement`); jenis lain satu baris per entri.
+ */
 export async function stockHistory(
   env: Env,
   input: StockHistoryInput,
@@ -292,17 +318,17 @@ export async function stockHistory(
   const limit = input.limit ?? 50;
   const cursor =
     input.cursor === undefined ? undefined : (parseStockCursor(input.cursor) ?? undefined);
-  const result = await historyStatement(env.DB, {
+  const results = await historyGroups(env, {
     locationIds,
     ...(input.stickerId === undefined ? {} : { stickerId: input.stickerId }),
     ...(cursor === undefined ? {} : { cursor }),
     limit,
-  }).all<StockEntryRow>();
-  const page = result.results.slice(0, limit);
+  });
+  const page = results.slice(0, limit);
   const last = page[page.length - 1];
   return {
     entries: page.map(toStockEntry),
-    nextCursor: result.results.length > limit && last ? encodeStockCursor(last) : null,
+    nextCursor: results.length > limit && last ? encodeStockCursor(last) : null,
   };
 }
 

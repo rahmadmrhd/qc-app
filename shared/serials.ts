@@ -1,4 +1,4 @@
-import { hasControlChars } from './text';
+import { hasBidiControls, hasControlChars } from './text';
 import { WIB_OFFSET_MS } from './wib';
 
 export const SERIAL_STATUSES = [
@@ -46,8 +46,18 @@ export const SERIAL_EVENT_TYPES = [
   'recheck_pass',
   'recheck_fail',
   'stickers_applied',
+  'removed_from_report',
 ] as const;
 export type SerialEventType = (typeof SERIAL_EVENT_TYPES)[number];
+
+/** Kejadian tingkat LP pada tabel append-only `serial_report_events`. */
+export const SERIAL_REPORT_EVENT_TYPES = [
+  'note',
+  'units_added',
+  'units_removed',
+  'report_updated',
+] as const;
+export type SerialReportEventType = (typeof SERIAL_REPORT_EVENT_TYPES)[number];
 
 export const SERIAL_LIMITS = {
   serialMax: 64,
@@ -83,6 +93,24 @@ export const SERIAL_LIMITS = {
   /** Maks. panjang ringkasan laporan (baris pertama catatan laporan) pada daftar Laporan. */
   reportSummaryMax: 120,
 } as const;
+
+/** Batas Laporan Rusak banyak unit (`serial_reports` & `serial_cases` anggota LP). */
+export const SERIAL_REPORT_LIMITS = {
+  unitsMax: 100,
+  reportPhotosMax: 10,
+  unitPhotosMax: 5,
+  unitNoteMax: 2000,
+  removeReasonMax: 500,
+} as const;
+
+/** Pilihan tahap/hasil per baris pada dialog bertabel Update Servis massal. */
+export const SERVICE_BATCH_STAGES = ['diagnosis', 'repairing', 'done', 'broken'] as const;
+export type ServiceBatchStage = (typeof SERVICE_BATCH_STAGES)[number];
+
+/** Nomor unik kasus anak `serial_cases.number` pada LP banyak unit: `<Nomor LP>#<urutan>`. */
+export function serialReportUnitNumber(reportNumber: string, seq: number): string {
+  return `${reportNumber}#${seq}`;
+}
 
 /**
  * Bukti foto QC (bagian 2; rancangan 2026-11-16): maks. foto per entri (Tambah baris / Cek ulang), maks. foto `draft`
@@ -170,7 +198,7 @@ export const SERIAL_HISTORY_GROUPS: {
   checks: readonly SerialEventType[];
   changes: readonly SerialEventType[];
 } = {
-  checks: ['recorded', 'recheck', 'recheck_pass', 'recheck_fail'],
+  checks: ['recorded', 'recheck', 'recheck_pass', 'recheck_fail', 'removed_from_report'],
   changes: ['data_changed', 'stickers_applied'],
 };
 
@@ -438,4 +466,43 @@ export function recheckBuCandidates(input: {
     if (buId === input.currentBuId || !involved.has(buId)) out.push(buId);
   }
   return out;
+}
+
+/** Hasil inject Country Lock terakhir satu perangkat, disimpan di `data.inject` kejadian `recorded`/`recheck`. */
+export interface SerialInject {
+  outcome: 'success' | 'failed' | 'cancelled';
+  /** Waktu hasil diterima (ISO UTC). */
+  at: string;
+  model: string;
+  /** Negara yang terbaca dari perangkat; '' = tidak terbaca. */
+  country: string;
+  firmware: string;
+  /** Port router jump; '' = tidak diketahui (mode Multi). */
+  interface: string;
+}
+
+const INJECT_TEXT_MAX = 100;
+
+/** Bentuk yang tak sah = `null`; kunci asing dibuang. Dipakai server, draft, dan riwayat. */
+export function readSerialInject(value: unknown): SerialInject | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { outcome, at, ...rest } = value as Record<string, unknown>;
+  if (outcome !== 'success' && outcome !== 'failed' && outcome !== 'cancelled') return null;
+  if (typeof at !== 'string' || at.length > 40 || Number.isNaN(Date.parse(at))) return null;
+  const { model, country, firmware, interface: port } = rest;
+  const valid = (entry: unknown): entry is string =>
+    typeof entry === 'string' &&
+    entry.length <= INJECT_TEXT_MAX &&
+    !hasControlChars(entry) &&
+    !hasBidiControls(entry);
+  if (!valid(model) || !valid(country) || !valid(firmware) || !valid(port)) return null;
+  return { outcome, at, model, country, firmware, interface: port };
+}
+
+/** Memotong nilai dari perangkat agar selalu lolos `readSerialInject`. */
+export function injectText(value: string): string {
+  return [...value]
+    .filter((char) => !hasControlChars(char) && !hasBidiControls(char))
+    .join('')
+    .slice(0, INJECT_TEXT_MAX);
 }

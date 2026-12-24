@@ -798,3 +798,44 @@ test('form instruksi stiker membatasi tinggi foto serta mendukung zoom dan rotas
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(latest[0]?.marks).toHaveLength(1);
 });
+
+test('salin penanda dari foto terputar membawa rotasi sumber sehingga putar ulang tetap akurat', async () => {
+  apiMock.mockImplementation(async (id: string) => {
+    if (id === 'stickerGuides.usages')
+      return [{ itemId: 'i1', label: 'Mikrotik hAP', status: 'active' }];
+    return {
+      id: 'i1',
+      stickerPhotos: [
+        {
+          guideId: 'g1',
+          guideName: 'Belakang',
+          width: 800,
+          height: 600,
+          caption: '',
+          buId: null,
+          rotation: 90,
+          marks: [
+            {
+              ...mark({ x: 800, y: 100 }),
+              targetName: 'S',
+              resolved: [],
+              unresolved: false,
+            },
+          ],
+        },
+      ],
+    };
+  });
+  renderField();
+  await addPhotosFromDialog([libraryItem('g1', 1)]);
+  const dialog = await screen.findByRole('dialog', { name: /Salin penanda/ });
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: 'Salin penanda dari Mikrotik hAP' }),
+  );
+  await waitFor(() => expect(latest[0]?.rotation).toBe(90));
+  expect(latest[0]?.marks[0]).toMatchObject({ x: 800, y: 100 });
+
+  await userEvent.click(screen.getByRole('button', { name: 'Putar foto 1 ke kanan' }));
+  await waitFor(() => expect(latest[0]?.rotation).toBe(180));
+  expect(latest[0]?.marks[0]).toMatchObject({ x: 900, y: 800 });
+});

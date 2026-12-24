@@ -1,5 +1,5 @@
 import type { ItemStickerMarkView, ItemStickerPhotoDto, PhotoRotation } from '@shared/contract';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { rotatedDimensions, rotatedImageStyle } from '../lib/sticker-instructions';
@@ -33,6 +33,7 @@ export function PhotoFrame({
   height,
   rotation = 0,
   fit = 'fill',
+  onDimensions,
   children,
 }: {
   src: string;
@@ -40,14 +41,44 @@ export function PhotoFrame({
   height: number;
   rotation?: PhotoRotation;
   fit?: 'fill' | 'contain';
+  onDimensions?: (dimensions: { width: number; height: number }) => void;
   children: ReactNode;
 }) {
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const base = width > 0 && height > 0 ? { width, height } : natural;
+  const [natural, setNatural] = useState<{ src: string; width: number; height: number } | null>(
+    null,
+  );
+  const onDimensionsRef = useRef(onDimensions);
+  onDimensionsRef.current = onDimensions;
+  const reportedRef = useRef<string | null>(null);
+
+  const recordNatural = useCallback(
+    (img: HTMLImageElement | null) => {
+      if (!img) return;
+      const { naturalWidth, naturalHeight } = img;
+      if (naturalWidth <= 0 || naturalHeight <= 0) return;
+      const key = `${src}:${naturalWidth}x${naturalHeight}`;
+      if (reportedRef.current === key) return;
+      reportedRef.current = key;
+      setNatural((prev) =>
+        prev?.src === src && prev.width === naturalWidth && prev.height === naturalHeight
+          ? prev
+          : { src, width: naturalWidth, height: naturalHeight },
+      );
+      onDimensionsRef.current?.({ width: naturalWidth, height: naturalHeight });
+    },
+    [src],
+  );
+
+  const matchedNatural = natural?.src === src ? natural : null;
+  const base = matchedNatural ?? (width > 0 && height > 0 ? { width, height } : null);
   const known = base ? rotatedDimensions(base.width, base.height, rotation) : null;
   const portrait = known !== null && known.height > known.width;
   const sizeClass =
-    fit === 'contain' ? (portrait ? 'h-full max-w-full' : 'w-full max-h-full') : 'w-full';
+    fit === 'contain'
+      ? portrait
+        ? 'h-full w-auto max-w-full shrink-0'
+        : 'w-full h-auto max-h-full shrink-0'
+      : 'w-full';
   const aspectRatio = known
     ? `${known.width} / ${known.height}`
     : rotation === 90 || rotation === 270
@@ -58,23 +89,18 @@ export function PhotoFrame({
     <div
       data-rotation={rotation}
       className={cn('relative overflow-hidden rounded-lg bg-muted', sizeClass)}
-      style={{
-        aspectRatio,
-        ...(rotation === 90 || rotation === 270 ? { containerType: 'size' } : {}),
-      }}
+      style={{ aspectRatio }}
     >
       <img
+        ref={(node) => {
+          if (node?.complete) recordNatural(node);
+        }}
         src={src}
         alt=""
         draggable={false}
-        style={rotatedImageStyle(rotation)}
+        style={rotatedImageStyle(rotation, base?.width, base?.height)}
         className="pointer-events-none absolute inset-0 size-full rounded-lg object-contain"
-        onLoad={(event) => {
-          const { naturalWidth, naturalHeight } = event.currentTarget;
-          if (naturalWidth > 0 && naturalHeight > 0) {
-            setNatural({ width: naturalWidth, height: naturalHeight });
-          }
-        }}
+        onLoad={(event) => recordNatural(event.currentTarget)}
       />
       {children}
     </div>
@@ -106,25 +132,24 @@ export function PhotoMarkers({
         const isSelected = selected === key;
         const isHovered = hovered === key;
         const isActive = isSelected || isHovered;
+        const flipLeft = mark.x > 650;
         return (
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
             key={markIndex}
-            className={cn(
-              'pointer-events-auto absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 transition-transform',
-              isActive ? 'z-20 scale-110' : 'z-10',
-            )}
+            className={cn('pointer-events-auto absolute size-0', isActive ? 'z-20' : 'z-10')}
             style={{ left: `${mark.x / 10}%`, top: `${mark.y / 10}%` }}
           >
             <button
               type="button"
+              data-marker=""
               aria-label={`Penanda ${markIndex + 1}`}
               aria-pressed={isSelected}
               data-highlighted={isActive ? 'true' : undefined}
               className={cn(
-                'flex items-center justify-center rounded-full border-2 border-background bg-primary font-semibold text-primary-foreground shadow-md outline-none focus-visible:ring-3 focus-visible:ring-ring',
+                'flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-background bg-primary font-semibold text-primary-foreground shadow-md outline-none transition-transform focus-visible:ring-3 focus-visible:ring-ring',
                 compact ? 'size-5 text-[10px]' : 'size-7 text-xs',
-                isActive && 'ring-4 ring-ring',
+                isActive && 'scale-110 ring-4 ring-ring',
               )}
               onMouseEnter={() => onHover?.(key)}
               onMouseLeave={() => onHover?.(null)}
@@ -135,10 +160,17 @@ export function PhotoMarkers({
             <span
               data-mark-label=""
               className={cn(
-                'pointer-events-none truncate rounded bg-background/90 shadow',
+                'pointer-events-none absolute top-0 -translate-y-1/2 truncate rounded bg-popover/95 text-popover-foreground shadow-sm ring-1 ring-border',
                 compact
-                  ? cn('max-w-28 px-1 py-0.5 text-[10px]', isActive ? 'inline' : 'hidden')
-                  : 'inline max-w-48 px-1.5 py-0.5 text-xs',
+                  ? cn(
+                      'max-w-28 px-1 py-0.5 text-[10px]',
+                      flipLeft ? 'right-3.5' : 'left-3.5',
+                      isActive ? 'inline' : 'hidden',
+                    )
+                  : cn(
+                      'inline max-w-44 px-1.5 py-0.5 text-xs',
+                      flipLeft ? 'right-[18px]' : 'left-[18px]',
+                    ),
                 isActive && 'font-semibold ring-2 ring-ring',
               )}
             >
@@ -184,6 +216,7 @@ export function MarkDetails({
               id={sticker.fileId}
               alt={`Contoh ${sticker.name}`}
               className={cn(thumbSize, 'shrink-0')}
+              size="thumb"
             />
           ) : null}
           <div className="min-w-0">

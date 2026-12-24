@@ -126,3 +126,51 @@ test('pembatalan otomatis berlabel ready di log ready dan Log Audit bertarget Re
 test('label field audit item: boleh inject paralel', () => {
   expect(auditFieldLabel('parallelInject')).toBe('Boleh inject paralel');
 });
+
+test('label aksi dan field audit Barang Masuk (arrival)', () => {
+  expect(auditActionLabel('arrival.import')).toBe('Barang Masuk diimpor');
+  expect(auditActionLabel('arrival.update')).toBe('Barang Masuk diubah');
+  expect(auditActionLabel('arrival.delete')).toBe('Barang Masuk dihapus');
+  expect(auditActionLabel('arrival.restore')).toBe('Barang Masuk dipulihkan');
+
+  expect(auditFieldLabel('arrivedOn')).toBe('Tanggal kedatangan');
+  expect(auditFieldLabel('poNumber')).toBe('No PO');
+  expect(auditFieldLabel('note')).toBe('Catatan');
+  expect(auditFieldLabel('brandId')).toBe('Merk');
+  expect(auditFieldLabel('buId')).toBe('Business Unit');
+  expect(auditFieldLabel('fileName')).toBe('Nama file');
+  expect(auditFieldLabel('rowCount')).toBe('Jumlah baris');
+});
+
+test('aksi audit laporan rusak banyak unit berlabel Indonesia', () => {
+  for (const action of [
+    'serialreport.create',
+    'serialreport.update',
+    'serialreport.update_unit',
+    'serialreport.note',
+    'serialreport.add_units',
+    'serialreport.remove_units',
+    'serialreport.service_batch',
+    'serialreport.act_send',
+    'serialreport.act_receive',
+    'serialreport.act_recheck_pass',
+    'serialreport.act_recheck_fail',
+  ]) {
+    expect(auditActionLabel(action), action).not.toBe(action);
+  }
+});
+
+test('aksi audit hasil Template Form QC berlabel Indonesia', () => {
+  expect(auditActionLabel('serial.qc_pdf_regenerate')).toBe('Membuat ulang PDF hasil QC');
+  expect(auditActionLabel('serial.qc_revoke')).toBe('Mencabut tautan publik hasil QC');
+});
+
+test('aksi audit modul Template Form QC dan field qcFormId berlabel Indonesia', () => {
+  expect(auditActionLabel('qcform.create')).toBe('Template Form QC dibuat');
+  expect(auditActionLabel('qcform.update')).toBe('Template Form QC diubah');
+  expect(auditActionLabel('qcform.activate')).toBe('Template Form QC diaktifkan');
+  expect(auditActionLabel('qcform.deactivate')).toBe('Template Form QC dinonaktifkan');
+  expect(auditActionLabel('qcform.delete')).toBe('Template Form QC dihapus');
+  expect(auditActionLabel('qcform.restore')).toBe('Template Form QC dipulihkan');
+  expect(auditFieldLabel('qcFormId')).toBe('Template Form QC');
+});

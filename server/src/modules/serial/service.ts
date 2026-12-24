@@ -6,10 +6,18 @@ import { appError, isAppError, staleError } from '@server/core/errors';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
+import {
+  findArrivalMismatches,
+  itemForArrivalGate,
+  itemModelAny,
+} from '@server/modules/arrival/gate';
+import { loadSerialArrival } from '@server/modules/arrival/serial-arrival';
+import { parseQcFieldsJson } from '@server/modules/qcform/model';
 // Impor efek-samping: mendaftarkan pendengar stok bus event (`core/events.ts`). Kode di berkas ini tidak memakai
 // apa pun dari modul stiker; pemotongan stok hanya datang lewat `statementsFor`.
 import '@server/modules/sticker/serial-listener';
 import { newId } from '@server/core/id';
+import { type ArrivalMismatch, arrivalMismatchMessage } from '@shared/arrival';
 import { buIdsWithLevel } from '@shared/business-units';
 import type {
   GetSerialInput,
@@ -17,6 +25,7 @@ import type {
   ListSerialItemOptionsInput,
   SaveSerialBatchInput,
   SaveSerialBatchOutput,
+  SerialArrivalDto,
   SerialBuHistoryDto,
   SerialBuOptionsDto,
   SerialCaseDto,
@@ -26,6 +35,7 @@ import type {
   SerialEventDto,
   SerialItemOptionDto,
   SerialItemOptionsPageDto,
+  SerialItemQcFormDto,
   SerialListInput,
   SerialListOutput,
   SerialLocationOptionsDto,
@@ -71,8 +81,14 @@ import { newSerialStatements } from './new-serial';
 import { canManageProof } from './proof/access';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { listFailedProofsBySerial, listProofsByEvents } from './proof/repo';
+import { qcResultStmts, resolveQcResult } from './qc-result';
+import { loadLatestQcResult } from './qc-result-read';
 import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
-import { recheckExistingSerial, recheckStickerTargetAllowed } from './recheck-entry';
+import {
+  findRecheckReplay,
+  recheckExistingSerial,
+  recheckStickerTargetAllowed,
+} from './recheck-entry';
 import {
   activeItemWritableForBu,
   activeLocationName,
@@ -85,7 +101,9 @@ import {
   loadBuHistory,
   loadSerialEvents,
   loadSerialRow,
+  loadSerialRowByNumber,
   loadSerialStickers,
+  pairItemGuardStmt,
   SERIAL_PER_BU_ARMS_MAX,
   type SerialBuHistoryRow,
   type SerialColumn,
@@ -110,6 +128,16 @@ interface OptionRow {
   key: string;
   proof_required: number | string;
   proof_min: number | string;
+  serial_count: number | string;
+  qc_form_id: string | null;
+}
+
+interface OptionFormRow {
+  id: string;
+  name: string;
+  version_id: string;
+  version: number | string;
+  fields_json: string;
 }
 
 const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(',');
@@ -155,7 +183,7 @@ export async function queryItemOptions(
   }
   const effectiveLimit = byIds ? (input.itemIds?.length ?? 0) : limit;
   const rows = await env.DB.prepare(
-    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
+    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.serial_count, i.qc_form_id FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
   )
     .bind(...binds, effectiveLimit + 1)
     .all<OptionRow>();
@@ -174,8 +202,30 @@ export async function queryItemOptions(
       links.set(row.item_id.trim(), list);
     }
   }
+  // Form QC tertaut: hanya form HIDUP dan aktif, versi TERBARU (`current_version_id`).
+  const formIds = [
+    ...new Set(page.map((row) => (row.qc_form_id ?? '').trim()).filter((formId) => formId !== '')),
+  ];
+  const forms = new Map<string, SerialItemQcFormDto>();
+  if (formIds.length > 0) {
+    const formRows = await env.DB.prepare(
+      `SELECT f.id, f.name, v.id AS version_id, v.version, v.fields_json FROM qc_forms f JOIN qc_form_versions v ON v.id = f.current_version_id WHERE ${liveWhere('f')} AND f.status = 'active' AND f.id IN (${placeholders(formIds.length)})`,
+    )
+      .bind(...formIds)
+      .all<OptionFormRow>();
+    for (const form of formRows.results) {
+      forms.set(form.id.trim(), {
+        formId: form.id.trim(),
+        name: form.name,
+        versionId: form.version_id.trim(),
+        version: Number(form.version),
+        fields: parseQcFieldsJson(form.fields_json),
+      });
+    }
+  }
   const items = page.map((row): SerialItemOptionDto => {
     const buOptions = links.get(row.id.trim()) ?? [];
+    const qcForm = forms.get((row.qc_form_id ?? '').trim());
     return {
       id: row.id.trim(),
       label: `${row.brand_name ?? ''} ${row.model.trim()}`.trim(),
@@ -183,6 +233,9 @@ export async function queryItemOptions(
       buOptions,
       proofRequired: Number(row.proof_required) === 1,
       proofMin: Number(row.proof_min),
+      // Item berpasangan: pemilih di Catat Serial memakainya untuk menampilkan field SN 2 (tiada = 1).
+      ...(Number(row.serial_count) === 2 ? { serialCount: 2 as const } : {}),
+      ...(qcForm ? { qcForm } : {}),
     };
   });
   return {
@@ -191,18 +244,20 @@ export async function queryItemOptions(
   };
 }
 
-/** Jalur Catat Serial WH: pemegang `serialwh: edit` pada BU itu, item aktif, hidup, dan terpasang pada BU tersebut. */
+/** Jalur Catat Serial WH: pemegang `serialwh: edit` pada BU itu, item aktif, hidup, dan terpasang pada salah satu BU tulisnya. */
 async function activeItemInBuForWarehouse(
   env: Env,
   user: UserContext,
   itemId: string,
   buId: string,
 ): Promise<boolean> {
-  if (!buIdsWithLevel(user.businessUnits, 'serialwh', 'edit').includes(buId)) return false;
+  const writable = buIdsWithLevel(user.businessUnits, 'serialwh', 'edit');
+  if (!writable.includes(buId)) return false;
+  // Lintas BU (keputusan 2026-12-19): item cukup tertaut ke salah satu BU tulis user, sama dengan submit WH.
   const hit = await env.DB.prepare(
-    `SELECT 1 AS ok FROM items i WHERE ${liveWhere('i')} AND i.id = ? AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
+    `SELECT 1 AS ok FROM items i WHERE ${liveWhere('i')} AND i.id = ? AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id IN (${placeholders(writable.length)}))`,
   )
-    .bind(itemId, buId)
+    .bind(itemId, ...writable)
     .first<{ ok: number }>();
   return hit !== null;
 }
@@ -275,7 +330,9 @@ export const ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
 export const LOCATION_MESSAGE = 'Lokasi tidak ditemukan';
 const LOCATION_LOCKED_MESSAGE =
   'Lokasi tidak bisa diubah selama Serial Number masih dalam pengiriman atau di servis';
-const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const QC_FAIL_REPORT_REQUIRED_MESSAGE =
+  'Unit Tidak lolos wajib dibuatkan laporan rusak sebelum disimpan';
 export const SERIAL_CONFLICTS = {
   serials_bu_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
   // Keunikan se-sistem: `serials_serial_live` (nama dasar `serials_serial`) setelah migrasi contract 0030. `serials_serial`
@@ -389,6 +446,11 @@ export class SerialLookupMemo {
   private readonly locations = new Map<string, Promise<string | null>>();
   private readonly serialCounts = new Map<string, Promise<1 | 2>>();
   private readonly stickers = new Map<string, Promise<Map<string, Applicable[number]>>>();
+  private readonly arrivalItems = new Map<
+    string,
+    Promise<{ model: string; writable: boolean } | null>
+  >();
+  private readonly arrivalMismatches = new Map<string, ArrivalMismatch | null>();
   /**
    * Unit yang sudah ditulis baris lain dalam permintaan ini (dibuat atau dicek ulang), beserta tanda nomor (himpunan nomor
    * baris penulisnya). Baris dengan himpunan nomor yang sama diulang tetap cek ulang berulang yang sah (perilaku lama);
@@ -475,6 +537,70 @@ export class SerialLookupMemo {
     }
     return found;
   }
+
+  /** Nama model item dan penanda hak tulis BU pemanggil, dibaca sekali per item untuk pesan gerbang Barang Masuk. */
+  itemForArrivalGate(
+    itemId: string,
+    user: UserContext,
+  ): Promise<{ model: string; writable: boolean } | null> {
+    let found = this.arrivalItems.get(itemId);
+    if (!found) {
+      found = itemForArrivalGate(this.env.DB, itemId, writableBuIds(user));
+      this.arrivalItems.set(itemId, found);
+    }
+    return found;
+  }
+
+  /** Memuat lebih dulu hasil gerbang Barang Masuk untuk seluruh batch agar tidak memicu kueri per baris. */
+  async preloadArrivals(checks: readonly { serial: string; itemId: string }[]): Promise<void> {
+    const byItem = new Map<string, Set<string>>();
+    for (const check of checks) {
+      const key = `${check.serial}\u0000${check.itemId}`;
+      if (this.arrivalMismatches.has(key)) continue;
+      let set = byItem.get(check.itemId);
+      if (!set) {
+        set = new Set<string>();
+        byItem.set(check.itemId, set);
+      }
+      set.add(check.serial);
+    }
+    for (const [itemId, serials] of byItem) {
+      const list = [...serials];
+      const found = await findArrivalMismatches(
+        this.env.DB,
+        list.map((serial) => ({ serial, itemId })),
+      );
+      for (const serial of list) {
+        this.arrivalMismatches.set(`${serial}\u0000${itemId}`, found.get(serial) ?? null);
+      }
+    }
+  }
+
+  /** Gerbang Barang Masuk untuk satu baris (`serial` dan `serial2` sekaligus dalam satu kueri bila belum di-preload). */
+  async arrivalMismatchFor(row: {
+    serial: string;
+    serial2?: string;
+    itemId: string;
+  }): Promise<{ serial: string; mismatch: ArrivalMismatch } | null> {
+    const numbers = row.serial2 !== undefined ? [row.serial, row.serial2] : [row.serial];
+    const missing = numbers.filter(
+      (serial) => !this.arrivalMismatches.has(`${serial}\u0000${row.itemId}`),
+    );
+    if (missing.length > 0) {
+      const found = await findArrivalMismatches(
+        this.env.DB,
+        missing.map((serial) => ({ serial, itemId: row.itemId })),
+      );
+      for (const serial of missing) {
+        this.arrivalMismatches.set(`${serial}\u0000${row.itemId}`, found.get(serial) ?? null);
+      }
+    }
+    for (const serial of numbers) {
+      const mismatch = this.arrivalMismatches.get(`${serial}\u0000${row.itemId}`);
+      if (mismatch) return { serial, mismatch };
+    }
+    return null;
+  }
 }
 
 /**
@@ -508,6 +634,28 @@ export async function createSerialOnce(
     memo.markUnitWritten(existing.id.trim(), row);
     return idempotent(row, existing.id);
   }
+  // Kiriman ulang Cek ulang (`serial_events.client_id` milik unit yang SAMA dengan nomor baris) dikenali SEBELUM
+  // gerbang Barang Masuk agar replay tetap mengembalikan `rechecked` walau entry baru masuk belakangan.
+  const recheckReplay = await findRecheckReplay(env, row, memo);
+  if (recheckReplay) return recheckReplay;
+  // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId (baru/cek ulang) dan SEBELUM cek ulang.
+  const arrivalHit = await memo.arrivalMismatchFor(row);
+  if (arrivalHit !== null) {
+    const itemInfo = await memo.itemForArrivalGate(row.itemId, user);
+    if (itemInfo !== null) {
+      let allowed = itemInfo.writable;
+      if (!allowed) {
+        const existingSerial = await loadSerialRowByNumber(env.DB, arrivalHit.serial);
+        allowed = existingSerial !== null && existingSerial.item_id.trim() === row.itemId;
+      }
+      if (allowed) {
+        return failRow(
+          row,
+          arrivalMismatchMessage(arrivalHit.serial, itemInfo.model, arrivalHit.mismatch),
+        );
+      }
+    }
+  }
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
   // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu.
   const rechecked = await recheckExistingSerial(env, user, row, memo);
@@ -528,6 +676,14 @@ export async function createSerialOnce(
   const proofMin = await memo.proofMinOf(row.itemId);
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return failRow(row, `Item ini wajib foto bukti minimal ${proofMin}`);
+  }
+  // Form QC (item berform wajib, item tanpa form menolak); divalidasi sebelum menulis apa pun.
+  const qc = await resolveQcResult(env, row.itemId, row.qcForm);
+  if (!qc.ok) return failRow(row, qc.message);
+  // Keputusan pemilik 2026-12-18: serial baru Tidak lolos wajib lahir `reported` bersama laporan rusak (lewat
+  // `serialReports.create`), tidak boleh lahir berstatus `good` lewat `saveBatch`.
+  if (qc.plan !== null && qc.plan.verdict === 'fail') {
+    return failRow(row, QC_FAIL_REPORT_REQUIRED_MESSAGE);
   }
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) {
@@ -577,6 +733,10 @@ export async function createSerialOnce(
     }
     throw error;
   }
+  const qcStatements: DbStatement[] =
+    qc.plan === null
+      ? []
+      : qcResultStmts(env, { serialId, eventId, plan: qc.plan, actorEmail, now }).stmts;
   // Menyusun SELURUH batch satu baris (baris `saveBatch` selalu `good`; yang bermasalah lewat Lapor Rusak).
   const buildStatements = async (): Promise<DbStatement[]> => [
     ...(await newSerialStatements(env, {
@@ -597,10 +757,15 @@ export async function createSerialOnce(
       stickerNames: new Map(
         picked.map(({ pick, sticker }) => [pick.stickerId, sticker?.name ?? '']),
       ),
-      eventData: row.source === undefined ? {} : { source: row.source },
+      eventData: {
+        ...(row.source === undefined ? {} : { source: row.source }),
+        ...(row.inject === undefined ? {} : { inject: row.inject }),
+        ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
+      },
       occurredOn: today,
       now,
     })),
+    ...qcStatements,
     ...proofStatements,
   ];
   try {
@@ -674,6 +839,22 @@ export async function saveSerialBatch(
   const today = wibDateIso(nowOf(env));
   const results: SerialRowResult[] = [];
   const memo = new SerialLookupMemo(env);
+  const preload: { serial: string; itemId: string }[] = [];
+  for (const raw of input.rows) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const source = raw as unknown as Record<string, unknown>;
+    if (typeof source.itemId !== 'string' || source.itemId.trim() === '') continue;
+    const itemId = source.itemId.trim();
+    if (typeof source.serial === 'string') {
+      const serial = normalizeSerial(source.serial);
+      if (serial !== '') preload.push({ serial, itemId });
+    }
+    if (typeof source.serial2 === 'string' && source.serial2 !== '') {
+      const serial2 = normalizeSerial(source.serial2);
+      if (serial2 !== '') preload.push({ serial: serial2, itemId });
+    }
+  }
+  await memo.preloadArrivals(preload);
   for (const [index, row] of input.rows.entries()) {
     results.push(await createSerialOnce(env, row, user, today, memo, index + 1));
   }
@@ -692,12 +873,18 @@ function orNull(value: string): string | null {
 
 function toCase(row: SerialCaseRow): SerialCaseDto {
   const outcome = row.outcome.trim();
+  const reportId = row.report_id.trim();
+  const removedAt = row.removed_at.trim();
+  const hash = row.number.indexOf('#');
+  const displayNumber = hash === -1 ? row.number : row.number.slice(0, hash);
   return {
     id: row.id.trim(),
-    number: row.number,
+    number: displayNumber,
     openedOn: row.opened_on,
     closedOn: orNull(row.closed_on),
     outcome: outcome === 'good' || outcome === 'broken' ? outcome : null,
+    ...(reportId === '' ? {} : { reportId }),
+    ...(removedAt === '' ? {} : { removedAt, removedReason: row.removed_reason }),
   };
 }
 
@@ -723,6 +910,7 @@ export function toSummary(row: SerialRow): SerialSummaryDto {
     transitToLocationName: orNull(row.transit_to_name ?? ''),
     transitOn: orNull(row.transit_on),
     openCaseNumber: orNull(row.open_case_number ?? ''),
+    openReportId: orNull(row.open_report_id ?? ''),
     hasProofPhotos: Number(row.has_proof) === 1,
     proofProblemCount: Number(row.proof_problem),
     createdAt: row.created_at,
@@ -767,6 +955,7 @@ export function toDto(
   stickers: SerialStickerRow[],
   caseRows: SerialCaseRow[],
   buHistory: SerialBuHistoryRow[],
+  arrival?: SerialArrivalDto | null,
 ): SerialDto {
   const cases = caseRows.map(toCase);
   const openCaseId = orNull(row.open_case_id);
@@ -787,6 +976,7 @@ export function toDto(
     transitFromLocationName: orNull(row.transit_from_name ?? ''),
     openCase: openCaseId === null ? null : (cases.find((c) => c.id === openCaseId) ?? null),
     cases,
+    ...(arrival !== undefined ? { arrival } : {}),
     createdBy: row.created_by,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
@@ -823,15 +1013,19 @@ export function toEvent(
     changes: Array.isArray(changes) ? changes : [],
     data: typeof data === 'object' && data !== null && !Array.isArray(data) ? data : {},
     proofPhotos,
+    ...(typeof data.qcResultId === 'string' && data.qcResultId !== ''
+      ? { qcResultId: data.qcResultId }
+      : {}),
   };
 }
 
-/** Jenis kejadian yang boleh membawa foto bukti (Tambah dan Cek ulang). */
+/** Jenis kejadian yang boleh membawa foto bukti (Tambah, Cek ulang, dan Lapor Rusak berform QC). */
 const PROOF_EVENT_TYPES: readonly string[] = [
   'recorded',
   'recheck',
   'recheck_pass',
   'recheck_fail',
+  'report_failure',
 ];
 
 /** `toEvent` untuk banyak baris dengan foto bukti kejadian (SATU kueri bagi seluruh halaman). */
@@ -852,16 +1046,17 @@ export async function toEventsWithProofs(
 /** Serial lengkap dengan stiker (nama) untuk DTO; BU di luar hak baca = `NOT_FOUND`. */
 export async function loadSerialDto(env: Env, user: UserContext, id: string): Promise<SerialDto> {
   // Baca: BU saat ini ATAU BU di riwayat (spek serial unik se-sistem §5.3); serial terhapus hanya bagi pemulih.
-  return serialDtoOfRow(env, await loadReadableSerialRow(env, user, id));
+  return serialDtoOfRow(env, user, await loadReadableSerialRow(env, user, id));
 }
 
-async function serialDtoOfRow(env: Env, row: SerialRow): Promise<SerialDto> {
-  const [stickers, cases, buHistory] = await Promise.all([
+async function serialDtoOfRow(env: Env, user: UserContext, row: SerialRow): Promise<SerialDto> {
+  const [stickers, cases, buHistory, arrival] = await Promise.all([
     loadSerialStickers(env.DB, row.id.trim()),
     loadCases(env.DB, row.id.trim()),
     loadBuHistory(env.DB, row.id.trim()),
+    loadSerialArrival(env.DB, user, { serial: row.serial, serial2: row.serial2 }),
   ]);
-  return toDto(row, stickers, cases, buHistory);
+  return toDto(row, stickers, cases, buHistory, arrival);
 }
 
 /** Cap tulisan pelaku: `updated_at` dan `updated_by` yang berlaku sesudah tulisannya. */
@@ -883,7 +1078,7 @@ export async function loadSerialDtoAfterWrite(
   written: SerialWriteStamp,
 ): Promise<SerialDto> {
   const { row, hideDeletion } = await loadSerialRowForReply(env, user, id);
-  const dto = await serialDtoOfRow(env, row);
+  const dto = await serialDtoOfRow(env, user, row);
   if (!hideDeletion) return dto;
   const { deleted: _deleted, ...live } = dto;
   return { ...live, ...written };
@@ -902,8 +1097,9 @@ export async function getSerial(
         canManageProof(user, proof.createdBy, serial.buId),
       )
     : [];
+  const qcResult = await loadLatestQcResult(env, serial.id);
   return {
-    serial,
+    serial: qcResult === null ? serial : { ...serial, qcResult },
     events: await toEventsWithProofs(env, events, { user, buId: serial.buId }),
     eventsTruncated: truncated,
     problemPhotos,
@@ -951,6 +1147,7 @@ export async function listSerials(
   if (restorable !== null) filter.deleted = restorable;
   if (input.whRecorded !== undefined) filter.whRecorded = input.whRecorded;
   if (input.needsProof === true) filter.needsProof = true;
+  if (input.needsQcForm === true) filter.needsQcForm = true;
   const query = normalizeSerial(input.query ?? '');
   if (query !== '') {
     const stripped = query.replace(/[:.-]/g, '');
@@ -1002,6 +1199,7 @@ export async function listSerials(
       whCreated: Number(row.wh_created) === 1,
       whRecorded: Number(row.wh_recorded) === 1,
       needsProof: Number(row.needs_proof) === 1,
+      needsQcForm: Number(row.needs_qc_form) === 1,
       canManage:
         mayManage && canManageSerial(user, involved.get(row.id.trim()) ?? [row.bu_id.trim()]),
     })),
@@ -1040,6 +1238,7 @@ export async function loadWritableRow(
 function numberStatements(
   env: Env,
   serialId: string,
+  itemId: string,
   change: {
     serial: string | undefined;
     currentSerial: string;
@@ -1071,11 +1270,13 @@ function numberStatements(
   return [
     ...(change.serial !== undefined ? [slotUpdate(1, change.serial)] : []),
     ...(change.serial2 !== undefined
-      ? [
-          change.currentSerial2 === ''
-            ? insertSerialNumberStmt(env.DB, serialId, 2, change.serial2)
-            : slotUpdate(2, change.serial2),
-        ]
+      ? change.currentSerial2 === ''
+        ? [
+            // Nomor ke-2 BARU: item harus masih berserial dua saat komit (lihat `pairItemGuardStmt`).
+            pairItemGuardStmt(env.DB, itemId),
+            insertSerialNumberStmt(env.DB, serialId, 2, change.serial2),
+          ]
+        : [slotUpdate(2, change.serial2)]
       : []),
   ];
 }
@@ -1171,6 +1372,41 @@ async function updateOnce(
       to: (await itemLabelOf(env.DB, fields.itemId)) ?? '',
     });
   }
+  // Gerbang tipe Barang Masuk (keputusan pemilik 2026-12-18): hanya diperiksa bila itemId, serial, atau serial2
+  // berubah dibanding data tersimpan; menyunting catatan/tanggal/lokasi saja tidak diperiksa.
+  const serialChanged = set.serial !== undefined;
+  const serial2Changed = nextSerial2 !== undefined;
+  const itemChanged = set.item_id !== undefined;
+  if (serialChanged || serial2Changed || itemChanged) {
+    const checks =
+      finalSerial2 !== ''
+        ? [
+            { serial: finalSerial, itemId: finalItemId },
+            { serial: finalSerial2, itemId: finalItemId },
+          ]
+        : [{ serial: finalSerial, itemId: finalItemId }];
+    const mismatches = await findArrivalMismatches(env.DB, checks);
+    const firstHit = mismatches.get(finalSerial);
+    const secondHit = !firstHit && finalSerial2 !== '' ? mismatches.get(finalSerial2) : undefined;
+    const hit = firstHit
+      ? { serial: finalSerial, mismatch: firstHit, field: itemChanged ? 'itemId' : 'serial' }
+      : secondHit
+        ? {
+            serial: finalSerial2,
+            mismatch: secondHit,
+            field: itemChanged ? 'itemId' : 'serial2',
+          }
+        : null;
+    if (hit !== null) {
+      const chosenModel = itemChanged
+        ? ((await itemModelAny(env.DB, finalItemId)) ?? '')
+        : (row.model ?? '').trim() || ((await itemModelAny(env.DB, finalItemId)) ?? '');
+      throw validationError(
+        hit.field,
+        arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch),
+      );
+    }
+  }
   if (fields.testDate !== undefined && fields.testDate !== row.test_date) {
     set.test_date = fields.testDate;
     changes.push({ field: 'testDate', from: row.test_date, to: fields.testDate });
@@ -1215,7 +1451,7 @@ async function updateOnce(
       }),
       // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`; nomor ke-2 ditulis di slot 2. Menukar kedua nomor lewat
       // satu nomor sementara (unik per unit) agar indeks unik tidak menolak langkah di tengah.
-      ...numberStatements(env, row.id.trim(), {
+      ...numberStatements(env, row.id.trim(), row.item_id.trim(), {
         serial: set.serial === undefined ? undefined : String(set.serial),
         currentSerial: row.serial,
         serial2: nextSerial2,

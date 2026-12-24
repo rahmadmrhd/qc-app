@@ -21,6 +21,8 @@ import { type ImageMime, readImageDimensions } from '@shared/files';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { canManageSerial, canReadSerial, readableBuIds } from '../access';
 import { involvedBuIds } from '../bu-history';
+import { requeueQcPdfStmts } from '../qc-pdf/job';
+import { findQcResultIdByEvent } from '../qc-pdf/repo';
 import { canManageProof } from './access';
 import { serialProofJobStmt } from './job';
 import {
@@ -179,7 +181,8 @@ export async function getProof(
     if (!file) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
     const content = await readFile(
       env,
-      { id: file.id },
+      // `size` hanya untuk foto `done`: berkasnya tak berubah lagi (varian `derived/` aman); foto sementara selalu asli.
+      input.size === undefined ? { id: file.id } : { id: file.id, size: input.size },
       {
         email: user.email,
         itemBuIds: null,
@@ -282,6 +285,7 @@ export async function retryProof(
       'Berkas sementara foto sudah tidak ada, jadi tidak bisa diproses ulang. Buang foto ini.',
     );
   }
+  const qcResultId = await findQcResultIdByEvent(env.DB, proof.serialId, proof.eventId);
   try {
     await env.DB.batch([
       setProofState(env.DB, proof.id, {
@@ -292,7 +296,9 @@ export async function retryProof(
         lastError: '',
       }),
       previousChangedRowGuard(env.DB),
+      // Job foto dibuat SEBELUM job PDF (ULID monotonik lebih kecil) agar runner memproses foto lebih dulu tanpa jeda tunggu.
       serialProofJobStmt(env, proof.id),
+      ...(qcResultId !== null ? requeueQcPdfStmts(env, qcResultId) : []),
     ]);
   } catch (error) {
     if (isGuardFailure(error)) {
@@ -369,6 +375,7 @@ export async function replaceProof(
     ...snapshot,
     reupload: { at: now, byName: user.name },
   } satisfies ProofSnapshot);
+  const qcResultId = await findQcResultIdByEvent(env.DB, old.serialId, old.eventId);
   try {
     await env.DB.batch([
       deleteFailedStmt(env.DB, old.id),
@@ -382,7 +389,9 @@ export async function replaceProof(
         now,
       }),
       previousChangedRowGuard(env.DB),
+      // Job foto dibuat SEBELUM job PDF (ULID monotonik lebih kecil) agar runner memproses foto lebih dulu tanpa jeda tunggu.
       serialProofJobStmt(env, draft.id),
+      ...(qcResultId !== null ? requeueQcPdfStmts(env, qcResultId) : []),
       writeAudit(env.DB, {
         ts: now,
         actor: user.email,

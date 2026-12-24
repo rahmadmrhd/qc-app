@@ -26,12 +26,14 @@ const VIEWS: readonly [file: string, kind: string][] = [
   ['handover/components/handover-detail-view.tsx', 'handover'],
   ['item/components/item-detail-view.tsx', 'item'],
   ['postel/components/postel-view.tsx', 'postel'],
+  ['qcform/components/qc-form-view.tsx', 'qcForm'],
   ['qrcode/components/qr-design-view.tsx', 'qrDesign'],
   ['qrcode/components/qr-preset-view.tsx', 'qrPreset'],
   ['sticker/components/sticker-type-view.tsx', 'stickerType'],
   ['sticker/components/sticker-view.tsx', 'sticker'],
   ['serialwh/components/order-detail-page.tsx', 'warehouseOrder'],
   ['serialwh/components/dispatch-detail-page.tsx', 'warehouseReady'],
+  ['arrival/components/arrival-detail-view.tsx', 'arrival'],
 ];
 
 /**

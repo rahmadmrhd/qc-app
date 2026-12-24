@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { writeAudit } from '@server/core/audit';
 import { insertReportStmt } from '@server/modules/dashboard/report/repo';
 import { insertShareStmt } from '@server/modules/dashboard/share-repo';
+import { insertQcFormStmt } from '@server/modules/qcform/repo';
 import { seedBusinessUnit, seedLocation, seedRole, seedUser } from '@server-test/access-fixtures';
 import { ENV as HANDOVER_ENV, seedHandover, seedHandoverEnv } from '@server-test/handover-env';
 import { seedBrand, seedCustomer, seedItem } from '@server-test/item-fixtures';
@@ -234,6 +235,7 @@ describe('activity.list: tiap kind memakai gerbang baca model-nya', () => {
     'qr-view': 'qrview@gmail.com',
     'access-view': 'accessview@gmail.com',
     'dashboard-manage': 'dashmanage@gmail.com',
+    'qcform-view': 'qcformview@gmail.com',
   };
 
   /** Record uji per kind: id, aksi audit, dan pembaca sah (selain admin). */
@@ -251,6 +253,25 @@ describe('activity.list: tiap kind memakai gerbang baca model-nya', () => {
       email: READ_ROLES['access-view'] as string,
       roleIds: ['r-av'],
     });
+    await seedRole(env, { id: 'r-qf', name: 'Form QC view', permissions: { qcform: 'view' } });
+    await seedUser(env, {
+      id: 'u-qf',
+      email: READ_ROLES['qcform-view'] as string,
+      roleIds: ['r-qf'],
+    });
+    await insertQcFormStmt(env.DB, {
+      id: 'qf1',
+      name: 'Form uji',
+      description: '',
+      status: 'active',
+      currentVersionId: '',
+      createdAt: '2026-11-22T01:00:00.000Z',
+      createdBy: ADMIN,
+      updatedAt: '2026-11-22T01:00:00.000Z',
+      updatedBy: ADMIN,
+      deletedAt: '',
+      deletedBy: '',
+    }).run();
     await seedRole(env, {
       id: 'r-dm',
       name: 'Dashboard manage',
@@ -366,6 +387,12 @@ describe('activity.list: tiap kind memakai gerbang baca model-nya', () => {
         reader: READ_ROLES['dashboard-manage'] as string,
       },
       {
+        kind: 'qcForm',
+        id: 'qf1',
+        action: 'qcform.update',
+        reader: READ_ROLES['qcform-view'] as string,
+      },
+      {
         kind: 'dashboardReport',
         id: 'dr1',
         action: 'dashboard.report_update',
@@ -378,12 +405,14 @@ describe('activity.list: tiap kind memakai gerbang baca model-nya', () => {
   });
 
   test('semua kind selain item tercakup tabel uji', () => {
+    // `arrival` diuji di arrival/service.test.ts (gerbang = BU ber-`arrival: view`).
     // `warehouseOrder` dan `warehouseReady` diuji di serialwh/orders.test.ts dan serialwh/ready.test.ts (gerbangnya =
     // BU ber-`serialwh: view`, bukan izin modul).
     const covered = new Set<ActivityKind>([
       'item',
       'warehouseOrder',
       'warehouseReady',
+      'arrival',
       ...records.map((record) => record.kind),
     ]);
     expect([...covered].sort()).toEqual([...ACTIVITY_KINDS].sort());

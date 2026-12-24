@@ -9,6 +9,7 @@ import type { UserContext } from '@server/modules/access/context';
 import type {
   SerialChangeDto,
   SerialExistingDto,
+  SerialItemQcFormDto,
   SerialLookupManyInput,
   SerialLookupManyOutput,
   SerialRowInput,
@@ -27,6 +28,8 @@ import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
 import { involvedBuIds, moveBuStatements } from './bu-history';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
+import { qcResultStmts, resolveQcResult } from './qc-result';
+import { loadActiveQcFormsByItemIds, loadLatestQcResultSeeds } from './qc-result-read';
 import {
   insertNextEventStmt,
   itemLabelOf,
@@ -37,7 +40,12 @@ import {
   type SerialRow,
   updateSerialStmt,
 } from './repo';
-import { LOCATION_MESSAGE, nextStamp, type SerialLookupMemo } from './service';
+import {
+  LOCATION_MESSAGE,
+  nextStamp,
+  QC_FAIL_REPORT_REQUIRED_MESSAGE,
+  type SerialLookupMemo,
+} from './service';
 
 /**
  * Mencatat serial yang SUDAH ADA lewat Catat = cek ulang lolos pada catatan itu (keputusan pemilik 2026-11-18; spek serial
@@ -118,6 +126,13 @@ export async function planRecheckFromRow(
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return fail(`Item ini wajib foto bukti minimal ${proofMin}`);
   }
+  const qc = await resolveQcResult(env, existingItemId, row.qcForm);
+  if (!qc.ok) return fail(qc.message);
+  // Keputusan pemilik 2026-12-18: cek ulang serial yang sudah ada dengan verdict Tidak lolos wajib dilaporkan lewat
+  // Lapor Rusak (`serialReports.create` `kind: 'existing'`), tidak boleh disimpan sebagai cek ulang lolos (`good`).
+  if (qc.plan !== null && qc.plan.verdict === 'fail') {
+    return fail(QC_FAIL_REPORT_REQUIRED_MESSAGE);
+  }
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) return fail(LOCATION_MESSAGE);
 
@@ -179,6 +194,8 @@ export async function planRecheckFromRow(
       };
     }
     if (row.source !== undefined) data.source = row.source;
+    if (row.inject !== undefined) data.inject = row.inject;
+    if (qc.plan !== null) data.qcResultId = qc.plan.resultId;
 
     const statements: DbStatement[] = [
       updateSerialStmt(env.DB, {
@@ -207,6 +224,10 @@ export async function planRecheckFromRow(
         clientId: row.clientId,
       }),
       ...raise.statements,
+      ...(qc.plan === null
+        ? []
+        : qcResultStmts(env, { serialId, eventId, plan: qc.plan, actorEmail: user.email, now })
+            .stmts),
       ...proofStatements,
     ];
     return { ok: true, statements, serialId };
@@ -255,6 +276,34 @@ const rechecked = (row: SerialRowInput, id: string): SerialRowResult => ({
   id,
   serial: row.serial,
 });
+
+/**
+ * Mengenali kiriman ulang baris Cek ulang (`serial_events.client_id` milik unit hidup yang SAMA dengan nomor baris)
+ * SEBELUM gerbang tipe Barang Masuk. Mengembalikan `rechecked` hanya bila `client_id` benar-benar milik unit yang
+ * sama (nomor 1 dan, bila diisi, nomor 2); `client_id` bekas serial lain mengembalikan `null` sehingga baris tetap
+ * melewati gerbang tipe dan pemeriksaan lanjutan.
+ */
+export async function findRecheckReplay(
+  env: Env,
+  row: SerialRowInput,
+  memo: SerialLookupMemo,
+): Promise<SerialRowResult | null> {
+  const done = await env.DB.prepare(
+    `SELECT e.serial_id FROM serial_events e JOIN serials s ON s.id = e.serial_id WHERE ${liveWhere('s')} AND e.client_id = ?`,
+  )
+    .bind(row.clientId)
+    .first<{ serial_id: string }>();
+  if (!done) return null;
+  const eventSerialId = done.serial_id.trim();
+  const existing = await loadSerialRowByNumber(env.DB, row.serial);
+  if (!existing || existing.id.trim() !== eventSerialId) return null;
+  if (row.serial2 !== undefined) {
+    const other = await loadSerialRowByNumber(env.DB, row.serial2);
+    if (!other || other.id.trim() !== eventSerialId) return null;
+  }
+  memo.markUnitWritten(eventSerialId, row);
+  return rechecked(row, eventSerialId);
+}
 
 /**
  * Cek ulang untuk baris Catat bila serialnya sudah ada (global); `null` bila belum ada (pemanggil membuat serial baru).
@@ -385,6 +434,7 @@ interface ExistingRow {
   bu_code: string;
   bu_name: string;
   status: string;
+  custody: string;
   open_case_id: string;
   brand_name: string | null;
   model: string | null;
@@ -411,7 +461,7 @@ export async function lookupSerialsMany(
   if (serials.length === 0) return { found: [] };
   const marks = serials.map(() => '?').join(', ');
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
+    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.custody, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
   )
     .bind(...serials)
     .all<ExistingRow>();
@@ -471,8 +521,19 @@ export async function lookupSerialsMany(
   const visible = chosen.filter((entry) => readable.has(entry.bu_id.trim()));
   const latest = new Map<string, { at: string; actor: string }>();
   const locationNames = new Map<string, string>();
+  const openCases = new Map<string, { caseId: string; reportId: string; number: string }>();
+  let qcResults = new Map<string, NonNullable<SerialExistingDto['qcResult']>>();
+  let qcForms = new Map<string, SerialItemQcFormDto>();
   if (visible.length > 0) {
     const visibleIds = visible.map((entry) => entry.id.trim());
+    // Hasil Form QC terbaru + definisi form aktif terbaru Tipe: gerbang pengungkapannya sama dengan field tambahan lain.
+    [qcResults, qcForms] = await Promise.all([
+      loadLatestQcResultSeeds(env, visibleIds),
+      loadActiveQcFormsByItemIds(
+        env,
+        visible.map((entry) => entry.item_id.trim()),
+      ),
+    ]);
     const events = await env.DB.prepare(
       `SELECT e.serial_id, e.created_at, e.actor_name FROM serial_events e JOIN (SELECT serial_id, MAX(seq) AS seq FROM serial_events WHERE serial_id IN (${visibleIds.map(() => '?').join(', ')}) GROUP BY serial_id) m ON m.serial_id = e.serial_id AND m.seq = e.seq`,
     )
@@ -493,6 +554,25 @@ export async function lookupSerialsMany(
       for (const location of locations.results)
         locationNames.set(location.id.trim(), location.name);
     }
+    const openCaseIds = [
+      ...new Set(visible.map((entry) => entry.open_case_id.trim()).filter((v) => v !== '')),
+    ];
+    if (openCaseIds.length > 0) {
+      const caseRows = await env.DB.prepare(
+        `SELECT c.id, c.report_id, COALESCE(NULLIF(r.number, ''), c.number) AS lp_number FROM serial_cases c LEFT JOIN serial_reports r ON r.id = c.report_id WHERE c.id IN (${openCaseIds.map(() => '?').join(', ')})`,
+      )
+        .bind(...openCaseIds)
+        .all<{ id: string; report_id: string; lp_number: string }>();
+      for (const c of caseRows.results) {
+        const raw = c.lp_number.trim();
+        const hash = raw.indexOf('#');
+        openCases.set(c.id.trim(), {
+          caseId: c.id.trim(),
+          reportId: c.report_id.trim(),
+          number: hash === -1 ? raw : raw.slice(0, hash),
+        });
+      }
+    }
   }
   const found = chosen.map((entry): SerialExistingDto => {
     const id = entry.id.trim();
@@ -503,10 +583,18 @@ export async function lookupSerialsMany(
     const unitLocationId = entry.location_id.trim();
     const unitLocationLabel = reveal ? locationNames.get(unitLocationId) : undefined;
     const status = entry.status.trim();
+    const custody = entry.custody.trim();
+    const openCaseId = entry.open_case_id.trim();
+    const openCaseInfo = reveal && openCaseId !== '' ? openCases.get(openCaseId) : undefined;
+    const qcResult = reveal ? qcResults.get(id) : undefined;
+    const qcForm = reveal ? qcForms.get(entry.item_id.trim()) : undefined;
     const required = Number(entry.proof_required ?? 0) === 1;
-    const numbers = numbersOfUnit.get(id) ?? [entry.serial];
+    const allNumbers = numbersOfUnit.get(id) ?? [entry.serial];
+    // Pengungkapan lintas BU minimal (review PR 217-221): unit di BU yang tak terbaca hanya mengembalikan nomor yang
+    // dikirim pengguna sendiri, bukan nomor pasangannya.
+    const numbers = reveal ? allNumbers : allNumbers.filter((number) => serials.includes(number));
     return {
-      serial: entry.serial,
+      serial: reveal ? entry.serial : (numbers[0] ?? entry.serial),
       ...(numbers.length > 1 ? { serials: numbers } : {}),
       id,
       itemId: entry.item_id.trim(),
@@ -515,12 +603,24 @@ export async function lookupSerialsMany(
       buCode: entry.bu_code.trim(),
       ...(reveal ? { buName: entry.bu_name.trim() } : {}),
       status: (SERIAL_STATUS_SET.includes(status) ? status : 'good') as SerialStatus,
-      hasOpenCase: entry.open_case_id.trim() !== '',
+      ...(reveal
+        ? { custody: custody === 'transit' || custody === 'service' ? custody : 'qc' }
+        : {}),
+      hasOpenCase: openCaseId !== '',
+      ...(openCaseInfo
+        ? {
+            openCaseId: openCaseInfo.caseId,
+            ...(openCaseInfo.reportId !== '' ? { openReportId: openCaseInfo.reportId } : {}),
+            openReportNumber: openCaseInfo.number,
+          }
+        : {}),
       proofRequired: required,
       proofMin: Number(entry.proof_min ?? 1),
       ...(reveal && unitLocationId !== '' ? { unitLocationId } : {}),
       ...(unitLocationLabel !== undefined ? { unitLocationLabel } : {}),
       ...(last ? { lastEventAt: last.at, lastActorName: publicActorName(last.actor) } : {}),
+      ...(qcResult ? { qcResult } : {}),
+      ...(qcForm ? { qcForm } : {}),
       recheckBuIds: recheckBuCandidates({
         currentBuId: buId,
         involvedBuIds: [...(involved.get(id) ?? []), buId],

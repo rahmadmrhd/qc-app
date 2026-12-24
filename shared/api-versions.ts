@@ -39,6 +39,7 @@ export interface GroupVersions {
 export const API_GROUP_VERSIONS: Record<string, GroupVersions> = {
   access: { latest: 1, deprecated: [] },
   activity: { latest: 1, deprecated: [] },
+  arrivals: { latest: 1, deprecated: [] },
   auth: { latest: 1, deprecated: [] },
   brands: { latest: 1, deprecated: [] },
   businessUnits: { latest: 1, deprecated: [] },
@@ -66,9 +67,12 @@ export const API_GROUP_VERSIONS: Record<string, GroupVersions> = {
   postelSettings: { latest: 1, deprecated: [] },
   postels: { latest: 1, deprecated: [] },
   push: { latest: 1, deprecated: [] },
+  qcForms: { latest: 1, deprecated: [] },
   qrcodes: { latest: 1, deprecated: [] },
   serialCases: { latest: 1, deprecated: [] },
+  serialReports: { latest: 1, deprecated: [] },
   serialProofs: { latest: 1, deprecated: [] },
+  serialQcResults: { latest: 1, deprecated: [] },
   serialServiceSettings: { latest: 1, deprecated: [] },
   serialSettings: { latest: 1, deprecated: [] },
   serialWarehouse: { latest: 1, deprecated: [] },
@@ -87,6 +91,13 @@ export const API_GROUP_VERSIONS: Record<string, GroupVersions> = {
  * di fase 3, `/api/ping` serta layar penahan desktop.
  */
 export const MIN_CLIENT: { readonly desktop: string } = { desktop: '0.0.0' };
+
+/**
+ * Id rute yang ditandai deprecated satu per satu (keputusan pemilik 2026-12-20), untuk rute yang dipensiunkan tanpa
+ * mematikan seluruh versi kelompoknya. Efeknya: header `Deprecation: true` dan `deprecated` di potret kontrak, sehingga
+ * rute boleh dihapus di rilis berikutnya (>= 24 jam). TIDAK memicu spanduk klien (klien yang sah sudah tak memakainya).
+ */
+export const DEPRECATED_ROUTES: readonly string[] = ['stickerGuides.thumbnail'];
 
 /** Rute yang sudah dihapus dari `API_ROUTES` (dicatat agar potret kontrak tak menganggapnya hilang tanpa sengaja). */
 export interface RetiredRoute {

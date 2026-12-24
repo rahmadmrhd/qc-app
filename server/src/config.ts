@@ -43,6 +43,12 @@ export interface Config {
   backupLocalDir: string;
   /** Folder sementara foto bukti QC Serial Number (volume yang dapat ditulis); bawaan `/var/lib/qc/proofs` di produksi, `./data/proofs` di dev. */
   proofStagingDir: string;
+  /** Akar penyimpanan berkas lokal (`FILES_DIR`); bawaan `/app/files` di produksi (bind mount), `./data/files` di dev. */
+  filesDir: string;
+  /** Driver untuk unggahan BARU (`FILES_STORAGE_DEFAULT`): `drive` (bawaan) atau `local`. Berkas lama tetap dibaca menurut kolom `files.storage`. */
+  filesStorageDefault: 'drive' | 'local';
+  /** Ambang peringatan sisa ruang disk `FILES_DIR`, persen (`FILES_DISK_ALERT_PERCENT`, 1-90, bawaan 15). */
+  filesDiskAlertPercent: number;
   /** Batas total ukuran berkas sementara foto bukti (byte, `PROOF_STAGING_MAX_BYTES`, bawaan 2 GiB); unggahan baru ditolak bila penuh. */
   proofStagingMaxBytes: number;
   /** Sakelar cadangan terjadwal (`BACKUP_ENABLED`): kosong/`true` = hidup di produksi dengan Google terkonfigurasi, `false` = mati (mis. staging). CLI pemulihan tidak bergantung padanya. */
@@ -102,6 +108,8 @@ export interface VapidSettings {
 export const DEFAULT_QUOTA_ALERT_PERCENT = 80;
 export const PRODUCTION_BACKUP_DIR = '/var/backups/qc';
 export const PRODUCTION_PROOF_DIR = '/var/lib/qc/proofs';
+export const PRODUCTION_FILES_DIR = '/app/files';
+export const DEFAULT_FILES_DISK_ALERT_PERCENT = 15;
 export const DEFAULT_PROOF_STAGING_MAX_BYTES = 2 * 1024 ** 3;
 const SESSION_SECRET_MIN_LENGTH = 16;
 export const CATALOG_TOKEN_MIN_LENGTH = 32;
@@ -253,6 +261,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     problems.push('PROOF_STAGING_MAX_BYTES harus bilangan bulat 1048576 (1 MiB) sampai 2^40');
   }
 
+  const filesStorageRaw = get('FILES_STORAGE_DEFAULT').toLowerCase();
+  if (!['', 'drive', 'local'].includes(filesStorageRaw)) {
+    problems.push('FILES_STORAGE_DEFAULT harus drive atau local (kosong = drive)');
+  }
+  const filesAlertRaw = get('FILES_DISK_ALERT_PERCENT');
+  const filesDiskAlertPercent =
+    filesAlertRaw === '' ? DEFAULT_FILES_DISK_ALERT_PERCENT : integerIn(filesAlertRaw, 1, 90);
+  if (filesDiskAlertPercent === null) {
+    problems.push('FILES_DISK_ALERT_PERCENT harus bilangan bulat 1-90');
+  }
+
   const backupEnabledRaw = get('BACKUP_ENABLED').toLowerCase();
   if (!['', 'true', 'false'].includes(backupEnabledRaw)) {
     problems.push('BACKUP_ENABLED harus true atau false (kosong = true)');
@@ -309,7 +328,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dbPoolSize === null ||
     trustedProxy === null ||
     quotaAlertPercent === null ||
-    proofStagingMaxBytes === null
+    proofStagingMaxBytes === null ||
+    filesDiskAlertPercent === null
   ) {
     throw new ConfigError(problems);
   }
@@ -335,6 +355,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     proofStagingDir:
       get('PROOF_STAGING_DIR') || (production ? PRODUCTION_PROOF_DIR : resolve('./data/proofs')),
     proofStagingMaxBytes,
+    filesDir: get('FILES_DIR') || (production ? PRODUCTION_FILES_DIR : resolve('./data/files')),
+    filesStorageDefault: filesStorageRaw === 'local' ? 'local' : 'drive',
+    filesDiskAlertPercent,
     backupEnabled: backupEnabledRaw !== 'false',
     restoreDatabaseUrl: get('RESTORE_DATABASE_URL'),
     smtp,

@@ -8,7 +8,6 @@ import { Select } from '@/components/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { pickFieldErrors } from '@/modules/access/lib/field-errors';
 import { EMPTY_ITEM_FILTER, filterIssues, sameFilter, trimmedFilter } from '../lib/item-filter';
@@ -91,8 +90,6 @@ export function StickerTypeForm({
   onBusyChange,
   onBlockedChange,
 }: StickerTypeFormProps) {
-  // Ponsel: tanpa fokus otomatis (papan ketik layar akan menutupi separuh form).
-  const desktop = useIsDesktop();
   // Jenis sistem (Manual Book, Postel): nama dan aturan terkunci; hanya minimum bawaan yang boleh diubah.
   const system = type?.systemKind !== undefined && type.systemKind !== '';
   const [name, setName] = useState(type?.name ?? '');
@@ -214,7 +211,6 @@ export function StickerTypeForm({
         <Input
           id="sticker-type-name"
           aria-required="true"
-          autoFocus={desktop && !system}
           disabled={system}
           maxLength={STICKER_LIMITS.nameMax}
           value={name}
@@ -360,6 +356,7 @@ export function StickerTypeFormDialog({
       description="Aturan menentukan cara stiker pada jenis ini dikaitkan dengan item."
       submitting={busy}
       submitDisabled={blocked}
+      autoFocusField={!type}
     >
       {open ? (
         <StickerTypeForm

@@ -34,7 +34,13 @@ export interface ApiRouteDef {
   /** Badan permintaan mentah (unggah): `field` input memuat byte; Content-Type dari `mimeField` atau `contentType` tetap. */
   rawBody?: ApiRawBody;
   /** Badan multipart/form-data: tiap nama bagian = nama field input (byte). */
-  multipart?: { parts: readonly string[]; maxBytes: number; tooLarge: string };
+  multipart?: {
+    parts: readonly string[];
+    /** Bagian yang boleh tak dikirim klien (bagian pensiun yang diabaikan server); bagian lain wajib. */
+    optional?: readonly string[];
+    maxBytes: number;
+    tooLarge: string;
+  };
   /** Unduhan: isi respons = byte mentah; field keluaran lain dibentuk dari header. */
   download?: ApiDownload;
 }
@@ -182,6 +188,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'files.get': {
     verb: 'GET',
     path: '/files/{id}',
+    query: { size: 'string' },
     etag: 'id',
     binary: 'response',
     download: { bytesField: 'bytes', mimeField: 'mime', echo: ['id'], cache: 'immutable' },
@@ -213,6 +220,8 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     binary: 'multipart',
     multipart: {
       parts: ['image', 'thumbnail'],
+      // `thumbnail` pensiun (thumbnail dibuat server); klien lama masih mengirimnya dan server mengabaikannya.
+      optional: ['thumbnail'],
       // = MAX_IMAGE_BYTES + GUIDE_LIMITS.thumbMaxBytes + 64 KB ruang batas bagian dan header multipart
       maxBytes: 10_592_256,
       tooLarge: 'Ukuran gambar maksimal 10 MB',
@@ -521,6 +530,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       deleted: 'boolean',
       whRecorded: 'string',
       needsProof: 'boolean',
+      needsQcForm: 'boolean',
       cursor: 'string',
       limit: 'number',
     },
@@ -552,6 +562,32 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     etag: 'updatedAt',
     status: 200,
   },
+  // Form QC kustom: `/qc-forms/item-options` SEBELUM `/qc-forms/{id}` agar jalur statis tidak tertangkap parameter id.
+  'qcForms.itemOptions': {
+    verb: 'GET',
+    path: '/qc-forms/item-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
+  },
+  'qcForms.list': {
+    verb: 'GET',
+    path: '/qc-forms',
+    query: { status: 'string', query: 'string', cursor: 'string', limit: 'number' },
+  },
+  'qcForms.get': { verb: 'GET', path: '/qc-forms/{id}', etag: 'updatedAt' },
+  'qcForms.save': {
+    verb: 'PUT',
+    path: '/qc-forms/{id}',
+    create: { verb: 'POST', path: '/qc-forms', status: 201 },
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'qcForms.setStatus': {
+    verb: 'POST',
+    path: '/qc-forms/{id}/status',
+    etag: 'updatedAt',
+  },
+  'qcForms.remove': { verb: 'DELETE', path: '/qc-forms/{id}' },
+  'qcForms.restore': { verb: 'POST', path: '/qc-forms/{id}/restore', etag: 'updatedAt' },
   'postels.get': { verb: 'GET', path: '/postels/{id}', etag: 'updatedAt' },
   'postels.save': {
     verb: 'PUT',
@@ -590,6 +626,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       status: 'string',
       buId: 'string',
       buIds: 'list',
+      statuses: 'list',
       query: 'string',
       cursor: 'string',
       limit: 'number',
@@ -597,6 +634,51 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   },
   // Rute statis `/serial-cases` (daftar) terdaftar di atas, sebelum yang berparameter.
   'serialCases.get': { verb: 'GET', path: '/serial-cases/{id}' },
+  // Laporan Rusak banyak unit (`serialReports.*`). Jalur statis/spesifik SEBELUM `{caseId}`/`{id}`.
+  'serialReports.list': {
+    verb: 'GET',
+    path: '/serial-reports',
+    query: {
+      status: 'string',
+      buId: 'string',
+      buIds: 'list',
+      statuses: 'list',
+      query: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'serialReports.create': { verb: 'POST', path: '/serial-reports', status: 201 },
+  'serialReports.get': { verb: 'GET', path: '/serial-reports/{id}', etag: 'updatedAt' },
+  'serialReports.update': {
+    verb: 'PATCH',
+    path: '/serial-reports/{id}',
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'serialReports.addUnits': { verb: 'POST', path: '/serial-reports/{id}/units', status: 200 },
+  // `/serial-reports/{id}/units/remove` didaftarkan SEBELUM `/serial-reports/{id}/units/{caseId}`.
+  'serialReports.removeUnits': {
+    verb: 'POST',
+    path: '/serial-reports/{id}/units/remove',
+    status: 200,
+  },
+  'serialReports.updateUnit': {
+    verb: 'PATCH',
+    path: '/serial-reports/{id}/units/{caseId}',
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'serialReports.actBatch': {
+    verb: 'POST',
+    path: '/serial-reports/{id}/act-batch',
+    status: 200,
+  },
+  'serialReports.serviceBatch': {
+    verb: 'POST',
+    path: '/serial-reports/{id}/service-batch',
+    status: 200,
+  },
   // Keluar Gudang (WH). Jalur statis SEBELUM yang berparameter (urutan tabel = urutan pendaftaran).
   'serialWarehouse.itemOptions': {
     verb: 'GET',
@@ -721,6 +803,65 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   },
   'serialWarehouse.dispatchGet': { verb: 'GET', path: '/serial-warehouse/dispatches/{id}' },
   'serialWarehouse.dispatchUpdate': { verb: 'PUT', path: '/serial-warehouse/dispatches/{id}' },
+  // Barang Masuk (gerbang tipe Serial Number). Jalur statis SEBELUM `/arrivals/{id}`.
+  'arrivals.list': {
+    verb: 'GET',
+    path: '/arrivals',
+    query: {
+      q: 'string',
+      brandIds: 'list',
+      buIds: 'list',
+      status: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.checkSkus': { verb: 'POST', path: '/arrivals/check-skus', status: 200 },
+  'arrivals.checkSerials': { verb: 'POST', path: '/arrivals/check-serials', status: 200 },
+  'arrivals.serials': {
+    verb: 'GET',
+    path: '/arrivals/serials',
+    query: { q: 'string', groupBy: 'string', buIds: 'list', cursor: 'string', limit: 'number' },
+  },
+  'arrivals.itemOptions': {
+    verb: 'GET',
+    path: '/arrivals/item-options',
+    query: {
+      brandId: 'string',
+      buId: 'string',
+      query: 'string',
+      ids: 'list',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.importStart': { verb: 'POST', path: '/arrivals/imports', status: 201 },
+  'arrivals.importRows': { verb: 'POST', path: '/arrivals/imports/{id}/rows', status: 200 },
+  'arrivals.importFinish': {
+    verb: 'POST',
+    path: '/arrivals/imports/{id}/finish',
+    status: 200,
+    etag: 'updatedAt',
+  },
+  'arrivals.rows': {
+    verb: 'GET',
+    path: '/arrivals/{id}/rows',
+    query: { itemId: 'string', q: 'string', cursor: 'string', limit: 'number' },
+  },
+  'arrivals.restore': {
+    verb: 'POST',
+    path: '/arrivals/{id}/restore',
+    status: 200,
+    etag: 'updatedAt',
+  },
+  'arrivals.get': { verb: 'GET', path: '/arrivals/{id}', etag: 'updatedAt' },
+  'arrivals.update': {
+    verb: 'PUT',
+    path: '/arrivals/{id}',
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'arrivals.remove': { verb: 'DELETE', path: '/arrivals/{id}' },
   // Bukti foto QC Serial Number. `serialProofs.get` TANPA `etag` dan memakai `cache: 'revalidate'` (`private, no-cache`): isi pada
   // id yang sama berubah dari foto asli (draft/antre) menjadi hasil bercap (selesai), jadi ETag `id` atau `immutable`
   // akan menyajikan foto basi; tanpa validator, tiap tampilan mengunduh ulang berkasnya.
@@ -741,6 +882,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.get': {
     verb: 'GET',
     path: '/serial-proofs/{id}',
+    query: { size: 'string' },
     binary: 'response',
     download: {
       bytesField: 'bytes',
@@ -753,6 +895,27 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.remove': { verb: 'DELETE', path: '/serial-proofs/{id}' },
   'serialProofs.retry': { verb: 'POST', path: '/serial-proofs/{id}/retry', status: 200 },
   'serialProofs.replace': { verb: 'POST', path: '/serial-proofs/{photoId}/replace', status: 200 },
+  // Hasil Form QC (PDF, tautan publik): tanpa rute statis yang bertabrakan dengan `/serial-qc-results/{id}`. `pdf` TANPA `etag`
+  // dan `cache: 'revalidate'` (`private, no-cache`): berkas diganti saat "Buat ulang PDF", jadi tak boleh `immutable`.
+  'serialQcResults.get': { verb: 'GET', path: '/serial-qc-results/{id}' },
+  'serialQcResults.pdf': {
+    verb: 'GET',
+    path: '/serial-qc-results/{id}/pdf',
+    binary: 'response',
+    download: {
+      bytesField: 'bytes',
+      mimeField: 'mime',
+      filenameField: 'filename',
+      echo: ['id'],
+      cache: 'revalidate',
+    },
+  },
+  'serialQcResults.regenerate': {
+    verb: 'POST',
+    path: '/serial-qc-results/{id}/regenerate',
+    status: 200,
+  },
+  'serialQcResults.revoke': { verb: 'POST', path: '/serial-qc-results/{id}/revoke', status: 200 },
   'postelSettings.get': { verb: 'GET', path: '/postel-settings', etag: 'updatedAt' },
   'postelSettings.save': {
     verb: 'PUT',
@@ -1062,6 +1225,7 @@ export function toRequestParts<M extends ApiId>(id: M, input: ApiInput<M>): Requ
     for (const name of def.multipart.parts) {
       const data = rest[name];
       delete rest[name];
+      if (data === undefined && def.multipart.optional?.includes(name) === true) continue;
       if (!(data instanceof Uint8Array)) throw new Error(`Input ${id} harus memuat byte "${name}"`);
       parts[name] = data;
     }

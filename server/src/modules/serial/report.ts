@@ -5,7 +5,9 @@ import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
+import { findArrivalMismatches, itemModelOf } from '@server/modules/arrival/gate';
 import { planAttachFiles } from '@server/modules/files/service';
+import { arrivalMismatchMessage } from '@shared/arrival';
 import type {
   SerialDto,
   SerialLookupInput,
@@ -31,6 +33,7 @@ import {
   insertSerialStmts,
   loadSerialRowByNumber,
 } from './repo';
+import { insertReportStmt } from './report-repo';
 import {
   ITEM_MESSAGE,
   LOCATION_MESSAGE,
@@ -112,10 +115,24 @@ export async function reportNewSerial(
   if (serialCount === 1 && input.serial2 !== undefined) {
     throw validationError('serial2', PAIR_NOT_ALLOWED_MESSAGE);
   }
+  const numbers = serialsOf(input);
+  const mismatches = await findArrivalMismatches(
+    env.DB,
+    numbers.map((serial) => ({ serial, itemId: input.itemId })),
+  );
+  for (const number of numbers) {
+    const normalized = normalizeSerial(number);
+    const mismatch = mismatches.get(normalized);
+    if (mismatch) {
+      const chosenModel = (await itemModelOf(env.DB, input.itemId)) ?? '';
+      throw validationError('itemId', arrivalMismatchMessage(normalized, chosenModel, mismatch));
+    }
+  }
   const locationName = await activeLocationName(env.DB, input.locationId);
   if (locationName === null) throw validationError('locationId', LOCATION_MESSAGE);
 
   const serialId = newId();
+  const reportId = newId();
   const caseId = newId();
   const recordedEventId = newId();
   const reportEventId = newId();
@@ -144,9 +161,10 @@ export async function reportNewSerial(
       actorName: user.name,
       actorTeam: 'qc' as const,
     };
+    const photoIds = input.photoIds ?? [];
     const attach = await planAttachFiles(
       env,
-      extractFileRefs(input.message),
+      [...extractFileRefs(input.message), ...photoIds],
       'serial',
       serialId,
       undefined,
@@ -171,13 +189,25 @@ export async function reportNewSerial(
         now,
         actorEmail: user.email,
       }),
+      insertReportStmt(env.DB, {
+        id: reportId,
+        number: reservation.number,
+        buId: input.buId,
+        note: input.message,
+        photoIds: [],
+        openedOn: input.occurredOn,
+        now,
+        actorEmail: user.email,
+      }),
       insertCaseStmt(env.DB, {
         id: caseId,
+        reportId,
         number: reservation.number,
         serialId,
         buId: input.buId,
         openedOn: input.occurredOn,
         originLocationId: input.locationId,
+        unitPhotoIds: photoIds,
         now,
         actorEmail: user.email,
       }),
@@ -205,7 +235,12 @@ export async function reportNewSerial(
         ...actor,
         message: input.message,
         changes: [{ field: 'status', from: null, to: SERIAL_STATUS_LABELS.reported }],
-        data: { caseNumber: reservation.number },
+        data: {
+          caseNumber: reservation.number,
+          reportId,
+          reportNumber: reservation.number,
+          ...(photoIds.length > 0 ? { photoIds } : {}),
+        },
       }),
       ...attach,
     ];

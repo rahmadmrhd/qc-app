@@ -3,20 +3,52 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import {
-  C_CENTER,
   faviconSvg,
+  LOGO_COLORS,
+  logoAt,
   PWA_ICON_SPECS,
-  Q_CENTER,
-  RING_OUTER,
   renderIconPng,
   renderIconRgba,
-  STROKE,
 } from './make-pwa-icons';
 import { ROOT_DIR } from './paths';
 import { readPngSize } from './png';
 
-const BG = [0x0a, 0x0a, 0x0a];
-const FG = [0xfa, 0xfa, 0xfa];
+const BG = [0x16, 0x18, 0x1d];
+const Q = [0xf5, 0xf6, 0xf8];
+const C = [0x4c, 0x8d, 0xff];
+
+/** Bagian kanvas yang (hampir) berwarna `color`. */
+function share(rgba: Uint8Array, color: number[]): number {
+  let count = 0;
+  for (let i = 0; i < rgba.byteLength; i += 4) {
+    if (color.every((value, c) => Math.abs((rgba[i + c] ?? 0) - value) < 12)) count++;
+  }
+  return count / (rgba.byteLength / 4);
+}
+
+test('warna logo = palet Grafit + biru', () => {
+  expect(LOGO_COLORS).toEqual({
+    bg: [0x16, 0x18, 0x1d],
+    q: [0xf5, 0xf6, 0xf8],
+    c: [0x4c, 0x8d, 0xff],
+  });
+});
+
+test('Q dan C saling mengait: C di atas pada silang atas, Q di atas pada silang bawah, dengan celah', () => {
+  // Pusat kedua cincin di u = -12.5 dan 12.5, jari-jari 21.5: silangnya di u = 0, v = -17.5 dan 17.5.
+  expect(logoAt(0, -17.5)).toBe('c');
+  expect(logoAt(0, 17.5)).toBe('q');
+  expect(logoAt(-34, 0)).toBe('q');
+  expect(logoAt(-9, 0)).toBe('c');
+  expect(logoAt(34, 0)).toBeNull(); // mulut huruf C
+  expect(logoAt(12.89, 30.26)).toBe('q'); // ujung gagang
+  // Celah: menyusuri cincin Q melewati silang atas, sebelum bertemu C selalu ada latar.
+  const alongQ = Array.from({ length: 400 }, (_, i) => {
+    const angle = -Math.PI / 2 + (i / 400) * (Math.PI / 2);
+    return logoAt(-12.5 + 21.5 * Math.cos(angle), 21.5 * Math.sin(angle));
+  }).filter((part, i, all) => part !== all[i - 1]);
+  expect(alongQ).toEqual(['q', null, 'c', null, 'q']);
+});
 
 function pixel(rgba: Uint8Array, size: number, x: number, y: number): number[] {
   const offset = (y * size + x) * 4;
@@ -69,34 +101,48 @@ test('maskable: latar penuh dan semua piksel di luar lingkaran 0.4 berwarna lata
   const rgba = renderIconRgba(size, 'maskable');
   expect(pixel(rgba, size, 0, 0)).toEqual([...BG, 255]);
   let glyphPixels = 0;
+  let wrong = 0;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const outside = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) >= 0.4 * size;
       const p = pixel(rgba, size, x, y);
-      expect(p[3]).toBe(255);
-      if (outside) expect(p.slice(0, 3)).toEqual(BG);
-      else if (p[0] !== BG[0]) glyphPixels++;
+      const background = BG.every((value, c) => p[c] === value);
+      if (p[3] !== 255 || (outside && !background)) wrong++;
+      if (!background) glyphPixels++;
     }
   }
-  expect(glyphPixels).toBeGreaterThan(size * size * 0.03); // huruf benar-benar tergambar
+  expect(wrong).toBe(0);
+  expect(glyphPixels).toBeGreaterThan(size * size * 0.1); // huruf benar-benar tergambar
 });
 
-test('any: sudut transparan, tengah opak, goresan huruf berwarna huruf', () => {
+test('any: sudut transparan, dan Q serta C tergambar dengan warnanya masing-masing', () => {
   const size = 192;
   const rgba = renderIconRgba(size, 'any');
   expect(pixel(rgba, size, 0, 0)[3]).toBe(0);
   expect(pixel(rgba, size, size - 1, size - 1)[3]).toBe(0);
   expect(pixel(rgba, size, size / 2, size / 2)[3]).toBe(255);
-  // Tengah goresan kiri "Q" dan goresan kiri "C" berwarna huruf; ruang di dalam cincin berwarna latar.
-  const strokeMid = RING_OUTER - STROKE / 2;
-  const qLeft = pixel(rgba, size, Math.round((Q_CENTER.x - strokeMid) * size), size / 2);
-  const cLeft = pixel(rgba, size, Math.round((C_CENTER.x - strokeMid) * size), size / 2);
-  const qInside = pixel(rgba, size, Math.round(Q_CENTER.x * size - 10), size / 2);
-  expect(qLeft.slice(0, 3)).toEqual(FG);
-  expect(cLeft.slice(0, 3)).toEqual(FG);
-  expect(qInside.slice(0, 3)).toEqual(BG);
   // Pojok kanvas yang opak (di dalam sudut membulat) berwarna latar.
   expect(pixel(rgba, size, 24, 24).slice(0, 3)).toEqual(BG);
+  expect(share(rgba, Q)).toBeGreaterThan(0.1);
+  expect(share(rgba, C)).toBeGreaterThan(0.06);
+});
+
+test('logo berada tepat di tengah kanvas', () => {
+  const size = 200;
+  const rgba = renderIconRgba(size, 'apple');
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if ((pixel(rgba, size, x, y)[2] ?? 0) > 150) {
+        xs.push(x);
+        ys.push(y);
+      }
+    }
+  }
+  const middle = (values: number[]) => (Math.min(...values) + Math.max(...values) + 1) / 2;
+  expect(Math.abs(middle(xs) - size / 2)).toBeLessThanOrEqual(1);
+  expect(Math.abs(middle(ys) - size / 2)).toBeLessThanOrEqual(1);
 });
 
 test('apple: 180x180 tanpa piksel transparan', () => {

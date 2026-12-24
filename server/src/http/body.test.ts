@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { QC_FORM_ITEMS_MAX } from '@server/modules/qcform/validate';
 import { API_ROUTES, toRequestParts } from '@shared/api';
+import { ARRIVAL_LIMITS } from '@shared/arrival';
 import { BATCH_MAX } from '@shared/batch';
 import type { ApiId, ApiInput } from '@shared/contract';
 import {
@@ -10,14 +12,16 @@ import {
   FIRMWARE_CODE_MAX,
 } from '@shared/countrylock-bundle';
 import { CL_BATCH_TARGETS_MAX } from '@shared/countrylock-operations';
+import { WIDGET_IDS } from '@shared/dashboard';
 import { MARKDOWN_MAX_LENGTH, MAX_IMAGE_BYTES } from '@shared/files';
 import { HANDOVER_LIMITS } from '@shared/handover';
 import { ITEM_FILTER_LIMITS, type ItemFilter } from '@shared/item-match';
 import { ITEM_LIMITS } from '@shared/items';
 import { POSTEL_LIMITS } from '@shared/postel';
+import { QC_FORM_LIMITS } from '@shared/qc-form';
 import { DEFAULT_QR_LAYOUT, DEFAULT_QR_STYLE, QR_LIMITS } from '@shared/qrcode';
 import { WAREHOUSE_BOX_LIMITS, WAREHOUSE_LIMITS } from '@shared/serial-warehouse';
-import { SERIAL_LIMITS, SERIAL_PROOF_LIMITS } from '@shared/serials';
+import { SERIAL_LIMITS, SERIAL_PROOF_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
 import { GUIDE_LIMITS, INSTRUCTION_LIMITS, STICKER_LIMITS } from '@shared/stickers';
 import { MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from './body';
 
@@ -26,7 +30,10 @@ import { MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from './body';
 
 const WORST_CHAR = String.fromCharCode(1);
 const text = (chars: number) => WORST_CHAR.repeat(chars);
+/** Teks 3-byte terburuk yang lolos validator (karakter kontrol 6-byte ditolak di label, bantuan, dan pilihan form QC). */
+const kanji = (chars: number) => '\u6f22'.repeat(chars);
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
+const ULID = '01j9z8x7w6v5t4s3r2q1p0n9m8';
 const STAMP = '2026-11-06T00:00:00.000Z';
 /** Batch terbesar yang sah: `BATCH_MAX` id (panjang id maksimum 100). */
 const BATCH_IDS = Array.from({ length: BATCH_MAX }, (_, index) => `${'i'.repeat(90)}-${index}`);
@@ -65,6 +72,19 @@ const importProfile = (brandId: string, driver: 'mikrotik' | 'ubiquiti') => ({
 
 const longList = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
+
+/** Form QC terisi terbesar: 60 jawaban x 2.000 karakter 3-byte (validator menghitung `.length` UTF-16) + failNote 1.000 karakter 4-byte. */
+const WORST_QC_FORM = {
+  versionId: UUID,
+  answers: Object.fromEntries(
+    longList(QC_FORM_LIMITS.fieldsMax, (index) => [
+      `k${String(index).padStart(2, '0')}_${'a'.repeat(58)}`,
+      '\u6f22'.repeat(QC_FORM_LIMITS.textareaMax),
+    ]),
+  ),
+  verdict: 'fail' as const,
+  failNote: '\u{1F600}'.repeat(QC_FORM_LIMITS.failNoteMax),
+};
 
 /** Operasi Country Lock terbesar yang diterima validator: 400 pilihan bentrok dan 50 folder baru. */
 function worstClOperation(): ApiInput<'clOps.preview'> {
@@ -469,6 +489,7 @@ const WORST: Inputs = {
     message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
     stickerIds: longList(SERIAL_LIMITS.picksMax, () => UUID),
     proofPhotoIds: longList(SERIAL_PROOF_LIMITS.perEntryMax, () => UUID),
+    qcForm: WORST_QC_FORM,
   },
   'serials.applyStickersBatch': {
     clientId: UUID,
@@ -529,7 +550,85 @@ const WORST: Inputs = {
     buId: UUID,
     locationId: UUID,
     message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    photoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
     occurredOn: '2026-11-14',
+  },
+  'serialReports.create': {
+    clientId: UUID,
+    buId: UUID,
+    openedOn: '2026-11-14',
+    note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    photoIds: longList(SERIAL_REPORT_LIMITS.reportPhotosMax, () => UUID),
+    units: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      kind: 'new' as const,
+      serial: `${'S'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      serial2: `${'T'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      itemId: UUID,
+      locationId: UUID,
+      unitNote: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+      unitPhotoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+    })),
+  },
+  'serialReports.update': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    photoIds: longList(SERIAL_REPORT_LIMITS.reportPhotosMax, () => UUID),
+  },
+  'serialReports.addUnits': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    units: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      kind: 'new' as const,
+      serial: `${'S'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      serial2: `${'T'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      itemId: UUID,
+      locationId: UUID,
+      unitNote: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+      unitPhotoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+    })),
+  },
+  'serialReports.removeUnits': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    reason: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.removeReasonMax),
+    serialIds: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => `${UUID}-${index}`),
+  },
+  'serialReports.updateUnit': {
+    id: UUID,
+    caseId: UUID,
+    expectedUpdatedAt: '2026-11-14T00:00:00.000Z',
+    unitNote: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+    unitPhotoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+  },
+  'serialReports.actBatch': {
+    id: UUID,
+    clientId: UUID,
+    action: 'recheck_fail',
+    occurredOn: '2026-11-14',
+    message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    toLocationId: UUID,
+    shipmentNote: '\u{1F600}'.repeat(SERIAL_LIMITS.shipmentNoteMax),
+    buId: UUID,
+    rows: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      serialId: `${UUID}-${index}`,
+      stickerIds: longList(SERIAL_LIMITS.picksMax, () => UUID),
+    })),
+  },
+  'serialReports.serviceBatch': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    rows: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      serialId: `${UUID}-${index}`,
+      stage: 'repairing' as const,
+      message: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+      photoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+    })),
   },
   // Konfigurasi lokasi servis: lokasi aktif sebanyak-banyaknya (jauh di atas data nyata).
   'serialServiceSettings.save': {
@@ -610,7 +709,7 @@ const WORST: Inputs = {
   'guides.mark': { id: text(100), version: 1 },
   'guides.reset': { id: text(100) },
   'exports.sheets': { tables: longList(50, () => text(100)) },
-  // Dashboard: 30 widget (maks.) masing-masing dengan dua filter grup berisi 20 nilai terpanjang, plus filter global penuh.
+  // Dashboard: semua widget (`WIDGET_IDS`, tanpa batas jumlah; maks. praktis) masing-masing dengan dua filter grup berisi 20 nilai terpanjang, plus filter global penuh.
   'dashboard.query': {
     filter: {
       buIds: longList(20, (index) => `${UUID}-${index}`),
@@ -618,7 +717,7 @@ const WORST: Inputs = {
       from: '2026-01-01',
       to: '2026-12-31',
     },
-    widgets: longList(30, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -626,7 +725,7 @@ const WORST: Inputs = {
       },
     })),
   },
-  // Tautan dashboard publik: judul terpanjang, 30 widget masing-masing dengan dua filter grup berisi 20 nilai terpanjang.
+  // Tautan dashboard publik: judul terpanjang, semua widget (`WIDGET_IDS`) masing-masing dengan dua filter grup berisi 20 nilai terpanjang.
   'dashboardShares.create': {
     title: text(120),
     filter: {
@@ -637,7 +736,7 @@ const WORST: Inputs = {
     },
     locationFiltered: true,
     range: { mode: 'fixed', from: '2026-01-01', to: '2026-12-31' },
-    widgets: longList(30, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -659,7 +758,7 @@ const WORST: Inputs = {
     },
     locationFiltered: true,
     range: { mode: 'fixed', from: '2026-01-01', to: '2026-12-31' },
-    widgets: longList(30, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -670,7 +769,7 @@ const WORST: Inputs = {
     expiresInDays: 365,
   },
   'dashboardShares.revoke': { id: UUID },
-  // Laporan terjadwal: nama terpanjang, 12 widget masing-masing dengan dua filter grup berisi 20 nilai terpanjang,
+  // Laporan terjadwal: nama terpanjang, semua widget (`WIDGET_IDS`) masing-masing dengan dua filter grup berisi 20 nilai terpanjang,
   // 20 penerima terpanjang (254 karakter), filter global penuh.
   'dashboardReports.save': {
     id: UUID,
@@ -684,7 +783,7 @@ const WORST: Inputs = {
       to: '2026-12-31',
     },
     locationFiltered: true,
-    widgets: longList(12, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -726,6 +825,69 @@ const WORST: Inputs = {
   'stickers.restore': { id: UUID },
   'stickerTypes.restore': { id: UUID },
   'qrcodes.restorePreset': { id: UUID },
+  'qcForms.save': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    name: text(200),
+    description: text(2000),
+    fields: longList(QC_FORM_LIMITS.fieldsMax, (index) => ({
+      key: `k${String(index).padStart(2, '0')}_${'a'.repeat(58)}`,
+      type: 'multi' as const,
+      label: kanji(QC_FORM_LIMITS.labelMax),
+      help: kanji(QC_FORM_LIMITS.helpMax),
+      required: true,
+      unit: '',
+      options: longList(
+        QC_FORM_LIMITS.optionsMax,
+        (opt) => `${kanji(QC_FORM_LIMITS.labelMax - 3)}-${String(opt).padStart(2, '0')}`,
+      ),
+    })),
+    itemIds: longList(QC_FORM_ITEMS_MAX, (index) => `${UUID}-${index}`),
+    status: 'active',
+  },
+  'qcForms.setStatus': { id: UUID, status: 'inactive' },
+  'qcForms.restore': { id: UUID },
+  'serialQcResults.regenerate': { id: UUID },
+  'serialQcResults.revoke': { id: UUID },
+  'arrivals.checkSkus': {
+    brandId: UUID,
+    buId: UUID,
+    skus: longList(500, () => '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax)),
+    skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
+  },
+  'arrivals.checkSerials': {
+    items: longList(100, () => ({ serial: '\u6f22'.repeat(256), itemId: ULID })),
+  },
+  'arrivals.importStart': {
+    clientId: UUID,
+    arrivedOn: '2026-12-18',
+    poNumber: '\u6f22'.repeat(ARRIVAL_LIMITS.poMax),
+    brandId: UUID,
+    buId: UUID,
+    note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
+    fileName: '\u6f22'.repeat(255),
+  },
+  // Potongan impor Barang Masuk: 500 baris + 500 pasang skuMap (karakter kontrol ditolak validator).
+  'arrivals.importRows': {
+    id: UUID,
+    chunkIndex: 999,
+    rows: longList(ARRIVAL_LIMITS.chunkRows, () => ({
+      serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
+      serial2: 'T'.repeat(SERIAL_LIMITS.serialMax),
+      sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax),
+      cartonId: '\u6f22'.repeat(ARRIVAL_LIMITS.cartonMax),
+    })),
+    skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
+  },
+  'arrivals.importFinish': { id: UUID, rowCount: 999_999 },
+  'arrivals.update': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    arrivedOn: '2026-12-18',
+    poNumber: '\u6f22'.repeat(ARRIVAL_LIMITS.poMax),
+    note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
+  },
+  'arrivals.restore': { id: UUID },
 };
 
 const BODY_VERBS = new Set(['POST', 'PUT', 'PATCH']);
@@ -754,7 +916,10 @@ describe('batas badan', () => {
     }
     // Invarian ruang minimal 2x berlaku untuk semua rute KECUALI `serials.saveBatch`.
     const SAVE_BATCH = 'serials.saveBatch';
-    const max = Math.max(...sizes.filter(([id]) => id !== SAVE_BATCH).map(([, bytes]) => bytes));
+    const QC_FORM_SAVE = 'qcForms.save';
+    const max = Math.max(
+      ...sizes.filter(([id]) => id !== SAVE_BATCH && id !== QC_FORM_SAVE).map(([, bytes]) => bytes),
+    );
     expect(max * 2).toBeLessThan(MAX_JSON_BODY_BYTES);
     // Pengecualian (keputusan pemilik 2026-11-13): 200 baris x catatan dan kerusakan sepenuhnya emoji 4-byte
     // (~1,29 MB, 61% batas) bukan skenario nyata, jadi margin 2x tidak dipaksakan. Batas atas konkret ~1,3 MB tetap
@@ -762,6 +927,24 @@ describe('batas badan', () => {
     const saveBatchBytes = sizes.find(([id]) => id === SAVE_BATCH)?.[1] ?? 0;
     expect(saveBatchBytes).toBeGreaterThan(0);
     expect(saveBatchBytes).toBeLessThanOrEqual(1_300_000);
+    // `qcForms.save` (form QC terbesar: 60 isian x 30 pilihan x 200 karakter 3-byte, admin saja) ~1,3 MB: bukan form nyata,
+    // batas atas konkret tetap menjaga regresi ukuran.
+    const qcFormSaveBytes = sizes.find(([id]) => id === QC_FORM_SAVE)?.[1] ?? 0;
+    expect(qcFormSaveBytes).toBeGreaterThan(0);
+    expect(qcFormSaveBytes).toBeLessThanOrEqual(1_500_000);
+  });
+
+  test('form QC terisi terbesar: satu form muat jauh di bawah 2 MB; rute banyak-baris dibatasi 413 dan klien memecah', () => {
+    // `WORST_QC_FORM` (60 jawaban x 2.000 karakter 3-byte + failNote emoji) ~360 KB per form. Rute banyak-baris yang
+    // membawa `qcForm` per baris (`serials.saveBatch` 200, `serialReports.create`/`addUnits` 100) secara teoretis
+    // melewati 2 MB bila SEMUA baris memuat form terbesar. Itu bukan skenario nyata dan tetap aman: kernel menjawab 413
+    // (tak ada tulis separuh jalan) dan klien `saveBatch` memecah kiriman menurut ukuran (`toBatches`). Batas ini
+    // dicatat di spek Form QC bagian 10 (batas diketahui) dan sengaja tidak dijaga dengan batas byte baru di validator.
+    const single = new TextEncoder().encode(JSON.stringify(WORST_QC_FORM)).length;
+    expect(single * 2).toBeLessThan(MAX_JSON_BODY_BYTES);
+    const act = toRequestParts('serials.act', WORST['serials.act'] as never);
+    const actBytes = new TextEncoder().encode(JSON.stringify(act.body ?? null)).length;
+    expect(actBytes * 2).toBeLessThan(MAX_JSON_BODY_BYTES);
   });
 
   test('batas JSON 2 MB; batas global Bun.serve diturunkan dari tabel rute biner', () => {

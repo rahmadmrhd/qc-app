@@ -8,8 +8,8 @@ import { readPngSize } from './png';
  */
 export const MAX_CHUNK_GZIP_BYTES = 600_000;
 
-/** Anggaran total pra-cache service worker, tidak terkompres (PRD PWA NFR-P2). */
-export const PRECACHE_BUDGET_BYTES = 5_000_000;
+/** Anggaran total pra-cache service worker, tidak terkompres (PRD PWA NFR-P2; dinaikkan 5 -> 5,5 MB oleh pemilik 2026-12-20). */
+export const PRECACHE_BUDGET_BYTES = 5_500_000;
 
 export interface DistFile {
   file: string;

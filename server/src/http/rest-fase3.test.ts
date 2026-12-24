@@ -28,7 +28,7 @@ let handled: number;
 let failNotFound = false;
 const realConsole = { error: console.error, warn: console.warn, log: console.log };
 
-function app() {
+function app(policy: RestPolicy = POLICY) {
   const make = (fails: boolean) => ({
     validate: (raw: unknown) => raw,
     handler: () => {
@@ -44,7 +44,7 @@ function app() {
   const root = new Hono<AppBindings>();
   root.use('/api/*', csrfGuard);
   const sub = new Hono<AppBindings>();
-  registerRest(sub, routes, 1, TABLE, POLICY);
+  registerRest(sub, routes, 1, TABLE, policy);
   root.route('/api/v1', sub);
   return root;
 }
@@ -123,6 +123,18 @@ describe('header Deprecation', () => {
     const missing = await app().request('https://qc.test/api/v1/me', { headers: { cookie } }, env);
     expect(missing.status).toBe(404);
     expect(missing.headers.get('deprecation')).toBe('true');
+  });
+
+  test('rute di deprecatedRoutes memuat header walau kelompoknya sehat', async () => {
+    const cookie = `qc_session=${await signSessionToken(env, 'admin@gmail.com', env.clock.now())}`;
+    const policy: RestPolicy = { ...POLICY, deprecatedRoutes: ['brands.list'] };
+    const response = await app(policy).request(
+      'https://qc.test/api/v1/brands',
+      { headers: { cookie } },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('deprecation')).toBe('true');
   });
 
   test('kelompok yang tidak deprecated tidak memuat header itu', async () => {

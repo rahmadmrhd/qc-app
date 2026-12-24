@@ -128,8 +128,10 @@ beforeEach(() => {
       serial: 'view',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [
@@ -442,8 +444,10 @@ test('pembaca serialservice: view juga tidak memanggil serials.locationOptions',
       serial: 'none',
       serialservice: 'view',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
   };
   await renderPage();
@@ -509,8 +513,10 @@ test('filter item berfungsi bagi pembaca (serial: view): item dimuat dari serial
       serial: 'none',
       serialservice: 'view',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
   };
   await renderPage();
@@ -529,7 +535,13 @@ function withBus(
     code: id.toUpperCase(),
     name: `Unit ${id}`,
     status: 'active' as const,
-    permissions: { item: 'none' as const, serial, serialservice, serialwh: 'none' as const },
+    permissions: {
+      item: 'none' as const,
+      serial,
+      serialservice,
+      serialwh: 'none' as const,
+      arrival: 'none' as const,
+    },
   }));
 }
 
@@ -779,7 +791,13 @@ function manageMe(level: 'edit' | 'manage' = 'manage'): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial: level, serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial: level,
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
   };
@@ -1356,12 +1374,18 @@ test('ponsel: bar aksi massal satu baris memuat Tempel stiker; lebih dari 10 kom
   expect(within(bar).getByRole('button', { name: 'Tempel stiker' })).toBeEnabled();
 });
 
-test('badge Tercatat WH dan Butuh foto tampil sesuai DTO', async () => {
+test('badge Tercatat WH, Butuh foto, dan Butuh form QC tampil sesuai DTO (desktop & kartu ponsel)', async () => {
   apiMock.mockImplementation((id: string) => {
     if (id === 'serials.list') {
       return Promise.resolve({
         items: [
-          row({ id: 's1', serial: 'GUDANG1', whRecorded: true, needsProof: true }),
+          row({
+            id: 's1',
+            serial: 'GUDANG1',
+            whRecorded: true,
+            needsProof: true,
+            needsQcForm: true,
+          }),
           row({ id: 's2', serial: 'BIASA2' }),
         ],
         nextCursor: null,
@@ -1369,21 +1393,36 @@ test('badge Tercatat WH dan Butuh foto tampil sesuai DTO', async () => {
     }
     return Promise.resolve({ locations: [] });
   });
-  await renderPage();
+  const first = await renderPage();
   const wh = (await screen.findByRole('link', { name: 'GUDANG1' })).closest('tr') as HTMLElement;
   const plain = screen.getByRole('link', { name: 'BIASA2' }).closest('tr') as HTMLElement;
   expect(within(wh).getByText('Tercatat WH')).toBeInTheDocument();
   expect(within(wh).getByText('Butuh foto')).toBeInTheDocument();
+  expect(within(wh).getByText('Butuh form QC')).toBeInTheDocument();
   expect(within(plain).queryByText('Tercatat WH')).not.toBeInTheDocument();
   expect(within(plain).queryByText('Butuh foto')).not.toBeInTheDocument();
+  expect(within(plain).queryByText('Butuh form QC')).not.toBeInTheDocument();
+  first.unmount();
+
+  // Kartu ponsel: badge Butuh form QC tetap tampil di kartu GUDANG1.
+  window.innerWidth = 360;
+  media = mockMatchMedia(false);
+  await renderPage();
+  const card = (await screen.findByRole('link', { name: 'GUDANG1' })).closest('li') as HTMLElement;
+  expect(within(card).getByText('Butuh form QC')).toBeInTheDocument();
 });
 
-test('param whRecorded dan needsProof dari URL diteruskan ke serials.list', async () => {
-  await renderPage({ whRecorded: 'no', needsProof: true });
+test('param whRecorded, needsProof, dan needsQcForm dari URL diteruskan ke serials.list', async () => {
+  await renderPage({ whRecorded: 'no', needsProof: true, needsQcForm: true });
   await screen.findByText('ABC123');
   await waitFor(() =>
-    expect(lastListInput()).toMatchObject({ whRecorded: 'no', needsProof: true }),
+    expect(lastListInput()).toMatchObject({
+      whRecorded: 'no',
+      needsProof: true,
+      needsQcForm: true,
+    }),
   );
   expect(screen.getByRole('button', { name: /^Gudang: Belum tercatat WH/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Butuh foto: Butuh foto/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Butuh form QC: Butuh form QC/ })).toBeInTheDocument();
 });

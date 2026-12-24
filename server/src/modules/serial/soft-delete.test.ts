@@ -246,8 +246,13 @@ describe('penyaringan serial terhapus di pembaca', () => {
       id: 'sn1',
       serial: 'AB12',
       openCase: { id: 'case-1', number: 'LP/A/2611-0001' },
-      status: 'reported',
+      status: 'good',
     });
+    // Tutup kasus agar penghapusan lunak diizinkan (unit aktif LP terbuka tak boleh dihapus).
+    await env.DB.prepare(
+      "UPDATE serial_cases SET closed_on = '2026-11-12', outcome = 'good' WHERE id = 'case-1'",
+    ).run();
+    await env.DB.prepare("UPDATE serials SET open_case_id = '' WHERE id = 'sn1'").run();
     await seedSerial(env, { id: 'sn2', serial: 'CD34' });
   });
 
@@ -610,7 +615,7 @@ describe('serial dihapus sesudah tulisan tersimpan, sebelum jawaban dibuat (dete
     expect(reply.data?.note).toBe('diubah sesaat sebelum dihapus');
   });
 
-  test('serials.reportNew: dijawab sukses tanpa tanda hapus; serial dan laporannya tersimpan', async () => {
+  test('serials.reportNew: hapus serentak sesudah laporan terbuka ditolak CONFLICT karena aktif di LP', async () => {
     const seen = removeAfterWrite(async () =>
       String((await rows("SELECT id FROM serials WHERE serial = 'AFTER-3'"))[0]?.id),
     );
@@ -622,8 +627,10 @@ describe('serial dihapus sesudah tulisan tersimpan, sebelum jawaban dibuat (dete
       message: 'Layar mati',
       occurredOn: '2026-11-12',
     });
-    expectWrittenReply(reply, seen, WRITER);
+    expect(reply.ok).toBe(true);
     expect(reply.data?.status).toBe('reported');
+    expect(seen.removed?.ok).toBe(false);
+    expect(seen.removed?.error?.code).toBe('CONFLICT');
   });
 
   test('pemegang hak Pulihkan tetap menerima tanda hapus beserta penghapusnya', async () => {
@@ -738,6 +745,8 @@ describe('serials.restore (pulihkan)', () => {
   });
 
   test('serial pair: hapus membawa kedua nomor; pulihkan ditolak bila SALAH SATU nomor dipakai unit hidup lain', async () => {
+    // Unit berpasangan hanya sah pada item berserial dua (pemulihan memeriksanya).
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
     await seedSerial(env, { id: 'sn1', serial: 'AAA', serial2: 'BBB' });
     expect((await remove('sn1')).ok).toBe(true);
     const numbers = () =>
@@ -894,6 +903,42 @@ describe('penolakan rujukan terhapus dan kiriman ulang', () => {
 });
 
 describe('kesepakatan hak pulih: restorableSerialsSql vs canManageSerial', () => {
+  test('serial aktif di laporan terbuka ditolak hapus lunak dan menyebut nomor LP; setelah selesai/dikeluarkan boleh atau terlarang sesuai asal', async () => {
+    await seedSerial(env, {
+      id: 'sn-open',
+      serial: 'OPEN-1',
+      openCase: { id: 'c-open', number: 'LP/A/2611-0777' },
+      status: 'reported',
+    });
+    const blocked = await remove('sn-open');
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error?.code).toBe('CONFLICT');
+    expect(blocked.error?.message).toContain('LP/A/2611-0777');
+
+    // Jika unit berasal dari Lapor Rusak dan dihapus karena dikeluarkan dari LP, Pulihkan wajib menolak.
+    await seedSerial(env, { id: 'sn-born', serial: 'BORN-1' });
+    await env.DB.prepare(
+      `UPDATE serial_events SET data_json = '{"source":"report"}' WHERE serial_id = 'sn-born' AND type = 'recorded'`,
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO serial_reports (id, number, bu_id, note, photo_ids, opened_on, created_at, created_by, updated_at, updated_by) VALUES ('r-born', 'LP/A/2611-0888', 'bu-a', 'x', '[]', '2026-11-12', ?, 'w', ?, 'w')",
+    )
+      .bind(NOW, NOW)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO serial_cases (id, report_id, number, serial_id, bu_id, opened_on, closed_on, removed_at, removed_by, removed_reason, created_at, created_by, updated_at) VALUES ('c-born', 'r-born', 'LP/A/2611-0888#1', 'sn-born', 'bu-a', '2026-11-12', '2026-11-12', ?, 'w', 'salah', ?, 'w', ?)",
+    )
+      .bind(NOW, NOW, NOW)
+      .run();
+    await env.DB.prepare("UPDATE serials SET deleted_at = ?, deleted_by = 'w' WHERE id = 'sn-born'")
+      .bind(NOW)
+      .run();
+    const res = await restore('sn-born');
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe('CONFLICT');
+    expect(res.error?.message).toContain('LP/A/2611-0888');
+  });
+
   test('daftar Terhapus tiap pengguna manage = serial yang BU riwayatnya seluruhnya dipegang manage-nya', async () => {
     await seedSerial(env, { id: 'sn-a', serial: 'SN-A', buId: 'bu-a', itemId: 'i-a1' });
     await seedSerial(env, { id: 'sn-b', serial: 'SN-B', buId: 'bu-b', itemId: 'i-b' });

@@ -15,7 +15,6 @@ import { FormDialogShell } from '@/components/form-dialog-shell';
 import { LinkField, LinkMultiField, type LinkOption } from '@/components/link-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { newUuid } from '@/lib/uuid';
 import { BusinessUnitFormDialog } from '@/modules/access/components/business-unit-form-dialog';
@@ -188,8 +187,6 @@ export function StickerForm({
   onSaveManualBook,
   onClose,
 }: StickerFormProps) {
-  // Ponsel: tanpa fokus otomatis (papan ketik layar akan menutupi separuh form).
-  const desktop = useIsDesktop();
   const [typeId, setTypeId] = useState(sticker?.typeId ?? '');
   const [name, setName] = useState(sticker?.name ?? '');
   const [alias, setAlias] = useState(sticker?.alias ?? '');
@@ -562,7 +559,6 @@ export function StickerForm({
         <Input
           id="sticker-form-name"
           aria-required={companion === 'postel' ? undefined : true}
-          autoFocus={desktop && companion === null}
           maxLength={STICKER_LIMITS.nameMax}
           value={companion === 'postel' ? '' : name}
           placeholder={companion === 'postel' ? 'Otomatis dari nama Postel' : undefined}
@@ -612,7 +608,12 @@ export function StickerForm({
         <p className="text-sm font-medium">Gambar contoh</p>
         {imageLocked ? (
           fileId ? (
-            <ImageThumb id={fileId} alt={`Contoh ${name.trim() || 'stiker'}`} className="size-12" />
+            <ImageThumb
+              id={fileId}
+              alt={`Contoh ${name.trim() || 'stiker'}`}
+              className="size-12"
+              size="thumb"
+            />
           ) : (
             <p className="text-sm text-muted-foreground">Tidak ada gambar contoh.</p>
           )
@@ -824,6 +825,7 @@ export function StickerFormDialog({
       submitting={busy}
       submitDisabled={blocked}
       size={onSavePostel || onSaveManualBook ? 'xl' : 'md'}
+      autoFocusField={!sticker}
     >
       {open ? (
         <StickerForm

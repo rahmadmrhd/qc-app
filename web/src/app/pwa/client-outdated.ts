@@ -32,7 +32,27 @@ export function useOutdatedLevel(): OutdatedLevel {
   return useSyncExternalStore(subscribeOutdated, getOutdatedLevel, () => 'none');
 }
 
+// Versi web baru terdeteksi dari header `X-QC-Build` (id build server beda dari id bundel ini). Hanya naik, sekali per halaman.
+let buildChanged = false;
+const buildListeners = new Set<() => void>();
+
+export function raiseBuildChanged(): void {
+  if (buildChanged) return;
+  buildChanged = true;
+  for (const listener of buildListeners) listener();
+}
+
+export function isBuildChanged(): boolean {
+  return buildChanged;
+}
+
+export function subscribeBuildChanged(listener: () => void): () => void {
+  buildListeners.add(listener);
+  return () => buildListeners.delete(listener);
+}
+
 export function resetOutdatedForTests(): void {
+  buildChanged = false;
   const changed = level !== 'none';
   level = 'none';
   if (changed) for (const listener of listeners) listener();

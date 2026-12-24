@@ -3,6 +3,7 @@
 // token Bearer ditambahkan DI SINI dan tak pernah dilihat renderer. Hanya jalur di `PROXY_ALLOW`
 // yang diteruskan; header sensitif dari renderer dibuang, `Set-Cookie` server tidak diteruskan.
 
+import { BUILD_ID_HEADER, isBuildId } from '@shared/build-id';
 import type { TokenStore } from './auth/token-store';
 import type { Settings } from './settings';
 
@@ -67,6 +68,8 @@ export interface ApiProxyDeps {
   fetchImpl?: typeof fetch;
   /** Dipanggil saat sesi berakhir (401 dari server atau keluar). */
   onUnauthenticated(): void;
+  /** Id build web yang disajikan server (`X-QC-Build`) pada respons upstream; tak pernah melempar ke pemanggil. */
+  onServerBuild?: (id: string) => void;
 }
 
 function problem(status: number, code: string, title: string, detail: string): Response {
@@ -187,6 +190,14 @@ export function createApiProxy(deps: ApiProxyDeps): (request: Request) => Promis
       deps.onUnauthenticated();
     }
 
+    const serverBuild = upstream.headers.get(BUILD_ID_HEADER);
+    if (isBuildId(serverBuild)) {
+      try {
+        deps.onServerBuild?.(serverBuild);
+      } catch {
+        // Pemantau versi tak boleh mengganggu respons API.
+      }
+    }
     const responseHeaders = new Headers(upstream.headers);
     for (const name of DROP_RESPONSE_HEADERS) responseHeaders.delete(name);
     return new Response(upstream.body, {

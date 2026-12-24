@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { reportLinkExpiresAt } from '@shared/serials';
-import { reportLinkBaseDate, type SerialBrokenSnapshot, serialBrokenMail } from './alert-job';
+import {
+  reportLinkBaseDate,
+  type SerialBrokenSnapshot,
+  serialBrokenBatchMail,
+  serialBrokenMail,
+} from './alert-job';
 
 // Dasar kedaluwarsa tautan publik = waktu SERVER saat laporan ditutup, bukan tanggal kejadian pilihan pengguna
 // (keputusan pemilik 2026-11-23). Murni, tanpa basis data.
@@ -98,5 +103,80 @@ describe('serialBrokenMail (HTML)', () => {
     const styles = [...mail.html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
     expect(styles).toHaveLength(1);
     expect(styles[0]?.[1]).toStartWith('@media');
+  });
+});
+
+describe('serialBrokenBatchMail (HTML)', () => {
+  test('merangkum banyak unit dalam satu surel tanpa melampirkan gambar atau membocorkan alamat surel', () => {
+    const mail = serialBrokenBatchMail({
+      reportNumber: 'LP/A/2612-0001',
+      buCode: 'A',
+      buName: 'Alfa',
+      reportedOn: '2026-12-01',
+      brokenOn: '2026-12-16',
+      actorName: 'teknisi@contoh.com',
+      batchMessage: 'Batch pemeriksaan @[SN-1]',
+      reportIsOpen: true,
+      link: 'https://qc.test/laporan/v2.rep1.sig',
+      linkExpiresOn: '',
+      items: [
+        {
+          serial: 'SN-1',
+          itemLabel: 'Merk Alfa',
+          locationName: 'Jakarta',
+          note: 'Hangus ![f](qcfile:1)',
+        },
+        { serial: 'SN-2', itemLabel: 'Merk Beta', locationName: 'Jakarta', note: 'Short' },
+      ],
+    });
+    expect(mail.subject).toContain('2 Serial Number rusak');
+    expect(mail.subject).toContain('LP/A/2612-0001');
+    expect(mail.html).toContain('SN-1');
+    expect(mail.html).toContain('SN-2');
+    expect(mail.html).toContain('teknisi');
+    expect(mail.html).not.toContain('contoh.com');
+    expect(mail.html).not.toContain('<img');
+    expect(mail.html).not.toContain('qcfile:');
+    expect(mail.text).toContain('selama laporan terbuka');
+  });
+
+  test('1 unit pada LP banyak unit: subjek memakai model item dan menampilkan status, catatan unit/laporan, serta hitungan foto', () => {
+    const mail = serialBrokenBatchMail({
+      reportNumber: 'LP/A/2612-0002',
+      buCode: 'A',
+      buName: 'Alfa',
+      reportedOn: '2026-12-01',
+      brokenOn: '2026-12-16',
+      actorName: 'teknisi@contoh.com',
+      batchMessage: 'Tidak terselamatkan',
+      reportNote: 'Ringkasan global LP',
+      totalPhotoCount: 5,
+      reportIsOpen: true,
+      activeOpenCount: 2,
+      link: 'https://qc.test/laporan/v2.rep2.sig',
+      linkExpiresOn: '',
+      items: [
+        {
+          serial: 'SN-1',
+          itemLabel: 'Ruijie EG105',
+          itemModel: 'EG105',
+          locationName: 'Jakarta',
+          note: 'PCB putus',
+          unitNote: 'Kabel longgar',
+          photoCount: 2,
+        },
+      ],
+    });
+    expect(mail.subject).toBe('Serial Number rusak: SN-1 (EG105, A)');
+    expect(mail.html).toContain('Status laporan');
+    expect(mail.html).toContain('Masih terbuka · 2 unit masih diproses');
+    expect(mail.html).toContain('Ringkasan global LP');
+    expect(mail.html).toContain('Total foto terlampir: 5');
+    expect(mail.html).toContain('Awal: Kabel longgar');
+    expect(mail.html).toContain('(2 foto)');
+    expect(mail.html).not.toContain('<img');
+    expect(mail.html).not.toContain('qcfile:');
+    expect(mail.text).toContain('Status laporan: Masih terbuka · 2 unit masih diproses');
+    expect(mail.text).toContain('Total foto terlampir: 5');
   });
 });

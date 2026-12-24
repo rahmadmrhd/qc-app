@@ -14,7 +14,7 @@ import type { ShareWidgetScope } from '@shared/dashboard-share';
 import { SHARE_OFFER_KEYS } from '@shared/dashboard-share';
 import { mailListsCount } from '@shared/mail-lists';
 import { isPostelRecipient, stripControlChars } from '@shared/postel';
-import { type Fields, readWidget } from '../validate';
+import { type Fields, readWidget, WIDGETS_TOO_MANY_MESSAGE, widgetListTooLong } from '../validate';
 
 const MAX_ID_LENGTH = 100;
 
@@ -57,8 +57,6 @@ export function checkReportInput(input: SaveDashboardReportInput): Fields {
 
   if (!Array.isArray(input.widgets) || input.widgets.length === 0) {
     fields.widgets = 'Pilih minimal satu widget';
-  } else if (input.widgets.length > REPORT_LIMITS.widgetsMax) {
-    fields.widgets = `Maksimal ${REPORT_LIMITS.widgetsMax} widget`;
   } else {
     const seen = new Set<string>();
     for (const [index, widget] of input.widgets.entries()) {
@@ -197,8 +195,8 @@ export function validateSaveReport(raw: unknown): SaveDashboardReportInput {
   const widgets: ShareWidgetScope[] = [];
   if (!Array.isArray(raw.widgets)) {
     fields.widgets = 'Wajib berupa daftar';
-  } else if (raw.widgets.length > REPORT_LIMITS.widgetsMax) {
-    fields.widgets = `Maksimal ${REPORT_LIMITS.widgetsMax} widget`;
+  } else if (widgetListTooLong(raw.widgets)) {
+    fields.widgets = WIDGETS_TOO_MANY_MESSAGE;
   } else {
     for (const [index, entry] of raw.widgets.entries()) {
       const request = readWidget(entry, index, fields);

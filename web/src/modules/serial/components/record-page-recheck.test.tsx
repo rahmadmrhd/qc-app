@@ -11,7 +11,9 @@ import { makeRow, testMe } from '../test-support';
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
-vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+}));
 
 // Pencarian serial memakai jeda (debounce): di bawah beban tes paralel waktu tunggu bawaan 1 dtk terlalu sempit.
 configure({ asyncUtilTimeout: 5000 });
@@ -220,6 +222,7 @@ test('semua baris tersimpan dengan cek ulang: toast menyebut jumlah dicek ulang'
   await waitFor(() => expect(onAllSaved).toHaveBeenCalledWith(2));
   expect(toastSuccess).toHaveBeenCalledWith(
     'Serial Number berhasil disimpan (1 dibuat, 1 dicek ulang)',
+    { id: 'serial-save' },
   );
 });
 

@@ -32,6 +32,9 @@ export interface StatusBarProps {
   multiCounts?: MultiCounts;
   dataItemLabel: string;
   bundleLabel?: string;
+  /** Sinkron bundel sedang berjalan: segmennya nonaktif dan hanya menampilkan progres. */
+  bundleBusy?: boolean;
+  onSyncBundle(): void;
   onSyncDataItem(): void;
   /** Dipanggil dengan id segmen (`'mode' | 'layout' | 'multi'`) saat segmen tanpa rincian itu diklik. */
   onItem(id: string): void;
@@ -140,9 +143,16 @@ export function StatusBar(p: StatusBarProps) {
       ) : null}
       <span aria-hidden="true" className="min-w-2 flex-1" />
       {p.bundleLabel ? (
-        <span data-slot="status-bundle" className="shrink-0 truncate text-muted-foreground">
+        <button
+          type="button"
+          data-slot="status-bundle"
+          title="Periksa bundel terbaru"
+          disabled={p.bundleBusy}
+          onClick={p.onSyncBundle}
+          className="shrink-0 truncate rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted"
+        >
           {p.bundleLabel}
-        </span>
+        </button>
       ) : null}
       <button
         type="button"

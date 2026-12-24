@@ -42,8 +42,9 @@ const act = (email: string, serial: Json, action: string, extra: Record<string, 
   });
 
 async function uploadImage(email: string, marker: number): Promise<string> {
-  const bytes = new Uint8Array(16);
+  const bytes = new Uint8Array(24);
   bytes.set(PNG_HEAD, 0);
+  bytes.set([0, 0, 0, 2, 0, 0, 0, 2], 16); // dimensi IHDR terbaca server
   bytes[8] = marker;
   const response = await restClient(env).post('/files?width=2&height=2', {
     email,
@@ -437,15 +438,23 @@ describe('e2e laporan rusak: jalur 2 (serial B sampai Rusak, surel, halaman publ
     const body = JSON.parse(raw) as Json;
     expect(Object.keys(body).sort()).toEqual(
       [
+        'buCode',
+        'buName',
         'caseId',
         'closedOn',
         'events',
         'expiresOn',
+        'isOpen',
+        'note',
         'number',
         'openedOn',
         'outcome',
+        'photoIds',
+        'reportId',
+        'reporterName',
         'serialId',
         'unit',
+        'units',
         'viewerCanOpen',
       ].sort(),
     );
@@ -478,10 +487,45 @@ describe('e2e laporan rusak: jalur 2 (serial B sampai Rusak, surel, halaman publ
     ]);
     const seqs = body.events.map((e: Json) => e.seq);
     expect(seqs).toEqual([...seqs].sort((x: number, y: number) => x - y));
+    const allowedEventKeys = new Set([
+      'actorName',
+      'actorTeam',
+      'changes',
+      'createdAt',
+      'fromLocationName',
+      'id',
+      'kind',
+      'leg',
+      'message',
+      'occurredOn',
+      'photoIds',
+      'seq',
+      'serial',
+      'serials',
+      'shipmentNote',
+      'stage',
+      'toLocationName',
+      'type',
+      'unitNotes',
+    ]);
     for (const event of body.events) {
-      expect(Object.keys(event).sort()).toEqual(
-        ['actorName', 'actorTeam', 'changes', 'message', 'occurredOn', 'seq', 'type'].sort(),
-      );
+      const keys = Object.keys(event);
+      expect(keys.every((k) => allowedEventKeys.has(k))).toBe(true);
+      for (const required of [
+        'actorName',
+        'actorTeam',
+        'changes',
+        'createdAt',
+        'id',
+        'kind',
+        'message',
+        'occurredOn',
+        'seq',
+        'serial',
+        'type',
+      ]) {
+        expect(keys).toContain(required);
+      }
     }
     expect(body.events[3].actorName).toBe('Budi Servis');
     expect(raw).not.toContain('@');

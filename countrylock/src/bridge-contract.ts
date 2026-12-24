@@ -42,6 +42,7 @@ export {
   AUTH_ERROR_BRIDGE_VERSION,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_APPLY_BRIDGE_VERSION,
   BUNDLE_BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_BRIDGE_VERSION,
@@ -182,7 +183,12 @@ export interface InjectProgressDto {
 }
 
 export type DeviceInfoResult =
-  | { ok: true; info: DeviceInfo }
+  | {
+      ok: true;
+      info: DeviceInfo;
+      /** Kredensial yang diterima perangkat, tanpa sandi: `id` 0 = bawaan Merk, selain itu entri antrean. */
+      credential?: { id: number; username: string };
+    }
   | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' };
 
 export type RouterInfoResult =
@@ -287,6 +293,8 @@ export interface QcBridge {
   bundle: {
     /** Bundel aktif (setelah pergantian bila aman), atau `null` bila belum ada/rusak. Tak pernah melempar karena itu. */
     get(): Promise<BundleDto | null>;
+    /** Jembatan v20: memakai bundel yang diunduh selama inject/batch; selama masih sibuk mengembalikan bundel lama. */
+    apply(): Promise<BundleDto | null>;
     /**
      * Menyinkronkan dari server; mengembalikan status akhir. `force` = tombol manual (melewati jarak minimum 30 dtk);
      * tanpa `force` = pemicu otomatis (mis. halaman dibuka).
@@ -375,6 +383,17 @@ export interface QcBridge {
     candidates(brandId: string): Promise<{ computerPort: string | null; selected: string[] }>;
     setCandidates(brandId: string, selected: string[]): Promise<void>;
     switchTo(brandId: string, target: string): Promise<RotationResult>;
+    /**
+     * Jembatan v21 (`ROUTER_BRAND_MOVE_BRIDGE_VERSION`): memindahkan `port` dari bridge Mode Tunggal Merk
+     * `fromBrandId` ke bridge Merk `toBrandId`. Kedua nama bridge diresolusi proses utama dari bundel. `routerKey` =
+     * `RotationStatus.routerKey` router yang dilihat operator; router lain di alamat itu tidak ditulis (`unreachable`).
+     */
+    moveTo(
+      fromBrandId: string,
+      toBrandId: string,
+      port: string,
+      routerKey: string,
+    ): Promise<RotationResult>;
     /** `null` = tak ada bundel/`brandId` aktif (BUKAN status drift palsu). */
     status(brandId: string): Promise<RotationStatus | null>;
   };
@@ -805,6 +824,7 @@ export const BRIDGE_ARGS = {
   catalogRefresh: z.tuple([]),
   catalogStatus: z.tuple([]),
   bundleGet: z.tuple([]),
+  bundleApply: z.tuple([]),
   bundleSync: z.tuple([z.strictObject({ force: z.boolean() })]),
   bundleStatus: z.tuple([]),
   networkStatus: z.tuple([]),
@@ -823,6 +843,12 @@ export const BRIDGE_ARGS = {
   // 64 adalah pilihan implementer: router jump wajar punya puluhan port fisik maksimal, bukan ratusan.
   routerRotationSetCandidates: z.tuple([BrandIdSchema, z.array(InterfaceNameSchema).max(64)]),
   routerRotationSwitchTo: z.tuple([BrandIdSchema, InterfaceNameSchema]),
+  routerRotationMoveTo: z.tuple([
+    BrandIdSchema,
+    BrandIdSchema,
+    InterfaceNameSchema,
+    z.string().min(1).max(300),
+  ]),
   routerRotationStatus: z.tuple([BrandIdSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),

@@ -69,7 +69,7 @@ describe('engine: emisi snapshot', () => {
     // 50 baris progres menjadi paling banyak beberapa emisi (bukan 50), dan pesan terakhir sampai ke pendengar.
     expect(snaps.length - before).toBeLessThanOrEqual(3);
     expect(snaps.at(-1)?.devices[0]?.message).toBe('baris 49');
-    expect(snaps.at(-1)?.devices[0]?.log.at(-1)).toContain('baris 49');
+    expect(snaps.at(-1)?.devices[0]?.sshLog?.at(-1)).toContain('baris 49');
     f.finishInject(IPS[0] as string);
     await f.advance(EMIT_MIN_INTERVAL_MS);
     expect(snaps.at(-1)?.devices[0]?.status).toBe('success');

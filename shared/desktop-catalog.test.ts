@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseDesktopCatalog } from './desktop-catalog';
+import { CATALOG_LIMITS, parseDesktopCatalog } from './desktop-catalog';
 
 const item = {
   id: 'i1',
@@ -116,5 +116,132 @@ describe('parseDesktopCatalog: BU dan lokasi (pilihan form inject)', () => {
     expect(parseDesktopCatalog(withTargets({ locations: [{ ...ref, id: '' }] }))).toBeNull();
     expect(parseDesktopCatalog(withTargets({ businessUnits: [{ ...ref, name: 5 }] }))).toBeNull();
     expect(parseDesktopCatalog(withTargets({ businessUnits: [null] }))).toBeNull();
+  });
+});
+
+describe('parseDesktopCatalog: qcForms dan qcFormId item', () => {
+  const field = {
+    key: 'f1',
+    type: 'text' as const,
+    label: 'Catatan visual',
+    help: '',
+    required: true,
+    unit: '',
+    options: [] as string[],
+  };
+  const qcForm = {
+    id: 'form-1',
+    name: 'Form Router',
+    versionId: 'ver-1',
+    version: 1,
+    fields: [field],
+  };
+
+  test('katalog lama tanpa qcForms dan qcFormId tetap sah', () => {
+    const parsed = parseDesktopCatalog(catalogOf(item));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.qcForms).toBeUndefined();
+    expect(parsed?.items[0]?.qcFormId).toBeUndefined();
+  });
+
+  test('katalog dengan qcForms sah dan item.qcFormId yang cocok diterima', () => {
+    const parsed = parseDesktopCatalog({
+      ...catalogOf({ ...item, qcFormId: 'form-1' }),
+      qcForms: [qcForm],
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.qcForms).toEqual([qcForm]);
+    expect(parsed?.items[0]?.qcFormId).toBe('form-1');
+  });
+
+  test('item.qcFormId yang merujuk form tak ada di qcForms (atau tanpa qcForms) ditolak', () => {
+    expect(parseDesktopCatalog(catalogOf({ ...item, qcFormId: 'form-1' }))).toBeNull();
+    expect(
+      parseDesktopCatalog({
+        ...catalogOf({ ...item, qcFormId: 'form-hilang' }),
+        qcForms: [qcForm],
+      }),
+    ).toBeNull();
+  });
+
+  test('item.qcFormId bukan teks, kosong, atau terlalu panjang = ditolak', () => {
+    for (const qcFormId of [123, null, '', 'x'.repeat(101)]) {
+      expect(
+        parseDesktopCatalog({
+          ...catalogOf({ ...item, qcFormId }),
+          qcForms: [qcForm],
+        }),
+      ).toBeNull();
+    }
+  });
+
+  test('qcForms melebihi CATALOG_LIMITS.qcForms (5000) atau id form ganda ditolak', () => {
+    expect(CATALOG_LIMITS.qcForms).toBe(5000);
+    const exact = Array.from({ length: CATALOG_LIMITS.qcForms }, (_, i) => ({
+      ...qcForm,
+      id: `form-${i}`,
+      versionId: `ver-${i}`,
+    }));
+    expect(parseDesktopCatalog({ ...catalogOf(item), qcForms: exact })).not.toBeNull();
+    const tooMany = [...exact, { ...qcForm, id: 'form-extra', versionId: 'ver-extra' }];
+    expect(parseDesktopCatalog({ ...catalogOf(item), qcForms: tooMany })).toBeNull();
+    expect(
+      parseDesktopCatalog({
+        ...catalogOf(item),
+        qcForms: [qcForm, { ...qcForm, versionId: 'ver-2' }],
+      }),
+    ).toBeNull();
+  });
+
+  test('proofRequired dan proofMin (1..5) pada item divalidasi dengan benar', () => {
+    expect(parseDesktopCatalog(catalogOf(item))).not.toBeNull();
+    const ok = parseDesktopCatalog(catalogOf({ ...item, proofRequired: true, proofMin: 3 }));
+    expect(ok?.items[0]?.proofRequired).toBe(true);
+    expect(ok?.items[0]?.proofMin).toBe(3);
+    expect(
+      parseDesktopCatalog(catalogOf({ ...item, proofRequired: false, proofMin: 1 })),
+    ).not.toBeNull();
+    expect(
+      parseDesktopCatalog(catalogOf({ ...item, proofRequired: true, proofMin: 5 })),
+    ).not.toBeNull();
+    for (const bad of [
+      { proofRequired: 'true' },
+      { proofRequired: 1 },
+      { proofRequired: null },
+      { proofMin: 0 },
+      { proofMin: 6 },
+      { proofMin: 1.5 },
+      { proofMin: '2' },
+      { proofMin: null },
+    ]) {
+      expect(parseDesktopCatalog(catalogOf({ ...item, ...bad })), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  test('form dengan bentuk atau isian melanggar validateQcFields ditolak', () => {
+    const badForms: unknown[] = [
+      null,
+      { ...qcForm, id: '' },
+      { ...qcForm, name: '   ' },
+      { ...qcForm, name: 'x'.repeat(201) },
+      { ...qcForm, versionId: '' },
+      { ...qcForm, version: 0 },
+      { ...qcForm, version: 1.5 },
+      { ...qcForm, fields: 'bukan-larik' },
+      { ...qcForm, fields: [null] },
+      { ...qcForm, fields: [{ ...field, type: 'unknown' }] },
+      // Melanggar validateQcFields: section tidak boleh required
+      { ...qcForm, fields: [{ ...field, type: 'section', required: true }] },
+      // Melanggar validateQcFields: key ganda
+      { ...qcForm, fields: [field, { ...field }] },
+      // Melanggar validateQcFields: select tanpa pilihan
+      { ...qcForm, fields: [{ ...field, type: 'select', options: [] }] },
+    ];
+    for (const bad of badForms) {
+      expect(
+        parseDesktopCatalog({ ...catalogOf(item), qcForms: [bad] }),
+        JSON.stringify(bad),
+      ).toBeNull();
+    }
   });
 });

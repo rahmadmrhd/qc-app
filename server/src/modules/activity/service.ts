@@ -4,6 +4,7 @@ import { appError } from '@server/core/errors';
 import type { UserContext } from '@server/modules/access/context';
 import { assertAccessRecordReadable } from '@server/modules/access/service';
 import { parseAuditCursor } from '@server/modules/access/validate';
+import { assertArrivalReadable } from '@server/modules/arrival/service';
 import { assertBrandReadable } from '@server/modules/brand/service';
 import { assertCustomerReadable } from '@server/modules/customer/service';
 import { loadAccessibleReport } from '@server/modules/dashboard/report/service';
@@ -11,6 +12,7 @@ import { loadReadableShare } from '@server/modules/dashboard/share-service';
 import { assertHandoverReadable } from '@server/modules/handover/service';
 import { assertItemReadable } from '@server/modules/item/service';
 import { readablePostel } from '@server/modules/postel/service';
+import { assertQcFormReadable } from '@server/modules/qcform/service';
 import { readableQrDesign, readableQrPreset } from '@server/modules/qrcode/service';
 import { assertReadableOrderTarget } from '@server/modules/serialwh/orders';
 import { loadReadableReady } from '@server/modules/serialwh/ready';
@@ -45,6 +47,8 @@ const STICKER_VIEW: Alternatives = [['sticker', 'view']];
 const QR_VIEW: Alternatives = [['qrcode', 'view']];
 const ACCESS_VIEW: Alternatives = [['access', 'view']];
 const DASHBOARD_ACCESS: Alternatives = [['dashboard', 'edit']];
+const QCFORM_VIEW: Alternatives = [['qcform', 'view']];
+const ARRIVAL_VIEW: Alternatives = [['arrival', 'view']];
 
 function requireModule(user: UserContext, alternatives: Alternatives): void {
   if (!alternatives.some(([module, level]) => hasLevel(user.permissions[module], level))) {
@@ -115,6 +119,11 @@ const GATES: Record<ActivityKind, Gate> = {
   warehouseReady: async (env, user, id) => {
     await loadReadableReady(env, user, id);
   },
+  // Barang Masuk: gerbang yang sama dengan `arrivals.get` (entry `active` pada BU ber-`arrival: view`; terhapus butuh `edit`).
+  arrival: async (env, user, id) => {
+    requireModule(user, ARRIVAL_VIEW);
+    await assertArrivalReadable(env, id, user);
+  },
   // Tautan dashboard: baris diriwayatkan sama dengan rute `dashboardShares.get` (milik sendiri bagi `edit`, semua bagi
   // `manage`/super admin; selain itu `NOT_FOUND`).
   dashboardShare: async (env, user, id) => {
@@ -125,6 +134,11 @@ const GATES: Record<ActivityKind, Gate> = {
   dashboardReport: async (env, user, id) => {
     requireModule(user, DASHBOARD_ACCESS);
     await loadAccessibleReport(env, user, id);
+  },
+  // Form QC: gerbang yang sama dengan `qcForms.get` (log hanya memuat NAMA field, tanpa nilai).
+  qcForm: async (env, user, id) => {
+    requireModule(user, QCFORM_VIEW);
+    await assertQcFormReadable(env, id, user);
   },
 };
 

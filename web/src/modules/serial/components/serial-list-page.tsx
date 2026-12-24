@@ -38,6 +38,7 @@ import { pendingSummary, usePendingApplyStickers } from '../lib/apply-stickers-i
 import { CUSTODY_LABEL, formatDay, serialLabel } from '../lib/labels';
 import { filterOfSearch, type SerialSearch } from '../lib/list-filter';
 import { todayWib } from '../lib/locations';
+import { isReportableRow, reportBlocker, saveReportPrefill } from '../lib/report-prefill';
 import { groupSerialsByItemBu, stickerGroupsBlocker } from '../lib/sticker-groups';
 import { daysBetweenDates } from '../lib/transit';
 import { useLoadSerialDetail } from '../lib/use-load-serial-detail';
@@ -55,6 +56,8 @@ export interface SerialListPageProps {
   onSearchChange: (patch: Partial<SerialSearch>) => void;
   /** Tombol "Tambah Serial Number" (hanya pengguna yang boleh mencatat). */
   onNew?: (() => void) | undefined;
+  /** Aksi massal "Buat laporan": membuka /serial/report dengan serial terpilih (id) sebagai isian awal. */
+  onReport?: ((ids: string[]) => void) | undefined;
 }
 
 /** Posisi serial: "Dalam pengiriman · 3 hari" (+ tujuan) saat dikirim, dan nomor kasus yang sedang terbuka. */
@@ -91,7 +94,7 @@ const DELETE_USAGE =
  * 13): tiap aksi massal tampil bila MINIMAL SATU serial terpilih memenuhi syaratnya ("Tempel stiker" = dapat
  * ditempeli, Hapus/Pulihkan = dapat dikelola) dan hanya serial itu yang dikirim (keputusan pemilik 2026-11-23). Tampilan Terhapus lewat pilihan "Terhapus" pada chip Status. Filter ada di URL; di ponsel baris menjadi kartu.
  */
-export function SerialListPage({ search, onSearchChange, onNew }: SerialListPageProps) {
+export function SerialListPage({ search, onSearchChange, onNew, onReport }: SerialListPageProps) {
   const me = useMe();
   const manageAny = canManageAnySerial(me);
   const filter = filterOfSearch(search, me.email, manageAny);
@@ -134,6 +137,21 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
   const selectedRows = items.filter((serial) => selection.selected.has(serial.id));
   const stickableRows = selectedRows.filter(stickable);
   const stickerBlocker = stickerGroupsBlocker(groupSerialsByItemBu(stickableRows).length);
+
+  // Buat laporan massal: hanya serial Lolos di QC tanpa laporan terbuka, di BU yang boleh ditulis pemanggil.
+  const reportableRows = selectedRows.filter(
+    (serial) => !deletedView && isReportableRow(serial) && editableBuIds.has(serial.buId),
+  );
+  const reportBlock = reportBlocker(reportableRows);
+  const reportSkipped = selectedRows.length - reportableRows.length;
+
+  function startReport() {
+    if (reportBlock || !onReport) return;
+    if (reportSkipped > 0)
+      toast.info(`${reportSkipped} serial dilewati karena tidak memenuhi syarat`);
+    saveReportPrefill(reportableRows.map((row) => ({ id: row.id, serial: row.serial })));
+    onReport(reportableRows.map((row) => row.id));
+  }
 
   const reload = () => void list.refetch();
   const isManageableId = (id: string) => {
@@ -224,7 +242,8 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
           {serial.hasProofPhotos ||
           serial.proofProblemCount > 0 ||
           serial.whRecorded ||
-          serial.needsProof ? (
+          serial.needsProof ||
+          serial.needsQcForm ? (
             <div className="mt-1 flex flex-wrap gap-1">
               {serial.whRecorded ? (
                 <Badge color="info" variant="soft">
@@ -234,6 +253,11 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
               {serial.needsProof ? (
                 <Badge color="warning" variant="soft">
                   Butuh foto
+                </Badge>
+              ) : null}
+              {serial.needsQcForm ? (
+                <Badge color="warning" variant="soft">
+                  Butuh form QC
                 </Badge>
               ) : null}
               {serial.hasProofPhotos ? <ProofBadge /> : null}
@@ -379,6 +403,7 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
     filter.to !== undefined ||
     filter.whRecorded !== undefined ||
     filter.needsProof !== undefined ||
+    filter.needsQcForm !== undefined ||
     deletedView;
   const countLabel =
     list.isSuccess && (items.length > 0 || filtered)
@@ -413,6 +438,16 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
                         action="stickers"
                         disabled={stickerBlocker !== undefined}
                         onClick={() => setStickering(stickableRows)}
+                      />
+                    </DisabledReason>
+                  ) : null}
+                  {onReport ? (
+                    <DisabledReason reason={reportBlock}>
+                      <ActionButton
+                        action="reportDamage"
+                        label="Buat laporan"
+                        disabled={reportBlock !== undefined}
+                        onClick={startReport}
                       />
                     </DisabledReason>
                   ) : null}
@@ -480,7 +515,20 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
         }}
         count={deleteTarget?.kind === 'bulk' ? remove.eligibleCount : 1}
         subject="Serial Number"
-        usage={DELETE_USAGE}
+        usage={(() => {
+          const targets =
+            deleteTarget?.kind === 'bulk'
+              ? selectedRows.filter(manageable)
+              : deleteTarget
+                ? [deleteTarget.serial]
+                : [];
+          const activeInLp = targets.filter((s) => s.openCaseNumber !== null);
+          if (activeInLp.length === 0) return DELETE_USAGE;
+          const labels = activeInLp
+            .map((s) => `${serialLabel(s)} (${s.openCaseNumber})`)
+            .join(', ');
+          return `Perhatian: ${labels} masih aktif di laporan terbuka; keluarkan dari laporan atau selesaikan dulu sebelum menghapus. ${DELETE_USAGE}`;
+        })()}
         onConfirm={confirmDelete}
         busy={remove.busy || removeSerials.isPending}
       />
@@ -521,6 +569,7 @@ const CLEAR_FILTERS: Partial<SerialSearch> = {
   deleted: undefined,
   whRecorded: undefined,
   needsProof: undefined,
+  needsQcForm: undefined,
   from: undefined,
   to: undefined,
 };

@@ -47,7 +47,9 @@ import type { ItemFilter } from './item-match';
 import type { NotificationDto } from './notifications';
 import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
+import type { QcAnswers, QcFormField } from './qc-form';
 import type { QrExportStatus, QrLayout, QrLinkSource, QrNamePlacement, QrStyle } from './qrcode';
+import type { SerialQcPhotoDto } from './serial-qc-public';
 import type {
   WarehouseDispatchKind,
   WarehouseDispatchMode,
@@ -57,8 +59,11 @@ import type {
 import type {
   SerialCustody,
   SerialEventType,
+  SerialInject,
   SerialProofState,
+  SerialReportEventType,
   SerialStatus,
+  ServiceBatchStage,
   ServiceDiagnosisStage,
 } from './serials';
 import type {
@@ -382,9 +387,11 @@ export interface UploadFileInput {
 
 export interface GetFileInput {
   id: string;
+  /** `thumb`, `original`, atau lebar (dibulatkan ke `FILE_SIZES`); hanya gambar. */
+  size?: string;
 }
 
-/** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `stickerGuides.thumbnail`. */
+/** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `files.get?size=thumb`. */
 export interface StickerGuideDto {
   id: string;
   name: string;
@@ -417,15 +424,20 @@ export interface StickerGuidePageDto {
   nextCursor: string | null;
 }
 
-/** Unggah gambar pustaka: gambar penuh dan thumbnail sebagai bagian multipart `image` dan `thumbnail`. */
+/**
+ * Unggah gambar pustaka: gambar penuh sebagai bagian multipart `image`. `thumbMime` dan `thumbnail` hanya dikirim klien
+ * lama dan diabaikan server (thumbnail dibuat server lewat `files.get?size=thumb`).
+ */
 export interface UploadStickerGuideInput {
   name: string;
   mime: string;
-  thumbMime: string;
+  /** @deprecated Diabaikan server. */
+  thumbMime?: string;
   width: number;
   height: number;
   image: Uint8Array;
-  thumbnail: Uint8Array;
+  /** @deprecated Diabaikan server. */
+  thumbnail?: Uint8Array;
 }
 
 export interface RenameStickerGuideInput {
@@ -442,6 +454,7 @@ export interface GetStickerGuideThumbInput {
 }
 
 export interface FileContentDto {
+  /** Id berkas; untuk varian ukuran (`files.get?size=`) berisi `<id>-<lebar>` agar ETag tiap varian berbeda. */
   id: string;
   mime: string;
   bytes: Uint8Array;
@@ -530,6 +543,110 @@ export interface ItemAccessoryDto {
   name: string;
   /** Jumlah per unit. */
   qty: number;
+}
+
+/** Form QC kustom (modul `qcform`; spek serial-form-qc-custom §5). Status form = `ItemStatus`. */
+export type QcFormStatus = 'active' | 'inactive';
+
+export interface QcFormSummaryDto {
+  id: string;
+  name: string;
+  status: QcFormStatus;
+  /** Nomor versi terbaru (mulai 1). */
+  version: number;
+  fieldCount: number;
+  /** Jumlah Tipe (item hidup) yang tertaut ke form ini, semua BU. */
+  itemCount: number;
+  /** Jumlah hasil pengisian (`serial_qc_results` hidup) milik form ini. */
+  resultCount: number;
+  updatedAt: string;
+  /** Ada hanya pada form terhapus (soft delete). */
+  deleted?: SoftDeleteInfo;
+}
+
+export interface QcFormItemDto {
+  id: string;
+  /** `<merk> <tipe>`. */
+  label: string;
+}
+
+export interface QcFormDto {
+  id: string;
+  name: string;
+  description: string;
+  status: QcFormStatus;
+  version: number;
+  /** Id versi terbaru (`qc_form_versions.id`). */
+  versionId: string;
+  fields: QcFormField[];
+  /** Tipe tertaut yang terlihat bagi pembaca (BU); Tipe di luar BU pembaca tidak disebut. */
+  items: QcFormItemDto[];
+  /** Jumlah SEMUA Tipe (item hidup) yang tertaut ke form ini, tanpa memandang BU pembaca. */
+  itemCount?: number;
+  resultCount: number;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  deleted?: SoftDeleteInfo;
+}
+
+export interface ListQcFormsInput {
+  /** Bawaan = hidup (aktif + nonaktif). `deleted` hanya bagi `qcform: manage`; selain itu `FORBIDDEN`. */
+  status?: ListStatusFilter;
+  /** Cari menurut nama (bagian kata, tanpa beda huruf besar). */
+  query?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface QcFormListDto {
+  items: QcFormSummaryDto[];
+  nextCursor: string | null;
+}
+
+export interface GetQcFormInput {
+  id: string;
+}
+
+export interface SaveQcFormInput {
+  /** Kosong = buat baru. */
+  id?: string;
+  /** Wajib saat mengubah (If-Match); versi usang = konflik. */
+  expectedUpdatedAt?: string;
+  name: string;
+  description: string;
+  fields: QcFormField[];
+  /** Tipe yang tertaut ke form ini (maks. 200); Tipe milik form lain dipindahkan, Tipe terlihat yang tak disebut dilepas. */
+  itemIds: string[];
+  /** Tak dikirim = tak berubah (form baru = `active`). */
+  status?: QcFormStatus;
+}
+
+export interface SetQcFormStatusInput {
+  id: string;
+  status: QcFormStatus;
+}
+
+export interface ListQcFormItemOptionsInput {
+  query?: string;
+  /** Mengembalikan tepat Tipe ini (mengabaikan `query`/`cursor`/`limit`); maks. 50. */
+  ids?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface QcFormItemOptionDto {
+  id: string;
+  label: string;
+  /** Form yang kini menaut Tipe ini; `''` = belum berform. Dasar peringatan pemindahan. */
+  qcFormId: string;
+  qcFormName: string;
+}
+
+export interface QcFormItemOptionsPageDto {
+  items: QcFormItemOptionDto[];
+  nextCursor: string | null;
 }
 
 export interface BrandDto {
@@ -892,6 +1009,12 @@ export interface StockEntryDto {
   reason: string;
   actor: string;
   ts: string;
+  /**
+   * Jumlah entri yang digabung menjadi baris ini. Hanya riwayat (`stickerStock.history`) yang menggabung entri jenis
+   * `serial` (stiker + lokasi + pelaku + detik yang sama: `delta` dijumlah, `qtyAfter`/`ts`/`id` dari entri terakhir);
+   * selain itu selalu 1.
+   */
+  entryCount: number;
 }
 
 export interface StockHistoryInput {
@@ -978,6 +1101,12 @@ export interface ItemDto extends ItemSummaryDto {
   detail: string;
   /** Kode firmware Country Lock (daftar dinamis `cl_firmwares`); '' = belum diisi atau bukan item Country lock. */
   firmware: string;
+  /** Form QC tertaut (modul Form QC); tidak ada = tanpa form. Hanya dari `items.get`/`items.save`. */
+  qcFormId?: string;
+  /** Nama form tertaut (tetap diisi walau form terhapus; lihat `qcFormDeleted`). */
+  qcFormName?: string;
+  /** Form tertaut sudah dihapus (soft delete); nama tetap tampil. */
+  qcFormDeleted?: true;
   /** Tipe boleh di-inject paralel di aplikasi desktop (Multi-Device); hanya bermakna bila `isCountryLock`, selain itu false. */
   parallelInject: boolean;
   /** Item wajib foto bukti pada Catat Serial (spek 2026-11-18); `proofMin` selalu 1 bila tidak wajib. */
@@ -1006,6 +1135,11 @@ export interface SaveItemInput {
    * lock atau kodenya tak berlaku bagi merk baru.
    */
   firmware?: string;
+  /**
+   * Form QC tertaut: tidak dikirim = tak diubah; null atau '' = dilepas; selain itu harus id form HIDUP dan aktif
+   * (VALIDATION "Form QC tidak ditemukan" pada `qcFormId`). Id yang sama dengan yang sudah tersimpan selalu diterima.
+   */
+  qcFormId?: string | null;
   /**
    * Boleh inject paralel (Multi-Device desktop); tidak dikirim = tak diubah (klien lama), item baru = false. Selalu
    * disimpan false bila item bukan Country lock (nilai dikirim diabaikan, bukan galat).
@@ -1580,6 +1714,8 @@ export interface WarehouseItemOptionDto {
   boxSize: number;
   /** Nomor per unit (`items.serial_count`): 2 = item berpasangan; tiada = 1. */
   serialCount?: 1 | 2;
+  /** Item tertaut ke Form QC hidup aktif (peringatan di Catat Serial Gudang agar tim QC melengkapi form). */
+  hasQcForm?: boolean;
 }
 export interface ListWarehouseItemOptionsInput {
   query?: string;
@@ -2424,6 +2560,13 @@ export interface ApiContract {
   'stickerGuides.removeBatch': { input: IdBatchInput; output: RemoveBatchResult };
   'stickerGuides.thumbnail': { input: GetStickerGuideThumbInput; output: FileContentDto };
   'stickerGuides.usages': { input: ListGuideUsagesInput; output: GuideUsageDto[] };
+  'qcForms.itemOptions': { input: ListQcFormItemOptionsInput; output: QcFormItemOptionsPageDto };
+  'qcForms.list': { input: ListQcFormsInput | null; output: QcFormListDto };
+  'qcForms.get': { input: GetQcFormInput; output: QcFormDto };
+  'qcForms.save': { input: SaveQcFormInput; output: QcFormDto };
+  'qcForms.setStatus': { input: SetQcFormStatusInput; output: QcFormDto };
+  'qcForms.remove': { input: GetQcFormInput; output: RemoveResult };
+  'qcForms.restore': { input: GetQcFormInput; output: QcFormDto };
   'brands.list': { input: ListBrandsInput | null; output: BrandDto[] };
   /** Merk terhapus hanya bagi `item: manage`; selain itu `NOT_FOUND`. */
   'brands.get': { input: GetBrandInput; output: BrandDto };
@@ -2581,6 +2724,21 @@ export interface ApiContract {
   'serialCases.list': { input: SerialCaseListInput; output: SerialCaseListOutput };
   /** Detail satu laporan; serial induk tak terbaca/terhapus atau id tak ada = `NOT_FOUND` seragam. */
   'serialCases.get': { input: GetSerialCaseInput; output: SerialCaseDetailDto };
+  'serialReports.list': { input: SerialReportListInput; output: SerialReportListOutput };
+  'serialReports.create': { input: CreateSerialReportInput; output: SerialReportDetailDto };
+  'serialReports.get': { input: GetSerialReportInput; output: SerialReportDetailDto };
+  'serialReports.update': { input: UpdateSerialReportInput; output: SerialReportDetailDto };
+  'serialReports.addUnits': { input: AddSerialReportUnitsInput; output: SerialReportDetailDto };
+  'serialReports.removeUnits': {
+    input: RemoveSerialReportUnitsInput;
+    output: SerialReportDetailDto;
+  };
+  'serialReports.updateUnit': { input: UpdateSerialReportUnitInput; output: SerialReportDetailDto };
+  'serialReports.actBatch': { input: SerialReportActBatchInput; output: SerialReportDetailDto };
+  'serialReports.serviceBatch': {
+    input: SerialReportServiceBatchInput;
+    output: SerialReportDetailDto;
+  };
   'serialWarehouse.itemOptions': {
     input: ListWarehouseItemOptionsInput;
     output: WarehouseItemOptionsPageDto;
@@ -2630,11 +2788,28 @@ export interface ApiContract {
     input: UpdateWarehouseDispatchInput;
     output: WarehouseDispatchDetailDto;
   };
+  'arrivals.list': { input: ListArrivalsInput; output: ArrivalsPageDto };
+  'arrivals.get': { input: GetArrivalInput; output: ArrivalDto };
+  'arrivals.rows': { input: ListArrivalRowsInput; output: ArrivalRowsPageDto };
+  'arrivals.checkSkus': { input: CheckArrivalSkusInput; output: ArrivalSkuCheckDto[] };
+  'arrivals.checkSerials': { input: CheckArrivalSerialsInput; output: ArrivalSerialCheckDto[] };
+  'arrivals.serials': { input: ListArrivalSerialsInput; output: ArrivalSerialsPageDto };
+  'arrivals.itemOptions': { input: ListArrivalItemOptionsInput; output: ArrivalItemOptionsPageDto };
+  'arrivals.importStart': { input: ImportArrivalStartInput; output: ImportArrivalStartOutput };
+  'arrivals.importRows': { input: ImportArrivalRowsInput; output: ImportArrivalRowsOutput };
+  'arrivals.importFinish': { input: ImportArrivalFinishInput; output: ArrivalDto };
+  'arrivals.update': { input: UpdateArrivalInput; output: ArrivalDto };
+  'arrivals.remove': { input: RemoveArrivalInput; output: { id: string } };
+  'arrivals.restore': { input: RestoreArrivalInput; output: ArrivalDto };
   'serialProofs.upload': { input: UploadSerialProofInput; output: SerialProofPhotoDto };
   'serialProofs.get': { input: GetSerialProofInput; output: SerialProofContentDto };
   'serialProofs.remove': { input: RemoveSerialProofInput; output: { id: string } };
   'serialProofs.retry': { input: RetrySerialProofInput; output: SerialProofPhotoDto };
   'serialProofs.replace': { input: ReplaceSerialProofInput; output: SerialProofPhotoDto };
+  'serialQcResults.get': { input: GetSerialQcResultInput; output: SerialQcResultDto };
+  'serialQcResults.pdf': { input: GetSerialQcResultInput; output: SerialQcResultPdfDto };
+  'serialQcResults.regenerate': { input: GetSerialQcResultInput; output: SerialQcResultDto };
+  'serialQcResults.revoke': { input: GetSerialQcResultInput; output: SerialQcResultDto };
   'postelFiles.upload': { input: UploadPostelFileInput; output: PostelAttachmentDto };
   'postelFiles.get': { input: GetPostelFileInput; output: PostelFileContentDto };
   'notifications.list': { input: ListNotificationsInput; output: NotificationListDto };
@@ -2899,6 +3074,8 @@ export interface SerialEventDto {
   data: Record<string, unknown>;
   /** Bukti foto QC kejadian ini (hanya `recorded`/`recheck*`; kosong pada jenis lain). */
   proofPhotos: SerialProofPhotoDto[];
+  /** Hasil Form QC yang dibuat bersama kejadian ini (`recorded`/`recheck`); tiada bila tanpa form. */
+  qcResultId?: string;
 }
 /** Satu foto bukti QC (tanpa nama berkas sementara dan data cap). */
 export interface SerialProofPhotoDto {
@@ -2936,6 +3113,8 @@ export interface UploadSerialProofInput {
 }
 export interface GetSerialProofInput {
   id: string;
+  /** `thumb`, `original`, atau lebar (lihat `GetFileInput.size`); hanya berlaku untuk foto `done` (hasil bercap). */
+  size?: string;
 }
 export interface SerialProofContentDto {
   id: string;
@@ -2978,6 +3157,8 @@ export interface SerialSummaryDto {
   transitOn: string | null;
   /** Nomor kasus yang sedang terbuka (`LP/<BU>/YYMM-iiii`; nomor lama `LP-YYYYMMDD-NNN` tetap sah), bila ada. */
   openCaseNumber: string | null;
+  /** Id laporan induk LP (`serial_reports.id`) untuk kasus yang sedang terbuka, bila ada. */
+  openReportId?: string | null;
   /** Entri serial ini (Tambah/Cek ulang) punya bukti foto QC. */
   hasProofPhotos: boolean;
   /** Jumlah foto bukti QC entri serial ini yang `failed` (0 = tak ada; bahan badge "Foto bermasalah"). */
@@ -2996,6 +3177,8 @@ export interface SerialSummaryDto {
   whRecorded?: boolean;
   /** Hanya pada daftar: dibuat dari Keluar Gudang, Item wajib foto, dan foto bukti belum cukup ("Butuh foto"). */
   needsProof?: boolean;
+  /** Hanya pada daftar: serial hidup dibuat dari Keluar Gudang, Item berform QC hidup aktif, dan belum punya hasil Form QC ("Butuh form QC"). */
+  needsQcForm?: boolean;
 }
 /** Laporan rusak (`serial_cases`): satu episode kegagalan. */
 export interface SerialCaseDto {
@@ -3005,6 +3188,11 @@ export interface SerialCaseDto {
   openedOn: string;
   closedOn: string | null;
   outcome: 'good' | 'broken' | null;
+  /** Id laporan induk (`serial_reports.id`), bila sudah terhubung. */
+  reportId?: string;
+  /** Waktu unit dikeluarkan dari laporan (ISO UTC); tiada/null bila aktif atau selesai normal. */
+  removedAt?: string | null;
+  removedReason?: string;
 }
 export interface SerialDto extends SerialSummaryDto {
   /** Riwayat BU serial (urut `firstAt`); BU saat ini = baris dengan `leftAt` kosong. */
@@ -3019,9 +3207,55 @@ export interface SerialDto extends SerialSummaryDto {
   openCase: SerialCaseDto | null;
   /** Semua kasus serial ini, terbaru dulu. */
   cases: SerialCaseDto[];
+  /** Keterangan Barang Masuk (kedatangan terbaru yang memuat serial ini), bila ada. */
+  arrival?: SerialArrivalDto | null;
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
+  /** Hasil Form QC TERBARU (hidup) serial ini; hanya dari `serials.get`. */
+  qcResult?: SerialQcResultSummaryDto;
+}
+/** Hasil Form QC satu unit serial (jawaban beserta definisi versi yang dipakai). */
+export interface SerialQcResultSummaryDto {
+  id: string;
+  versionId: string;
+  formName: string;
+  version: number;
+  verdict: 'pass' | 'fail';
+  failNote: string;
+  answers: QcAnswers;
+  fields: QcFormField[];
+  pdfState: 'pending' | 'ready' | 'failed';
+  /** Berkas PDF tersedia untuk diunduh (`pdf_file_id <> ''`; tetap `true` saat dibuat ulang bila PDF lama masih ada). */
+  pdfAvailable: boolean;
+  /** `APP_ORIGIN/hasil-qc/<token>`; tiada bila tautan dicabut. */
+  publicUrl?: string;
+  createdAt: string;
+  createdBy: string;
+}
+/** Hasil Form QC lengkap (`serialQcResults.*`): ringkasan + nomor unit, label Tipe, tanggal uji, dan foto bukti. */
+export interface SerialQcResultDto extends SerialQcResultSummaryDto {
+  serialId: string;
+  /** Satu nomor, atau dua nomor pada unit berpasangan. */
+  serials: string[];
+  itemLabel: string;
+  /** `YYYY-MM-DD`. */
+  testDate: string;
+  /** Tautan publik sudah dicabut (`publicUrl` tiada). */
+  revoked: boolean;
+  /** Foto bukti entri ini (`done`); `id` = id berkas, dibaca lewat `files.get`. */
+  photos: SerialQcPhotoDto[];
+}
+export interface GetSerialQcResultInput {
+  id: string;
+}
+/** Unduhan PDF hasil Form QC (`serialQcResults.pdf`; tersedia selama `pdfAvailable` = `true`, termasuk saat dibuat ulang bila PDF lama masih ada). */
+export interface SerialQcResultPdfDto {
+  id: string;
+  mime: string;
+  bytes: Uint8Array;
+  /** Nama unduhan: `qc-<SN>.pdf`, dibersihkan. */
+  filename: string;
 }
 /** Satu baris pada `serials.saveBatch`; `clientId` = kunci idempoten per baris. */
 export interface SerialRowInput {
@@ -3037,6 +3271,8 @@ export interface SerialRowInput {
   serial2?: string;
   /** Asal catatan; disimpan di `data` kejadian `recorded`. Bawaan `manual`. */
   source?: 'manual' | 'countrylock';
+  /** Hasil inject Country Lock perangkat ini; disimpan di `data.inject` kejadian `recorded`/`recheck`. */
+  inject?: SerialInject;
   /**
    * Stiker yang ditempel. TIDAK dikirim (undefined) = SEMUA stiker yang berlaku bagi (item, BU) dengan `defaultQty`
    * (sama dengan bawaan web dan `.qcsn`); `[]` eksplisit = tanpa stiker. Maks. 20 pilihan eksplisit.
@@ -3044,6 +3280,15 @@ export interface SerialRowInput {
   stickers?: SerialStickerPick[];
   /** Id foto bukti `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
   proofPhotoIds?: string[];
+  /** Hasil Form QC: WAJIB pada item berform, ditolak pada item tanpa form. Satu hasil per unit (pair = satu baris). */
+  qcForm?: SerialRowQcForm;
+}
+/** Jawaban Form QC satu baris; `versionId` boleh versi lama (versi usang diterima). */
+export interface SerialRowQcForm {
+  versionId: string;
+  answers: QcAnswers;
+  verdict: 'pass' | 'fail';
+  failNote: string;
 }
 export type SerialRowResult = {
   clientId: string;
@@ -3112,6 +3357,8 @@ export interface SerialListInput {
   whRecorded?: 'yes' | 'no';
   /** `true` = hanya serial "Butuh foto". */
   needsProof?: boolean;
+  /** `true` = hanya serial "Butuh form QC". */
+  needsQcForm?: boolean;
   cursor?: string;
   limit?: number;
 }
@@ -3165,7 +3412,12 @@ interface SerialActBase {
  * `note`, `report_failure`, `declare_broken`, `recheck_fail`, dan `recheck` hasil gagal; pada aksi lain opsional.
  */
 export type SerialActInput =
-  | (SerialActBase & { action: 'note' | 'declare_broken' | 'report_failure' })
+  | (SerialActBase & { action: 'note' })
+  | (SerialActBase & {
+      action: 'declare_broken' | 'report_failure';
+      /** Lampiran foto terpisah (`owner_type = 'serial'`, maks. 5). */
+      photoIds?: string[];
+    })
   | (SerialActBase & {
       action: 'send' | 'receive';
       /**
@@ -3179,7 +3431,12 @@ export type SerialActInput =
        */
       shipmentNote?: string;
     })
-  | (SerialActBase & { action: 'service_diagnosis'; stage: ServiceDiagnosisStage })
+  | (SerialActBase & {
+      action: 'service_diagnosis';
+      stage: ServiceDiagnosisStage;
+      /** Lampiran foto terpisah (`owner_type = 'serial'`, maks. 5). */
+      photoIds?: string[];
+    })
   | (SerialActBase & {
       action: 'recheck';
       /** Bawaan `pass`. `fail` membuka laporan (catatan wajib). */
@@ -3193,6 +3450,8 @@ export type SerialActInput =
       stickerIds?: string[];
       /** Id foto bukti `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
       proofPhotoIds?: string[];
+      /** Hasil Form QC: wajib pada item berform aktif, ditolak pada item tanpa form; verdict harus cocok dengan hasil. */
+      qcForm?: SerialRowQcForm;
     })
   | (SerialActBase & {
       action: 'recheck_pass' | 'recheck_fail';
@@ -3200,6 +3459,8 @@ export type SerialActInput =
       buId?: string;
       stickerIds?: string[];
       proofPhotoIds?: string[];
+      /** Hasil Form QC: wajib pada item berform aktif, ditolak pada item tanpa form; verdict harus cocok dengan aksi. */
+      qcForm?: SerialRowQcForm;
     })
   | (SerialActBase & {
       action: 'apply_stickers';
@@ -3335,10 +3596,30 @@ export interface SerialExistingDto {
    * Hanya bila BU saat ini serial terbaca pengguna (selain itu tidak ada, pengungkapan tetap minimal): lokasi unit saat ini
    * dan kejadian terbaru (waktu ISO + nama pelaku), untuk peringatan scan ulang di Catat.
    */
+  custody?: SerialCustody;
+  openCaseId?: string;
+  openReportId?: string;
+  openReportNumber?: string;
   unitLocationId?: string;
   unitLocationLabel?: string;
   lastEventAt?: string;
   lastActorName?: string;
+  /**
+   * Hasil Form QC TERBARU unit ini (nilai awal cek ulang; versi + jawaban + isian versi itu). Hanya bila BU saat ini
+   * serial terbaca pengguna (gerbang yang sama dengan `unitLocationId`) dan unit pernah punya hasil form.
+   */
+  qcResult?: {
+    versionId: string;
+    version: number;
+    answers: QcAnswers;
+    fields: QcFormField[];
+    verdict: 'pass' | 'fail';
+  };
+  /**
+   * Definisi Form QC AKTIF terbaru milik Tipe serial ini (tidak bergantung pada status/BU item di `serials.itemOptions`).
+   * Hanya bila BU saat ini serial terbaca pengguna (gerbang yang sama dengan `qcResult`/`unitLocationId`).
+   */
+  qcForm?: SerialItemQcFormDto;
 }
 export interface SerialLookupManyOutput {
   found: SerialExistingDto[];
@@ -3360,8 +3641,10 @@ export interface SerialReportNewInput {
   itemId: string;
   buId: string;
   locationId: string;
-  /** Markdown, wajib. */
+  /** Markdown tanpa gambar, wajib. */
   message: string;
+  /** Foto lampiran terpisah (`owner_type = 'serial'`, maks. 5). */
+  photoIds?: string[];
   /** Tanggal laporan `YYYY-MM-DD` (bukan di masa depan); jadi tanggal uji. */
   occurredOn: string;
 }
@@ -3371,6 +3654,8 @@ export interface SerialCaseListInput {
   buId?: string;
   /** Filter jamak OPSIONAL: bila dikirim bersama field tunggal di atas, yang jamak menang; daftar tak kosong, tanpa duplikat, maks. 20 nilai; hanya menyempit (hak baca pemanggil tetap berlaku). Pengganti `buId`. */
   buIds?: string[];
+  /** Filter status unit (pilihan banyak). */
+  statuses?: SerialStatus[];
   /** Awalan nomor LP atau serial. */
   query?: string;
   cursor?: string;
@@ -3378,6 +3663,10 @@ export interface SerialCaseListInput {
 }
 export interface SerialCaseRowDto {
   id: string;
+  /** Id laporan induk (`serial_reports.id`), bila ada. */
+  reportId?: string;
+  /** Nomor LP induk (sama dengan `number` pada laporan tunggal lama). */
+  reportNumber?: string;
   /** `LP/<kode BU>/YYMM-iiii` (nomor lama `LP-YYYYMMDD-NNN` tetap sah). */
   number: string;
   serialId: string;
@@ -3395,6 +3684,11 @@ export interface SerialCaseRowDto {
   openedOn: string;
   closedOn: string | null;
   outcome: 'good' | 'broken' | null;
+  /** Ringkasan catatan kerusakan unit, bila ada. */
+  unitNote?: string;
+  /** Waktu unit dikeluarkan dari laporan, bila dikeluarkan. */
+  removedAt?: string | null;
+  removedReason?: string;
   /** Hari kalender (WIB) sejak status serial terakhir berubah. */
   daysInStatus: number;
   /** Nama lokasi serial sekarang (kosong bila tidak dikenal). */
@@ -3425,6 +3719,249 @@ export interface SerialCaseListOutput {
   items: SerialCaseRowDto[];
   nextCursor: string | null;
 }
+
+// --- Laporan Rusak Banyak Unit (grup serialReports) ---
+
+export type SerialReportUnitInput =
+  | {
+      kind: 'existing';
+      serialId: string;
+      serial: string;
+      serial2?: string;
+      /** Tanggal uji cek ulang (YYYY-MM-DD, <= hari ini WIB); menjadi `occurred_on` kejadian & tanggal di PDF/publik (bawaan: tanggal laporan). */
+      testDate?: string;
+      /** Lokasi cek ulang (menjadi lokasi unit dan lokasi asal laporan; tanpa ini memakai lokasi unit saat ini). */
+      locationId?: string;
+      /** Id stiker yang ditempel pada cek ulang (+1 per stiker, memotong stok 1 di lokasi cek ulang). */
+      stickerIds?: string[];
+      /** Catatan baris/kejadian cek ulang (opsional; tidak memuat gambar). */
+      note?: string;
+      /** Id foto bukti QC `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
+      proofPhotoIds?: string[];
+      /** Hasil Form QC dengan verdict `'fail'`; tersimpan atomik bersama laporan, kejadian, dan job PDF. */
+      qcForm?: SerialRowQcForm;
+      unitNote: string;
+      unitPhotoIds: string[];
+    }
+  | {
+      kind: 'new';
+      /** Kunci idempoten baris serial (`serials.client_id`); tanpa ini server memakai `lapor-<serialId>`. */
+      clientId?: string;
+      serial: string;
+      serial2?: string;
+      itemId: string;
+      locationId: string;
+      /** Tanggal uji (YYYY-MM-DD, <= hari ini dan <= `openedOn`); bawaan `openedOn`. */
+      testDate?: string;
+      sample?: boolean;
+      /** Catatan serial (berbeda dari `unitNote` yang menjadi catatan kerusakan pada LP). */
+      serialNote?: string;
+      /** Stiker yang ditempel pada pencatatan awal (opsional; tanpa ini = tanpa stiker). */
+      stickers?: SerialStickerPick[];
+      /** Id foto bukti QC `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
+      proofPhotoIds?: string[];
+      /** Hasil Form QC dengan verdict `'fail'`; tersimpan atomik bersama serial, LP, dan job PDF. */
+      qcForm?: SerialRowQcForm;
+      unitNote: string;
+      unitPhotoIds: string[];
+    };
+
+export interface CreateSerialReportInput {
+  clientId: string;
+  buId: string;
+  openedOn: string;
+  note: string;
+  photoIds: string[];
+  units: SerialReportUnitInput[];
+}
+
+export interface SerialReportListInput {
+  status?: 'active' | 'closed';
+  buId?: string;
+  buIds?: string[];
+  statuses?: SerialStatus[];
+  query?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface SerialReportSummaryDto {
+  id: string;
+  number: string;
+  buId: string;
+  buCode: string;
+  buName: string;
+  openedOn: string;
+  closedOn: string | null;
+  isOpen: boolean;
+  durationDays: number;
+  reporter: string;
+  reporterName: string;
+  summary: string;
+  activeUnitCount: number;
+  totalUnitCount: number;
+  removedUnitCount: number;
+  statusCounts: Partial<Record<SerialStatus, number>>;
+  outcomeCounts: { good: number; broken: number; removed: number };
+  photoCount: number;
+  lastActivityAt: string;
+  updatedAt: string;
+}
+
+export interface SerialReportListOutput {
+  items: SerialReportSummaryDto[];
+  nextCursor: string | null;
+}
+
+export interface SerialReportServiceSummaryDto {
+  occurredOn: string;
+  stage: string;
+  actorName: string;
+  messageSummary: string;
+  /** Catatan servis/rusak terakhir utuh (Markdown; catatan bersama bila catatan barisnya kosong); `messageSummary` hanya baris pertamanya, dipotong. */
+  message?: string;
+  photoCount: number;
+}
+
+export interface SerialReportUnitDto {
+  caseId: string;
+  caseNumber: string;
+  serialId: string;
+  serial: string;
+  serial2?: string;
+  itemId: string;
+  itemLabel: string;
+  status: SerialStatus;
+  custody: SerialCustody;
+  locationId: string;
+  locationName: string;
+  transitToLocationId: string | null;
+  transitToLocationName: string | null;
+  transitOn: string | null;
+  daysInStatus: number;
+  openedOn: string;
+  closedOn: string | null;
+  outcome: 'good' | 'broken' | null;
+  unitNote: string;
+  unitPhotoIds: string[];
+  removedAt: string | null;
+  removedBy: string;
+  removedReason: string;
+  canRemove: boolean;
+  bornFromReport: boolean;
+  lastServiceSummary?: SerialReportServiceSummaryDto;
+  updatedAt: string;
+}
+
+export interface SerialReportTimelineUnitDto {
+  caseId: string;
+  serialId: string;
+  serial: string;
+  serial2?: string;
+  itemLabel: string;
+  stage?: string;
+  message?: string;
+  photoIds?: string[];
+  /** Perubahan khusus unit ini pada kartu batch multi-unit (mis. lokasi/stiker berbeda antar unit). */
+  changes?: SerialChangeDto[];
+}
+
+export interface SerialReportTimelineItemDto {
+  id: string;
+  kind: 'batch' | 'unit' | 'report';
+  seq: number;
+  type: SerialEventType | SerialReportEventType;
+  occurredOn: string;
+  createdAt: string;
+  actorName: string;
+  actorTeam: 'qc' | 'service' | 'system';
+  message: string;
+  changes: SerialChangeDto[];
+  units: SerialReportTimelineUnitDto[];
+  photoIds: string[];
+  proofPhotos: SerialProofPhotoDto[];
+  data: Record<string, unknown>;
+}
+
+export interface SerialReportDetailDto extends SerialReportSummaryDto {
+  note: string;
+  photoIds: string[];
+  units: SerialReportUnitDto[];
+  timeline: SerialReportTimelineItemDto[];
+  canEditReport: boolean;
+  canManageUnits: boolean;
+  canServiceAct: boolean;
+  canQcAct: boolean;
+  redirectedFromCaseId?: string;
+  highlightSerialId?: string;
+}
+
+export interface GetSerialReportInput {
+  id: string;
+}
+
+export interface UpdateSerialReportInput {
+  id: string;
+  expectedUpdatedAt: string;
+  note: string;
+  photoIds: string[];
+}
+
+export interface AddSerialReportUnitsInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  note: string;
+  units: SerialReportUnitInput[];
+}
+
+export interface RemoveSerialReportUnitsInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  reason: string;
+  serialIds: string[];
+}
+
+export interface UpdateSerialReportUnitInput {
+  id: string;
+  caseId: string;
+  expectedUpdatedAt: string;
+  unitNote: string;
+  unitPhotoIds: string[];
+}
+
+export interface SerialReportActBatchInput {
+  id: string;
+  clientId: string;
+  action: 'send' | 'receive' | 'recheck_pass' | 'recheck_fail';
+  occurredOn: string;
+  message: string;
+  toLocationId?: string;
+  shipmentNote?: string;
+  buId?: string;
+  rows: {
+    serialId: string;
+    stickerIds?: string[];
+    qcForm?: SerialRowQcForm;
+    proofPhotoIds?: string[];
+  }[];
+}
+
+export interface SerialReportServiceBatchRowInput {
+  serialId: string;
+  stage: ServiceBatchStage;
+  message: string;
+  photoIds: string[];
+}
+
+export interface SerialReportServiceBatchInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  message: string;
+  rows: SerialReportServiceBatchRowInput[];
+}
 /** Item yang dapat dipilih pencatat serial (hanya bidang yang dibutuhkan), dengan BU yang boleh ia tulis. */
 export interface SerialItemOptionDto {
   id: string;
@@ -3438,6 +3975,19 @@ export interface SerialItemOptionDto {
   proofMin: number;
   /** Serial per unit (1 atau 2); tidak ada = 1. */
   serialCount?: 1 | 2;
+  /**
+   * Form QC tertaut: hanya bila `items.qc_form_id` menunjuk form HIDUP dan aktif; isian = versi TERBARU form itu.
+   * Tiada = Tipe tanpa form (alur Catat lama).
+   */
+  qcForm?: SerialItemQcFormDto;
+}
+/** Definisi Form QC (versi terbaru) yang dibutuhkan dialog Catat. */
+export interface SerialItemQcFormDto {
+  formId: string;
+  name: string;
+  versionId: string;
+  version: number;
+  fields: QcFormField[];
 }
 export interface ListSerialItemOptionsInput {
   query?: string;
@@ -3525,7 +4075,8 @@ export type JobKind =
   | 'db_backup'
   | 'backup_verify'
   | 'serial_alert'
-  | 'serial_proof';
+  | 'serial_proof'
+  | 'serial_qc_pdf';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export interface GetJobInput {
@@ -3646,4 +4197,263 @@ export interface DesktopReleaseDto {
 export interface DesktopReleasesDto {
   enabled: boolean;
   releases: DesktopReleaseDto[];
+}
+
+/** Status entry Barang Masuk: `draft` (impor belum selesai) atau `active` (aktif/selesai). */
+export type ArrivalEntryStatus = 'draft' | 'active';
+
+/** Ringkasan satu entry Barang Masuk (daftar dan dasar detail). */
+export interface ArrivalSummaryDto {
+  id: string;
+  /** Nomor entry `BM/<kode BU>/<YYMM>-<NNNN>`. */
+  number: string;
+  status: ArrivalEntryStatus;
+  /** Tanggal kedatangan WIB (`YYYY-MM-DD`). */
+  arrivedOn: string;
+  poNumber: string;
+  brandId: string;
+  brandName: string;
+  buId: string;
+  buCode: string;
+  buName: string;
+  fileName: string;
+  rowCount: number;
+  itemCount: number;
+  cartonCount: number;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  /** Ada hanya pada entry terhapus (soft delete). */
+  deleted?: SoftDeleteInfo;
+}
+
+/** Ringkasan satu tipe di detail entry Barang Masuk (urut `itemName`). */
+export interface ArrivalGroupDto {
+  itemId: string;
+  itemName: string;
+  count: number;
+  /** Jumlah baris serial yang sudah tercatat hidup DAN boleh dibaca pemanggil (`readableSerialSql`). */
+  recordedCount: number;
+}
+
+/** Detail entry Barang Masuk. */
+export interface ArrivalDto extends ArrivalSummaryDto {
+  note: string;
+  groups: ArrivalGroupDto[];
+  /** `arrival: edit` pada BU entry (isyarat tampilan; server tetap berwenang). */
+  canEdit: boolean;
+}
+
+/** Satu baris serial pada detail entry Barang Masuk. */
+export interface ArrivalRowDto {
+  id: string;
+  serial: string;
+  sku: string;
+  itemId: string;
+  itemName: string;
+  cartonId: string;
+  /** Id serial hidup bernomor sama yang boleh dibaca pemanggil; `null` berarti belum tercatat atau tak terbaca pemanggil. */
+  serialId: string | null;
+}
+
+export type ArrivalSkuStatus = 'match' | 'warn' | 'mapped' | 'missing';
+
+/** Hasil pemeriksaan satu SKU unik terhadap Item Brand dan BU entry. */
+export interface ArrivalSkuCheckDto {
+  sku: string;
+  key: string;
+  status: ArrivalSkuStatus;
+  itemId: string | null;
+  itemName: string | null;
+  /** Pcs per kardus (`items.box_size`) tipe yang cocok; 0 = belum diisi. Tidak ada bila `itemId` null. */
+  itemBoxSize?: number;
+  suggestions: Array<{ itemId: string; name: string }>;
+}
+
+/** Keterangan kedatangan pada detail Serial Number (`SerialDto.arrival`). */
+export interface SerialArrivalDto {
+  entryId: string;
+  number: string;
+  arrivedOn: string;
+  poNumber: string;
+  brandName: string;
+  buLabel: string;
+  cartonId: string;
+  sku: string;
+  /** Id tipe rujukan pada entry kedatangan terbaru. */
+  itemId: string;
+  /** Nama tipe rujukan pada entry kedatangan terbaru (cadangan `sku` bila model kosong). */
+  itemName: string;
+  /** `true` bila pemanggil punya `arrival: view` pada BU entry ini. */
+  canOpen: boolean;
+  /** Entry lain yang juga memuat serial ini, terbaru dulu (maks. 10). */
+  others: Array<{
+    entryId: string;
+    number: string;
+    arrivedOn: string;
+    itemName: string;
+  }>;
+}
+
+export interface ListArrivalsInput {
+  q?: string;
+  brandIds?: string[];
+  buIds?: string[];
+  status?: 'live' | 'deleted';
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalsPageDto {
+  items: ArrivalSummaryDto[];
+  nextCursor: string | null;
+}
+
+export interface GetArrivalInput {
+  id: string;
+}
+
+export interface ListArrivalRowsInput {
+  id: string;
+  itemId?: string;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalRowsPageDto {
+  items: ArrivalRowDto[];
+  nextCursor: string | null;
+}
+
+/** Pemetaan manual sementara satu SKU ke Item untuk satu sesi impor (tidak disimpan antar impor; keputusan pemilik 2026-12-18). */
+export interface ArrivalSkuMapEntry {
+  sku: string;
+  itemId: string;
+}
+
+export interface CheckArrivalSkusInput {
+  brandId: string;
+  buId: string;
+  skus: string[];
+  skuMap?: ArrivalSkuMapEntry[];
+}
+
+/** Satu pemeriksaan gerbang tipe: nomor serial (belum/sudah dinormalisasi) terhadap Item yang dipilih. */
+export interface CheckArrivalSerialsInput {
+  /** Maks. 100 pasang. */
+  items: Array<{ serial: string; itemId: string }>;
+}
+
+/** Hasil gerbang tipe per masukan (urutan sama dengan masukan); `message` siap tampil bila `ok` false. */
+export interface ArrivalSerialCheckDto {
+  serial: string;
+  itemId: string;
+  ok: boolean;
+  message?: string;
+}
+
+/** Urutan pengelompokan daftar serial lintas entry: Kode BM lalu Tipe, atau Tipe lalu Kode BM. */
+export type ArrivalSerialGroupBy = 'entry-item' | 'item-entry';
+
+export interface ListArrivalSerialsInput {
+  /** Cari nomor serial (ternormalisasi) atau Carton ID. */
+  q?: string;
+  groupBy?: ArrivalSerialGroupBy;
+  buIds?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalSerialRowDto extends ArrivalRowDto {
+  entryId: string;
+  entryNumber: string;
+  arrivedOn: string;
+  buCode: string;
+}
+
+export interface ArrivalSerialsPageDto {
+  items: ArrivalSerialRowDto[];
+  nextCursor: string | null;
+}
+
+export interface ListArrivalItemOptionsInput {
+  brandId: string;
+  buId: string;
+  query?: string;
+  /** Maks. 20 id: meresolusi label item terpilih (`query`/`cursor`/`limit` diabaikan). */
+  ids?: string[];
+  cursor?: string;
+  /** 1-50, bawaan 50. */
+  limit?: number;
+}
+
+export interface ArrivalItemOptionDto {
+  id: string;
+  model: string;
+  brandName: string;
+  active: boolean;
+  /** Pemanggil boleh mengubah Item ini (level edit pada SEMUA BU Item); dihitung server. */
+  canEdit: boolean;
+}
+
+export interface ArrivalItemOptionsPageDto {
+  items: ArrivalItemOptionDto[];
+  nextCursor: string | null;
+}
+
+export interface ImportArrivalStartInput {
+  clientId: string;
+  arrivedOn: string;
+  poNumber: string;
+  brandId: string;
+  buId: string;
+  note: string;
+  fileName: string;
+}
+
+export interface ImportArrivalStartOutput {
+  entryId: string;
+}
+
+export interface ImportArrivalRowInput {
+  serial: string;
+  serial2?: string;
+  sku: string;
+  cartonId: string;
+}
+
+export interface ImportArrivalRowsInput {
+  id: string;
+  chunkIndex: number;
+  rows: ImportArrivalRowInput[];
+  skuMap?: ArrivalSkuMapEntry[];
+}
+
+export interface ImportArrivalRowsOutput {
+  accepted: number;
+  duplicates: number;
+  invalid: number;
+}
+
+export interface ImportArrivalFinishInput {
+  id: string;
+  rowCount: number;
+}
+
+export interface UpdateArrivalInput {
+  id: string;
+  expectedUpdatedAt: string;
+  arrivedOn: string;
+  poNumber: string;
+  note: string;
+}
+
+export interface RemoveArrivalInput {
+  id: string;
+}
+
+export interface RestoreArrivalInput {
+  id: string;
 }

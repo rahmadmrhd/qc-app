@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildInjectedRow } from '@/modules/countrylock/lib/injected-row';
@@ -9,7 +9,9 @@ import { saveDraft } from '../lib/draft-store';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -88,8 +90,10 @@ beforeEach(() => {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [],
@@ -215,4 +219,84 @@ test('baris pair hasil Country Lock: per kolom fase 1 tak mengisi SN 1 baris itu
   await waitFor(() => expect(screen.getByLabelText('SN 1 baris 2')).toHaveValue('Q1'));
   expect(screen.getByText('CL2')).toBeInTheDocument();
   expect(screen.getByLabelText('SN 2 baris 1')).toHaveValue('');
+});
+
+test('G5: potongan lookupMany yang gagal tidak menandai unit pair terbelah sebagai tercakup', async () => {
+  // 199 baris tunggal + 1 unit pair (total 201 nomor): nomor 1 pair di chunk 1, nomor 2 pair di chunk 2.
+  const rows = [
+    ...Array.from({ length: 199 }, (_, index) => ({
+      clientId: `cid-s-${index}`,
+      serial: `S-${String(index).padStart(3, '0')}`,
+      itemId: 'i1',
+      itemLabel: 'Cisco C9200',
+      buId: 'b1',
+      buLabel: 'BU1',
+      testDate: '2026-12-18',
+      locationId: 'l1',
+      locationLabel: 'Jakarta',
+      sample: false,
+      note: '',
+      capturedAt: '2026-12-18T00:00:00.000Z',
+      source: 'manual' as const,
+      stickers: [],
+      proofPhotos: [],
+      selected: false,
+    })),
+    {
+      clientId: 'cid-pair',
+      serial: 'PAIR-A',
+      serial2: 'PAIR-B',
+      serialCount: 2 as const,
+      itemId: 'i4',
+      itemLabel: 'Router Pair',
+      buId: 'b1',
+      buLabel: 'BU1',
+      testDate: '2026-12-18',
+      locationId: 'l1',
+      locationLabel: 'Jakarta',
+      sample: false,
+      note: '',
+      capturedAt: '2026-12-18T00:00:00.000Z',
+      source: 'manual' as const,
+      stickers: [],
+      proofPhotos: [],
+      selected: false,
+    },
+  ];
+  saveDraft('a@gmail.com', rows);
+
+  // Chunk 1 ditahan sebentar agar Simpan dipanggil saat `askingRef` mencakup semua 201 nomor, lalu chunk 2 gagal.
+  const chunk1: { release: (() => void) | null } = { release: null };
+  let chunkCalls = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      const serials = input.serials as string[];
+      lookups.push(serials);
+      chunkCalls += 1;
+      if (chunkCalls === 1) {
+        return new Promise((resolve) => {
+          chunk1.release = () => resolve({ found: [] });
+        });
+      }
+      if (chunkCalls === 2) {
+        return Promise.reject(new Error('Koneksi terputus di chunk 2'));
+      }
+      return Promise.resolve({ found: [] });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  // Tunggu pencarian latar memulai chunk 1 (`askingRef` sekarang memegang PAIR-A dan PAIR-B).
+  await waitFor(() => expect(chunk1.release).not.toBeNull());
+  const saveBtn = screen.getByRole('button', { name: /^Simpan 200 serial/ });
+  // Tekan Simpan secara sinkron selagi pencarian latar berjalan: `covered` mengambil snapshot `askingRef`.
+  fireEvent.click(saveBtn);
+  // Lepaskan chunk 1 (sukses), lalu chunk 2 gagal.
+  chunk1.release?.();
+
+  // Pencarian ulang milik Simpan TIDAK boleh melewati unit pair yang chunk 2-nya gagal; 199 baris tunggal tercakup.
+  await waitFor(() => expect(lookups).toHaveLength(3));
+  expect(lookups[2]).toEqual(['PAIR-A', 'PAIR-B']);
 });

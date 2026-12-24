@@ -276,6 +276,118 @@
     "status": 200
   },
   {
+    "id": "arrivals.checkSerials",
+    "verb": "POST",
+    "path": "/arrivals/check-serials",
+    "status": 200
+  },
+  {
+    "id": "arrivals.checkSkus",
+    "verb": "POST",
+    "path": "/arrivals/check-skus",
+    "status": 200
+  },
+  {
+    "id": "arrivals.get",
+    "verb": "GET",
+    "path": "/arrivals/{id}",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "arrivals.importFinish",
+    "verb": "POST",
+    "path": "/arrivals/imports/{id}/finish",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "arrivals.importRows",
+    "verb": "POST",
+    "path": "/arrivals/imports/{id}/rows",
+    "status": 200
+  },
+  {
+    "id": "arrivals.importStart",
+    "verb": "POST",
+    "path": "/arrivals/imports",
+    "status": 201
+  },
+  {
+    "id": "arrivals.itemOptions",
+    "verb": "GET",
+    "path": "/arrivals/item-options",
+    "query": {
+      "brandId": "string",
+      "buId": "string",
+      "cursor": "string",
+      "ids": "list",
+      "limit": "number",
+      "query": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.list",
+    "verb": "GET",
+    "path": "/arrivals",
+    "query": {
+      "brandIds": "list",
+      "buIds": "list",
+      "cursor": "string",
+      "limit": "number",
+      "q": "string",
+      "status": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.remove",
+    "verb": "DELETE",
+    "path": "/arrivals/{id}",
+    "status": 200
+  },
+  {
+    "id": "arrivals.restore",
+    "verb": "POST",
+    "path": "/arrivals/{id}/restore",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "arrivals.rows",
+    "verb": "GET",
+    "path": "/arrivals/{id}/rows",
+    "query": {
+      "cursor": "string",
+      "itemId": "string",
+      "limit": "number",
+      "q": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.serials",
+    "verb": "GET",
+    "path": "/arrivals/serials",
+    "query": {
+      "buIds": "list",
+      "cursor": "string",
+      "groupBy": "string",
+      "limit": "number",
+      "q": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.update",
+    "verb": "PUT",
+    "path": "/arrivals/{id}",
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
+  },
+  {
     "id": "auth.me",
     "verb": "GET",
     "path": "/me",
@@ -714,6 +826,9 @@
     "id": "files.get",
     "verb": "GET",
     "path": "/files/{id}",
+    "query": {
+      "size": "string"
+    },
     "status": 200,
     "etag": "id",
     "download": {
@@ -1125,6 +1240,69 @@
     "status": 200
   },
   {
+    "id": "qcForms.get",
+    "verb": "GET",
+    "path": "/qc-forms/{id}",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "qcForms.itemOptions",
+    "verb": "GET",
+    "path": "/qc-forms/item-options",
+    "query": {
+      "cursor": "string",
+      "ids": "list",
+      "limit": "number",
+      "query": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "qcForms.list",
+    "verb": "GET",
+    "path": "/qc-forms",
+    "query": {
+      "cursor": "string",
+      "limit": "number",
+      "query": "string",
+      "status": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "qcForms.remove",
+    "verb": "DELETE",
+    "path": "/qc-forms/{id}",
+    "status": 200
+  },
+  {
+    "id": "qcForms.restore",
+    "verb": "POST",
+    "path": "/qc-forms/{id}/restore",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "qcForms.save",
+    "verb": "PUT",
+    "path": "/qc-forms/{id}",
+    "create": {
+      "verb": "POST",
+      "path": "/qc-forms"
+    },
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
+  },
+  {
+    "id": "qcForms.setStatus",
+    "verb": "POST",
+    "path": "/qc-forms/{id}/status",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
     "id": "qrcodes.cloneFromDrive",
     "verb": "POST",
     "path": "/qrcode-documents/clone",
@@ -1322,7 +1500,8 @@
       "cursor": "string",
       "limit": "number",
       "query": "string",
-      "status": "string"
+      "status": "string",
+      "statuses": "list"
     },
     "status": 200
   },
@@ -1330,6 +1509,9 @@
     "id": "serialProofs.get",
     "verb": "GET",
     "path": "/serial-proofs/{id}",
+    "query": {
+      "size": "string"
+    },
     "status": 200,
     "download": {
       "bytesField": "bytes",
@@ -1368,6 +1550,103 @@
       "field": "bytes",
       "mimeField": "mime"
     }
+  },
+  {
+    "id": "serialQcResults.get",
+    "verb": "GET",
+    "path": "/serial-qc-results/{id}",
+    "status": 200
+  },
+  {
+    "id": "serialQcResults.pdf",
+    "verb": "GET",
+    "path": "/serial-qc-results/{id}/pdf",
+    "status": 200,
+    "download": {
+      "bytesField": "bytes",
+      "mimeField": "mime",
+      "filenameField": "filename"
+    }
+  },
+  {
+    "id": "serialQcResults.regenerate",
+    "verb": "POST",
+    "path": "/serial-qc-results/{id}/regenerate",
+    "status": 200
+  },
+  {
+    "id": "serialQcResults.revoke",
+    "verb": "POST",
+    "path": "/serial-qc-results/{id}/revoke",
+    "status": 200
+  },
+  {
+    "id": "serialReports.actBatch",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/act-batch",
+    "status": 200
+  },
+  {
+    "id": "serialReports.addUnits",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/units",
+    "status": 200
+  },
+  {
+    "id": "serialReports.create",
+    "verb": "POST",
+    "path": "/serial-reports",
+    "status": 201
+  },
+  {
+    "id": "serialReports.get",
+    "verb": "GET",
+    "path": "/serial-reports/{id}",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "serialReports.list",
+    "verb": "GET",
+    "path": "/serial-reports",
+    "query": {
+      "buId": "string",
+      "buIds": "list",
+      "cursor": "string",
+      "limit": "number",
+      "query": "string",
+      "status": "string",
+      "statuses": "list"
+    },
+    "status": 200
+  },
+  {
+    "id": "serialReports.removeUnits",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/units/remove",
+    "status": 200
+  },
+  {
+    "id": "serialReports.serviceBatch",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/service-batch",
+    "status": 200
+  },
+  {
+    "id": "serialReports.update",
+    "verb": "PATCH",
+    "path": "/serial-reports/{id}",
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
+  },
+  {
+    "id": "serialReports.updateUnit",
+    "verb": "PATCH",
+    "path": "/serial-reports/{id}/units/{caseId}",
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
   },
   {
     "id": "serialServiceSettings.get",
@@ -1676,6 +1955,7 @@
       "locationId": "string",
       "locationIds": "list",
       "needsProof": "boolean",
+      "needsQcForm": "boolean",
       "query": "string",
       "serials": "string",
       "status": "string",
@@ -1815,7 +2095,8 @@
     "download": {
       "bytesField": "bytes",
       "mimeField": "mime"
-    }
+    },
+    "deprecated": true
   },
   {
     "id": "stickerGuides.upload",

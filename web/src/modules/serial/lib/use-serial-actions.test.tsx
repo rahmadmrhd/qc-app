@@ -33,8 +33,10 @@ function meWith(serial: Level, serialservice: Level): MeDto {
       serial,
       serialservice,
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [
       {
@@ -42,7 +44,13 @@ function meWith(serial: Level, serialservice: Level): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial, serialservice, serialwh: 'none' as const },
+        permissions: {
+          item: 'none',
+          serial,
+          serialservice,
+          serialwh: 'none' as const,
+          arrival: 'none' as const,
+        },
       },
     ],
     locations: [],

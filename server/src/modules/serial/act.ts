@@ -14,6 +14,7 @@ import { wibDateIso } from '@shared/postel';
 import { type FlowRow, resolveAction, SERIAL_FLOW, sendLegOf } from '@shared/serial-flow';
 import {
   caseNumberPeriod,
+  proofMinimumOf,
   recheckBuCandidates,
   SERIAL_CUSTODIES,
   SERIAL_CUSTODY_LABELS,
@@ -26,6 +27,8 @@ import {
 import { assertSerialVisible, canWriteBu, modulesOn } from './access';
 import { involvedBuIds, moveBuStatements } from './bu-history';
 import { planProofAttach } from './proof/attach';
+import { qcResultStmts, resolveQcResult } from './qc-result';
+import { loadLatestQcResult } from './qc-result-read';
 import './alert-listener';
 import { newId } from '@server/core/id';
 import { applicableStickersOf } from './applicable';
@@ -49,6 +52,7 @@ import {
   updateSerialStmt,
   upsertSerialStickerStmt,
 } from './repo';
+import { insertReportStmt, loadReportRow, touchReportStmt } from './report-repo';
 import {
   LOCATION_MESSAGE,
   loadSerialDtoAfterWrite,
@@ -82,7 +86,7 @@ interface EventDraft {
   team?: 'qc' | 'service';
 }
 
-interface StickerRaise {
+export interface StickerRaise {
   /** `serial_stickers` upsert dan pendengar stok (`serial.stickers_added`), dipasang ke batch aksi. */
   statements: DbStatement[];
   changes: SerialChangeDto[];
@@ -227,7 +231,7 @@ const BU_TARGET_MESSAGE = 'BU ini tidak bisa dipilih untuk cek ulang ini';
  * atau BU yang belum pernah memegang serial (`recheckBuCandidates`). Semua penolakan = `VALIDATION` pada `buId` dengan
  * pesan yang sama (tidak membocorkan BU mana yang ada atau pernah terlibat). Mengembalikan kode BU tujuan.
  */
-async function resolveBuTarget(
+export async function resolveBuTarget(
   env: Env,
   user: UserContext,
   serialId: string,
@@ -284,8 +288,11 @@ export async function actOnSerial(
   const withCase = opensCase(input);
   let tries = 0;
   let writtenAt = '';
+  let wroteQcResult = false;
   const attempt = async () => {
-    writtenAt = await applyAct(env, input, user, today, withCase, tries++ > 0);
+    const out = await applyAct(env, input, user, today, withCase, tries++ > 0);
+    writtenAt = out.now;
+    wroteQcResult = out.wroteQcResult;
   };
   try {
     if (withCase) {
@@ -297,7 +304,10 @@ export async function actOnSerial(
     throw mapDuplicateError(error, SERIAL_CONFLICTS);
   }
   const written = { updatedAt: writtenAt, updatedBy: user.email };
-  return loadSerialDtoAfterWrite(env, user, input.id, written);
+  const dto = await loadSerialDtoAfterWrite(env, user, input.id, written);
+  if (!wroteQcResult || dto.deleted !== undefined) return dto;
+  const qcResult = await loadLatestQcResult(env, input.id);
+  return qcResult === null ? dto : { ...dto, qcResult };
 }
 
 async function applyAct(
@@ -307,7 +317,7 @@ async function applyAct(
   today: string,
   withCase: boolean,
   retried: boolean,
-): Promise<string> {
+): Promise<{ now: string; wroteQcResult: boolean }> {
   const row = await loadSerialRow(env.DB, input.id);
   if (!row) throw appError('NOT_FOUND', 'Serial Number tidak ditemukan');
   const buId = row.bu_id.trim();
@@ -339,6 +349,7 @@ async function applyAct(
   const set: Partial<Record<SerialColumn, string | number>> = {};
   const counterStatements: DbStatement[] = [];
   const caseStatements: DbStatement[] = [];
+  const qcStatements: DbStatement[] = [];
   const tail: DbStatement[] = [];
   const preEvents: EventDraft[] = [];
   const extraEvents: EventDraft[] = [];
@@ -346,6 +357,7 @@ async function applyAct(
   const openCaseId = row.open_case_id.trim();
   const eventId = newId();
   const newCaseId = newId();
+  const newReportId = newId();
   let currentLocationId = row.location_id.trim();
   let currentLocationName = row.location_name ?? '';
   // Perpindahan BU (hanya cek ulang lolos yang membawa `buId`; validator menolaknya pada aksi lain): diisi di bawah.
@@ -362,17 +374,29 @@ async function applyAct(
     return found;
   };
   /** Membuka laporan baru: nomor LP dipesan dan penjaganya ikut batch (selalu paling depan). */
-  const openNewCase = async (): Promise<string> => {
+  const openNewCase = async (unitPhotoIds: readonly string[] = []): Promise<string> => {
     const reservation = await reserveCaseNumber(env, row.bu_code.trim(), caseNumberPeriod(today));
     counterStatements.push(...reservation.statements);
     caseStatements.push(
+      insertReportStmt(env.DB, {
+        id: newReportId,
+        number: reservation.number,
+        buId,
+        note: input.message,
+        photoIds: [],
+        openedOn: input.occurredOn,
+        now,
+        actorEmail: user.email,
+      }),
       insertCaseStmt(env.DB, {
         id: newCaseId,
+        reportId: newReportId,
         number: reservation.number,
         serialId,
         buId,
         openedOn: input.occurredOn,
         originLocationId: currentLocationId,
+        unitPhotoIds,
         now,
         actorEmail: user.email,
       }),
@@ -460,16 +484,27 @@ async function applyAct(
     data: {},
   };
 
+  const actionPhotoIds = 'photoIds' in input && Array.isArray(input.photoIds) ? input.photoIds : [];
+
   switch (input.action) {
     case 'report_failure': {
-      const number = await openNewCase();
+      const number = await openNewCase(actionPhotoIds);
       main.caseId = newCaseId;
-      main.data = { caseNumber: number };
+      main.data = {
+        caseNumber: number,
+        reportId: newReportId,
+        reportNumber: number,
+        ...(actionPhotoIds.length > 0 ? { photoIds: actionPhotoIds } : {}),
+      };
       break;
     }
     case 'service_diagnosis': {
       const found = await loadOpenCase();
-      main.data = { caseNumber: found.number, stage: input.stage };
+      main.data = {
+        caseNumber: found.number,
+        stage: input.stage,
+        ...(actionPhotoIds.length > 0 ? { photoIds: actionPhotoIds } : {}),
+      };
       if (input.stage === 'done') {
         // Kembali ke QC: tujuan = lokasi QC asal laporan (diisi saat dilaporkan dan diperbarui saat Kirim ke servis);
         // kosong (data lama) = lokasi unit sekarang.
@@ -492,8 +527,21 @@ async function applyAct(
     case 'declare_broken': {
       const found = await loadOpenCase();
       caseStatements.push(closeCaseStmt(env.DB, found.id.trim(), 'broken', input.occurredOn, now));
+      const rid = found.report_id.trim();
+      if (rid !== '') {
+        const parentReport = await loadReportRow(env.DB, rid);
+        if (parentReport) {
+          caseStatements.push(
+            touchReportStmt(env.DB, rid, nextStamp(now, parentReport.updated_at), user.email),
+          );
+        }
+      }
       set.open_case_id = '';
-      main.data = { caseNumber: found.number, outcome: 'broken' };
+      main.data = {
+        caseNumber: found.number,
+        outcome: 'broken',
+        ...(actionPhotoIds.length > 0 ? { photoIds: actionPhotoIds } : {}),
+      };
       break;
     }
     case 'send': {
@@ -576,6 +624,45 @@ async function applyAct(
     case 'recheck':
     case 'recheck_pass':
     case 'recheck_fail': {
+      const expectedVerdict =
+        input.action === 'recheck'
+          ? input.result === 'fail'
+            ? 'fail'
+            : 'pass'
+          : input.action === 'recheck_pass'
+            ? 'pass'
+            : 'fail';
+      if (input.qcForm !== undefined && input.qcForm.verdict !== expectedVerdict) {
+        throw validationError('qcForm', 'Hasil Form QC tidak cocok dengan hasil cek ulang');
+      }
+      const qc = await resolveQcResult(env, row.item_id.trim(), input.qcForm);
+      if (!qc.ok) throw validationError('qcForm', qc.message);
+      let qcResultId = '';
+      if (qc.plan !== null) {
+        const itemProof = await env.DB.prepare(
+          `SELECT proof_required, proof_min FROM items WHERE ${liveWhere()} AND id = ?`,
+        )
+          .bind(row.item_id.trim())
+          .first<{ proof_required: number | string; proof_min: number | string }>();
+        const proofMin = itemProof
+          ? proofMinimumOf({
+              proofRequired: Number(itemProof.proof_required) === 1,
+              proofMin: Number(itemProof.proof_min),
+            })
+          : 0;
+        if (proofMin > (input.proofPhotoIds?.length ?? 0)) {
+          throw validationError('proofPhotoIds', `Item ini wajib foto bukti minimal ${proofMin}`);
+        }
+        const planned = qcResultStmts(env, {
+          serialId,
+          eventId,
+          plan: qc.plan,
+          actorEmail: user.email,
+          now,
+        });
+        qcStatements.push(...planned.stmts);
+        qcResultId = planned.resultId;
+      }
       const wantedBuId = input.buId ?? '';
       if (wantedBuId !== '' && wantedBuId !== buId) {
         buMove = {
@@ -609,6 +696,7 @@ async function applyAct(
           toCode: buMove.toCode,
         };
       }
+      if (qcResultId !== '') checkData.qcResultId = qcResultId;
 
       if (input.action === 'recheck') {
         const result = input.result ?? 'pass';
@@ -623,14 +711,19 @@ async function applyAct(
           main.caseId = newCaseId;
           main.message = '';
           main.changes = [...raise.changes];
-          main.data = { ...checkData, caseNumber: number };
+          main.data = {
+            ...checkData,
+            caseNumber: number,
+            reportId: newReportId,
+            reportNumber: number,
+          };
           extraEvents.push({
             id: newId(),
             caseId: newCaseId,
             type: 'report_failure',
             message: input.message,
             changes: [...stateChanges],
-            data: { caseNumber: number },
+            data: { caseNumber: number, reportId: newReportId, reportNumber: number },
           });
         }
       } else {
@@ -640,6 +733,15 @@ async function applyAct(
           caseStatements.push(
             closeCaseStmt(env.DB, found.id.trim(), 'good', input.occurredOn, now),
           );
+          const rid = found.report_id.trim();
+          if (rid !== '') {
+            const parentReport = await loadReportRow(env.DB, rid);
+            if (parentReport) {
+              caseStatements.push(
+                touchReportStmt(env.DB, rid, nextStamp(now, parentReport.updated_at), user.email),
+              );
+            }
+          }
           set.open_case_id = '';
           main.data = { ...checkData, caseNumber: found.number, outcome: 'good' };
         } else {
@@ -672,10 +774,10 @@ async function applyAct(
       break;
   }
 
-  // Klaim gambar pada pesan (pemilik `serial`, mengikuti BU serial); gambar milik pemilik lain = VALIDATION.
+  // Klaim gambar pada pesan dan foto lampiran (pemilik `serial`, mengikuti BU serial); gambar milik pemilik lain = VALIDATION.
   const attach = await planAttachFiles(
     env,
-    extractFileRefs(input.message),
+    [...extractFileRefs(input.message), ...actionPhotoIds],
     'serial',
     serialId,
     undefined,
@@ -746,6 +848,7 @@ async function applyAct(
     ...tail,
     ...attach,
     ...listeners,
+    ...qcStatements,
     ...proofStatements,
   ];
   if (withCase) {
@@ -772,5 +875,5 @@ async function applyAct(
       throw staleError(STALE_MESSAGE);
     }
   }
-  return now;
+  return { now, wroteQcResult: qcStatements.length > 0 };
 }

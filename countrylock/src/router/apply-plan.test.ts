@@ -762,6 +762,7 @@ describe('buildApplyPlan: sub-operasi pool pada langkah dhcpServer (K4)', () => 
       interface: 'BridgeAll',
       'lease-time': '1d',
       'address-pool': 'cl-Dhcp-New--pool',
+      disabled: 'false',
     });
     expect(step?.actualId).toBeUndefined();
     expect(step?.expectedActual).toBeUndefined();
@@ -1066,7 +1067,7 @@ describe('buildApplyPlan: konvergen setelah hitung ulang diff pasca kegagalan se
     const desired = {
       routerDesired: {
         bridges: [{ name: 'bridge1' }],
-        // `dhcpServerPoolRanges` (`shared/countrylock-bundle.ts`) butuh address+dhcpNetwork yang cocok dengan
+        // `dhcpServerPoolRanges` (`shared/countrylock-bundle.ts`) butuh address yang cocok dengan
         // bridge server supaya `poolRanges` desired terhitung (bukan `null`) -- tanpa ini poolRanges selalu
         // `null` di KEDUA sisi dan tes ini tak membuktikan apa-apa soal konvergensi.
         addresses: [{ address: '10.0.0.1/24', bridge: 'bridge1' }],
@@ -1166,8 +1167,141 @@ describe('buildApplyPlan: konvergen setelah hitung ulang diff pasca kegagalan se
   });
 });
 
+describe('buildApplyPlan: dua DHCP Server pada bridge yang sama', () => {
+  const server = (name: string, bridge: string) => ({
+    name,
+    bridge,
+    poolLabel: 'all' as const,
+    leaseTime: '1m',
+  });
+  const planFor = (
+    servers: ReturnType<typeof server>[],
+    existing: RouterInventory['dhcpServers'] = [],
+  ) => {
+    const actual = { ...EMPTY_ACTUAL, dhcpServers: existing };
+    const diff = diffRouter(
+      {
+        routerDesired: { bridges: [], addresses: [], dhcpServers: servers, dhcpNetworks: [] },
+        nat: [],
+        network: { computerIp: '192.168.88.3', prefixLength: 24 },
+      },
+      actual,
+    );
+    return buildApplyPlan(diff, actual, CONNECTED_HOST)
+      .steps.filter((step) => step.op === 'add')
+      .map((step) => [step.key, step.payload.disabled]);
+  };
+
+  test('hanya yang pertama aktif; bridge lain tidak terpengaruh', () => {
+    expect(planFor([server('A', 'br1'), server('B', 'br1'), server('C', 'br2')])).toEqual([
+      ['A', 'false'],
+      ['B', 'true'],
+      ['C', 'false'],
+    ]);
+  });
+
+  const stepsFor = (
+    servers: ReturnType<typeof server>[],
+    existing: RouterInventory['dhcpServers'],
+    addresses: { address: string; bridge: string }[],
+  ) => {
+    const actual = { ...EMPTY_ACTUAL, dhcpServers: existing };
+    const diff = diffRouter(
+      {
+        routerDesired: { bridges: [], addresses, dhcpServers: servers, dhcpNetworks: [] },
+        nat: [],
+        network: { computerIp: '192.168.88.3', prefixLength: 24 },
+      },
+      actual,
+    );
+    return buildApplyPlan(diff, actual, CONNECTED_HOST)
+      .steps.filter((step) => step.type === 'dhcpServer')
+      .map((step) => [step.op, step.key, step.payload.disabled]);
+  };
+  const BR1 = { address: '192.168.88.2/24', bridge: 'br1' };
+  const BR2 = { address: '10.0.0.1/24', bridge: 'br2' };
+  const old = (id: string, name: string, bridge: string) => ({
+    id,
+    name,
+    bridge,
+    pool: 'p',
+    leaseTime: '1m',
+  });
+
+  test('ganti nama di bridge yang sama: server lama dihapus dulu, lalu yang baru dibuat aktif', () => {
+    expect(
+      stepsFor(
+        [server('baru', 'br1')],
+        [old('*1', 'lama', 'br1'), old('*2', 'lain', 'br9')],
+        [BR1],
+      ),
+    ).toEqual([
+      ['remove', 'lama', undefined],
+      ['add', 'baru', 'false'],
+      ['remove', 'lain', undefined],
+    ]);
+  });
+
+  test('pengganti tanpa rentang pool pasti gagal dibuat: server lama tidak dihapus lebih dulu', () => {
+    expect(stepsFor([server('baru', 'br1')], [old('*1', 'lama', 'br1')], [])).toEqual([
+      ['add', 'baru', 'false'],
+      ['remove', 'lama', undefined],
+    ]);
+  });
+
+  test('dua pengganti, yang pertama tanpa rentang pool: server lama tidak dihapus sebelum yang pasti gagal', () => {
+    const broken = { ...server('S1', 'br1'), poolLabel: 'mikrotik-only' as 'all' };
+    expect(stepsFor([broken, server('S2', 'br1')], [old('*1', 'lama', 'br1')], [BR1])).toEqual([
+      ['add', 'S1', 'false'],
+      ['remove', 'lama', undefined],
+      ['add', 'S2', 'true'],
+    ]);
+  });
+
+  test('server yang pindah bridge diubah sebelum server baru mengisi bridge lamanya', () => {
+    expect(
+      stepsFor([server('B', 'br1'), server('A', 'br2')], [old('*1', 'A', 'br1')], [BR1, BR2]),
+    ).toEqual([
+      ['update', 'A', undefined],
+      ['add', 'B', 'false'],
+    ]);
+  });
+
+  test('pindah bridge berantai: bridge tujuan dikosongkan dulu', () => {
+    expect(
+      stepsFor(
+        [server('A', 'br2'), server('B', 'br3')],
+        [old('*1', 'A', 'br1'), old('*2', 'B', 'br2')],
+        [BR1, BR2, { address: '10.0.1.1/24', bridge: 'br3' }],
+      ),
+    ).toEqual([
+      ['update', 'B', undefined],
+      ['update', 'A', undefined],
+    ]);
+  });
+
+  test('server lama dihapus tepat sebelum penggantinya, sesudah perubahan server lain', () => {
+    expect(
+      stepsFor(
+        [server('baru', 'br1'), { ...server('X', 'br2'), leaseTime: '5m' }],
+        [old('*1', 'lama', 'br1'), old('*2', 'X', 'br2')],
+        [BR1, BR2],
+      ),
+    ).toEqual([
+      ['update', 'X', undefined],
+      ['remove', 'lama', undefined],
+      ['add', 'baru', 'false'],
+    ]);
+  });
+
+  test('bridge sudah punya DHCP Server yang dipertahankan: yang baru dibuat nonaktif', () => {
+    const existing = [{ id: '*1', name: 'A', bridge: 'br1', pool: 'p', leaseTime: '1m' }];
+    expect(planFor([server('B', 'br1'), server('A', 'br1')], existing)).toEqual([['B', 'true']]);
+  });
+});
+
 describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
-  test('add/update: bridge->address->dhcpServer->dhcpNetwork->nat; remove: kebalikannya, pool paling akhir', () => {
+  test('add/update: bridge->address->nat->dhcpServer->dhcpNetwork; remove: nat dulu, bridge terakhir, pool paling akhir', () => {
     const dhcpServerActual: DhcpServerDiffFields = {
       name: 'Dhcp1',
       bridge: 'Bridge1',
@@ -1213,7 +1347,7 @@ describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
           kind: 'extra-unknown',
           key: 'Dhcp2',
           desired: null,
-          actual: dhcpServerActual,
+          actual: { ...dhcpServerActual, name: 'Dhcp2', bridge: 'bridgeRemove' },
           actualId: 'id-dhcp-remove',
         },
       ],
@@ -1274,9 +1408,9 @@ describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
     expect(ops).toEqual([
       'add:bridge:bridgeAdd',
       'add:address:10.0.0.1/24@bridgeAdd',
+      'add:nat:src-nat@1.1.1.1',
       'add:dhcpServer:Dhcp1',
       'add:dhcpNetwork:10.0.1.0/24',
-      'add:nat:src-nat@1.1.1.1',
       'remove:nat:dst-nat@2.2.2.2',
       'remove:dhcpNetwork:10.0.2.0/24',
       'remove:dhcpServer:Dhcp2',

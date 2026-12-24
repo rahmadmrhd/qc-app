@@ -1,10 +1,17 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialExistingDto, SerialRowInput, SerialRowResult } from '@shared/contract';
+import type {
+  MeDto,
+  SerialExistingDto,
+  SerialItemQcFormDto,
+  SerialRowInput,
+  SerialRowResult,
+} from '@shared/contract';
 import type { QcsnRow } from '@shared/serial-file';
 import {
   nextPairSlot,
   normalizeSerial,
   SERIAL_LIMITS,
+  type SerialInject,
   type SerialPairMode,
   type SerialStatus,
   serialsOf,
@@ -12,6 +19,7 @@ import {
   splitSerialPairInput,
 } from '@shared/serials';
 import type { ProofPhotoRef } from './proof-source';
+import { applyRowVerdict, rowVerdict, type StagingQcForm, toRowQcForm } from './qc-form';
 
 /** Pesan bila draft sudah memuat `SERIAL_LIMITS.tableRows` baris (jalur item wajib foto menolak dari awal). */
 export const DRAFT_FULL_NOTE = `Draft sudah penuh (maks. ${SERIAL_LIMITS.tableRows} baris). Simpan dulu atau hapus beberapa baris sebelum menambah serial.`;
@@ -57,6 +65,16 @@ export interface StagingExisting {
    * terhitung duplikat (bukan baris Cek ulang kedua untuk unit yang sama). Metadata: tak membuat Simpan dibatalkan.
    */
   serials?: string[] | undefined;
+  /**
+   * Hasil Form QC terbaru serial ini (nilai awal cek ulang: versi, jawaban, isian versi itu, verdict). Hanya ada bila
+   * server mengungkapkannya dan unit pernah punya hasil form. Metadata: tak membuat Simpan dibatalkan.
+   */
+  qcResult?: SerialExistingDto['qcResult'] | undefined;
+  /**
+   * Definisi Form QC aktif terbaru milik Tipe serial ini dari `serials.lookupMany` (cadangan bagi item nonaktif atau
+   * di luar BU pengguna yang tidak kembali dari `serials.itemOptions`). Metadata: tak membuat Simpan dibatalkan.
+   */
+  qcForm?: SerialItemQcFormDto | undefined;
 }
 
 export interface StagingRow {
@@ -78,6 +96,8 @@ export interface StagingRow {
   /** Waktu baris ditambahkan (ISO); ikut ke berkas `.qcsn`. */
   capturedAt: string;
   source: 'manual' | 'countrylock';
+  /** Hasil inject Country Lock terakhir perangkat ini; ikut disimpan ke riwayat Serial Number. */
+  inject?: SerialInject;
   /** `null` = bawaan semua stiker yang berlaku; diisi klien saat opsi stiker dimuat. */
   stickers: StagingSticker[] | null;
   /**
@@ -92,6 +112,28 @@ export interface StagingRow {
   existing?: StagingExisting;
   /** Foto bukti QC yang sudah diunggah (`draft` di server); hanya id yang dikirim saat Simpan. Tidak ikut `.qcsn`. */
   proofPhotos: ProofPhotoRef[];
+  /**
+   * Hasil Form QC (Tipe berform): jawaban, versi form saat diisi, dan hasil Lolos/Tidak lolos. Draf lama tanpa field ini =
+   * baris biasa. Ikut dikirim `saveBatch`; baris "Tidak lolos" memicu dialog laporan rusak saat Simpan semua.
+   */
+  qcForm?: StagingQcForm;
+  /**
+   * Hasil baris TANPA Form QC (tombol Lolos/Tidak lolos); tiada = Lolos. Baris berform memakai `qcForm.verdict`.
+   * "Tidak lolos" memicu laporan rusak saat Simpan dan wajib `failNote`.
+   */
+  verdict?: 'pass' | 'fail';
+  /** Catatan "Tidak lolos" baris tanpa Form QC. */
+  failNote?: string;
+  /**
+   * Form QC berubah sejak berkas `.qcsn` diekspor (versi berbeda atau form diganti/dilepas): baris menahan Simpan
+   * semua sampai pengguna membuka dan mengonfirmasi ulang isian formnya.
+   */
+  needsFormRefill?: boolean;
+  /**
+   * Tipe baris ini mewajibkan Form QC (diketahui saat impor `.qcsn`, Ubah massal, atau penyegaran item). Baris tanpa
+   * `qcForm` ditandai "Form belum diisi" dan menahan Simpan semua.
+   */
+  qcFormRequired?: boolean;
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -166,8 +208,13 @@ export type BulkPatch = Partial<
     | 'note'
     | 'proofMin'
     | 'serialCount'
+    | 'qcFormRequired'
   >
->;
+> & {
+  /** Hasil massal (Lolos/Tidak lolos); `failNote` wajib bila `fail`. Baris berform memakai Form QC-nya (verdict disinkronkan). */
+  verdict?: 'pass' | 'fail';
+  failNote?: string;
+};
 
 /** Semua nomor (slot 1 dan 2, ternormalisasi) yang sudah ada di tabel. */
 export function allNumbers(rows: readonly StagingRow[]): Set<string> {
@@ -430,12 +477,16 @@ export function applyBulk(
     proofMin: _proof,
     serialCount: _count,
     sample: _sample,
-    ...recheckPatch
+    qcFormRequired: _qcRequired,
+    verdict: _verdictOnly,
+    failNote: _noteOnly,
+    ...recheckFieldPatch
   } = patch;
+  const { verdict: patchVerdict, failNote: patchFailNote, ...fieldPatch } = patch;
   return rows.map((row) => {
     if (!ids.has(row.clientId)) return row;
     const recheck = row.existing !== undefined;
-    const effective: BulkPatch = recheck ? recheckPatch : patch;
+    const effective: BulkPatch = recheck ? recheckFieldPatch : fieldPatch;
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14).
     const dropSerial2 = !recheck && losesSerial2(effective);
     const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
@@ -447,17 +498,49 @@ export function applyBulk(
           (key === 'stickers' && resetStickers)
         ),
     );
-    const { unresolved: _drop, serial2: oldSerial2, ...withoutSerial2 } = row;
+    const {
+      unresolved: _drop,
+      serial2: oldSerial2,
+      qcForm: oldQcForm,
+      needsFormRefill: oldNeedsFormRefill,
+      qcFormRequired: oldQcFormRequired,
+      verdict: oldVerdict,
+      failNote: oldFailNote,
+      ...withoutSerial2
+    } = row;
+    // Hasil form milik Tipe lamanya: Tipe diganti = hasil & tanda isi-ulang dibuang (jawaban tak berlaku bagi form lain).
+    const itemChanged = effective.itemId !== undefined && effective.itemId !== row.itemId;
+    const keptQcForm = oldQcForm !== undefined && !itemChanged ? { qcForm: oldQcForm } : {};
+    const keptRefill =
+      oldNeedsFormRefill === true && !itemChanged ? { needsFormRefill: true as const } : {};
+    const nextRequired =
+      effective.itemId !== undefined
+        ? effective.qcFormRequired === true
+        : oldQcFormRequired === true;
+    const { qcFormRequired: _effReq, ...effectiveRest } = effective;
+    const keptVerdict =
+      oldVerdict !== undefined && !itemChanged
+        ? { verdict: oldVerdict, ...(oldFailNote !== undefined ? { failNote: oldFailNote } : {}) }
+        : {};
     const rest =
       dropSerial2 || oldSerial2 === undefined
-        ? withoutSerial2
-        : { ...withoutSerial2, serial2: oldSerial2 };
-    return {
+        ? { ...withoutSerial2, ...keptQcForm, ...keptRefill, ...keptVerdict }
+        : { ...withoutSerial2, ...keptQcForm, ...keptRefill, ...keptVerdict, serial2: oldSerial2 };
+    const built: StagingRow = {
       ...rest,
-      ...effective,
+      ...effectiveRest,
+      ...(nextRequired ? { qcFormRequired: true as const } : {}),
       ...(resetStickers ? { stickers: recheck ? [] : null } : {}),
       ...(unresolved && unresolved.length > 0 ? { unresolved } : {}),
     };
+    // Hasil massal: baris yang Form QC-nya wajib tetapi belum diisi tidak disentuh (hasilnya diputuskan lewat form).
+    if (
+      patchVerdict === undefined ||
+      (built.qcForm === undefined && built.qcFormRequired === true)
+    ) {
+      return built;
+    }
+    return applyRowVerdict(built, patchVerdict, patchFailNote ?? '');
   });
 }
 
@@ -480,6 +563,8 @@ export function toExisting(dto: SerialExistingDto): StagingExisting {
     ...(dto.serials !== undefined && dto.serials.length > 1
       ? { serials: dto.serials.map(normalizeSerial) }
       : {}),
+    ...(dto.qcResult !== undefined ? { qcResult: dto.qcResult } : {}),
+    ...(dto.qcForm !== undefined ? { qcForm: dto.qcForm } : {}),
   };
 }
 
@@ -501,6 +586,38 @@ export function existingBuProblem(row: StagingRow): string | null {
   }
   if (row.buId !== '' && !existing.recheckBuIds.includes(row.buId)) {
     return 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini';
+  }
+  return null;
+}
+
+/**
+ * Alasan baris Cek ulang ber-verdict "Tidak lolos" tidak bisa dilaporkan dari halaman Catat (pengguna tak punya hak
+ * tulis `serial: edit` di BU serial saat ini, atau BU itu nonaktif/terhapus); `null` = boleh dilaporkan.
+ */
+export function existingFailReportProblem(
+  row: StagingRow,
+  me?: Pick<MeDto, 'isSuperAdmin' | 'businessUnits' | 'deletedBusinessUnitIds'>,
+): string | null {
+  const existing = row.existing;
+  if (!existing || rowVerdict(row) !== 'fail') return null;
+  const buId = existing.buId;
+  const buLabel = formatBuLabel({ code: existing.buCode, name: existing.buName }) || buId;
+  const buInfo = me?.businessUnits.find((bu) => bu.id === buId);
+  const buDeleted =
+    buInfo?.deleted === true || (me?.deletedBusinessUnitIds?.includes(buId) ?? false);
+  const buInactive = buInfo !== undefined && buInfo.status !== 'active';
+  if (buDeleted || buInactive) {
+    return `Unit ini di BU ${buLabel} yang tidak aktif, jadi hasil Tidak lolos tidak bisa dilaporkan dari sini; minta tim BU itu atau lapor lewat detail Serial`;
+  }
+  const canWrite =
+    existing.recheckBuIds.includes(buId) &&
+    (me === undefined ||
+      me.isSuperAdmin ||
+      me.businessUnits.length === 0 ||
+      (buInfo !== undefined &&
+        (buInfo.permissions.serial === 'edit' || buInfo.permissions.serial === 'manage')));
+  if (!canWrite) {
+    return `Unit ini di BU ${buLabel} yang tak bisa kamu tulis, jadi hasil Tidak lolos tidak bisa dilaporkan dari sini; minta tim BU itu atau lapor lewat detail Serial`;
   }
   return null;
 }
@@ -539,14 +656,31 @@ function sameExisting(a: StagingExisting, b: StagingExisting): boolean {
  */
 function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
   const refresh = row.existing !== undefined;
-  const { unresolved, proofMin: _stale, existing: _old, result, message, ...rest } = row;
-  const keepsBu = refresh && row.buId !== '' && existing.recheckBuIds.includes(row.buId);
+  const itemChanged = row.itemId !== existing.itemId;
+  const {
+    unresolved,
+    proofMin: _stale,
+    existing: _old,
+    result,
+    message,
+    qcForm: oldQcForm,
+    needsFormRefill: oldRefill,
+    qcFormRequired: oldRequired,
+    ...rest
+  } = row;
+  // Baris dari dialog scan Tipe berform (sudah punya hasil form) membawa BU/stiker pilihan pengguna: dipertahankan.
+  const chosenInDialog = !refresh && oldQcForm !== undefined;
+  const keepsBu =
+    (refresh || chosenInDialog) && row.buId !== '' && existing.recheckBuIds.includes(row.buId);
   const defaultBu = existing.recheckBuIds.includes(existing.buId);
   const kept = unresolved?.filter((key) => key === 'location');
   return {
     ...rest,
     ...(refresh && result ? { result } : {}),
     ...(refresh && message !== undefined ? { message } : {}),
+    ...(!itemChanged && oldQcForm !== undefined ? { qcForm: oldQcForm } : {}),
+    ...(!itemChanged && oldRefill === true ? { needsFormRefill: true as const } : {}),
+    ...(!itemChanged && oldRequired === true ? { qcFormRequired: true as const } : {}),
     existing,
     itemId: existing.itemId,
     itemLabel: existing.itemLabel,
@@ -557,7 +691,7 @@ function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
         ? formatBuLabel({ code: existing.buCode, name: existing.buName })
         : '',
     ...(existing.proofMin > 0 ? { proofMin: existing.proofMin } : {}),
-    ...(refresh ? {} : { sample: false, stickers: [] }),
+    ...(refresh ? {} : chosenInDialog ? { sample: false } : { sample: false, stickers: [] }),
     ...(kept && kept.length > 0 ? { unresolved: kept } : {}),
   };
 }
@@ -680,12 +814,14 @@ export function applyLookupCounted(
       return { ...rest, stickers: null };
     }
     if (base.existing && sameExisting(base.existing, existing)) {
-      // Struktur sama: segarkan metadata peringatan saja (tanpa menghitung sebagai perubahan).
+      // Struktur sama: segarkan metadata peringatan & nilai awal cek ulang saja (tanpa menghitung sebagai perubahan).
       if (
         base.existing.unitLocationId === existing.unitLocationId &&
         base.existing.lastEventAt === existing.lastEventAt &&
         base.existing.lastActorName === existing.lastActorName &&
-        sameNumbers(base.existing.serials, existing.serials)
+        sameNumbers(base.existing.serials, existing.serials) &&
+        sameQcResultSeed(base.existing.qcResult, existing.qcResult) &&
+        base.existing.qcForm?.versionId === existing.qcForm?.versionId
       ) {
         return base;
       }
@@ -710,6 +846,21 @@ function sameNumbers(a: readonly string[] | undefined, b: readonly string[] | un
   const left = a ?? [];
   const right = b ?? [];
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+function sameQcResultSeed(
+  a: SerialExistingDto['qcResult'],
+  b: SerialExistingDto['qcResult'],
+): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return (
+    a.versionId === b.versionId &&
+    a.version === b.version &&
+    a.verdict === b.verdict &&
+    JSON.stringify(a.answers) === JSON.stringify(b.answers) &&
+    a.fields.length === b.fields.length
+  );
 }
 
 /** Seperti `applyLookupCounted`, hanya mengembalikan barisnya. */
@@ -793,18 +944,52 @@ export function toRowInput(row: StagingRow): SerialRowInput {
     note: row.note,
     // `countrylock` ikut dicatat (bawaan `manual` tak perlu dikirim).
     ...(row.source === 'countrylock' ? { source: 'countrylock' as const } : {}),
+    ...(row.inject ? { inject: row.inject } : {}),
     stickers: row.stickers.map((sticker) => ({ stickerId: sticker.stickerId, qty: sticker.qty })),
     ...(row.proofPhotos.length > 0
       ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
       : {}),
+    ...(row.qcForm ? { qcForm: toRowQcForm(row.qcForm) } : {}),
   };
 }
 
-export function toBatches<T>(rows: readonly T[], size: number = SERIAL_LIMITS.batchRows): T[][] {
+/** Estimasi batas ukuran body JSON UTF-8 per permintaan `serials.saveBatch` (~1,2 MB, agar terhindar dari 413). */
+export const SAVE_BATCH_MAX_BYTES = 1_200_000;
+/** Pembungkus `{"rows":[...]}` = 11 byte ASCII. */
+const BATCH_ENVELOPE_BYTES = 11;
+const utf8Encoder = new TextEncoder();
+
+function utf8JsonBytes(value: unknown): number {
+  return utf8Encoder.encode(JSON.stringify(value)).byteLength;
+}
+
+/**
+ * Memecah daftar menjadi batch menurut jumlah baris (`size`, bawaan 200) dan estimasi ukuran JSON UTF-8 (`maxBytes`,
+ * bawaan ~1,2 MB) dari payload kiriman `measure(row)`. Minimal 1 baris per batch (baris tunggal yang melebihi batas
+ * tetap dikirim sendiri), urutan dipertahankan.
+ */
+export function toBatches<T>(
+  rows: readonly T[],
+  size: number = SERIAL_LIMITS.batchRows,
+  maxBytes: number = SAVE_BATCH_MAX_BYTES,
+  measure: (row: T) => unknown = (row) => row,
+): T[][] {
   const batches: T[][] = [];
-  for (let index = 0; index < rows.length; index += size) {
-    batches.push(rows.slice(index, index + size));
+  let current: T[] = [];
+  let bytes = BATCH_ENVELOPE_BYTES;
+  for (const row of rows) {
+    const rowBytes = utf8JsonBytes(measure(row));
+    const added = current.length === 0 ? rowBytes : rowBytes + 1;
+    if (current.length > 0 && (current.length >= size || bytes + added > maxBytes)) {
+      batches.push(current);
+      current = [row];
+      bytes = BATCH_ENVELOPE_BYTES + rowBytes;
+    } else {
+      current.push(row);
+      bytes += added;
+    }
   }
+  if (current.length > 0) batches.push(current);
   return batches;
 }
 
@@ -856,6 +1041,19 @@ export function fromQcsnRows(
           }))
         : null,
       proofPhotos: [],
+      ...(entry.qcForm
+        ? {
+            qcForm: {
+              formId: entry.qcForm.formId,
+              versionId: entry.qcForm.versionId,
+              version: entry.qcForm.versionNumber,
+              formName: '',
+              answers: entry.qcForm.answers,
+              verdict: entry.qcForm.verdict,
+              failNote: entry.qcForm.failNote,
+            },
+          }
+        : {}),
       selected: false,
     });
     added++;

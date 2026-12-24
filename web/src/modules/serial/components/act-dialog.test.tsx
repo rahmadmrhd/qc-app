@@ -76,8 +76,10 @@ function meWith(serial: Level, serialservice: Level = 'none'): MeDto {
       serial,
       serialservice,
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [
       {
@@ -85,7 +87,13 @@ function meWith(serial: Level, serialservice: Level = 'none'): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial, serialservice, serialwh: 'none' as const },
+        permissions: {
+          item: 'none',
+          serial,
+          serialservice,
+          serialwh: 'none' as const,
+          arrival: 'none' as const,
+        },
       },
     ],
     locations: [],
@@ -219,6 +227,22 @@ beforeEach(() => {
     }
     if (id === 'serials.locationOptions') return Promise.resolve({ locations: activeLocations });
     if (id === 'serials.serviceLocations') return Promise.resolve({ locations: serviceLocations });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
+    if (id === 'serials.itemOptions') {
+      return Promise.resolve({
+        items: [
+          {
+            id: 'i1',
+            label: 'Cisco C9200',
+            buIds: ['b1'],
+            buOptions: [{ id: 'b1', code: 'BU1' }],
+            proofRequired: false,
+            proofMin: 1,
+          },
+        ],
+        nextCursor: null,
+      });
+    }
     return Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 });
@@ -276,10 +300,11 @@ test('canReportDamage mengikuti tabel transisi: hanya QC pada serial lolos di QC
   ).toBe(false);
 });
 
-test('Lapor rusak: catatan wajib; payload hanya catatan dan tanggal', async () => {
+test('Lapor rusak: catatan tanpa gambar inline dan tersedia tombol Lampirkan foto terpisah', async () => {
   renderDialog(SERIAL, 'report');
   expect(screen.getByRole('textbox', { name: 'Catatan' })).toHaveAttribute('data-mode', 'message');
-  expect(screen.getByRole('textbox', { name: 'Catatan' })).toHaveAttribute('data-max-images', '10');
+  expect(screen.getByRole('textbox', { name: 'Catatan' })).toHaveAttribute('data-max-images', '0');
+  expect(screen.getByRole('button', { name: 'Lampirkan foto' })).toBeInTheDocument();
   const send = screen.getByRole('button', { name: 'Lapor rusak' });
   expect(send).toBeDisabled();
   await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'Port 3 mati');
@@ -430,9 +455,14 @@ test('Terima (QC): tanpa field lokasi bila lokasi asal aktif; meminta lokasi bil
   expect(lastAct()).toMatchObject({ action: 'receive', toLocationId: 'l2' });
 });
 
-test('Diagnosis: tahap Selesai mengirim service_diagnosis dengan stage done', async () => {
+test('Diagnosis: tahap Selesai mengirim service_diagnosis dengan stage done dan foto terpisah (maxImages=0)', async () => {
   me = meWith('none', 'edit');
   renderDialog({ ...AT_SERVICE_TRANSIT, custody: 'service' }, 'diagnosis');
+  expect(screen.getByRole('textbox', { name: 'Catatan (opsional)' })).toHaveAttribute(
+    'data-max-images',
+    '0',
+  );
+  expect(screen.getByRole('button', { name: 'Lampirkan foto' })).toBeInTheDocument();
   await pickSelect(screen, 'Status', 'Selesai, kembalikan ke QC');
   expect(screen.getByText(/dikirim kembali ke lokasi QC asal/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan diagnosis' }));
@@ -701,6 +731,8 @@ test('galat server per field tampil di bawah field-nya; sisanya pesan umum', asy
       );
     }
     if (id === 'serials.buOptions') return Promise.resolve({ businessUnits: [] });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
+    if (id === 'serials.itemOptions') return Promise.resolve({ items: [], nextCursor: null });
     return id === 'serials.stickerOptions'
       ? Promise.resolve({ stickers: [] })
       : Promise.resolve({ locations: activeLocations, input });
@@ -822,6 +854,8 @@ test('foto kedaluwarsa: galat tampil di bawah field Bukti foto, foto dibuang dar
       });
     }
     if (id === 'serials.buOptions') return Promise.resolve({ businessUnits: [] });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
+    if (id === 'serials.itemOptions') return Promise.resolve({ items: [], nextCursor: null });
     return id === 'serials.stickerOptions'
       ? Promise.resolve({ stickers: [] })
       : Promise.resolve({ locations: activeLocations });

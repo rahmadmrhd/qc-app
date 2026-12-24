@@ -2,6 +2,7 @@ import type { MeDto, WarehouseSerialDto, WarehouseSubmitInput } from '@shared/co
 import { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { pickLink } from '@/test/link-field';
@@ -35,7 +36,16 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
     />
   ),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    message: vi.fn(),
+    loading: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -47,6 +57,8 @@ let lookupResult: WarehouseSerialDto[] = [];
 let serialsPage: WarehouseSerialDto[] = [];
 const submitCalls: WarehouseSubmitInput[] = [];
 let submitSkip: { serial: string; reason: string }[] = [];
+/** Serial (huruf besar) yang ditolak gerbang tipe Barang Masuk beserta pesannya. */
+let arrivalBad = new Map<string, string>();
 
 function api(id: string, input: Record<string, unknown>) {
   switch (id) {
@@ -74,6 +86,13 @@ function api(id: string, input: Record<string, unknown>) {
       return Promise.resolve({ items: serialsPage, nextCursor: null });
     case 'serialWarehouse.lookup':
       return Promise.resolve({ found: lookupResult });
+    case 'arrivals.checkSerials':
+      return Promise.resolve(
+        (input.items as { serial: string }[]).map((entry) => {
+          const message = arrivalBad.get(entry.serial);
+          return message ? { ok: false, message } : { ok: true };
+        }),
+      );
     case 'serialWarehouse.orderOptions':
       return Promise.resolve({ items: [], nextCursor: null });
     case 'serialWarehouse.handoverCandidates':
@@ -134,6 +153,7 @@ beforeEach(() => {
   enableWarehouseDraftWrites();
   submitCalls.length = 0;
   submitSkip = [];
+  arrivalBad = new Map();
   lookupResult = [];
   serialsPage = [];
   me = whMe(['bu1', 'bu2']);
@@ -346,6 +366,30 @@ test('header catatan: mode note tanpa SO, customer, dan orderId; kardus awal 1',
   const header = submitCalls[0]?.header;
   expect(header).toMatchObject({ mode: 'note', orderNumber: '', customerName: '', buId: 'bu1' });
   expect(header).not.toHaveProperty('orderId');
+});
+
+test('serial salah tipe di Barang Masuk dibuang dari tabel dan hanya muncul sebagai toast', async () => {
+  arrivalBad = new Map([['BAD1', 'Serial BAD1 tercatat datang sebagai Tenda SG8']]);
+  seedDraft({
+    itemId: 'item1',
+    rows: [
+      makeNewRow({
+        serial: 'BAD1',
+        itemId: 'item1',
+        buId: 'bu1',
+        locationId: 'loc1',
+        testDate: '2026-11-20',
+      }),
+    ],
+  });
+  await renderPage();
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('tercatat datang sebagai Tenda SG8'),
+      expect.objectContaining({ id: 'arrival-gate-wh' }),
+    ),
+  );
+  expect(screen.queryByRole('button', { name: /Simpan \(1\)/ })).not.toBeInTheDocument();
 });
 
 test('serial baru tanpa lokasi dan tanggal uji: memakai Lokasi dialog dan tanggal keluar', async () => {
@@ -808,6 +852,45 @@ test('ponsel: satu bar bawah berisi ✕, kotak centang, N dipilih, Batal, dan Si
   expect(document.querySelector('[data-slot="selection-bar"]')).toBeNull();
   expect(screen.getByRole('button', { name: 'Batal' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeInTheDocument();
+});
+
+test('W7: Item dengan hasQcForm menampilkan Alert warning tetapi tetap bisa disimpan tanpa mengisi Form QC', async () => {
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialWarehouse.itemOptions') {
+      const ids = input.ids as string[] | undefined;
+      const items = [
+        whItem({ hasQcForm: true }),
+        whItem({
+          id: 'item2',
+          label: 'Tenda SG8',
+          brandName: 'Tenda',
+          model: 'SG8',
+          hasQcForm: false,
+        }),
+      ];
+      return Promise.resolve({
+        items: ids ? items.filter((entry) => ids.includes(entry.id)) : items,
+        nextCursor: null,
+      });
+    }
+    return base ? base(id, input) : Promise.resolve(null);
+  });
+
+  await renderPage();
+  // Pilih Item tanpa Form QC -> tanpa peringatan Form QC.
+  await pickLink(screen, 'Item', 'Tenda SG8');
+  expect(screen.queryByText(/Tipe ini punya Form QC aktif/)).toBeNull();
+
+  // Ganti ke Item berform QC -> peringatan warning muncul, Simpan tetap bisa dijalankan.
+  await pickLink(screen, 'Item', 'Tenda AX300');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(/Tipe ini punya Form QC aktif/);
+  expect(alert).toHaveTextContent(/cek ulang/i);
+
+  await scan('WHQC01');
+  const saveBtn = await screen.findByRole('button', { name: /Simpan \(1\)/ });
+  expect(saveBtn).toBeEnabled();
 });
 
 /** Klik Simpan & salin, lalu konfirmasi ringkasan (langkah kedua) bila tampil. */

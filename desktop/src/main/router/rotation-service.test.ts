@@ -27,6 +27,14 @@ interface FakeRotationRestOptions {
   ports?: BridgePortEntry[];
   failRemove?: boolean;
   failAdd?: boolean;
+  /** Tambah ke bridge INI gagal; bridge lain tetap bisa. */
+  failAddTo?: string;
+  /** Tambah berhasil di router tetapi jawabannya hilang. */
+  loseAddReply?: boolean;
+  /** Pembacaan port ke-N (mulai 1) yang gagal. */
+  failListCalls?: number[];
+  /** Hapus berhasil di router tetapi jawabannya hilang. */
+  loseRemoveReply?: boolean;
   failClearArp?: boolean;
   failListBridgePorts?: boolean;
 }
@@ -39,21 +47,39 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
   let addCalls = 0;
   let removeCalls = 0;
   let requests = 0;
+  let listCalls = 0;
   return {
     listInterfaces: async () => {
       requests += 1;
-      return { ok: true as const, interfaces: [] };
+      return {
+        ok: true as const,
+        interfaces: ['ether1', 'ether2', 'ether3', 'ether4', 'ether5'].map((name) => ({
+          name,
+          running: true,
+          mac: '',
+          type: 'ether',
+          bridge: null,
+        })),
+      };
     },
     listBridgePorts: async () => {
       requests += 1;
-      if (opts.failListBridgePorts) return { ok: false as const, outcome: 'unreachable' as const };
+      listCalls += 1;
+      if (opts.failListBridgePorts || opts.failListCalls?.includes(listCalls))
+        return { ok: false as const, outcome: 'unreachable' as const };
       return { ok: true as const, ports: ports.map((p) => ({ ...p })) };
     },
     addBridgePort: async (_options: unknown, input: { bridge: string; interface: string }) => {
       requests += 1;
       addCalls += 1;
-      if (opts.failAdd) return { ok: false as const, outcome: 'unreachable' as const };
+      if (opts.failAdd || opts.failAddTo === input.bridge)
+        return { ok: false as const, outcome: 'unreachable' as const };
+      // Seperti RouterOS: satu interface hanya boleh menjadi port satu bridge.
+      if (ports.some((p) => p.interface === input.interface)) {
+        return { ok: false as const, outcome: 'bad-response' as const };
+      }
       ports.push({ id: `*${nextId++}`, bridge: input.bridge, interface: input.interface });
+      if (opts.loseAddReply) return { ok: false as const, outcome: 'unreachable' as const };
       return { ok: true as const };
     },
     removeBridgePort: async (_options: unknown, id: string) => {
@@ -61,6 +87,7 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
       removeCalls += 1;
       if (opts.failRemove) return { ok: false as const, outcome: 'unreachable' as const };
       ports = ports.filter((p) => p.id !== id);
+      if (opts.loseRemoveReply) return { ok: false as const, outcome: 'unreachable' as const };
       return { ok: true as const };
     },
     clearArp: async () => {
@@ -72,6 +99,7 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
       requests += 1;
       return { ok: true as const, hosts: [] };
     },
+    snapshot: () => ports.map((p) => `${p.bridge}:${p.interface}`).sort(),
     addCount: () => addCalls,
     removeCount: () => removeCalls,
     requestCount: () => requests,
@@ -119,6 +147,43 @@ function deps(
 const HOST_OPTS = { host: '192.168.88.1', username: 'admin', password: '' };
 
 describe('createRotationService: switchTo', () => {
+  test('target yang bukan port ethernet fisik di router ditolak tanpa menulis apa pun', async () => {
+    const fakeRest = createFakeRotationRest({
+      ports: [{ id: '*2', bridge: 'BridgeAll', interface: 'ether5' }],
+    });
+    const store = openRotationStore(tmpFile());
+    const service = createRotationService(deps(fakeRest, store));
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether9');
+    expect(result).toEqual({ ok: false, outcome: 'verify-failed' });
+    expect(fakeRest.addCount()).toBe(0);
+    expect(fakeRest.removeCount()).toBe(0);
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
+    store.close();
+  });
+
+  test('target sudah aktif membersihkan jurnal basi dari rotasi gagal sebelumnya', async () => {
+    const fakeRest = createFakeRotationRest({
+      ports: [
+        { id: '*1', bridge: 'BridgeAll', interface: 'ether3' },
+        { id: '*2', bridge: 'BridgeAll', interface: 'ether5' }, // port komputer
+      ],
+    });
+    const store = openRotationStore(tmpFile());
+    const key = 'sn:AB1234567890\u001fBridgeAll';
+    store.journal.set(key, {
+      from: 'ether2',
+      to: 'ether4',
+      bridge: 'BridgeAll',
+      startedAt: '2026-12-17T00:00:00.000Z',
+    });
+    const service = createRotationService(deps(fakeRest, store));
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
+    expect(result).toEqual({ ok: true, active: 'ether3' });
+    expect(fakeRest.addCount()).toBe(0);
+    expect(store.journal.get(key)).toBeNull();
+    store.close();
+  });
+
   test('transaksi sukses menulis jurnal lalu menghapusnya setelah verifikasi', async () => {
     const fakeRest = createFakeRotationRest({
       ports: [
@@ -421,5 +486,146 @@ describe('createRotationService: candidates', () => {
     const result = await service.candidates(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(result.selected).toEqual(['ether2', 'ether3']);
     store.close();
+  });
+});
+
+describe('createRotationService: moveBridge (ganti Merk beda bridge)', () => {
+  const KEY = 'sn:AB1234567890';
+  const PORTS: BridgePortEntry[] = [
+    { id: '*1', bridge: 'UBNTSingle', interface: 'ether3' },
+    { id: '*2', bridge: 'BridgeAll', interface: 'ether5' }, // port komputer
+  ];
+  const START = ['BridgeAll:ether5', 'UBNTSingle:ether3'];
+
+  function setupMove(
+    opts: FakeRotationRestOptions = {},
+    overrides: Parameters<typeof deps>[2] = {},
+  ) {
+    const rest = createFakeRotationRest({ ports: PORTS, ...opts });
+    const store = openRotationStore(tmpFile());
+    const d = deps(rest, store, overrides);
+    const service = createRotationService(d);
+    const move = (port = 'ether3', from = 'UBNTSingle', to = 'BridgeMikrotik') =>
+      service.moveBridge(HOST_OPTS, KEY, from, to, port);
+    return { rest, store, d, service, move };
+  }
+
+  test('port pindah ke bridge baru, jurnal bersih, port komputer tak disentuh', async () => {
+    const t = setupMove();
+    expect(await t.move()).toEqual({ ok: true, active: 'ether3' });
+    expect(t.rest.snapshot()).toEqual(['BridgeAll:ether5', 'BridgeMikrotik:ether3']);
+    expect(t.store.journal.get(`${KEY}\u001fUBNTSingle`)).toBeNull();
+    expect(t.d.release).toHaveBeenCalledTimes(1);
+    t.store.close();
+  });
+
+  test('gagal ditambah ke bridge baru: port dikembalikan ke bridge lama', async () => {
+    const t = setupMove({ failAddTo: 'BridgeMikrotik' });
+    expect(await t.move()).toEqual({ ok: false, outcome: 'verify-failed' });
+    expect(t.rest.snapshot()).toEqual(START);
+    expect(t.store.journal.get(`${KEY}\u001fUBNTSingle`)).toBeNull();
+    t.store.close();
+  });
+
+  test('gagal ditambah dan gagal dikembalikan: jurnal tersisa di bridge lama', async () => {
+    const t = setupMove({ failAdd: true });
+    expect(await t.move()).toEqual({ ok: false, outcome: 'verify-failed' });
+    expect(t.store.journal.get(`${KEY}\u001fUBNTSingle`)).toMatchObject({ to: 'ether3' });
+    expect((await t.service.status(HOST_OPTS, KEY, 'UBNTSingle')).drift).toBe('diverged');
+    t.store.close();
+  });
+
+  test('jawaban tambah hilang tetapi router sudah berpindah: tetap sukses', async () => {
+    const t = setupMove({ loseAddReply: true });
+    expect(await t.move()).toEqual({ ok: true, active: 'ether3' });
+    t.store.close();
+  });
+
+  test('pembacaan ulang gagal sekali: dicoba lagi', async () => {
+    const t = setupMove({ failListCalls: [2] });
+    expect(await t.move()).toEqual({ ok: true, active: 'ether3' });
+    t.store.close();
+  });
+
+  test('tambah gagal dan router tak terbaca lagi: port tetap dikembalikan', async () => {
+    const t = setupMove({ failAddTo: 'BridgeMikrotik', failListCalls: [2, 3] });
+    expect(await t.move()).toEqual({ ok: false, outcome: 'unreachable' });
+    expect(t.rest.snapshot()).toEqual(START);
+    t.store.close();
+  });
+
+  test('jawaban hapus hilang dan router tak terbaca lagi: port tetap dikembalikan', async () => {
+    const t = setupMove({ loseRemoveReply: true, failListCalls: [2, 3] });
+    expect(await t.move()).toEqual({ ok: false, outcome: 'unreachable' });
+    expect(t.rest.snapshot()).toEqual(START);
+    t.store.close();
+  });
+
+  test('sukses juga membersihkan jurnal basi di bridge tujuan', async () => {
+    const t = setupMove();
+    t.store.journal.set(`${KEY}\u001fBridgeMikrotik`, {
+      from: 'ether4',
+      to: 'ether4',
+      bridge: 'BridgeMikrotik',
+      startedAt: '2026-12-23T00:00:00.000Z',
+    });
+    await t.move();
+    expect((await t.service.status(HOST_OPTS, KEY, 'BridgeMikrotik')).drift).toBe('none');
+    t.store.close();
+  });
+
+  test('hapus gagal: tidak ada yang berubah dan tidak menambah apa pun', async () => {
+    const t = setupMove({ failRemove: true });
+    expect(await t.move()).toEqual({ ok: false, outcome: 'verify-failed' });
+    expect(t.rest.snapshot()).toEqual(START);
+    expect(t.rest.addCount()).toBe(0);
+    t.store.close();
+  });
+
+  test.each([
+    ['port komputer', PORTS, 'ether5', 'BridgeAll', 'BridgeMikrotik'],
+    ['port tidak ada di bridge lama', PORTS, 'ether4', 'UBNTSingle', 'BridgeMikrotik'],
+    ['bukan port ethernet', PORTS, 'wlan1', 'UBNTSingle', 'BridgeMikrotik'],
+    ['bridge sama', PORTS, 'ether3', 'UBNTSingle', 'UBNTSingle'],
+    ['bridge tujuan kosong', PORTS, 'ether3', 'UBNTSingle', ''],
+    // Klien REST menolak nama ini: tanpa pemeriksaan di awal port sudah terhapus dan tak bisa dikembalikan.
+    ['nama bridge tujuan tak didukung', PORTS, 'ether3', 'UBNTSingle', 'Bridge_Mikrotik'],
+    [
+      'nama bridge asal tak didukung',
+      [{ id: '*1', bridge: 'UBNT_Single', interface: 'ether3' }],
+      'ether3',
+      'UBNT_Single',
+      'BridgeMikrotik',
+    ],
+    [
+      'bridge baru sudah punya port perangkat',
+      [...PORTS, { id: '*3', bridge: 'BridgeMikrotik', interface: 'ether2' }],
+      'ether3',
+      'UBNTSingle',
+      'BridgeMikrotik',
+    ],
+    [
+      'bridge lama punya lebih dari satu port perangkat',
+      [...PORTS, { id: '*3', bridge: 'UBNTSingle', interface: 'ether2' }],
+      'ether3',
+      'UBNTSingle',
+      'BridgeMikrotik',
+    ],
+  ])('%s ditolak tanpa menulis apa pun', async (_name, ports, port, from, to) => {
+    const t = setupMove({ ports });
+    expect(await t.move(port, from, to)).toEqual({ ok: false, outcome: 'verify-failed' });
+    expect(t.rest.addCount() + t.rest.removeCount()).toBe(0);
+    t.store.close();
+  });
+
+  test('sibuk atau port komputer tak diketahui: tidak menulis apa pun', async () => {
+    const busy = setupMove({}, { tryAcquire: () => false });
+    expect(await busy.move()).toEqual({ ok: false, outcome: 'busy' });
+    expect(busy.rest.requestCount()).toBe(0);
+    busy.store.close();
+    const unknown = setupMove({}, { computerPort: async () => null });
+    expect(await unknown.move()).toEqual({ ok: false, outcome: 'unreachable' });
+    expect(unknown.rest.removeCount()).toBe(0);
+    unknown.store.close();
   });
 });

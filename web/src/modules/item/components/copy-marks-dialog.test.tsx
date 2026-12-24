@@ -37,7 +37,7 @@ const SOURCE_MARKS = [
   },
 ];
 
-function itemWithPhoto(guideId: string): ItemDto {
+function itemWithPhoto(guideId: string, rotation: 0 | 90 | 180 | 270 = 0): ItemDto {
   return {
     id: 'i1',
     stickerPhotos: [
@@ -48,6 +48,7 @@ function itemWithPhoto(guideId: string): ItemDto {
         height: 600,
         caption: 'Catatan foto sumber',
         buId: null,
+        rotation,
         marks: SOURCE_MARKS,
       },
     ],
@@ -87,7 +88,7 @@ const CATALOG_TYPES = [
 function setup(props: Partial<Parameters<typeof CopyMarksDialog>[0]> = {}) {
   const onCopy = vi.fn();
   const onClose = vi.fn();
-  render(
+  const view = render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -101,7 +102,7 @@ function setup(props: Partial<Parameters<typeof CopyMarksDialog>[0]> = {}) {
       />
     </QueryClientProvider>,
   );
-  return { onCopy, onClose };
+  return { onCopy, onClose, unmount: view.unmount };
 }
 
 beforeEach(() => {
@@ -234,4 +235,26 @@ test('tanpa sasaran nonaktif, salin langsung tanpa ringkasan', async () => {
   );
   await waitFor(() => expect(onCopy).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole('list', { name: 'Penanda yang akan disalin' })).not.toBeInTheDocument();
+});
+
+test('rotasi foto sumber ikut disalin (langsung maupun setelah konfirmasi sasaran nonaktif)', async () => {
+  apiMock.mockImplementation(async (id: string) => {
+    if (id === 'stickerGuides.usages') return USAGES;
+    return itemWithPhoto('g1', 90);
+  });
+  const direct = setup();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Salin penanda dari Mikrotik hAP' }),
+  );
+  await waitFor(() => expect(direct.onCopy).toHaveBeenCalledTimes(1));
+  expect(direct.onCopy.mock.calls[0]?.[1]).toBe(90);
+  direct.unmount();
+
+  const confirmed = setup({ stickers: CATALOG_STICKERS, types: CATALOG_TYPES });
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Salin penanda dari Mikrotik hAP' }),
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Tetap salin 2 penanda' }));
+  expect(confirmed.onCopy).toHaveBeenCalledTimes(1);
+  expect(confirmed.onCopy.mock.calls[0]?.[1]).toBe(90);
 });

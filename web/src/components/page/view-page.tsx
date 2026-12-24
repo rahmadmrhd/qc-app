@@ -119,7 +119,7 @@ function PhoneMenuItem({
 }
 
 /** Aksi bersubmenu di bar judul desktop: satu tombol dengan satu dropdown (tanpa menu bersarang). */
-function DesktopSubmenu({ entry }: { entry: ViewAction }) {
+function DesktopSubmenu({ entry, lead }: { entry: ViewAction; lead: boolean }) {
   const group = (entry.submenu ?? []).filter((sub) => !sub.hidden);
   if (group.length === 0) return null;
   return (
@@ -128,6 +128,7 @@ function DesktopSubmenu({ entry }: { entry: ViewAction }) {
         <ActionButton
           action={entry.action}
           label={actionText(entry)}
+          emphasis={lead ? 'primary' : undefined}
           busy={entry.busy}
           disabled={entry.disabled}
         />
@@ -143,6 +144,8 @@ function DesktopSubmenu({ entry }: { entry: ViewAction }) {
 
 /** Batas aksi utama yang tampil sebagai tombol (desktop: bar judul; ponsel: bar bawah); sisanya masuk menu "Aksi lainnya". */
 export const PRIMARY_ACTIONS_MAX = 3;
+/** Di ponsel bar bawah hanya muat dua tombol utama (+ menu ⋯); aksi utama ketiga pindah ke menu agar tak terpotong. */
+export const PHONE_PRIMARY_ACTIONS_MAX = 2;
 
 /**
  * Aksi utama dari kandidat yang terlihat: yang bertanda `primary` (urut kemunculan, maksimal `PRIMARY_ACTIONS_MAX`);
@@ -154,6 +157,25 @@ export function pickPrimaryActions(candidates: readonly ViewAction[]): ViewActio
   if (marked.length > 0) return marked;
   const first = candidates.find((entry) => !entry.submenu);
   return first ? [first] : [];
+}
+
+/**
+ * Aksi prioritas halaman: SATU tombol solid primary, sama di desktop dan ponsel (keputusan pemilik 2026-12-24). Bila ada
+ * aksi utama aktif yang sudah solid (mis. Mark done, Update Servis), ialah prioritasnya dan tak ada lagi yang ditonjolkan;
+ * selain itu aksi utama berwarna primary yang pertama. Dihitung dari tombol yang tampil di KEDUANYA, jadi menurut batas
+ * ponsel; hanya bila tak ada satu pun, entri bersubmenu (di ponsel ia di menu ⋯) ditonjolkan di desktop saja.
+ */
+export function leadActionId(visible: readonly ViewAction[]): string | undefined {
+  const shared = pickPrimaryActions(visible.filter((entry) => !entry.submenu));
+  const candidates =
+    shared.some((entry) => entry.primary) || !visible.some((entry) => entry.primary)
+      ? shared.slice(0, PHONE_PRIMARY_ACTIONS_MAX)
+      : pickPrimaryActions(visible);
+  const solid = (entry: ViewAction) => (entry.variant ?? ACTIONS[entry.action].variant) === 'solid';
+  if (candidates.some((entry) => solid(entry) && !entry.disabled)) return undefined;
+  return candidates.find(
+    (entry) => !entry.variant && (entry.color ?? ACTIONS[entry.action].color) === 'primary',
+  )?.id;
 }
 
 /**
@@ -228,6 +250,7 @@ export function ViewPage({
   tab,
   onTabChange,
   actionsTour,
+  hideMobileBar,
 }: {
   title: ReactNode;
   badge?: ReactNode;
@@ -243,6 +266,8 @@ export function ViewPage({
   onTabChange?: (id: string) => void;
   /** `data-tour` pada pembungkus aksi: bar judul (desktop) dan bar bawah (ponsel). */
   actionsTour?: string;
+  /** Ponsel: sembunyikan bar aksi bawah selama bar lain (mis. BulkBar mode pilih) memakai tepi bawah. */
+  hideMobileBar?: boolean;
 }) {
   const desktop = useIsDesktop();
   // SATU gerbang ponsel (viewport < 768, sama dengan judul navbar): judul tak tampil ganda pada 704-767 px.
@@ -254,12 +279,16 @@ export function ViewPage({
   const primaryActions = pickPrimaryActions(
     desktop ? visibleActions : visibleActions.filter((entry) => !entry.submenu),
   );
+  const leadId = leadActionId(visibleActions);
   const menuActions = visibleActions.filter((entry) => !primaryActions.includes(entry));
+  const phonePrimaryActions = primaryActions.slice(0, PHONE_PRIMARY_ACTIONS_MAX);
+  const phoneMenuActions = visibleActions.filter((entry) => !phonePrimaryActions.includes(entry));
   // Bar atas memuat aksi bila ada `actions` atau (desktop) aksi terstruktur, atau tombol pemicu panel info ponsel.
   const topActions = Boolean(actions) || (desktop && visibleActions.length > 0);
   const hasAsideSheet = phone && Boolean(aside);
   const emptyTop = phone && !badge && !topActions && !hasAsideSheet;
   const [asideOpen, setAsideOpen] = useState(false);
+  const asideSize = useAsideWidth();
   useEffect(() => {
     if (!phone) setAsideOpen(false);
   }, [phone]);
@@ -370,7 +399,7 @@ export function ViewPage({
                   {desktop
                     ? primaryActions.map((entry) =>
                         entry.submenu ? (
-                          <DesktopSubmenu key={entry.id} entry={entry} />
+                          <DesktopSubmenu key={entry.id} entry={entry} lead={entry.id === leadId} />
                         ) : (
                           <DisabledReason
                             key={entry.id}
@@ -381,6 +410,7 @@ export function ViewPage({
                               label={entry.label}
                               color={entry.color}
                               variant={entry.variant}
+                              emphasis={entry.id === leadId ? 'primary' : undefined}
                               busy={entry.busy}
                               disabled={entry.disabled}
                               onClick={entry.onSelect}
@@ -403,7 +433,12 @@ export function ViewPage({
         {/* `min-h` memenuhi layar di bawah bar (garis panel samping sampai dasar); spanduk aplikasi di atas halaman ikut
             dikurangkan lewat `--banner-h` agar halaman tak dipaksa menggulir sejauh tinggi spanduk. */}
         <div
-          style={{ '--banner-h': `${bannerHeight}px` } as CSSProperties}
+          style={
+            {
+              '--banner-h': `${bannerHeight}px`,
+              ...(asideSize.width === null ? {} : { '--aside-w': `${asideSize.width}px` }),
+            } as CSSProperties
+          }
           className="grid gap-6 wide:min-h-[calc(100dvh_-_var(--headroom-offset,3.5rem)_-_var(--banner-h,0px)_-_2px)] wide:gap-0 @3xl/view:grid-cols-[minmax(0,1fr)_var(--aside-w)]"
         >
           <div className="min-w-0">
@@ -427,7 +462,7 @@ export function ViewPage({
             {tabsBody}
           </div>
           {!phone && aside ? (
-            <aside className="border-t text-sm @3xl/view:border-t-0 @3xl/view:border-l">
+            <aside className="relative border-t text-sm @3xl/view:border-t-0 @3xl/view:border-l">
               <div
                 className={cn(
                   'space-y-4 pt-4 wide:pt-[var(--main-pad)] wide:pb-[var(--main-pad)]',
@@ -437,6 +472,7 @@ export function ViewPage({
               >
                 {aside}
               </div>
+              <AsideResizeHandle controls={asideSize} />
             </aside>
           ) : null}
         </div>
@@ -457,16 +493,18 @@ export function ViewPage({
           </SheetContent>
         </Sheet>
       ) : null}
-      {!desktop && (primaryActions.length > 0 || menuActions.length > 0) ? (
+      {!desktop &&
+      !hideMobileBar &&
+      (phonePrimaryActions.length > 0 || phoneMenuActions.length > 0) ? (
         <StickyActionBar label="Aksi halaman" busy={visibleActions.some((entry) => entry.busy)}>
           <div
             data-tour={actionsTour}
             className={cn(
               'flex w-full items-center gap-2',
-              primaryActions.length === 0 && 'justify-end',
+              phonePrimaryActions.length === 0 && 'justify-end',
             )}
           >
-            {primaryActions.map((entry) => (
+            {phonePrimaryActions.map((entry) => (
               <DisabledReason
                 key={entry.id}
                 reason={entry.disabled ? entry.disabledReason : undefined}
@@ -477,7 +515,7 @@ export function ViewPage({
                   label={entry.label}
                   color={entry.color}
                   variant={entry.variant}
-                  emphasis="primary"
+                  emphasis={entry.id === leadId ? 'primary' : undefined}
                   busy={entry.busy}
                   disabled={entry.disabled}
                   onClick={entry.onSelect}
@@ -485,7 +523,7 @@ export function ViewPage({
                 />
               </DisabledReason>
             ))}
-            <MoreActionsMenu entries={menuActions} side="top" />
+            <MoreActionsMenu entries={phoneMenuActions} side="top" />
           </div>
         </StickyActionBar>
       ) : null}
@@ -494,10 +532,26 @@ export function ViewPage({
 }
 
 /** Bagian isi View: judul kecil + isi. */
-export function ViewSection({ title, children }: { title: ReactNode; children: ReactNode }) {
+export function ViewSection({
+  title,
+  actions,
+  children,
+}: {
+  title: ReactNode;
+  /** Aksi section, sebaris dengan judul (rata kanan). */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      {actions ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        </div>
+      ) : (
+        <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      )}
       {children}
     </section>
   );
@@ -588,5 +642,93 @@ export function ViewMeta({
         </ul>
       ) : null}
     </>
+  );
+}
+
+const ASIDE_WIDTH_KEY = 'qc.view.aside-width';
+const ASIDE_MIN_PX = 240;
+const ASIDE_MAX_PX = 720;
+const ASIDE_KEY_STEP_PX = 16;
+
+interface AsideWidthControls {
+  /** Lebar pilihan pengguna dalam px; `null` = bawaan kerangka (`--aside-w`). */
+  width: number | null;
+  set: (px: number | null) => void;
+}
+
+const clampAside = (px: number) => Math.min(ASIDE_MAX_PX, Math.max(ASIDE_MIN_PX, Math.round(px)));
+
+/** Lebar panel samping yang dapat diubah bebas pengguna dan diingat per perangkat (`localStorage`). */
+function useAsideWidth(): AsideWidthControls {
+  const [width, setWidth] = useState<number | null>(() => {
+    try {
+      const raw = window.localStorage.getItem(ASIDE_WIDTH_KEY);
+      const n = raw === null ? Number.NaN : Number(raw);
+      return Number.isFinite(n) ? clampAside(n) : null;
+    } catch {
+      return null;
+    }
+  });
+  const set = (px: number | null) => {
+    const next = px === null ? null : clampAside(px);
+    setWidth(next);
+    try {
+      if (next === null) window.localStorage.removeItem(ASIDE_WIDTH_KEY);
+      else window.localStorage.setItem(ASIDE_WIDTH_KEY, String(next));
+    } catch {
+      // Penyimpanan tak tersedia: lebar tetap berlaku selama halaman terbuka.
+    }
+  };
+  return { width, set };
+}
+
+/**
+ * Pegangan tarik di tepi kiri panel samping (hanya pada tata letak dua kolom): seret untuk melebarkan/menyempitkan,
+ * panah kiri/kanan untuk geser per langkah, klik ganda untuk kembali ke bawaan.
+ */
+function AsideResizeHandle({ controls }: { controls: AsideWidthControls }) {
+  const handleRef = useRef<HTMLDivElement>(null);
+  const current = () => handleRef.current?.parentElement?.getBoundingClientRect().width ?? 288;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: pegangan pemisah (separator interaktif) memang bukan <hr>
+    <div
+      ref={handleRef}
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label="Ubah lebar panel samping"
+      aria-valuemin={ASIDE_MIN_PX}
+      aria-valuemax={ASIDE_MAX_PX}
+      aria-valuenow={controls.width ?? undefined}
+      title="Seret untuk mengubah lebar (klik ganda: bawaan)"
+      className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/30 focus-visible:bg-primary/40 focus-visible:outline-none active:bg-primary/40 @3xl/view:block"
+      onDoubleClick={() => controls.set(null)}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        const startX = event.clientX;
+        const startW = current();
+        const target = event.currentTarget;
+        target.focus();
+        target.setPointerCapture(event.pointerId);
+        const move = (e: PointerEvent) => controls.set(startW + (startX - e.clientX));
+        const up = () => {
+          target.removeEventListener('pointermove', move);
+          target.removeEventListener('pointerup', up);
+          target.removeEventListener('pointercancel', up);
+        };
+        target.addEventListener('pointermove', move);
+        target.addEventListener('pointerup', up);
+        target.addEventListener('pointercancel', up);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          controls.set(current() + ASIDE_KEY_STEP_PX);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          controls.set(current() - ASIDE_KEY_STEP_PX);
+        }
+      }}
+    />
   );
 }

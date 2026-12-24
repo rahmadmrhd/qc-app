@@ -20,14 +20,17 @@ import { CUSTODY_LABEL, formatDay, serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import { ProofReplaceProvider } from '../lib/proof-replace-context';
 import { hasPendingProof, PROOF_POLL_MS } from '../lib/proof-state';
+import { mergeQcActions, useQcResultActions } from '../lib/use-qc-result-actions';
 import { useSerialActions } from '../lib/use-serial-actions';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { serialDetailQueryOptions, useRemoveSerials, useRestoreSerials } from '../queries';
+import { ArrivalSection } from './arrival-section';
 import { CustodyPanel } from './custody-panel';
 import { EditSerialDialog } from './edit-serial-dialog';
 import { ProofBadge, ProofProblemBadge } from './proof-badge';
 import { ProofGallery } from './proof-gallery';
 import { ProofProblemBanner } from './proof-problem-banner';
+import { QC_PDF_POLL_MS, QcResultSection } from './qc-result-section';
 import { SerialActivityLog } from './serial-activity-log';
 import { SerialStatusBadge } from './serial-status-badge';
 import { SerialStepper } from './serial-stepper';
@@ -159,10 +162,15 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
   const me = useMe();
   const detail = useQuery({
     ...serialDetailQueryOptions(serialId),
-    // Selama ada foto bukti yang menunggu cap, detail disegarkan berkala agar banner/badge "Foto bermasalah" muncul
-    // begitu fotonya gagal (riwayat sudah punya polling sendiri, tetapi banner membaca kejadian detail ini).
-    refetchInterval: (query) =>
-      query.state.data && hasPendingProof(query.state.data.events) ? PROOF_POLL_MS : false,
+    // Selama ada foto bukti menunggu cap atau PDF hasil QC masih dibuat, detail disegarkan berkala agar banner/aksi
+    // header tetap mutakhir di tab mana pun.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return false;
+      if (hasPendingProof(data.events)) return PROOF_POLL_MS;
+      return data.serial.qcResult?.pdfState === 'pending' ? QC_PDF_POLL_MS : false;
+    },
+    refetchIntervalInBackground: false,
   });
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -178,6 +186,7 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
     report: true,
     onEdit: () => setEditing(true),
   });
+  const qcActions = useQcResultActions({ me, serial, result: serial?.qcResult });
   const canManage =
     serial !== undefined &&
     canManageSerial(me, [serial.buId, ...serial.buHistory.map((entry) => entry.buId)]);
@@ -248,6 +257,8 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
       <ViewSection title="Ringkasan">
         <Summary serial={serial} events={events} />
       </ViewSection>
+      <QcResultSection serial={serial} regenerate={qcActions.regenerate} />
+      <ArrivalSection arrival={serial.arrival} serialItemId={serial.itemId} />
     </div>
   );
 
@@ -299,8 +310,7 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
           </span>
         }
         actionsTour="serial-actions"
-        actionItems={[
-          ...actions.items,
+        actionItems={mergeQcActions(actions.items, qcActions.items, [
           {
             id: 'delete',
             action: 'delete',
@@ -310,11 +320,12 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
           {
             id: 'restore',
             action: 'restore',
+            primary: true,
             busy: restoreSerials.isPending,
             hidden: !canManage || !deleted,
             onSelect: restore,
           },
-        ]}
+        ])}
         banner={
           <>
             {serial.deleted ? (
@@ -348,13 +359,18 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
         }
       />
       {actions.dialog}
+      {qcActions.dialog}
       {editing ? <EditSerialDialog serial={serial} onClose={() => setEditing(false)} /> : null}
       <ConfirmDeleteDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         count={1}
         subject="Serial Number"
-        usage={DELETE_USAGE}
+        usage={
+          serial.openCase
+            ? `Perhatian: ${serialLabel(serial)} masih aktif di laporan ${serial.openCase.number}; keluarkan dari laporan atau selesaikan dulu sebelum menghapus. ${DELETE_USAGE}`
+            : DELETE_USAGE
+        }
         onConfirm={remove}
         busy={removeSerials.isPending}
       />

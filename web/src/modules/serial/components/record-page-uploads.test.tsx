@@ -14,7 +14,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: apiMock,
 }));
 vi.mock('@/modules/files/image', () => ({ prepareImage: prepareImageMock }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -121,8 +123,10 @@ beforeEach(() => {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [],
@@ -185,7 +189,7 @@ test('foto selesai masuk ke proofPhotos baris dan draft; kartu progres hilang', 
   expect(screen.queryByTestId('attachment-pending')).not.toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'Foto bukti 1, AAA111' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/up1',
+    '/api/v1/serial-proofs/up1?size=thumb',
   );
   // Draf hanya menyimpan foto yang selesai.
   await waitFor(() =>

@@ -352,6 +352,15 @@ describe('pemeriksaan', () => {
     expect(t.listen).not.toHaveBeenCalled();
   });
 
+  test('bridge tanpa DHCP Server aktif diteruskan ke status', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => ({
+      ok: true,
+      facts: facts({ idleDhcpBridges: ['BridgeAll'] }),
+    }));
+    expect((await t.service.check()).router?.idleDhcpBridges).toEqual(['BridgeAll']);
+  });
+
   test('flagged "true" dan device-mode tak terbaca dilaporkan', async () => {
     const t = setup();
     t.probeQueue.push(async () => ({

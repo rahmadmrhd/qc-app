@@ -2,14 +2,15 @@ import { CAS_FAIL_SQL, isGuardFailure } from '@server/core/cas';
 import { DbError, type DbStatement, type Preparer } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { isAppError, staleError } from '@server/core/errors';
+import { liveWhere } from '@server/core/soft-delete';
 import { serialCaseNumber } from '@shared/serials';
 
 /**
- * Kasus tidak lolos (`serial_cases`) dan nomor `LP/<kode BU>/YYMM-iiii` (keputusan pemilik 2026-11-18). Nomor dibagikan
- * penghitung CAS di tabel `counters` (kunci `lp:<kode BU>:YYMM`, per BU dan bulan WIB; pola nomor serah terima `ST-…`):
- * penjaga digabung ke pernyataan penyimpan, jadi dua kasus serentak tidak pernah mendapat nomor sama dan salah satunya
- * diulang oleh `runWithCaseNumber`. Nomor lama `LP-YYYYMMDD-NNN` tetap sah, tidak ikut urutan baru, dan tidak diubah.
- * Penulis tabel ini hanya berkas ini (INSERT dan UPDATE; tidak pernah DELETE).
+ * Kasus tidak lolos (`serial_cases`, unit anggota LP `serial_reports`) dan nomor `LP/<kode BU>/YYMM-iiii`. Nomor LP
+ * dibagikan penghitung CAS di tabel `counters` (kunci `lp:<kode BU>:YYMM`, per BU dan bulan WIB): penjaga digabung ke
+ * pernyataan penyimpan, jadi dua pembukaan LP serentak tidak pernah mendapat nomor sama dan salah satunya diulang oleh
+ * `runWithCaseNumber`. Nomor lama `LP-YYYYMMDD-NNN` tetap sah, tidak ikut urutan baru, dan tidak diubah.
+ * Penulis UPDATE tabel ini hanya berkas ini (dijaga `events-append-only.test.ts`; tidak pernah DELETE).
  */
 
 export interface CaseReservation {
@@ -18,9 +19,10 @@ export interface CaseReservation {
 }
 
 /**
- * Memesan SATU nomor kasus untuk (`buCode`, `period`): `period` = `YYMM` bulan WIB hari dibuat (`caseNumberPeriod`).
- * `statements` (penjaga + simpan penghitung) WAJIB ikut `batch()` yang menulis kasusnya. Tanpa baris penghitung, urutan
- * dilanjutkan dari nomor tertinggi yang ada pada (BU, bulan) itu.
+ * Memesan SATU nomor LP untuk (`buCode`, `period`): `period` = `YYMM` bulan WIB hari dibuat (`caseNumberPeriod`).
+ * `statements` (penjaga + simpan penghitung) WAJIB ikut `batch()` yang menulis laporannya. Tanpa baris penghitung,
+ * urutan dilanjutkan dari nomor tertinggi pada (BU, bulan) itu di `serial_reports` maupun `serial_cases` (akhiran
+ * `#urutan` pada unit banyak-unit dilepas).
  */
 export async function reserveCaseNumber(
   env: Env,
@@ -40,10 +42,12 @@ export async function reserveCaseNumber(
     // Awalan 'LP/<BU>/YYMM-' diikuti urutan; '.' tepat setelah '-' (ASCII) menutup rentang awalan. Kode BU berpola
     // ^[A-Z0-9-]+$ dan diakhiri '/', jadi 'UM' dan 'UM-1' tidak pernah berbagi rentang.
     const prefix = `LP/${buCode}/${period}-`;
+    const upper = `LP/${buCode}/${period}.`;
+    const start = prefix.length + 1;
     const max = await env.DB.prepare(
-      'SELECT MAX(CAST(SUBSTR(number, ?) AS UNSIGNED)) AS m FROM serial_cases WHERE number >= ? AND number < ?',
+      "SELECT GREATEST(COALESCE((SELECT MAX(CAST(SUBSTR(number, ?) AS UNSIGNED)) FROM serial_reports WHERE number >= ? AND number < ?), 0), COALESCE((SELECT MAX(CAST(SUBSTRING_INDEX(SUBSTR(number, ?), '#', 1) AS UNSIGNED)) FROM serial_cases WHERE number >= ? AND number < ?), 0)) AS m",
     )
-      .bind(prefix.length + 1, prefix, `LP/${buCode}/${period}.`)
+      .bind(start, prefix, upper, start, prefix, upper)
       .first<{ m: number | string | null }>();
     base = max?.m === null || max?.m === undefined ? 0 : Number(max.m);
     expected = -1;
@@ -62,6 +66,7 @@ export async function reserveCaseNumber(
 
 export interface NewCase {
   id: string;
+  reportId?: string;
   number: string;
   serialId: string;
   buId: string;
@@ -70,24 +75,73 @@ export interface NewCase {
   actorEmail: string;
   /** Lokasi unit saat dilaporkan; dipakai sebagai lokasi QC asal sampai Kirim ke servis memperbaruinya. */
   originLocationId?: string;
+  unitNote?: string;
+  unitPhotoIds?: readonly string[];
 }
 
 export function insertCaseStmt(db: Preparer, c: NewCase): DbStatement {
   return db
     .prepare(
-      'INSERT INTO serial_cases (id, number, serial_id, bu_id, opened_on, origin_location_id, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO serial_cases (id, report_id, number, serial_id, bu_id, opened_on, origin_location_id, unit_note, unit_photo_ids, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     .bind(
       c.id,
+      c.reportId ?? '',
       c.number,
       c.serialId,
       c.buId,
       c.openedOn,
       c.originLocationId ?? '',
+      c.unitNote ?? '',
+      JSON.stringify(c.unitPhotoIds ?? []),
       c.now,
       c.actorEmail,
       c.now,
     );
+}
+
+/** Menautkan baris kasus lama ke induk `serial_reports` (idempoten; hanya dipakai pengisian ulang). */
+export function linkCaseToReportStmt(db: Preparer, caseId: string, reportId: string): DbStatement {
+  return db
+    .prepare("UPDATE serial_cases SET report_id = ? WHERE id = ? AND report_id = ''")
+    .bind(reportId, caseId);
+}
+
+/**
+ * Mengubah catatan & lampiran foto kerusakan unit aktif (belum tertutup dan belum dikeluarkan). Penjaga CAS: kasus
+ * yang sudah tertutup atau dikeluarkan membatalkan batch.
+ */
+export function updateCaseUnitContentStmt(
+  db: Preparer,
+  caseId: string,
+  unitNote: string,
+  unitPhotoIds: readonly string[],
+  now: string,
+): DbStatement {
+  return db
+    .prepare(
+      `UPDATE serial_cases SET closed_on = CASE WHEN closed_on = '' AND removed_at = '' THEN '' ELSE ${CAS_FAIL_SQL} END, unit_note = ?, unit_photo_ids = ?, updated_at = ? WHERE id = ?`,
+    )
+    .bind(unitNote, JSON.stringify(unitPhotoIds), now, caseId);
+}
+
+/**
+ * Mengeluarkan unit dari laporan terbuka: mengisi `closed_on` = tanggal keluar, mengosongkan `outcome`, serta mencatat
+ * jejak keluar (`removed_at`, `removed_by`, `removed_reason`). Penjaga CAS: sudah tertutup atau dikeluarkan = batal.
+ */
+export function markCaseRemovedStmt(
+  db: Preparer,
+  caseId: string,
+  removedOn: string,
+  now: string,
+  actorEmail: string,
+  reason: string,
+): DbStatement {
+  return db
+    .prepare(
+      `UPDATE serial_cases SET closed_on = CASE WHEN closed_on = '' AND removed_at = '' THEN ? ELSE ${CAS_FAIL_SQL} END, outcome = '', removed_at = ?, removed_by = ?, removed_reason = ?, updated_at = ? WHERE id = ?`,
+    )
+    .bind(removedOn, now, actorEmail, reason, now, caseId);
 }
 
 /**
@@ -125,6 +179,7 @@ export function closeCaseStmt(
 
 export interface SerialCaseRow {
   id: string;
+  report_id: string;
   number: string;
   serial_id: string;
   bu_id: string;
@@ -133,12 +188,18 @@ export interface SerialCaseRow {
   outcome: string;
   /** Lokasi QC asal (diisi saat Kirim ke servis); '' bila belum pernah dikirim. */
   origin_location_id: string;
+  unit_note: string;
+  unit_photo_ids: string;
+  removed_at: string;
+  removed_by: string;
+  removed_reason: string;
   created_at: string;
   created_by: string;
+  updated_at: string;
 }
 
 const CASE_COLUMNS =
-  'id, number, serial_id, bu_id, opened_on, closed_on, outcome, origin_location_id, created_at, created_by';
+  'id, report_id, number, serial_id, bu_id, opened_on, closed_on, outcome, origin_location_id, unit_note, unit_photo_ids, removed_at, removed_by, removed_reason, created_at, created_by, updated_at';
 
 /** Semua kasus sebuah serial, terbaru dulu. */
 export async function loadCases(db: Preparer, serialId: string): Promise<SerialCaseRow[]> {
@@ -151,6 +212,17 @@ export async function loadCases(db: Preparer, serialId: string): Promise<SerialC
   return rows.results;
 }
 
+/** Semua kasus anak milik satu laporan induk `reportId`. */
+export async function loadCasesByReport(db: Preparer, reportId: string): Promise<SerialCaseRow[]> {
+  const rows = await db
+    .prepare(
+      `SELECT ${CASE_COLUMNS} FROM serial_cases WHERE report_id = ? ORDER BY created_at ASC, number ASC`,
+    )
+    .bind(reportId)
+    .all<SerialCaseRow>();
+  return rows.results;
+}
+
 /** Satu kasus, atau `null`. */
 export async function loadCase(db: Preparer, caseId: string): Promise<SerialCaseRow | null> {
   return db
@@ -159,10 +231,30 @@ export async function loadCase(db: Preparer, caseId: string): Promise<SerialCase
     .first<SerialCaseRow>();
 }
 
+/** Kondisi SQL (`c` = `serial_cases`): apakah ada kasus lebih awal milik serial yang sama. */
+export const EARLIER_CASE_EXISTS_SQL =
+  'EXISTS (SELECT 1 FROM serial_cases c2 WHERE c2.serial_id = c.serial_id AND (c2.created_at < c.created_at OR (c2.created_at = c.created_at AND c2.id < c.id)))';
+
+/** Memeriksa apakah serial memiliki kasus lain yang dibuat lebih awal sebelum (`createdAt`, `caseId`). */
+export async function hasEarlierCase(
+  db: Preparer,
+  serialId: string,
+  createdAt: string,
+  caseId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM serial_cases c JOIN serials s ON s.id = c.serial_id WHERE ${liveWhere('s')} AND c.serial_id = ? AND (c.created_at < ? OR (c.created_at = ? AND c.id < ?)) LIMIT 1`,
+    )
+    .bind(serialId, createdAt, createdAt, caseId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
 /** Percobaan ulang bila penghitung nomor/serial diperebutkan (pola `CREATE_TASKS_ATTEMPTS` serah terima). */
 export const CASE_NUMBER_ATTEMPTS = 10;
 
-const CASE_RETRYABLE_KEYS = new Set(['PRIMARY', 'serial_cases_number']);
+const CASE_RETRYABLE_KEYS = new Set(['PRIMARY', 'serial_cases_number', 'serial_reports_number']);
 
 function isCaseContention(error: unknown): boolean {
   if (isGuardFailure(error)) return true;
@@ -181,8 +273,7 @@ function isCaseContention(error: unknown): boolean {
  * penghitung/CAS atau duplikat nomor. Penjaga serial dan penghitung LP sama-sama `CAS_FAIL_SQL`, jadi kegagalan tak
  * dapat dibedakan dari galatnya: BACA ULANG `updated_at` serial. Bila sama dengan `expectedUpdatedAt`, penyebabnya
  * penghitung (ulangi, maks. `CASE_NUMBER_ATTEMPTS`); bila berbeda, serial benar-benar berubah (stale, 412).
- * `expectedUpdatedAt = null` (serial baru): selalu ulangi. `attempt` boleh melempar galat mentah (`DbError` penjaga/
- * duplikat) atau `staleError`; galat lain diteruskan apa adanya.
+ * `expectedUpdatedAt = null` (serial baru atau LP banyak unit): tidak memakai `expectedUpdatedAt` tunggal serial di sini.
  */
 export async function runWithCaseNumber<T>(
   env: Env,

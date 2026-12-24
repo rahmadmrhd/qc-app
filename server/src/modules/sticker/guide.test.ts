@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { DbError } from '@server/core/db';
+import { createLocalFileStore } from '@server/core/file-store';
 import { loadUserContext } from '@server/modules/access/context';
 import { planAttachFiles } from '@server/modules/files/service';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
@@ -10,6 +13,7 @@ import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { StickerGuideDto, StickerGuidePageDto } from '@shared/contract';
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import { GUIDE_LIMITS } from '@shared/stickers';
+import sharp from 'sharp';
 import { uploadGuide } from './guide-service';
 import { validateUploadGuide } from './guide-validate';
 
@@ -530,6 +534,7 @@ function jpegThumb(width: number, height: number, size = 64): Uint8Array {
 interface UploadOptions {
   query?: Record<string, string>;
   image?: Uint8Array | null;
+  /** Bagian `thumbnail` klien lama; tanpa ini = klien baru (tanpa thumbnail). */
   thumbnail?: Uint8Array | null;
   email?: string | null;
 }
@@ -538,14 +543,13 @@ function uploadRequest(options: UploadOptions = {}) {
   const query = new URLSearchParams({
     name: '  Foto   Kardus ',
     mime: 'image/png',
-    thumbMime: 'image/webp',
     width: '800',
     height: '600',
     ...options.query,
   });
   const form = new FormData();
   const image = options.image === undefined ? bytesOf(PNG_HEAD, 2048) : options.image;
-  const thumbnail = options.thumbnail === undefined ? webpThumb(320, 240, 512) : options.thumbnail;
+  const thumbnail = options.thumbnail ?? null;
   if (image) form.append('image', new Blob([image], { type: 'image/png' }), 'image');
   if (thumbnail) form.append('thumbnail', new Blob([thumbnail], { type: 'image/webp' }), 'thumb');
   return rest.post(`/sticker-guides?${query.toString()}`, {
@@ -558,11 +562,9 @@ function uploadInput() {
   return {
     name: 'Foto Kardus',
     mime: 'image/png',
-    thumbMime: 'image/webp',
     width: 800,
     height: 600,
     image: bytesOf(PNG_HEAD, 2048),
-    thumbnail: webpThumb(320, 240, 512),
   };
 }
 
@@ -609,9 +611,14 @@ describe('POST /sticker-guides', () => {
       status: 'active',
     });
     expect(driveLive()).toHaveLength(1);
-    // Thumbnail tersimpan dan terbaca kembali; daftar memuatnya.
-    const thumb = await rest.get(`/sticker-guides/${dto.id}/thumbnail`);
-    expect([...new Uint8Array(await thumb.arrayBuffer())]).toEqual([...webpThumb(320, 240, 512)]);
+    // Thumbnail tidak lagi disimpan (kolom kosong); daftar memuat gambarnya.
+    const row = await env.DB.prepare(
+      'SELECT thumb_mime, LENGTH(thumb) AS n FROM sticker_guide_images WHERE id = ?',
+    )
+      .bind(dto.id)
+      .first<{ thumb_mime: string; n: number | string }>();
+    expect(row?.thumb_mime).toBe('');
+    expect(Number(row?.n)).toBe(0);
     expect(names(await list())).toEqual(['Foto   Kardus']);
   });
 
@@ -641,15 +648,6 @@ describe('POST /sticker-guides', () => {
     ],
     ['gambar kosong', { image: new Uint8Array(0) }, 'image'],
     ['gambar tak ada', { image: null }, 'image'],
-    [
-      'thumbnail > 40 KB',
-      { thumbnail: webpThumb(320, 240, GUIDE_LIMITS.thumbMaxBytes + 1) },
-      'thumbnail',
-    ],
-    ['thumbnail bertanda tangan GIF', { thumbnail: bytesOf(GIF_HEAD, 300) }, 'thumbnail'],
-    ['thumbnail PNG (bukan webp/jpeg)', { thumbnail: bytesOf(PNG_HEAD, 300) }, 'thumbnail'],
-    ['thumbnail tak ada', { thumbnail: null }, 'thumbnail'],
-    ['thumbMime di luar daftar', { query: { thumbMime: 'image/png' } }, 'thumbMime'],
     ['nama kosong', { query: { name: '' } }, 'name'],
     ['nama spasi', { query: { name: '    ' } }, 'name'],
     ['nama terlalu panjang', { query: { name: 'x'.repeat(GUIDE_LIMITS.nameMax + 1) } }, 'name'],
@@ -675,51 +673,86 @@ describe('POST /sticker-guides', () => {
     expect(over.status).toBe(422);
   });
 
-  test('gambar persis 10 MB diterima (JPEG, thumbnail JPEG)', async () => {
+  test('gambar persis 10 MB diterima (JPEG)', async () => {
     const response = await uploadRequest({
-      query: { mime: 'image/jpeg', thumbMime: 'image/jpeg' },
+      query: { mime: 'image/jpeg' },
       image: bytesOf(JPEG_HEAD, MAX_IMAGE_BYTES),
-      thumbnail: jpegThumb(320, 240, GUIDE_LIMITS.thumbMaxBytes),
     });
     expect(response.status).toBe(201);
   });
 
-  test.each([
-    ['WebP 800x600', { thumbnail: webpThumb(800, 600) }],
-    ['JPEG 800x600', { thumbnail: jpegThumb(800, 600), query: { thumbMime: 'image/jpeg' } }],
-    ['WebP 401x300 (sisi terpanjang di atas batas)', { thumbnail: webpThumb(401, 300) }],
-    ['JPEG 300x401', { thumbnail: jpegThumb(300, 401), query: { thumbMime: 'image/jpeg' } }],
-    ['WebP header terpotong (hanya tanda tangan)', { thumbnail: webpThumb(320, 240).slice(0, 14) }],
-    [
-      'WebP tanpa chunk dimensi',
-      { thumbnail: bytesOf([0x52, 0x49, 0x46, 0x46, 8, 0, 0, 0, 0x57, 0x45, 0x42, 0x50], 64) },
-    ],
-    [
-      'JPEG tanpa segmen SOF',
-      { thumbnail: bytesOf([0xff, 0xd8, 0xff, 0xda], 64), query: { thumbMime: 'image/jpeg' } },
-    ],
-    [
-      'JPEG header terpotong',
-      { thumbnail: jpegThumb(320, 240).slice(0, 8), query: { thumbMime: 'image/jpeg' } },
-    ],
-  ] as [string, UploadOptions][])(
-    'thumbnail dimensi/header: %s ditolak (VALIDATION)',
-    async (_label, options) => {
+  test('klien lama: bagian thumbnail + thumbMime (sah maupun rusak) tetap 201 dan diabaikan', async () => {
+    const legacy: UploadOptions[] = [
+      { thumbnail: webpThumb(320, 240, 512), query: { thumbMime: 'image/webp' } },
+      { thumbnail: jpegThumb(800, 600), query: { thumbMime: 'image/jpeg' } },
+      { thumbnail: bytesOf(GIF_HEAD, 300), query: { thumbMime: 'image/png' } },
+      { thumbnail: webpThumb(320, 240, GUIDE_LIMITS.thumbMaxBytes + 1) },
+    ];
+    for (const options of legacy) {
       const response = await uploadRequest(options);
-      expect(response.status).toBe(422);
-      expect(Object.keys(((await jsonOf(response)).fields ?? {}) as object)).toContain('thumbnail');
-      expect(await counts()).toEqual({ files: 0, guides: 0 });
-      expect(env.BRIDGE.state.files.size).toBe(0);
-    },
-  );
+      expect(response.status).toBe(201);
+      const dto = (await response.json()) as StickerGuideDto;
+      const row = await env.DB.prepare(
+        'SELECT thumb_mime, LENGTH(thumb) AS n FROM sticker_guide_images WHERE id = ?',
+      )
+        .bind(dto.id)
+        .first<{ thumb_mime: string; n: number | string }>();
+      expect(row?.thumb_mime).toBe('');
+      expect(Number(row?.n)).toBe(0);
+    }
+  });
 
-  test.each([
-    ['WebP 320x240', { thumbnail: webpThumb(320, 240) }],
-    ['WebP persis 400x300', { thumbnail: webpThumb(400, 300) }],
-    ['JPEG 320x240', { thumbnail: jpegThumb(320, 240), query: { thumbMime: 'image/jpeg' } }],
-    ['JPEG persis 300x400', { thumbnail: jpegThumb(300, 400), query: { thumbMime: 'image/jpeg' } }],
-  ] as [string, UploadOptions][])('thumbnail sah: %s diterima', async (_label, options) => {
-    expect((await uploadRequest(options)).status).toBe(201);
+  test('stickerGuides.thumbnail: kolom kosong disajikan sebagai hasil resize berkas asli (WebP 320)', async () => {
+    const png = new Uint8Array(
+      await sharp({ create: { width: 800, height: 400, channels: 3, background: '#aa3333' } })
+        .png()
+        .toBuffer(),
+    );
+    const upload = await uploadRequest({ image: png, query: { width: '800', height: '400' } });
+    expect(upload.status).toBe(201);
+    const dto = (await upload.json()) as StickerGuideDto;
+    const response = await rest.get(`/sticker-guides/${dto.id}/thumbnail`, {
+      email: 'iv@gmail.com',
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/webp');
+    const meta = await sharp(new Uint8Array(await response.arrayBuffer())).metadata();
+    expect(meta.width).toBe(320);
+    // Izin tak berubah: sticker:view boleh, tanpa izin 403, tanpa sesi 401.
+    expect(
+      (await rest.get(`/sticker-guides/${dto.id}/thumbnail`, { email: 'sv@gmail.com' })).status,
+    ).toBe(200);
+    expect(
+      (await rest.get(`/sticker-guides/${dto.id}/thumbnail`, { email: 'nol@gmail.com' })).status,
+    ).toBe(403);
+    expect((await rest.get(`/sticker-guides/${dto.id}/thumbnail`, { email: null })).status).toBe(
+      401,
+    );
+    // Sama dengan `files.get?size=thumb` (satu jalur resize).
+    const direct = await rest.get(`/files/${dto.id}?size=thumb`, { email: 'iv@gmail.com' });
+    expect(direct.status).toBe(200);
+    expect(new Uint8Array(await direct.arrayBuffer())).toEqual(
+      new Uint8Array(
+        await (
+          await rest.get(`/sticker-guides/${dto.id}/thumbnail`, { email: 'iv@gmail.com' })
+        ).arrayBuffer(),
+      ),
+    );
+  });
+
+  test('stickerGuides.thumbnail: baris lama (thumbnail tersimpan) tetap disajikan apa adanya', async () => {
+    await seedGuide({ id: 'g-lama' });
+    const response = await rest.get('/sticker-guides/g-lama/thumbnail');
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(WEBP_THUMB);
+  });
+
+  test('stickerGuides.thumbnail: kolom kosong pada berkas bukan pustaka aktif = 404', async () => {
+    await seedGuide({ id: 'g-kosong', thumb: new Uint8Array(0), thumbMime: '' });
+    await env.DB.prepare("UPDATE files SET status = 'pending_delete' WHERE id = 'g-kosong'").run();
+    expect((await rest.get('/sticker-guides/g-kosong/thumbnail')).status).toBe(404);
+    await seedGuide({ id: 'g-item2', thumb: new Uint8Array(0), thumbMime: '', ownerType: 'item' });
+    expect((await rest.get('/sticker-guides/g-item2/thumbnail')).status).toBe(404);
   });
 
   test('kegagalan basis data setelah Drive: berkas Drive dibuang, tidak ada baris tersisa, INTERNAL', async () => {
@@ -1262,5 +1295,55 @@ describe('pemakaian nyata pustaka (3b-2)', () => {
       expect((await rest.get('/sticker-guides/g1/usages', { email })).status, email).toBe(403);
     }
     expect((await rest.get('/sticker-guides/g1/usages', { email: null })).status).toBe(401);
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  const stored = () => createLocalFileStore(env.FILES_DIR as string);
+
+  test('unggah: berkas ke disk (kunci = id), baris files storage local tanpa id Drive; gambar terbaca dan terhapus bersama barisnya', async () => {
+    const guide = await uploadAs('ie@gmail.com', 'Lokal');
+    expect(driveLive()).toHaveLength(0);
+    expect(env.BRIDGE.calls.map((call) => call.action)).not.toContain('createFile');
+    const row = await env.DB.prepare('SELECT drive_id, storage, size FROM files WHERE id = ?')
+      .bind(guide.id)
+      .first<{ drive_id: string; storage: string; size: number }>();
+    expect(row).toMatchObject({ drive_id: '', storage: 'local', size: 2048 });
+    expect(await stored().exists(guide.id)).toBe(true);
+    // gambar penuh lewat files.get (pembaca pustaka) dan varian thumb
+    const full = await rest.get(`/files/${guide.id}`, { email: 'iv@gmail.com' });
+    expect(full.status).toBe(200);
+    expect((await full.arrayBuffer()).byteLength).toBe(2048);
+    // hapus: berkas dan derived dibuang dari disk, tanpa panggilan Drive
+    expect((await remove(guide.id)).status).toBe(200);
+    expect(await stored().exists(guide.id)).toBe(false);
+    expect(await counts()).toEqual({ files: 0, guides: 0 });
+    expect(env.BRIDGE.calls.map((call) => call.action)).not.toContain('trashFile');
+  });
+
+  test('pencatatan gagal setelah berkas ditulis: berkas lokal dibuang', async () => {
+    await seedGuide({ id: 'g-1' });
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    env.DB.prepare = ((sql: string) => {
+      if (sql.startsWith('INSERT INTO sticker_guide_images')) throw new Error('database gagal');
+      return realPrepare(sql);
+    }) as typeof env.DB.prepare;
+    const realError = console.error;
+    console.error = () => undefined;
+    try {
+      expect((await uploadRequest()).status).toBe(500);
+    } finally {
+      console.error = realError;
+      env.DB.prepare = realPrepare as typeof env.DB.prepare;
+    }
+    const objects = join(env.FILES_DIR as string, 'objects');
+    const left = existsSync(objects)
+      ? readdirSync(objects).flatMap((dir) => readdirSync(join(objects, dir)))
+      : [];
+    expect(left).toEqual([]);
   });
 });

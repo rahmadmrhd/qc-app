@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { useBackToCloseRoot } from "@/hooks/use-back-to-close"
+import { shouldFocusContainerOnOpen } from "@/lib/open-focus"
 import { XIcon } from "lucide-react"
 
 function Dialog({
@@ -62,6 +63,10 @@ function DialogOverlay({
 const FULL_ON_PHONE =
   'max-md:data-[size=full-on-phone]:top-[var(--vv-top,0px)] max-md:data-[size=full-on-phone]:left-0 max-md:data-[size=full-on-phone]:h-[var(--vvh,100dvh)] max-md:data-[size=full-on-phone]:max-h-none max-md:data-[size=full-on-phone]:w-screen max-md:data-[size=full-on-phone]:max-w-none max-md:data-[size=full-on-phone]:translate-x-0 max-md:data-[size=full-on-phone]:translate-y-0 max-md:data-[size=full-on-phone]:rounded-none max-md:data-[size=full-on-phone]:ring-0 max-md:data-[size=full-on-phone]:pt-[env(safe-area-inset-top)] max-md:data-[size=full-on-phone]:pb-[env(safe-area-inset-bottom)] max-md:data-[size=full-on-phone]:[--kb:0px]'
 
+/** `size="full"`: layar penuh di semua lebar (pemindai kamera); badan tanpa padding dan jarak, pemakai menata sendiri. */
+const FULL =
+  'data-[size=full]:inset-0 data-[size=full]:top-0 data-[size=full]:left-0 data-[size=full]:h-dvh data-[size=full]:max-h-none data-[size=full]:w-screen data-[size=full]:max-w-none data-[size=full]:translate-x-0 data-[size=full]:translate-y-0 data-[size=full]:rounded-none data-[size=full]:ring-0 data-[size=full]:pt-[env(safe-area-inset-top)] data-[size=full]:pb-[env(safe-area-inset-bottom)]'
+
 /**
  * Ruang gulir daftar saran combobox ponsel (`--list-room`, `lib/list-room.ts`). Sebagai padding penggulir ruang itu
  * berada DI LUAR kotak isi, jadi footer/bar sticky (kotak penampungnya = kotak isi) ikut terangkat setinggi ruang itu
@@ -88,20 +93,40 @@ function DialogContent({
   children,
   showCloseButton = true,
   size = "default",
+  onOpenAutoFocus,
+  ref: outerRef,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
-  size?: "default" | "full-on-phone"
+  size?: "default" | "full-on-phone" | "full"
 }) {
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node
+      if (typeof outerRef === "function") outerRef(node)
+      else if (outerRef) outerRef.current = node
+    },
+    [outerRef]
+  )
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={setRef}
         data-slot="dialog-content"
         data-size={size}
+        onOpenAutoFocus={(event) => {
+          onOpenAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          if (!shouldFocusContainerOnOpen()) return
+          event.preventDefault()
+          contentRef.current?.focus({ preventScroll: true })
+        }}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground [--tabs-surface:var(--popover)] ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           size === "full-on-phone" && FULL_ON_PHONE,
+          size === "full" && FULL,
           className
         )}
         {...props}
@@ -111,8 +136,10 @@ function DialogContent({
         <div
           data-slot="dialog-scroll"
           className={cn(
-            "flex min-h-0 flex-1 scroll-py-20 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 [--dialog-gap:1rem]",
-            DIALOG_SCROLL_ROOM
+            "flex min-h-0 flex-1 scroll-py-20 flex-col overflow-x-hidden overflow-y-auto",
+            size === "full"
+              ? "gap-0 p-0 [--dialog-gap:0px]"
+              : cn("gap-4 p-4 [--dialog-gap:1rem]", DIALOG_SCROLL_ROOM)
           )}
         >
           {children}

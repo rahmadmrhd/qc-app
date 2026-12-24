@@ -280,6 +280,18 @@ function resolvePoolName(
   }
 }
 
+/** Payload `add` DHCP Server: `dhcpServerFields` + `disabled` awal. Dua server aktif di satu bridge ditolak RouterOS, jadi
+ *  hanya yang pertama per bridge dibuat aktif; sesudah itu status aktif tetap runtime dan tak direkonsiliasi (K5b). */
+function dhcpServerAddFields(
+  value: DhcpServerDiffFields,
+  poolName: string,
+  occupiedBridges: Set<string>,
+): Record<string, string> {
+  const disabled = occupiedBridges.has(value.bridge);
+  occupiedBridges.add(value.bridge);
+  return { ...dhcpServerFields(value, poolName), disabled: disabled ? 'true' : 'false' };
+}
+
 function dhcpServerFields(value: DhcpServerDiffFields, poolName: string): Record<string, string> {
   return {
     name: value.name,
@@ -325,6 +337,7 @@ function buildDhcpServerStep(
   op: ApplyOp,
   actual: RouterInventory,
   reservedPoolNames: Set<string>,
+  occupiedBridges: Set<string>,
 ): ApplyStep {
   if (op === 'remove') {
     // biome-ignore lint/style/noNonNullAssertion: kind extra-* selalu membawa `actual` non-null (kontrak DiffItem).
@@ -356,7 +369,7 @@ function buildDhcpServerStep(
       op,
       type: 'dhcpServer',
       key: item.key,
-      payload: dhcpServerFields(desiredVal, poolName),
+      payload: dhcpServerAddFields(desiredVal, poolName, occupiedBridges),
       pool,
     };
   }
@@ -381,8 +394,8 @@ function addressHost(address: string): string {
   return slash === -1 ? address : address.slice(0, slash);
 }
 
-/** Urutan TETAP: tambah/ubah mengikuti ketergantungan RouterOS, hapus kebalikannya, pool yatim (K8) paling
- *  akhir karena tak ada objek lain yang bergantung padanya (G2). */
+/** Urutan TETAP: tambah/ubah mengikuti ketergantungan RouterOS, hapus dari yang merujuk ke yang dirujuk, pool yatim
+ *  (K8) paling akhir karena tak ada objek lain yang bergantung padanya (G2). */
 export function buildApplyPlan(
   diff: RouterDiff,
   actual: RouterInventory,
@@ -444,11 +457,23 @@ export function buildApplyPlan(
   // kosong di sini (bukan di luar/sebelum fungsi ini), jadi tiap pemanggilan `buildApplyPlan` mulai bersih,
   // tanpa bocoran antar pemanggilan (mis. operator menghitung ulang diff setelah apply sebagian gagal, G5).
   const reservedPoolNames = new Set<string>();
+  const occupiedBridges = new Set<string>();
+  for (const item of diff.dhcpServers) {
+    if (item.actual !== null && item.desired !== null) occupiedBridges.add(item.desired.bridge);
+  }
   const dhcpServerSteps: ApplyStep[] = [];
+  const dhcpBridges = new Map<ApplyStep, { from?: string; to?: string; canReplace: boolean }>();
   for (const item of diff.dhcpServers) {
     const op = opFor(item.kind);
     if (op === null) continue;
-    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual, reservedPoolNames));
+    const step = buildDhcpServerStep(item, op, actual, reservedPoolNames, occupiedBridges);
+    dhcpServerSteps.push(step);
+    dhcpBridges.set(step, {
+      from: item.actual?.bridge,
+      to: item.desired?.bridge,
+      // Tanpa rentang pool langkahnya pasti gagal: server lama tak boleh dihapus demi langkah itu.
+      canReplace: Boolean(item.desired?.poolRanges),
+    });
   }
 
   const dhcpNetworkSteps: ApplyStep[] = [];
@@ -472,19 +497,60 @@ export function buildApplyPlan(
     poolSteps.push(buildFlatStep(item, op, 'pool', poolFields));
   }
 
-  // G2: tambah/ubah -- bridge -> address -> dhcpServer -> dhcpNetwork -> nat. Hapus -- urutan KEBALIKANNYA
+  // G2: tambah/ubah -- bridge -> address -> nat -> dhcpServer -> dhcpNetwork (NAT hanya bergantung pada bridge dan
+  // address; didahulukan agar DHCP yang gagal tak menahannya, K16). DHCP Server yang dihapus di bridge yang akan diisi
+  // server lain dihapus lebih dulu, supaya tak ada dua server aktif di satu bridge (K16; dua server yang saling bertukar bridge tidak tertangani). Hapus sisanya
   // (nat -> dhcpNetwork -> dhcpServer -> address -> bridge), pool yatim (K8) paling akhir (tak ada yang
   // bergantung padanya). Di dalam satu grup jenis+op, urutan larik `RouterDiff` asal dipertahankan (filter
   // `Array.prototype.filter`-gaya `for` di bawah stabil, tidak menyortir ulang).
+  const incomingBridges = new Set(
+    diff.dhcpServers
+      // Pengganti tanpa rentang pool pasti gagal dibuat: server lama tetap hidup, bridge tak kehilangan DHCP.
+      .filter((item) => opFor(item.kind) !== null && item.desired?.poolRanges)
+      .map((item) => item.desired?.bridge),
+  );
+  const replacedIds = new Set(
+    diff.dhcpServers
+      .filter((item) => item.desired === null && incomingBridges.has(item.actual?.bridge))
+      .map((item) => item.actualId),
+  );
+  const isReplaced = (step: ApplyStep): boolean =>
+    step.type === 'dhcpServer' && step.op === 'remove' && replacedIds.has(step.actualId);
   const steps: ApplyStep[] = [];
-  for (const group of [bridgeSteps, addressSteps, dhcpServerSteps, dhcpNetworkSteps, natSteps]) {
+  for (const group of [bridgeSteps, addressSteps, natSteps, dhcpServerSteps, dhcpNetworkSteps]) {
+    if (group === dhcpServerSteps) {
+      // Perubahan dulu, lalu yang baru; yang bridge tujuannya masih ditempati server yang akan pindah menunggu giliran.
+      const waiting = ['update', 'add'].flatMap((op) => group.filter((step) => step.op === op));
+      while (waiting.length > 0) {
+        const isFree = (step: ApplyStep): boolean =>
+          !waiting.some(
+            (other) => other !== step && dhcpBridges.get(other)?.from === dhcpBridges.get(step)?.to,
+          );
+        // Saling bertukar bridge: tak ada yang bebas, urutan asal dipakai.
+        const [next] = waiting.splice(Math.max(0, waiting.findIndex(isFree)), 1);
+        if (next === undefined) break;
+        const target = dhcpBridges.get(next);
+        // Server lama dihapus tepat sebelum penggantinya, supaya kegagalan langkah lain tak meninggalkan bridge tanpa DHCP.
+        steps.push(
+          ...group.filter(
+            (step) =>
+              target?.canReplace === true &&
+              isReplaced(step) &&
+              !steps.includes(step) &&
+              dhcpBridges.get(step)?.from === target.to,
+          ),
+          next,
+        );
+      }
+      continue;
+    }
     for (const step of group) {
       if (step.op === 'add' || step.op === 'update') steps.push(step);
     }
   }
   for (const group of [natSteps, dhcpNetworkSteps, dhcpServerSteps, addressSteps, bridgeSteps]) {
     for (const step of group) {
-      if (step.op === 'remove') steps.push(step);
+      if (step.op === 'remove' && !isReplaced(step)) steps.push(step);
     }
   }
   for (const step of poolSteps) steps.push(step);

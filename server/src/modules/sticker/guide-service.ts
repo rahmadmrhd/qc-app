@@ -1,19 +1,16 @@
 import { writeAudit } from '@server/core/audit';
-import { getBridge, viaBridge } from '@server/core/bridge-client';
-import { bytesToBase64 } from '@server/core/bytes';
 import { isGuardFailure } from '@server/core/cas';
 import type { Preparer } from '@server/core/db';
 import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, isAppError } from '@server/core/errors';
-import { dropCachedFile } from '@server/core/file-cache';
 import { newId } from '@server/core/id';
-import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
+import { discardPlaced, placeNewFile } from '@server/modules/files/placement';
 import { insertFileStmt } from '@server/modules/files/repo';
-import { EXTENSIONS, ensureDriveFolder, purgePendingFiles } from '@server/modules/files/service';
+import { EXTENSIONS, purgePendingFiles, readFile } from '@server/modules/files/service';
 import { visibleBuIds } from '@server/modules/item/access';
 import type { IdBatchInput, RemoveBatchResult } from '@shared/batch';
 import type {
@@ -105,7 +102,11 @@ export async function listGuides(
 
 const THUMB_MIMES: readonly string[] = ['image/webp', 'image/jpeg'];
 
-/** Thumbnail dengan tipe tetap hasil validasi unggah; bukan gambar pustaka aktif = `NOT_FOUND`. */
+/**
+ * Thumbnail gambar pustaka (rute `stickerGuides.thumbnail`, deprecated): baris lama masih memuat thumbnail BLOB hasil
+ * validasi unggah, disajikan apa adanya; baris baru (kolom kosong) disajikan dari varian `thumb` berkas aslinya
+ * (`readFile`, SATU jalur dengan `files.get?size=thumb`). Bukan gambar pustaka aktif = `NOT_FOUND`.
+ */
 export async function readGuideThumb(
   env: Env,
   input: GetStickerGuideThumbInput,
@@ -115,11 +116,17 @@ export async function readGuideThumb(
     thumb_mime: string;
     thumb: Uint8Array;
   }>();
-  const mime = row?.thumb_mime.trim() ?? '';
-  if (!row || !THUMB_MIMES.includes(mime)) {
-    throw appError('NOT_FOUND', 'Gambar tidak ditemukan');
+  if (!row) throw appError('NOT_FOUND', 'Gambar tidak ditemukan');
+  const mime = row.thumb_mime.trim();
+  if (THUMB_MIMES.includes(mime) && row.thumb.length > 0) {
+    return { id: row.id.trim(), mime, bytes: new Uint8Array(row.thumb) };
   }
-  return { id: row.id.trim(), mime, bytes: new Uint8Array(row.thumb) };
+  // Izin rute (`item: view` ATAU `sticker: view`) sudah lolos: pemilik `stickerguide` terbaca tanpa batas BU.
+  return readFile(
+    env,
+    { id: row.id.trim(), size: 'thumb' },
+    { email: '', itemBuIds: null, canReadStickerFiles: true },
+  );
 }
 
 /** Maksimum item yang ditampilkan `stickerGuides.usages` (bahan fitur salin penanda). */
@@ -300,9 +307,9 @@ const LIBRARY_FULL_MESSAGE = `Pustaka gambar penuh (${formatThousands(GUIDE_LIMI
 const UPLOAD_DB_ATTEMPTS = 3;
 
 /**
- * Unggah ke pustaka. Urutan seperti `uploadFile`: Drive DULU, lalu SATU `batch()` (penjaga batas, baris `files`
+ * Unggah ke pustaka. Urutan seperti `uploadFile`: penyimpanan (lokal atau Drive) DULU, lalu SATU `batch()` (penjaga batas, baris `files`
  * berpemilik `stickerguide` = id berkasnya sendiri, baris pustaka). Gagal setelah Drive (basis data atau batas penuh):
- * berkas Drive dibuang best-effort. Berkas pustaka tercatat sejak unggah, jadi tidak masuk hitungan "unggahan yatim"
+ * berkas dibuang best-effort. Berkas pustaka tercatat sejak unggah, jadi tidak masuk hitungan "unggahan yatim"
  * (`MAX_UNATTACHED_UPLOADS` tidak berlaku); batas globalnya `GUIDE_LIMITS.libraryMax`, kebal balapan lewat kunci
  * baris di dalam `batch()` (`libraryLimitGuardStmts`).
  */
@@ -317,18 +324,13 @@ export async function uploadGuide(
   if (Number(current?.n ?? 0) >= GUIDE_LIMITS.libraryMax) {
     throw appError('CONFLICT', LIBRARY_FULL_MESSAGE);
   }
-  const folderId =
-    (await folderIdOf(env, SETTING_DRIVE_FOLDER_ID)) || (await ensureDriveFolder(env));
   const id = newId();
-  const bridge = getBridge(env);
-  const driveId = await viaBridge(() =>
-    bridge.createFile(
-      folderId,
-      `${id}.${EXTENSIONS[input.mime] ?? 'bin'}`,
-      input.mime,
-      bytesToBase64(input.image),
-    ),
-  );
+  const placed = await placeNewFile(env, {
+    id,
+    name: `${id}.${EXTENSIONS[input.mime] ?? 'bin'}`,
+    mime: input.mime,
+    bytes: input.image,
+  });
   const now = nowIso(env);
   try {
     await ensureLibraryLockStatement(env.DB).run();
@@ -338,7 +340,8 @@ export async function uploadGuide(
           ...libraryLimitGuardStmts(env.DB, GUIDE_LIMITS.libraryMax),
           insertFileStmt(env.DB, {
             id,
-            driveId,
+            driveId: placed.driveId,
+            storage: placed.storage,
             mime: input.mime,
             size: input.image.length,
             width: input.width,
@@ -352,8 +355,6 @@ export async function uploadGuide(
           insertGuideStmt(env.DB, {
             id,
             name: input.name,
-            thumbMime: input.thumbMime,
-            thumb: input.thumbnail,
             updatedAt: now,
           }),
         ]);
@@ -368,10 +369,9 @@ export async function uploadGuide(
     }
   } catch (error) {
     try {
-      await bridge.trashFile(driveId);
-      await dropCachedFile(env, driveId);
+      await discardPlaced(env, { id, storage: placed.storage, driveId: placed.driveId });
     } catch (trashError) {
-      console.error(`Berkas Drive ${driveId} yatim (gagal dibuang): ${String(trashError)}`);
+      console.error(`Berkas ${id} yatim (gagal dibuang): ${String(trashError)}`);
     }
     if (isAppError(error)) throw error;
     const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);

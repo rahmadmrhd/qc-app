@@ -28,15 +28,18 @@ import type {
 import { extractFileRefs } from '@shared/items';
 import type { MailLists } from '@shared/mail-lists';
 import { hasBidiControls, hasControlChars, isPostelRecipient } from '@shared/postel';
+import { FORBIDDEN_QC_FIELD_KEYS, QC_FORM_LIMITS, type QcAnswers } from '@shared/qc-form';
 import {
   isApplyStickersClientId,
   isIsoDate,
   listSerialsTooLong,
   normalizeSerial,
+  readSerialInject,
   SERIAL_ACTIONS,
   SERIAL_CUSTODIES,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  SERIAL_REPORT_LIMITS,
   SERIAL_STATUSES,
   SERVICE_DIAGNOSIS_STAGES,
   type SerialAction,
@@ -138,7 +141,7 @@ export function validateSerialStickerOptions(raw: unknown): SerialStickerOptions
   return serialId === '' ? { itemId, buId } : { itemId, buId, serialId };
 }
 
-const CLIENT_ID = /^[A-Za-z0-9-]{8,100}$/;
+export const ROW_CLIENT_ID = /^[A-Za-z0-9-]{8,100}$/;
 /** Batas pilihan stiker per baris (menjaga muatan terburuk 200 baris di bawah batas badan JSON). */
 export const SERIAL_PICKS_MAX = SERIAL_LIMITS.picksMax;
 
@@ -158,7 +161,12 @@ export function validateSaveSerialBatch(raw: unknown): SaveSerialBatchInput {
 
 /** Daftar id foto bukti: maks. `perEntryMax`, tiap id teks pendek, tanpa ganda; `null` bila bentuknya tidak sah. */
 function readProofPhotoIds(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length > SERIAL_PROOF_LIMITS.perEntryMax) return null;
+  return readUnitPhotoIds(value, SERIAL_PROOF_LIMITS.perEntryMax);
+}
+
+/** Daftar id foto lampiran: maks. `max`, tiap id teks pendek, tanpa ganda; `null` bila bentuknya tidak sah. */
+export function readUnitPhotoIds(value: unknown, max: number): string[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
   const ids: string[] = [];
   for (const entry of value) {
     if (!isText(entry, 100) || ids.includes(entry)) return null;
@@ -189,7 +197,7 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
       : {};
   const clientId = typeof source.clientId === 'string' ? source.clientId : '';
   const fail = (message: string): ParsedSerialRow => ({ ok: false, clientId, message });
-  if (!CLIENT_ID.test(clientId)) return fail('clientId tidak valid');
+  if (!ROW_CLIENT_ID.test(clientId)) return fail('clientId tidak valid');
   if (typeof source.serial !== 'string') return fail('Serial tidak valid');
   const serial = normalizeSerial(source.serial);
   if (serialProblem(serial) !== null) return fail('Serial tidak valid');
@@ -230,6 +238,11 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
   ) {
     return fail('Asal catatan tidak valid');
   }
+  let inject: SerialRowInput['inject'];
+  if (source.inject !== undefined && source.inject !== null) {
+    inject = readSerialInject(source.inject) ?? undefined;
+    if (inject === undefined) return fail('Hasil inject tidak valid');
+  }
   // `stickers` tidak dikirim = semua stiker yang berlaku (diselesaikan service); `[]` = sengaja tanpa stiker.
   const stickersRaw = source.stickers === undefined ? [] : source.stickers;
   if (!Array.isArray(stickersRaw) || stickersRaw.length > SERIAL_PICKS_MAX) {
@@ -260,6 +273,11 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
     if (ids === null) return fail('Daftar foto tidak valid');
     if (ids.length > 0) proofPhotoIds = ids;
   }
+  let qcForm: SerialRowInput['qcForm'];
+  if (source.qcForm !== undefined && source.qcForm !== null) {
+    qcForm = readQcFormShape(source.qcForm) ?? undefined;
+    if (qcForm === undefined) return fail('Form QC tidak valid');
+  }
   return {
     ok: true,
     row: {
@@ -273,10 +291,71 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
       sample: source.sample,
       note,
       ...(source.source === undefined ? {} : { source: source.source }),
+      ...(inject === undefined ? {} : { inject }),
       ...(source.stickers === undefined ? {} : { stickers }),
       ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
+      ...(qcForm === undefined ? {} : { qcForm }),
     },
   };
+}
+
+/** Daftar pilihan stiker `{ stickerId, qty }` (maks. `SERIAL_PICKS_MAX`, tanpa ganda); `null` bila bentuk tak sah. */
+export function readStickerPicks(value: unknown): SerialRowInput['stickers'] | null {
+  if (!Array.isArray(value) || value.length > SERIAL_PICKS_MAX) return null;
+  const stickers: NonNullable<SerialRowInput['stickers']> = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    const pick =
+      typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : {};
+    const qty = pick.qty;
+    if (
+      !isText(pick.stickerId, 100) ||
+      typeof qty !== 'number' ||
+      !Number.isInteger(qty) ||
+      qty < 1 ||
+      qty > SERIAL_LIMITS.stickerQtyMax
+    ) {
+      return null;
+    }
+    if (seen.has(pick.stickerId)) return null;
+    seen.add(pick.stickerId);
+    stickers.push({ stickerId: pick.stickerId, qty });
+  }
+  return stickers;
+}
+
+/** Bentuk `qcForm` saja (batas ukuran); isi dinilai terhadap versi form di `resolveQcResult`. */
+export function readQcFormShape(value: unknown): SerialRowInput['qcForm'] | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const source = value as Record<string, unknown>;
+  if (!isText(source.versionId, 100)) return null;
+  if (source.verdict !== 'pass' && source.verdict !== 'fail') return null;
+  const failNote = source.failNote === undefined || source.failNote === null ? '' : source.failNote;
+  if (typeof failNote !== 'string' || failNote.length > QC_FORM_LIMITS.failNoteMax * 4) return null;
+  const rawAnswers = source.answers;
+  if (typeof rawAnswers !== 'object' || rawAnswers === null || Array.isArray(rawAnswers)) {
+    return null;
+  }
+  const entries = Object.entries(rawAnswers as Record<string, unknown>);
+  // Isian Yes/No dapat membawa satu catatan (`<key>__note`): kunci jawaban maksimal dua kali jumlah isian.
+  if (entries.length > QC_FORM_LIMITS.fieldsMax * 2) return null;
+  const textMax = QC_FORM_LIMITS.textareaMax * 4;
+  const answers: QcAnswers = Object.create(null) as QcAnswers;
+  for (const [key, answer] of entries) {
+    if (key === '' || key.length > 100 || FORBIDDEN_QC_FIELD_KEYS.has(key)) return null;
+    if (typeof answer === 'string') {
+      if (answer.length > textMax) return null;
+      answers[key] = answer;
+    } else if (Array.isArray(answer)) {
+      if (answer.length > QC_FORM_LIMITS.optionsMax) return null;
+      if (answer.some((item) => typeof item !== 'string' || item.length > 400)) return null;
+      if (new Set(answer).size !== answer.length) return null;
+      answers[key] = answer as string[];
+    } else {
+      return null;
+    }
+  }
+  return { versionId: source.versionId, answers, verdict: source.verdict, failNote };
 }
 
 /** Riwayat per serial: `limit` 1-100 (bawaan 50); kursor = `seq` terakhir (bilangan bulat tak negatif). */
@@ -365,6 +444,10 @@ export function validateSerialList(raw: unknown): SerialListInput {
   if (needsProof !== undefined && needsProof !== null && typeof needsProof !== 'boolean') {
     reader.fail('needsProof', 'Harus berupa true atau false');
   }
+  const needsQcForm = reader.raw('needsQcForm');
+  if (needsQcForm !== undefined && needsQcForm !== null && typeof needsQcForm !== 'boolean') {
+    reader.fail('needsQcForm', 'Harus berupa true atau false');
+  }
   const serialsRaw = reader.raw('serials');
   let serials = '';
   if (serialsRaw !== undefined && serialsRaw !== null) {
@@ -413,6 +496,7 @@ export function validateSerialList(raw: unknown): SerialListInput {
     ...(deleted === true ? { deleted: true } : {}),
     ...(whRecorded === 'yes' || whRecorded === 'no' ? { whRecorded } : {}),
     ...(needsProof === true ? { needsProof: true } : {}),
+    ...(needsQcForm === true ? { needsQcForm: true } : {}),
     ...(cursor !== '' ? { cursor } : {}),
     ...(typeof limit === 'number' ? { limit } : {}),
   };
@@ -525,14 +609,14 @@ export function validateUpdateSerialBatch(raw: unknown): UpdateSerialBatchInput 
 /** Field tambahan yang boleh ada per aksi (selain id, expectedUpdatedAt, action, occurredOn, message). */
 const ACT_EXTRA_KEYS: Record<SerialAction, readonly string[]> = {
   note: [],
-  report_failure: [],
-  declare_broken: [],
+  report_failure: ['photoIds'],
+  declare_broken: ['photoIds'],
   send: ['toLocationId', 'shipmentNote'],
   receive: ['toLocationId'],
-  service_diagnosis: ['stage'],
-  recheck: ['result', 'buId', 'stickerIds', 'proofPhotoIds'],
-  recheck_pass: ['buId', 'stickerIds', 'proofPhotoIds'],
-  recheck_fail: ['stickerIds', 'proofPhotoIds'],
+  service_diagnosis: ['stage', 'photoIds'],
+  recheck: ['result', 'buId', 'stickerIds', 'proofPhotoIds', 'qcForm'],
+  recheck_pass: ['buId', 'stickerIds', 'proofPhotoIds', 'qcForm'],
+  recheck_fail: ['stickerIds', 'proofPhotoIds', 'qcForm'],
   apply_stickers: ['stickerIds'],
 };
 const ACT_ALL_EXTRA_KEYS = [
@@ -543,16 +627,20 @@ const ACT_ALL_EXTRA_KEYS = [
   'buId',
   'stickerIds',
   'proofPhotoIds',
+  'photoIds',
+  'qcForm',
 ] as const;
 
 const ACT_EXTRA_MESSAGES: Record<string, string> = {
   stickerIds: 'Stiker hanya untuk cek ulang atau tempel stiker',
   proofPhotoIds: 'Foto bukti hanya untuk cek ulang',
+  photoIds: 'Foto lampiran hanya untuk lapor rusak, diagnosis servis, atau nyatakan rusak',
   stage: 'Tahap hanya untuk diagnosis',
   toLocationId: 'Lokasi hanya untuk kirim atau terima',
   shipmentNote: 'Catatan pengiriman hanya untuk kirim',
   result: 'Hasil hanya untuk cek ulang',
   buId: 'BU hanya untuk cek ulang yang lolos',
+  qcForm: 'Form QC hanya untuk cek ulang',
 };
 
 /** Catatan wajib per aksi (rancangan §3 butir b): lapor rusak, cek ulang gagal, dan Rusak; juga catatan biasa. */
@@ -691,6 +779,39 @@ export function validateSerialAct(raw: unknown): SerialActInput {
     const proofPhotoIds = readProofPhotoIds(proofRaw);
     if (proofPhotoIds === null) reader.fail('proofPhotoIds', 'Daftar foto tidak valid');
     else if (proofPhotoIds.length > 0) out.proofPhotoIds = proofPhotoIds;
+  }
+  const photoRaw = source.photoIds;
+  if (allowed.includes('photoIds') && photoRaw !== undefined && photoRaw !== null) {
+    const photoIds = readUnitPhotoIds(photoRaw, SERIAL_REPORT_LIMITS.unitPhotosMax);
+    if (photoIds === null) reader.fail('photoIds', 'Daftar foto tidak valid');
+    else if (photoIds.length > 0) out.photoIds = photoIds;
+  }
+  const qcFormRaw = source.qcForm;
+  if (allowed.includes('qcForm') && qcFormRaw !== undefined && qcFormRaw !== null) {
+    const qcForm = readQcFormShape(qcFormRaw);
+    if (!qcForm) {
+      reader.fail('qcForm', 'Form QC tidak valid');
+    } else {
+      const resultValid =
+        action !== 'recheck' ||
+        source.result === undefined ||
+        source.result === null ||
+        source.result === 'pass' ||
+        source.result === 'fail';
+      const expectedVerdict =
+        action === 'recheck_pass'
+          ? 'pass'
+          : action === 'recheck_fail'
+            ? 'fail'
+            : source.result === 'fail'
+              ? 'fail'
+              : 'pass';
+      if (resultValid && qcForm.verdict !== expectedVerdict) {
+        reader.fail('qcForm', 'Hasil Form QC tidak cocok dengan hasil cek ulang');
+      } else {
+        out.qcForm = qcForm;
+      }
+    }
   }
   reader.done();
   return out as unknown as SerialActInput;
@@ -865,6 +986,13 @@ export function validateSerialReportNew(raw: unknown): SerialReportNewInput {
   if (occurredOn !== '' && !isIsoDate(occurredOn)) reader.fail('occurredOn', 'Tanggal tidak valid');
   const message = readMessage(reader);
   if (message.trim() === '') reader.fail('message', 'Isi dulu catatan laporannya');
+  const photoRaw = reader.raw('photoIds');
+  let photoIds: string[] | undefined;
+  if (photoRaw !== undefined && photoRaw !== null) {
+    const parsed = readUnitPhotoIds(photoRaw, SERIAL_REPORT_LIMITS.unitPhotosMax);
+    if (parsed === null) reader.fail('photoIds', 'Daftar foto tidak valid');
+    else if (parsed.length > 0) photoIds = parsed;
+  }
   reader.done();
   return {
     serial,
@@ -873,11 +1001,12 @@ export function validateSerialReportNew(raw: unknown): SerialReportNewInput {
     buId,
     locationId,
     message,
+    ...(photoIds === undefined ? {} : { photoIds }),
     occurredOn,
   };
 }
 
-/** Daftar Laporan: semua filter opsional; `status` `active`/`closed`; `limit` 1-100; kursor = `created_at|number`. */
+/** Daftar Laporan: semua filter opsional; `status` `active`/`closed`; `statuses` filter status unit; `limit` 1-100; kursor = `created_at|number`. */
 export function validateSerialCaseList(raw: unknown): SerialCaseListInput {
   const reader = readObject(raw ?? {});
   const status = reader.str('status', { max: 16 });
@@ -886,6 +1015,7 @@ export function validateSerialCaseList(raw: unknown): SerialCaseListInput {
   }
   const buId = reader.str('buId', { max: 100 });
   const buIds = readFilterList(reader, 'buIds');
+  const statuses = readFilterList(reader, 'statuses', { allowed: LIST_STATUS });
   const query = reader.str('query', { max: 100 });
   // `<0|1>|<aktivitas terakhir>|<nomor>` (nomor maks. 64 karakter + waktu ISO 24 karakter).
   const cursor = reader.str('cursor', { max: 120 });
@@ -907,6 +1037,7 @@ export function validateSerialCaseList(raw: unknown): SerialCaseListInput {
     ...(status !== '' ? { status: status as SerialCaseListInput['status'] } : {}),
     ...(buId !== '' ? { buId } : {}),
     ...(buIds ? { buIds } : {}),
+    ...(statuses ? { statuses: statuses as SerialStatus[] } : {}),
     ...(query !== '' ? { query } : {}),
     ...(cursor !== '' ? { cursor } : {}),
     ...(typeof limit === 'number' ? { limit } : {}),

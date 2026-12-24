@@ -326,6 +326,31 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     reason: 'Logo diganti',
   },
   'qrcodes.file': { id: 'q1', kind: 'pdf' },
+  'qcForms.itemOptions': { query: 'm5', ids: ['i1', 'i2'], cursor: 'k', limit: 10 },
+  'qcForms.list': { status: 'deleted', query: 'sn', cursor: 'a', limit: 20 },
+  'qcForms.get': { id: 'f1' },
+  'qcForms.save': {
+    id: 'f1',
+    expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+    name: 'Form uji',
+    description: '',
+    fields: [
+      {
+        key: 'k1',
+        type: 'text',
+        label: 'Catatan',
+        help: '',
+        required: false,
+        unit: '',
+        options: [],
+      },
+    ],
+    itemIds: ['i1'],
+    status: 'active',
+  },
+  'qcForms.setStatus': { id: 'f1', status: 'inactive' },
+  'qcForms.remove': { id: 'f1' },
+  'qcForms.restore': { id: 'f1' },
   'postels.list': { status: 'deleted' },
   'postels.get': { id: 'p1' },
   'postels.save': {
@@ -453,6 +478,57 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     note: 'Catatan',
     handoverIds: ['h1'],
   },
+  'arrivals.list': {
+    q: 'BM/UNF',
+    brandIds: ['b1'],
+    buIds: ['bu1'],
+    status: 'live',
+    cursor: 'c1',
+    limit: 50,
+  },
+  'arrivals.get': { id: 'a1' },
+  'arrivals.rows': { id: 'a1', itemId: 'i1', q: 'BP26', cursor: '10', limit: 100 },
+  'arrivals.checkSkus': {
+    brandId: 'b1',
+    buId: 'bu1',
+    skus: ['U-PoE-EU', 'RD-5G30-LW'],
+    skuMap: [{ sku: 'U-PoE+', itemId: '01j9z8x7w6v5t4s3r2q1p0n9m8' }],
+  },
+  'arrivals.checkSerials': { items: [{ serial: 'SN1', itemId: 'i1' }] },
+  'arrivals.serials': { q: 'SN', groupBy: 'item-entry', buIds: ['bu1'], cursor: '50', limit: 50 },
+  'arrivals.itemOptions': {
+    brandId: 'b1',
+    buId: 'bu1',
+    query: 'poe',
+    ids: ['i1', 'i2'],
+    cursor: 'k',
+    limit: 20,
+  },
+  'arrivals.importStart': {
+    clientId: '123e4567-e89b-12d3-a456-426614174000',
+    arrivedOn: '2026-12-18',
+    poNumber: 'PO-001',
+    brandId: 'b1',
+    buId: 'bu1',
+    note: 'Catatan kedatangan',
+    fileName: 'kedatangan.xlsx',
+  },
+  'arrivals.importRows': {
+    id: 'a1',
+    chunkIndex: 0,
+    rows: [{ serial: 'BP26060403945', serial2: 'BP26060403946', sku: 'U-PoE-EU', cartonId: 'C1' }],
+    skuMap: [{ sku: 'U-PoE+', itemId: '01j9z8x7w6v5t4s3r2q1p0n9m8' }],
+  },
+  'arrivals.importFinish': { id: 'a1', rowCount: 1 },
+  'arrivals.update': {
+    id: 'a1',
+    expectedUpdatedAt: '2026-12-18T00:00:00.000Z',
+    arrivedOn: '2026-12-18',
+    poNumber: 'PO-002',
+    note: 'Catatan baru',
+  },
+  'arrivals.remove': { id: 'a1' },
+  'arrivals.restore': { id: 'a1' },
   'serials.itemOptions': { query: 'm5', cursor: 'k', limit: 20, itemIds: ['i1', 'i2'] },
   'serials.creatorOptions': { query: 'ra', ids: ['a@x.com'], cursor: 'a@x.com', limit: 20 },
   'serials.stickerOptions': { itemId: 'i1', buId: 'b1', serialId: 's1' },
@@ -482,9 +558,80 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     status: 'active',
     buId: 'b1',
     buIds: ['b1', 'b2'],
+    statuses: ['reported', 'at_service'],
     query: 'LP-2026',
     cursor: 'c',
     limit: 20,
+  },
+  'serialReports.list': {
+    status: 'active',
+    buId: 'b1',
+    buIds: ['b1', 'b2'],
+    statuses: ['reported', 'diagnosis'],
+    query: 'LP/UM',
+    cursor: 'c',
+    limit: 20,
+  },
+  'serialReports.create': {
+    clientId: '123e4567-e89b-12d3-a456-426614174000',
+    buId: 'b1',
+    openedOn: '2026-12-16',
+    note: 'Retak @SN-1',
+    photoIds: ['f1'],
+    units: [{ kind: 'existing', serialId: 's1', serial: 'SN-1', unitNote: '', unitPhotoIds: [] }],
+  },
+  'serialReports.get': { id: 'r1' },
+  'serialReports.update': {
+    id: 'r1',
+    expectedUpdatedAt: '2026-12-16T00:00:00.000Z',
+    note: 'Revisi catatan',
+    photoIds: ['f1'],
+  },
+  'serialReports.addUnits': {
+    id: 'r1',
+    clientId: '123e4567-e89b-12d3-a456-426614174000',
+    occurredOn: '2026-12-16',
+    note: 'Tambah 1 unit',
+    units: [
+      {
+        kind: 'new',
+        serial: 'SN-2',
+        itemId: 'i1',
+        locationId: 'l1',
+        unitNote: 'Rusak',
+        unitPhotoIds: ['f2'],
+      },
+    ],
+  },
+  'serialReports.removeUnits': {
+    id: 'r1',
+    clientId: '123e4567-e89b-12d3-a456-426614174000',
+    occurredOn: '2026-12-16',
+    reason: 'Salah scan',
+    serialIds: ['s1'],
+  },
+  'serialReports.updateUnit': {
+    id: 'r1',
+    caseId: 'c1',
+    expectedUpdatedAt: '2026-12-16T00:00:00.000Z',
+    unitNote: 'Catatan unit',
+    unitPhotoIds: ['f2'],
+  },
+  'serialReports.actBatch': {
+    id: 'r1',
+    clientId: '123e4567-e89b-12d3-a456-426614174000',
+    action: 'send',
+    occurredOn: '2026-12-16',
+    message: 'Kirim',
+    toLocationId: 'l2',
+    rows: [{ serialId: 's1' }],
+  },
+  'serialReports.serviceBatch': {
+    id: 'r1',
+    clientId: '123e4567-e89b-12d3-a456-426614174000',
+    occurredOn: '2026-12-16',
+    message: 'Update batch',
+    rows: [{ serialId: 's1', stage: 'diagnosis', message: 'IC panas', photoIds: ['f3'] }],
   },
   'serials.get': { id: 's1' },
   'serialSettings.get': null,
@@ -566,6 +713,10 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'serialProofs.remove': { id: 'p1' },
   'serialProofs.retry': { id: 'p1' },
   'serialProofs.replace': { photoId: 'p1', newPhotoId: 'p2' },
+  'serialQcResults.get': { id: 'r1' },
+  'serialQcResults.pdf': { id: 'r1' },
+  'serialQcResults.regenerate': { id: 'r1' },
+  'serialQcResults.revoke': { id: 'r1' },
   'postelFiles.upload': { mime: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) },
   'postelFiles.get': { id: 'f1' },
   'notifications.list': { limit: 30, before: '2026-11-12T00:00:00.000Z|n1' },
@@ -1213,4 +1364,20 @@ describe('rute biner', () => {
       ),
     ).toEqual({ id: 'f1', mime: 'image/png', bytes });
   });
+});
+
+test('stickerGuides.upload: bagian thumbnail opsional (pensiun), image tetap wajib', () => {
+  const base = { name: 'A', mime: 'image/png', width: 1, height: 1 };
+  const image = new Uint8Array([1]);
+  const parts = toRequestParts('stickerGuides.upload', { ...base, image });
+  expect(Object.keys(parts.multipart ?? {})).toEqual(['image']);
+  expect(parts.query).not.toHaveProperty('thumbMime');
+  const legacy = toRequestParts('stickerGuides.upload', {
+    ...base,
+    thumbMime: 'image/webp',
+    image,
+    thumbnail: new Uint8Array([2]),
+  });
+  expect(Object.keys(legacy.multipart ?? {})).toEqual(['image', 'thumbnail']);
+  expect(() => toRequestParts('stickerGuides.upload', base as never)).toThrow();
 });

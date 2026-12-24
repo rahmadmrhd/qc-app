@@ -180,6 +180,31 @@ export const SERIAL_CATAT: GuideEntry = {
   ],
 };
 
+export const SERIAL_CATAT_FORM_QC: GuideEntry = {
+  id: 'serial-catat-form-qc',
+  kind: 'baru',
+  status: 'disimpan',
+  version: 1,
+  title: 'Mengisi Template Form QC saat mencatat Serial Number',
+  grup: 'Serial Number',
+  izin: SERIAL_EDIT,
+  halaman: '/serial/new',
+  dasar: 'serial-catat',
+  steps: [
+    {
+      target: 'serial-scan',
+      route: '/serial/new',
+      text: 'Tipe yang punya Template Form QC memakai alur khusus saat dipindai. Begitu scan atau ketik SN (atau dua SN untuk Tipe berpasangan), dialog Template Form QC langsung terbuka dengan 4 langkah: isi form, foto bukti (wajib kalau Tipenya wajib foto, selain itu opsional), stiker, lalu tentukan hasil (bawaannya Lolos; kalau Tidak lolos wajib isi catatan). Saat cek ulang, jawaban lama yang masih cocok otomatis terbawa sebagai nilai awal.',
+      advance: 'next',
+    },
+    {
+      target: 'serial-draft',
+      text: 'Di draft, baris berform menampilkan hasil Template Form QC-nya dan tetap bisa diubah lewat dialog Ubah baris. Berkas .qcsn juga membawa jawaban form; kalau versi form berubah saat impor, baris ditandai perlu isi ulang dan menahan Simpan sampai dikonfirmasi. Saat menekan Simpan, baris yang Tidak lolos (baik baru maupun cek ulang) langsung membuka dialog laporan rusak wajib sebelum data dikirim, dan hasil tiap unit otomatis dibuatkan PDF ber-QR di detail Serial.',
+      advance: 'next',
+    },
+  ],
+};
+
 /** Daftar Laporan. Target: `case-table`, `case-filters`, `case-report` (`case-list-page.tsx`). */
 export const SERIAL_LAPORAN_DAFTAR: GuideEntry = {
   id: 'serial-laporan-daftar',
@@ -196,7 +221,7 @@ export const SERIAL_LAPORAN_DAFTAR: GuideEntry = {
     {
       target: 'case-table',
       route: '/serial/reports',
-      text: 'Halaman Laporan memuat laporan unit bermasalah: nomor LP, serial, item, status, lokasi, durasi, pelapor. Satu serial paling banyak punya satu laporan aktif. Klik nomor LP untuk membuka halaman detail laporannya.',
+      text: 'Halaman Laporan memuat daftar laporan unit bermasalah per nomor LP: jumlah unit aktif, BU, status, durasi, pelapor, dan ringkasan. Klik nomor LP untuk membuka halaman detail laporan.',
       advance: 'next',
     },
     {
@@ -214,12 +239,9 @@ export const SERIAL_LAPORAN_DAFTAR: GuideEntry = {
 };
 
 /**
- * Lapor Rusak. Langkahnya MENYESUAIKAN hasil pencarian (yang tampil tergantung serial yang diketik): sesudah langkah
- * `wait`, tiap langkah ber-`langsung` tanpa `teksJikaKosong` dilewati seketika bila bagiannya tak ada. Target:
- * `report-serial`, `report-result` (semua hasil), `report-blocked-open` (hanya serial yang tak bisa dilaporkan),
- * `report-new-fields` dan `report-message` (hanya yang bisa dilaporkan) di `report-form.tsx`, serta `report-submit`
- * (tombol "Lapor rusak" milik `FormPage`, lewat `saveTour` di `report-page.tsx`: bar judul di desktop, bar bawah di
- * ponsel; SELALU ada, nonaktif sampai ada form laporan dengan catatan terisi). Berhenti SEBELUM tombol "Lapor rusak".
+ * Lapor Rusak banyak unit (`report-page.tsx`). Target: `report-header` (BU & Tanggal), `report-serial` (pemindai),
+ * `report-units` (daftar unit beserta catatan/foto tiap baris), `report-message` (catatan global dengan `@` mention),
+ * serta `report-submit` (tombol "Lapor rusak" milik `FormPage`).
  */
 export const SERIAL_LAPORAN: GuideEntry = {
   id: 'serial-laporan',
@@ -232,39 +254,29 @@ export const SERIAL_LAPORAN: GuideEntry = {
   halaman: '/serial/report',
   steps: [
     {
-      target: 'report-serial',
+      target: 'report-header',
       route: '/serial/report',
-      text: 'Ketik atau scan Serial Number yang bermasalah, lalu Enter. Satu laporan untuk satu Serial Number. Mencari belum menyimpan apa pun; untuk melihat formulir lengkap, ketik serial yang belum tercatat (mis. TEST-123). Lanjut aktif setelah hasilnya tampil.',
-      advance: 'wait',
-      waitFor: 'report-result',
-    },
-    {
-      target: 'report-result',
-      text: 'Hasil pencarian tampil di sini. Belum tercatat: kamu isi item dan lokasi, lalu dicatat langsung sebagai Dilaporkan. Sudah tercatat dan Lolos: cukup tulis catatan. Selain itu serial tidak bisa dilaporkan lagi dari sini.',
+      text: 'Pilih Business Unit dan tanggal laporan. Semua unit dalam satu LP berasal dari BU yang sama; setelah ada unit masuk daftar, BU otomatis terkunci.',
       advance: 'next',
     },
     {
-      target: 'report-blocked-open',
-      text: 'Serial ini tidak bisa dilaporkan lagi: sudah ada laporan aktif, sudah dinyatakan Rusak, atau sedang ditangani. Tombol ini membuka laporan atau serialnya untuk dilanjutkan di sana. Karena itu panduan tidak membahas formulir.',
-      langsung: true,
+      target: 'report-serial',
+      text: 'Ketik, tempel daftar, atau pindai hingga 100 Serial Number lalu Enter. Unit Lolos langsung masuk daftar; unit belum tercatat bisa dipilih Item dan Lokasinya per baris.',
       advance: 'next',
     },
     {
-      target: 'report-new-fields',
-      text: 'Serial ini belum tercatat: pilih item (BU mengikuti item) dan lokasi unitnya.',
-      langsung: true,
+      target: 'report-units',
+      text: 'Tambahkan catatan dan foto lampiran khusus per unit lewat tombol di tiap baris. Foto terpadu muncul di galeri di bawahnya.',
       advance: 'next',
     },
     {
       target: 'report-message',
-      text: 'Catatan wajib diisi: apa yang rusak dan gejalanya. Boleh menyisipkan gambar (maksimal 10) sebagai bukti. Catatan ini menjadi isi laporan dan dibaca tim servis.',
-      langsung: true,
+      text: 'Catatan laporan wajib diisi (tanpa gambar inline). Ketik @ untuk menyebut Serial Number atau Item dari daftar unit.',
       advance: 'next',
     },
     {
       target: 'report-submit',
-      text: 'Lapor rusak membuka laporan baru (mis. LP/SBY/2611-0001) berstatus Dilaporkan lalu membawamu ke detail serial. Tombolnya ada di bar judul (di ponsel di bar bawah) dan baru aktif setelah ada serial yang bisa dilaporkan dengan catatan terisi. Panduan berhenti di sini: belum ada laporan yang dibuat.',
-      langsung: true,
+      text: 'Lapor rusak membuka satu LP baru (mis. LP/SBY/2611-0001) berisi seluruh unit dan membawamu ke halaman detail laporan. Panduan berhenti di sini: belum ada laporan yang dibuat.',
       advance: 'next',
     },
   ],
@@ -274,6 +286,7 @@ export const SERIAL_GUIDES: readonly GuideEntry[] = [
   SERIAL_DAFTAR,
   SERIAL_DETAIL,
   SERIAL_CATAT,
+  SERIAL_CATAT_FORM_QC,
   SERIAL_LAPORAN_DAFTAR,
   SERIAL_LAPORAN,
 ];

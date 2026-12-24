@@ -66,6 +66,14 @@ describe('contractSnapshot: status deprecated', () => {
     expect('deprecated' in (byId['b.list'] as SnapshotEntry)).toBe(false);
   });
 
+  test('deprecated per rute: hanya id yang terdaftar, kelompoknya tak ikut', () => {
+    const byId = Object.fromEntries(
+      contractSnapshot(table, groups, ['b.list']).map((e) => [e.id, e]),
+    );
+    expect(byId['b.list']?.deprecated).toBe(true);
+    expect(byId['a.get@3'] !== undefined && 'deprecated' in byId['a.get@3']).toBe(false);
+  });
+
   test('kelompok yang tak ada di peta dianggap tidak deprecated', () => {
     const byId = contractSnapshot({ 'z.x': { verb: 'GET', path: '/z' } }, groups);
     expect('deprecated' in (byId[0] as SnapshotEntry)).toBe(false);

@@ -1,16 +1,18 @@
 import { ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useFileUrl } from '@/modules/files/queries';
+import { type FileVariant, useFileUrl } from '@/modules/files/queries';
 
 export interface ImageThumbProps {
   id: string;
   alt: string;
   className?: string;
+  /** Varian kecil dari server (`files.get?size=`); tanpa ini = berkas asli (pratinjau besar). */
+  size?: FileVariant;
 }
 
 /** Gambar dari berkas aplikasi (diambil lewat REST, privat) dengan status memuat dan gagal. */
-export function ImageThumb({ id, alt, className }: ImageThumbProps) {
-  const { url, isLoading, isError } = useFileUrl(id);
+export function ImageThumb({ id, alt, className, size }: ImageThumbProps) {
+  const { url, isLoading, isError } = useFileUrl(id, size);
   if (isLoading) {
     return (
       <div

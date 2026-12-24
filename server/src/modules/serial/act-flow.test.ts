@@ -210,7 +210,11 @@ describe('report_failure (baris 1)', () => {
     expect(JSON.parse(last?.changes_json ?? '[]')).toEqual([
       { field: 'status', from: 'Lolos', to: 'Dilaporkan' },
     ]);
-    expect(JSON.parse(last?.data_json ?? '{}')).toEqual({ caseNumber: CASE_1 });
+    expect(JSON.parse(last?.data_json ?? '{}')).toEqual({
+      caseNumber: CASE_1,
+      reportId: expect.any(String),
+      reportNumber: CASE_1,
+    });
     expect((await casesOf())[0]).toMatchObject({ number: CASE_1, closed_on: '', outcome: '' });
   });
 
@@ -699,8 +703,9 @@ describe('gambar pada pesan', () => {
   const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
   async function uploadImage(email: string = W): Promise<string> {
-    const bytes = new Uint8Array(16);
+    const bytes = new Uint8Array(24);
     bytes.set(PNG_HEAD, 0);
+    bytes.set([0, 0, 0, 2, 0, 0, 0, 2], 16); // dimensi IHDR terbaca server
     const response = await restClient(env).post('/files?width=2&height=2', {
       email,
       raw: bytes,

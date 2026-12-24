@@ -1,4 +1,5 @@
 import { formatBuLabel } from '@shared/business-units';
+import type { SerialItemQcFormDto } from '@shared/contract';
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import {
   isIsoDate,
@@ -7,6 +8,7 @@ import {
   SERIAL_PROOF_LIMITS,
   serialProblem,
 } from '@shared/serials';
+import { useQuery } from '@tanstack/react-query';
 import { Camera } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -15,6 +17,8 @@ import {
   FileDropZone,
   type RejectedFile,
 } from '@/components/file-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -27,16 +31,22 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import { existingProblem, type StagingRow, type StagingSticker } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
+import type { QcVerdict, StagingQcForm } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
-import { discardProofPhotos } from '../queries';
+import { discardProofPhotos, serialItemsByIdQueryOptions } from '../queries';
+import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
 import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
+import { QcFormBadge } from './qc-form-badge';
+import { QcFormDialog } from './qc-form-dialog';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
+import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
 import { proofCameraStamp } from './stamp-preview';
@@ -53,6 +63,13 @@ export interface RowEditResult {
   note: string;
   stickers: StagingSticker[];
   proofPhotos: ProofPhotoRef[];
+  /** Hasil Form QC baris ini setelah diubah; tiada = baris tanpa form (atau Tipe berganti ke Tipe tanpa form). */
+  qcForm?: StagingQcForm;
+  /** Tipe terpilih mewajibkan Form QC. */
+  qcFormRequired?: boolean;
+  /** Hasil baris tanpa Form QC (`fail` = laporan rusak saat Simpan; Lolos = bawaan). */
+  verdict?: QcVerdict;
+  failNote?: string;
 }
 
 export interface RowEditDialogProps {
@@ -68,6 +85,8 @@ export interface RowEditDialogProps {
   proof: ProofSession;
   /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
   actorName?: string;
+  /** Definisi Form QC terbaru milik Tipe baris (sudah dimuat halaman); menghindari permintaan ulang. */
+  qcDefinition?: SerialItemQcFormDto | undefined;
 }
 
 /**
@@ -83,6 +102,7 @@ export function RowEditDialog({
   onApply,
   proof,
   actorName = '',
+  qcDefinition,
 }: RowEditDialogProps) {
   const [serial, setSerial] = useState(row.serial);
   const [serial2, setSerial2] = useState(row.serial2 ?? '');
@@ -105,17 +125,33 @@ export function RowEditDialog({
   const [testDate, setTestDate] = useState(row.testDate);
   const [sample, setSample] = useState(row.sample);
   const [note, setNote] = useState(row.note);
+  // Hasil Form QC baris (Tipe berform): jawaban diubah lewat dialog Form QC; Tipe diganti = hasil lama dibuang.
+  const [qcForm, setQcForm] = useState<StagingQcForm | null>(row.qcForm ?? null);
+  const [needsFormRefill, setNeedsFormRefill] = useState(row.needsFormRefill === true);
+  const [qcOpen, setQcOpen] = useState(false);
+  // Hasil baris TANPA Form QC (tombol Lolos/Tidak lolos); baris berform memakai `qcForm.verdict` (sumber tunggal).
+  const [rowResult, setRowResult] = useState<{ verdict: QcVerdict; failNote: string }>({
+    verdict: row.verdict ?? 'pass',
+    failNote: row.failNote ?? '',
+  });
+  const effectiveVerdict: QcVerdict = qcForm ? qcForm.verdict : rowResult.verdict;
+  // Baris Cek ulang (serial sudah tercatat): item dikunci ke catatan, BU dibatasi, Sample tidak berlaku.
+  const existing = row.existing;
+  // Cek ulang Tidak lolos tidak memindahkan BU: BU terkunci di BU serial saat ini dan stiker mengikuti BU itu.
+  const recheckFailLock = existing !== undefined && effectiveVerdict === 'fail';
+  const effectiveBuId = recheckFailLock ? existing.buId : item.buId;
+  const effectiveBuLabel = recheckFailLock
+    ? formatBuLabel({ code: existing.buCode, name: existing.buName })
+    : item.buLabel;
   // Jumlah per stiker yang tercentang; stiker yang tak ada di peta = tak dicentang.
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
     row.stickers === null ? null : new Map(row.stickers.map((s) => [s.stickerId, s.qty])),
   );
   const { options, state, loaded } = useApplicableStickers(
     item.itemId,
-    item.buId,
+    effectiveBuId,
     row.existing?.id,
   );
-  // Baris Cek ulang (serial sudah tercatat): item dikunci ke catatan, BU dibatasi, Sample tidak berlaku.
-  const existing = row.existing;
   const { bus, loading: busLoading } = useWritableBus();
   const buChoices = useMemo(
     () =>
@@ -128,6 +164,28 @@ export function RowEditDialog({
   );
   const blocked = existingProblem(row);
 
+  // Definisi Form QC Tipe baris ini: dari pilihan Tipe di dialog, dari cache halaman, atau dari server.
+  const sameItem = item.itemId === row.itemId;
+  const definitionQueryEnabled =
+    sameItem && item.itemId !== '' && item.qcForm === undefined && qcDefinition === undefined;
+  const definitionQuery = useQuery({
+    ...serialItemsByIdQueryOptions([item.itemId]),
+    enabled: definitionQueryEnabled,
+  });
+  const queriedItem = definitionQuery.data?.items.find((entry) => entry.id === item.itemId);
+  // Urutan definisi: pilihan item di dialog > cache halaman > serials.itemOptions > cadangan lookupMany (cek ulang item nonaktif/di luar BU).
+  const definition =
+    item.qcForm ??
+    (sameItem ? (qcDefinition ?? queriedItem?.qcForm ?? existing?.qcForm) : undefined);
+  // Server sudah mengonfirmasi item yang sama ini tidak lagi memakai Form QC aktif.
+  const confirmedNoForm =
+    sameItem && definition === undefined && definitionQuery.isSuccess && queriedItem !== undefined;
+  const rowHasForm =
+    sameItem &&
+    (row.qcForm !== undefined || row.qcFormRequired === true || row.needsFormRefill === true);
+  // Baris berform/wajib form tetapi definisi belum tersedia (pending, gagal, atau item tak kembali dari server):
+  // tahan tombol Terapkan supaya isian/kewajiban form lama tidak terbuang.
+  const formDefinitionMissing = rowHasForm && definition === undefined && !confirmedNoForm;
   const [photos, setPhotos] = useState<ProofPhotoRef[]>(row.proofPhotos);
   const photosRef = useRef(photos);
   photosRef.current = photos;
@@ -229,6 +287,10 @@ export function RowEditDialog({
 
   function applyItem(next: ItemBuValue) {
     if (next.serialCount === 2 || next.itemId !== '') pairBeforeClear.current = false;
+    if (next.itemId !== item.itemId) {
+      setQcForm(null);
+      setNeedsFormRefill(false);
+    }
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
       setChosen(existing ? new Map() : null);
     }
@@ -252,30 +314,57 @@ export function RowEditDialog({
         : {
             serial: serialLabel({ serial: normalizedSerial, serial2: normalizedSerial2 }),
             itemLabel: item.itemLabel,
-            buLabel: item.buLabel,
+            buLabel: effectiveBuLabel,
             locationLabel: location.label,
             actorName,
             actorTeam: 'QC',
           },
-    [normalizedSerial, normalizedSerial2, item.itemLabel, item.buLabel, location.label, actorName],
+    [
+      normalizedSerial,
+      normalizedSerial2,
+      item.itemLabel,
+      effectiveBuLabel,
+      location.label,
+      actorName,
+    ],
   );
 
-  const buAllowed = !existing || buChoices.some((bu) => bu.id === item.buId);
+  const buAllowed = !existing || recheckFailLock || buChoices.some((bu) => bu.id === item.buId);
   const incomplete =
     item.itemId === '' ||
-    item.buId === '' ||
+    (!recheckFailLock && item.buId === '') ||
     !buAllowed ||
     location.id === '' ||
     !isIsoDate(testDate);
   // Baris Cek ulang tidak menunggu daftar stiker: item catatan bisa saja tak terlihat/nonaktif bagi pengguna (daftar
   // stiker gagal dimuat), padahal cek ulang tetap sah; stiker bawaan kosong dan dapat dibiarkan.
+  const arrivalTargets = useMemo(
+    () =>
+      item.itemId === ''
+        ? []
+        : [serial, ...(pair ? [serial2] : [])]
+            .filter((value) => value.trim() !== '')
+            .map((value) => ({ serial: value, itemId: item.itemId })),
+    [item.itemId, serial, serial2, pair],
+  );
+  const arrival = useArrivalSerialCheck(arrivalTargets);
+  const arrivalMessage = firstArrivalMessage(
+    arrival.messageOf,
+    [serial, ...(pair ? [serial2] : [])],
+    item.itemId,
+  );
+  useArrivalGateToast(arrivalMessage, 'arrival-gate-edit');
   const ready =
     !incomplete &&
+    arrivalMessage === null &&
     (loaded || existing !== undefined) &&
     chosen !== null &&
     normalizedSerial !== '' &&
     blocked === null &&
-    !uploadsHeld;
+    !uploadsHeld &&
+    !formDefinitionMissing &&
+    // Tipe berform: hasil form wajib ada dan sudah dikonfirmasi bila versinya berubah.
+    (definition === undefined || (qcForm !== null && !needsFormRefill));
   const room = Math.max(0, SERIAL_PROOF_LIMITS.perEntryMax - photos.length - running);
   const items = useMemo(() => proofAttachmentItems(photos, row.serial), [photos, row.serial]);
 
@@ -323,15 +412,32 @@ export function RowEditDialog({
     });
     // Cek ulang dengan daftar stiker yang tak termuat: pilihan lama baris dipertahankan selama BU-nya tak diganti.
     const stickers =
-      existing && !loaded ? (item.buId === row.buId ? (row.stickers ?? []) : []) : computed;
+      existing && !loaded ? (effectiveBuId === row.buId ? (row.stickers ?? []) : []) : computed;
+    const appliedItem: ItemBuValue =
+      recheckFailLock &&
+      existing.recheckBuIds.includes(existing.buId) &&
+      item.buId !== existing.buId
+        ? { ...item, buId: existing.buId, buLabel: effectiveBuLabel }
+        : item;
     settledRef.current = true;
     // Tak ada unggahan tersisa (berjalan atau gagal menahan Terapkan); pemilik dialog dilepaskan.
     proofRef.current.uploads.cancelOwner(ownerId);
     void discardProofPhotos([...removedRef.current]);
+    // Pada item yang sama, definisi yang tak tersedia atau form yang baru dinonaktifkan tidak boleh membuang qcForm
+    // lama (kecuali baris impor .qcsn `needsFormRefill` yang servernya mengonfirmasi Tipe tak lagi berform).
+    const keepExistingForm =
+      sameItem && definition === undefined && !(confirmedNoForm && needsFormRefill);
+    const nextQcForm = definition !== undefined ? qcForm : keepExistingForm ? qcForm : null;
+    const nextQcFormRequired =
+      definition !== undefined
+        ? true
+        : sameItem && !confirmedNoForm
+          ? row.qcFormRequired === true
+          : false;
     onApply({
       serial: serialLocked ? row.serial : normalizedSerial,
       ...(pair ? { serial2: normalizedSerial2 } : {}),
-      item,
+      item: appliedItem,
       location,
       testDate,
       sample,
@@ -339,6 +445,11 @@ export function RowEditDialog({
       note: note === row.note ? row.note : note.trim(),
       stickers,
       proofPhotos: photos,
+      ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
+      qcFormRequired: nextQcFormRequired,
+      ...(nextQcForm === null && rowResult.verdict === 'fail'
+        ? { verdict: 'fail' as const, failNote: rowResult.failNote }
+        : {}),
     });
   }
 
@@ -357,7 +468,15 @@ export function RowEditDialog({
         onCancel={() => setPendingItem(null)}
       />
       <Dialog open onOpenChange={(open) => !open && close()}>
-        <DialogContent size="full-on-phone" className="sm:max-w-lg">
+        <DialogContent
+          size="full-on-phone"
+          className="sm:max-w-lg"
+          // Form ubah: jangan langsung memfokus isian pertama (kebijakan form ubah, 2026-12-17).
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Ubah baris {row.serial}</DialogTitle>
             <DialogDescription>
@@ -425,9 +544,10 @@ export function RowEditDialog({
                   className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm"
                 >
                   Cek ulang: serial ini sudah tercatat di{' '}
-                  {formatBuLabel({ code: existing.buCode, name: existing.buName })}. Entri ini
-                  menjadi kejadian cek ulang lolos pada catatan yang sama; item mengikuti catatan
-                  itu.
+                  {formatBuLabel({ code: existing.buCode, name: existing.buName })}.{' '}
+                  {recheckFailLock
+                    ? 'Hasil Tidak lolos akan dibuatkan laporan rusak di BU saat ini; pindah BU hanya untuk hasil Lolos.'
+                    : 'Entri ini menjadi kejadian cek ulang lolos pada catatan yang sama; item mengikuti catatan itu.'}
                 </p>
                 {blocked !== null ? (
                   <p role="alert" className="text-sm text-destructive-text">
@@ -438,20 +558,31 @@ export function RowEditDialog({
                   <Label htmlFor="detail-item">Item baris</Label>
                   <Input id="detail-item" readOnly value={row.itemLabel} />
                 </div>
-                <RecheckBuField
-                  id="detail-bu"
-                  required
-                  label="Business Unit baris"
-                  choices={buChoices}
-                  value={{ buId: item.buId, buLabel: item.buLabel }}
-                  loading={bus === null && busLoading}
-                  onChange={(bu) => changeItem({ ...item, buId: bu.buId, buLabel: bu.buLabel })}
-                  error={
-                    item.buId !== '' && !buAllowed
-                      ? 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini'
-                      : undefined
-                  }
-                />
+                {recheckFailLock ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="detail-bu">Business Unit baris</Label>
+                    <Input id="detail-bu" readOnly value={effectiveBuLabel} />
+                    <p className="text-xs text-muted-foreground">
+                      Pindah BU hanya berlaku untuk hasil Lolos; hasil Tidak lolos tetap di BU saat
+                      ini.
+                    </p>
+                  </div>
+                ) : (
+                  <RecheckBuField
+                    id="detail-bu"
+                    required
+                    label="Business Unit baris"
+                    choices={buChoices}
+                    value={{ buId: item.buId, buLabel: item.buLabel }}
+                    loading={bus === null && busLoading}
+                    onChange={(bu) => changeItem({ ...item, buId: bu.buId, buLabel: bu.buLabel })}
+                    error={
+                      item.buId !== '' && !buAllowed
+                        ? 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini'
+                        : undefined
+                    }
+                  />
+                )}
               </>
             ) : (
               <ItemBuField
@@ -499,6 +630,98 @@ export function RowEditDialog({
               </div>
             )}
             <SerialNoteField id="edit-note" label="Catatan baris" value={note} onChange={setNote} />
+            <section aria-label="Hasil pemeriksaan" className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm font-medium">Hasil pemeriksaan</p>
+              <RowVerdictControl
+                row={{
+                  ...row,
+                  ...(qcForm ? { qcForm } : {}),
+                  verdict: rowResult.verdict,
+                  failNote: rowResult.failNote,
+                }}
+                size="default"
+                formPending={definition !== undefined && qcForm === null}
+                onChange={(verdict, failNote) => {
+                  if (qcForm) setQcForm({ ...qcForm, verdict, failNote });
+                  else setRowResult({ verdict, failNote });
+                  if (verdict === 'fail' && existing && item.buId !== existing.buId) {
+                    setChosen(new Map());
+                    if (existing.recheckBuIds.includes(existing.buId)) {
+                      setItem((prev) => ({
+                        ...prev,
+                        buId: existing.buId,
+                        buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
+                      }));
+                    }
+                  }
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                {effectiveVerdict === 'fail'
+                  ? `${FAIL_REPORT_HINT} Catatan: ${qcForm ? qcForm.failNote : rowResult.failNote}`
+                  : FAIL_REPORT_HINT}
+              </p>
+            </section>
+            {definition ? (
+              <section aria-label="Form QC" className="space-y-2 rounded-lg border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium">
+                    Form QC: {definition.name} v{definition.version}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    color="primary"
+                    size="sm"
+                    onClick={() => setQcOpen(true)}
+                  >
+                    {needsFormRefill ? 'Isi ulang Form QC' : qcForm ? 'Ubah isian' : 'Isi Form QC'}
+                  </Button>
+                </div>
+                {needsFormRefill ? (
+                  <Badge variant="soft" color="warning">
+                    Form berubah, isi ulang
+                  </Badge>
+                ) : qcForm ? (
+                  <QcFormBadge qcForm={qcForm} />
+                ) : (
+                  <p className="text-xs text-warning-text">Form belum diisi.</p>
+                )}
+              </section>
+            ) : formDefinitionMissing ? (
+              definitionQueryEnabled && definitionQuery.isPending ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Memuat definisi Form QC…
+                </p>
+              ) : (
+                <Alert color="warning">
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {definitionQuery.isError
+                        ? 'Definisi Form QC gagal dimuat. Coba lagi sebelum menerapkan perubahan.'
+                        : 'Definisi Form QC untuk Tipe ini belum tersedia.'}
+                    </span>
+                    {definitionQuery.isError ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        color="primary"
+                        size="sm"
+                        onClick={() => void definitionQuery.refetch()}
+                      >
+                        Coba lagi
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
+              )
+            ) : needsFormRefill && confirmedNoForm ? (
+              <Alert color="warning">
+                <AlertDescription>
+                  Tipe ini tidak lagi memakai Form QC. Klik Terapkan untuk melanjutkan tanpa form.
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <StickerChecklist
               idPrefix="detail"
               state={state}
@@ -565,6 +788,48 @@ export function RowEditDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {qcOpen && definition ? (
+        <QcFormDialog
+          mode="edit"
+          item={{
+            itemId: item.itemId,
+            itemLabel: item.itemLabel,
+            buId: item.buId,
+            buLabel: item.buLabel,
+            locationLabel: location.label,
+          }}
+          serials={
+            pair && normalizedSerial2 !== ''
+              ? [normalizedSerial, normalizedSerial2]
+              : [normalizedSerial]
+          }
+          definition={definition}
+          initial={qcForm ?? undefined}
+          recheckSeed={qcForm === null && sameItem ? existing?.qcResult : undefined}
+          formChangedNotice={
+            needsFormRefill
+              ? 'Form QC berubah sejak berkas dibuat. Periksa jawaban yang terbawa lalu simpan ulang.'
+              : undefined
+          }
+          proofMin={item.proofMin}
+          onCancel={() => setQcOpen(false)}
+          onDone={(result) => {
+            if (existing && result.qcForm.verdict === 'fail' && item.buId !== existing.buId) {
+              setChosen(new Map());
+              if (existing.recheckBuIds.includes(existing.buId)) {
+                setItem((prev) => ({
+                  ...prev,
+                  buId: existing.buId,
+                  buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
+                }));
+              }
+            }
+            setQcForm(result.qcForm);
+            setNeedsFormRefill(false);
+            setQcOpen(false);
+          }}
+        />
+      ) : null}
       {photoDialog.open ? (
         <FileDialog
           open

@@ -26,11 +26,12 @@ interface ItemOptionRow {
   proof_min: number | string;
   box_size: number | string;
   serial_count: number | string;
+  has_qc_form: number | string;
 }
 
 /**
  * Item untuk field Item form Keluar Gudang: hanya item hidup AKTIF yang tertaut ke BU ber-`serialwh: edit` (BU hidup),
- * dipersempit `buId`; `buIds` pada hasil = BU item yang termasuk BU itu. `ids` meresolusi nama item terpilih (maks. 50).
+ * tidak dipersempit `buId` (lintas BU); `buIds` pada hasil = BU item yang termasuk BU itu. `ids` meresolusi nama item terpilih (maks. 50).
  */
 export async function warehouseItemOptions(
   env: Env,
@@ -38,7 +39,8 @@ export async function warehouseItemOptions(
   input: ListWarehouseItemOptionsInput,
 ): Promise<WarehouseItemOptionsPageDto> {
   const editable = whLiveBuIds(user, 'edit');
-  const scope = input.buId === undefined ? editable : editable.filter((id) => id === input.buId);
+  // Lintas BU: `buId` tidak lagi mempersempit pilihan Item (cakupan = semua BU tulis pengguna).
+  const scope = editable;
   if (scope.length === 0) return { items: [], nextCursor: null };
   const where = [
     "i.status = 'active'",
@@ -64,7 +66,7 @@ export async function warehouseItemOptions(
   }
   const limit = byIds ? (input.ids?.length ?? 0) : (input.limit ?? WAREHOUSE_LIMITS.itemOptionsMax);
   const rows = await env.DB.prepare(
-    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.box_size, i.serial_count FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
+    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.box_size, i.serial_count, EXISTS (SELECT 1 FROM qc_forms f WHERE ${liveWhere('f')} AND f.id = i.qc_form_id AND f.status = 'active') AS has_qc_form FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
   )
     .bind(...binds, limit + 1)
     .all<ItemOptionRow>();
@@ -96,6 +98,7 @@ export async function warehouseItemOptions(
       proofMin: Number(row.proof_min),
       boxSize: Number(row.box_size),
       ...(Number(row.serial_count) === 2 ? { serialCount: 2 as const } : {}),
+      hasQcForm: Number(row.has_qc_form) === 1,
     };
   });
   return {

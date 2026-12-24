@@ -40,8 +40,10 @@ test('item tanpa izin disembunyikan dan grup kosong dibuang', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [],
@@ -86,8 +88,10 @@ test('item berlingkup lokasi mengikuti lokasi aktif yang dipilih', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [
@@ -159,8 +163,10 @@ test('item dengan daftar izin tampil bila salah satu terpenuhi; tidak bila tak s
         serial: 'none',
         serialservice: 'none',
         serialwh: 'none',
+        arrival: 'none',
         countrylock: 'none',
         dashboard: 'none',
+        qcform: 'none',
       },
       businessUnits: [],
       locations: [location(perms)],
@@ -309,8 +315,10 @@ function stickerMe(permissions: Partial<MeDto['permissions']>): MeDto {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
       ...permissions,
     },
     businessUnits: [],
@@ -432,6 +440,18 @@ test('Postel (sticker view): tampil dengan izin, hilang tanpa izin, aktif di sem
     expect(isNavItemActive(postel, at(path))).toBe(true);
 });
 
+test('Template Template Form QC (qcform view): tampil dengan izin, aktif di semua rute /qcform', () => {
+  const form = itemTo('/qcform');
+  expect(form).toMatchObject({
+    label: 'Template Form QC',
+    permission: { module: 'qcform', level: 'view' },
+  });
+  expect(visibleLabels(stickerMe({ qcform: 'view' }))).toContain('Template Form QC');
+  expect(visibleLabels(stickerMe({ qcform: 'none' }))).not.toContain('Template Form QC');
+  for (const path of ['/qcform', '/qcform/new', '/qcform/f1', '/qcform/f1/edit'])
+    expect(isNavItemActive(form, at(path))).toBe(true);
+});
+
 function meWithSerial(
   serial: 'none' | 'view' | 'edit',
   serialservice: 'none' | 'view' = 'none',
@@ -499,6 +519,7 @@ function meManagingSerial(
         serial: level,
         serialservice: 'none' as const,
         serialwh: 'none' as const,
+        arrival: 'none' as const,
       },
     })),
   };
@@ -609,7 +630,13 @@ test('butir Dashboard tepat di bawah Beranda; tampil bagi pemegang izin widget m
         code: 'B1',
         name: 'BU',
         status: 'active',
-        permissions: { item: 'none', serial: 'view', serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial: 'view',
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
   } as MeDto;

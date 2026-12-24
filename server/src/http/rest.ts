@@ -29,6 +29,7 @@ import {
 import {
   API_GROUP_VERSIONS,
   apiGroup,
+  DEPRECATED_ROUTES,
   type GroupVersions,
   matchRetiredRoute,
   parseApiId,
@@ -180,12 +181,19 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
 export interface RestPolicy {
   groups: Record<string, GroupVersions>;
   retired: readonly RetiredRoute[];
+  /** Id rute yang ditandai deprecated satu per satu (bawaan `DEPRECATED_ROUTES`). */
+  deprecatedRoutes?: readonly string[];
 }
 
-const DEFAULT_POLICY: RestPolicy = { groups: API_GROUP_VERSIONS, retired: RETIRED_ROUTES };
+const DEFAULT_POLICY: RestPolicy = {
+  groups: API_GROUP_VERSIONS,
+  retired: RETIRED_ROUTES,
+  deprecatedRoutes: DEPRECATED_ROUTES,
+};
 
 /** Versi id ini sudah ditandai deprecated oleh kelompoknya (`Deprecation: true` pada semua responsnya). */
 function isDeprecatedId(id: string, policy: RestPolicy): boolean {
+  if (policy.deprecatedRoutes?.includes(id) === true) return true;
   const info = policy.groups[apiGroup(id)];
   return info?.deprecated.includes(parseApiId(id).version) === true;
 }

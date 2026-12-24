@@ -1,4 +1,4 @@
-import { normalizeSerial, serialProblem } from '@shared/serials';
+import { normalizeSerial, type SerialInject, serialProblem } from '@shared/serials';
 import type { StagingRow } from '@/modules/serial/lib/draft';
 import { todayWib } from '@/modules/serial/lib/locations';
 
@@ -17,6 +17,8 @@ export interface InjectedRowInput {
   injectedAt?: string;
   /** Jumlah nomor per unit item (2 = berpasangan). Baris pair lahir tanpa `serial2`: pengguna mengisinya di tabel. */
   serialCount?: 1 | 2;
+  /** Hasil inject yang sudah final (mode Multi); mode Tunggal mengisinya belakangan lewat `recordInject`. */
+  inject?: SerialInject;
 }
 
 /**
@@ -54,6 +56,7 @@ export function buildInjectedRow(
     proofPhotos: [],
     selected: false,
     ...(input.serialCount === 2 ? { serialCount: 2 as const } : {}),
+    ...(input.inject ? { inject: input.inject } : {}),
     ...(problem === null
       ? {}
       : {

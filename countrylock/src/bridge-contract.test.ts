@@ -8,6 +8,7 @@ import {
   BRIDGE_ARGS,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_APPLY_BRIDGE_VERSION,
   BUNDLE_BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_BRIDGE_VERSION,
@@ -196,7 +197,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(19);
+    expect(BRIDGE_VERSION).toBe(21);
+    expect(BUNDLE_APPLY_BRIDGE_VERSION).toBe(20);
     expect(ROUTER_ROTATION_BRIDGE_VERSION).toBe(19);
     expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
     expect(DEVICE_WEB_BRIDGE_VERSION).toBe(16);
@@ -330,6 +332,25 @@ describe('kanal draft (jembatan v8)', () => {
   test('draftSave menolak muatan JSON melebihi DRAFT_MAX_BYTES', () => {
     const big = { note: 'x'.repeat(DRAFT_MAX_BYTES + 1) };
     expect(BRIDGE_ARGS.draftSave.safeParse([[big]]).success).toBe(false);
+  });
+
+  test('draftSave menerima baris dengan qcForm berukuran maksimum (60 isian x 2000 karakter)', () => {
+    const answers = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [`f${i}`, 'a'.repeat(2000)]),
+    );
+    const row = {
+      clientId: 'cid-1',
+      serial: 'SN001',
+      qcForm: {
+        versionId: 'v1',
+        version: 1,
+        formName: 'Form Penuh',
+        answers,
+        verdict: 'fail',
+        failNote: 'b'.repeat(1000),
+      },
+    };
+    expect(BRIDGE_ARGS.draftSave.safeParse([[row]]).success).toBe(true);
   });
 });
 
@@ -575,7 +596,7 @@ describe('kanal bundle (jembatan v12)', () => {
     expect(BRIDGE_CHANNELS.bundleSync).toBe('qc:bundle:sync');
     expect(BRIDGE_CHANNELS.bundleStatus).toBe('qc:bundle:status');
     expect(BUNDLE_CHANGE_EVENT).toBe('qc:bundle:changed');
-    for (const key of ['bundleGet', 'bundleStatus'] as const) {
+    for (const key of ['bundleGet', 'bundleApply', 'bundleStatus'] as const) {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['C:\rahasia']).success).toBe(false);
     }
@@ -786,7 +807,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('lima kanal qc:credentials:* (Task 15 menambah list/update/remove), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(19);
+    expect(BRIDGE_VERSION).toBe(21);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');

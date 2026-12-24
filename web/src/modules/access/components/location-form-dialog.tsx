@@ -89,6 +89,7 @@ export function LocationFormDialog({
       title={location ? `Ubah lokasi ${location.name}` : 'Tambah lokasi'}
       size="sm"
       submitting={busy}
+      autoFocusField={!location}
     >
       {open ? (
         <LocationDialogBody

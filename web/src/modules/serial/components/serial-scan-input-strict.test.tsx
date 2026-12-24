@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -7,7 +8,14 @@ import { SerialScanInput } from './serial-scan-input';
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  api: vi.fn(),
+  api: vi.fn((id: string) =>
+    Promise.resolve(id === 'serials.buOptions' ? { businessUnits: [] } : { stickers: [] }),
+  ),
+}));
+vi.mock('./serial-location-field', () => ({
+  SerialLocationField: ({ label, valueLabel }: { label: string; valueLabel?: string }) => (
+    <input aria-label={label} readOnly value={valueLabel ?? ''} />
+  ),
 }));
 
 afterEach(() => {
@@ -59,7 +67,12 @@ function strictContext(over: Partial<StrictScan> = {}): StrictScan {
 
 function setup(strict?: StrictScan) {
   const onSubmit = vi.fn(() => 'added' as const);
-  render(<SerialScanInput id="scan" label="Scan serial" onSubmit={onSubmit} strict={strict} />);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <SerialScanInput id="scan" label="Scan serial" onSubmit={onSubmit} strict={strict} />
+    </QueryClientProvider>,
+  );
   return { onSubmit, field: screen.getByLabelText('Scan serial') };
 }
 

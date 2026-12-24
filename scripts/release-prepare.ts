@@ -7,10 +7,9 @@
 //
 // Semua prasyarat diperiksa SEBELUM cabang dibuat; kegagalan sesudahnya membatalkan cabang lokal dan kembali ke cabang
 // asal. `--dry-run` hanya menjalankan pemeriksaan baca-saja dan mencetak perintah pengubah tanpa menjalankannya.
-import { randomUUID } from 'node:crypto';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { wibParts } from '../shared/wib';
 import {
   type CliDeps,
@@ -119,13 +118,15 @@ export interface Scratch {
 function realScratch(): Scratch {
   return {
     write(name, content) {
-      const path = join(tmpdir(), `${randomUUID()}-${name}`);
+      // Folder acak berizin 0700: pengguna lain di mesin yang sama tak dapat membaca atau menukar isinya.
+      const path = join(mkdtempSync(join(tmpdir(), 'qc-rilis-')), name);
       writeFileSync(path, content, { flag: 'wx' });
       return path;
     },
     remove(path) {
       try {
         unlinkSync(path);
+        rmdirSync(dirname(path));
       } catch {
         // Sudah hilang atau tak dapat dihapus: berkas sementara kecil di folder tmp, tak mengganggu rilis.
       }

@@ -15,6 +15,7 @@ import { describeError } from '@/lib/api/describe-error';
 import { HISTORY_GROUP_LABEL } from '../lib/labels';
 import { PROOF_POLL_MS, pagesHavePendingProof } from '../lib/proof-state';
 import { serialHistoryInfiniteQueryOptions } from '../queries';
+import { QcResultDialog } from './qc-result-section';
 import { Timeline } from './timeline';
 
 interface Counts {
@@ -45,6 +46,7 @@ const GROUPS = Object.keys(HISTORY_GROUP_LABEL) as HistoryGroup[];
  */
 export function TimelineSection({ serial }: TimelineSectionProps) {
   const [group, setGroup] = useState<HistoryGroup>('all');
+  const [qcResultId, setQcResultId] = useState<string | null>(null);
   const history = useInfiniteQuery({
     ...serialHistoryInfiniteQueryOptions({ id: serial.id, group }),
     // Selama ada foto bukti yang menunggu cap, riwayat disegarkan berkala agar statusnya (selesai/gagal) terlihat.
@@ -106,6 +108,7 @@ export function TimelineSection({ serial }: TimelineSectionProps) {
             events={events}
             markLatest={group === 'all'}
             foldPrevious={false}
+            onOpenQcResult={setQcResultId}
             {...(group === 'all'
               ? {
                   caseGroups: {
@@ -135,6 +138,9 @@ export function TimelineSection({ serial }: TimelineSectionProps) {
           />
         )}
       </div>
+      {qcResultId ? (
+        <QcResultDialog serial={serial} resultId={qcResultId} onClose={() => setQcResultId(null)} />
+      ) : null}
     </div>
   );
 }

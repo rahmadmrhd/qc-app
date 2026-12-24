@@ -7,8 +7,10 @@ import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, isAppError, staleError } from '@server/core/errors';
 import { dropCachedFile } from '@server/core/file-cache';
+import { defaultStorage, storeFor } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { baseIndexName } from '@server/core/index-names';
+import { discardPlaced } from '@server/modules/files/placement';
 import { ensureDriveFolder } from '@server/modules/files/service';
 import type { JobHandler, StepContext, StepOutcome } from '@server/modules/jobs/consumer';
 import { deleteBlobs, findActiveJob, readBlob } from '@server/modules/jobs/repo';
@@ -50,6 +52,8 @@ interface ExportState {
   /** Gambar contoh stiker versi baru: id berkas (baris `files`), id Drive, dan ukurannya. */
   previewFileId?: string;
   previewDriveId?: string;
+  /** Penyimpanan lokal: isi gambar contoh sudah tertulis di disk (kunci = `previewFileId`). */
+  previewPlaced?: boolean;
   previewSize?: number;
   previewWidth?: number;
   previewHeight?: number;
@@ -183,10 +187,10 @@ async function createExportFile(
   await ctx.save();
 }
 
-/** Gambar contoh stiker versi baru (hanya bila job membawanya): berkas Drive di folder berkas aplikasi. */
+/** Gambar contoh stiker versi baru (hanya bila job membawanya): berkas di penyimpanan default (lokal, atau Drive di folder berkas aplikasi). */
 async function createPreviewFile(ctx: StepContext): Promise<void> {
   const state = ctx.state as ExportState;
-  if (state.previewDriveId) return; // langkah diulang: berkas sudah dibuat
+  if (state.previewDriveId || state.previewPlaced) return; // langkah diulang: berkas sudah dibuat
   const data = await readBlob(ctx.env, ctx.job.id, 'preview');
   if (data === null) return; // hash sama dengan versi terbaru: tanpa stiker baru
   const bytes = base64ToBytes(data);
@@ -194,11 +198,19 @@ async function createPreviewFile(ctx: StepContext): Promise<void> {
   if (!dimensions) throw appError('INTERNAL', 'Gambar contoh tidak valid; ulangi ekspor dari awal');
   // Periksa ulang di sini: job dapat diantrekan tanpa melalui rute (muatan lama atau pengisian langsung).
   if (!previewDimensionsOk(dimensions)) throw appError('VALIDATION', PREVIEW_SIDE_MESSAGE);
-  const fileId = newId();
-  const folderId = await ensureDriveFolder(ctx.env);
-  state.previewDriveId = await viaBridge(() =>
-    getBridge(ctx.env).createFile(folderId, `${fileId}.png`, 'image/png', data),
-  );
+  const fileId = state.previewFileId ?? newId();
+  if (defaultStorage(ctx.env) === 'local') {
+    // Id dicatat dulu agar crash di antara tulis dan simpan tidak meninggalkan berkas lokal tanpa rujukan.
+    state.previewFileId = fileId;
+    await ctx.save();
+    await storeFor(ctx.env, 'local').put(fileId, bytes, { size: bytes.length });
+    state.previewPlaced = true;
+  } else {
+    const folderId = await ensureDriveFolder(ctx.env);
+    state.previewDriveId = await viaBridge(() =>
+      getBridge(ctx.env).createFile(folderId, `${fileId}.png`, 'image/png', data),
+    );
+  }
   state.previewFileId = fileId;
   state.previewSize = bytes.length;
   state.previewWidth = dimensions.width;
@@ -262,6 +274,7 @@ export const qrExportHandler: JobHandler = {
             preview: state.previewFileId
               ? {
                   fileId: state.previewFileId,
+                  storage: state.previewPlaced ? ('local' as const) : ('drive' as const),
                   driveId: state.previewDriveId ?? '',
                   size: state.previewSize ?? 0,
                   width: state.previewWidth ?? 0,
@@ -325,11 +338,20 @@ export const qrExportHandler: JobHandler = {
         const bridge = getBridge(ctx.env);
         const unused: string[] = [state.previous?.pdf ?? '', state.previous?.png ?? ''];
         // Gambar contoh yang tak dipakai stiker mana pun (hash sama saat komit) dibuang pula.
-        if (state.previewDriveId && state.previewFileId) {
+        if ((state.previewDriveId || state.previewPlaced) && state.previewFileId) {
           const attached = await ctx.env.DB.prepare('SELECT 1 AS used FROM files WHERE id = ?')
             .bind(state.previewFileId)
             .first<{ used: number }>();
-          if (!attached) unused.push(state.previewDriveId);
+          if (!attached && state.previewDriveId) unused.push(state.previewDriveId);
+          if (!attached && state.previewPlaced) {
+            await discardPlaced(
+              ctx.env,
+              { id: state.previewFileId, storage: 'local', driveId: '' },
+              { permanent: true },
+            ).catch((error: unknown) =>
+              console.error(`qrcode: gambar contoh lokal tidak dapat dibuang: ${String(error)}`),
+            );
+          }
         }
         for (const driveId of unused) {
           if (!driveId || driveId === state.pdfDriveId || driveId === state.pngDriveId) continue;
@@ -362,7 +384,15 @@ export const qrExportHandler: JobHandler = {
     }
     delete state.pdfDriveId;
     delete state.pngDriveId;
+    if (state.previewPlaced && state.previewFileId) {
+      await discardPlaced(
+        ctx.env,
+        { id: state.previewFileId, storage: 'local', driveId: '' },
+        { permanent: true },
+      ).catch(() => undefined);
+    }
     delete state.previewDriveId;
+    delete state.previewPlaced;
     delete state.previewFileId;
     if (orphans.length > 0) state.orphans = orphans;
   },

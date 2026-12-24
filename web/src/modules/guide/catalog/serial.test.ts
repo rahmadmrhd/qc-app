@@ -6,6 +6,7 @@ import { offeredGuides } from '../lib/offer';
 import { GUIDE_CATALOG } from './index';
 import {
   SERIAL_CATAT,
+  SERIAL_CATAT_FORM_QC,
   SERIAL_DAFTAR,
   SERIAL_DETAIL,
   SERIAL_GUIDES,
@@ -31,27 +32,36 @@ const reader = me({ serial: 'view' });
 const writer = me({ serial: 'edit' });
 const serviceOnly = me({ serialservice: 'view', serialwh: 'none' });
 
-function offers(user: MeDto) {
+function offers(user: MeDto, done: ReadonlyMap<string, number> = new Map()) {
   return offeredGuides({
     me: user,
     catalog: GUIDE_CATALOG,
-    done: new Map(),
+    done,
     derived: new Map(),
     activeLocationIds: [],
   });
 }
 
-const serialIds = (user: MeDto) =>
-  offers(user)
+const serialIds = (user: MeDto, done?: ReadonlyMap<string, number>) =>
+  offers(user, done)
     .map((o) => o.entry.id)
     .filter((id) => id.startsWith('serial-'));
 
+const SERIAL_DASAR_GUIDES = [
+  SERIAL_DAFTAR,
+  SERIAL_DETAIL,
+  SERIAL_CATAT,
+  SERIAL_LAPORAN_DAFTAR,
+  SERIAL_LAPORAN,
+] as const;
+
 describe('panduan Serial Number', () => {
-  test('lima panduan: id terdaftar di GUIDE_IDS dengan versi yang sama, ada di katalog', () => {
+  test('lima panduan dasar + satu panduan baru Form QC: id terdaftar di GUIDE_IDS dengan versi yang sama, ada di katalog', () => {
     expect(SERIAL_GUIDES.map((entry) => entry.id)).toEqual([
       'serial-daftar',
       'serial-detail',
       'serial-catat',
+      'serial-catat-form-qc',
       'serial-laporan-daftar',
       'serial-laporan',
     ]);
@@ -59,8 +69,10 @@ describe('panduan Serial Number', () => {
       expect(GUIDE_IDS as readonly string[]).toContain(entry.id);
       expect((GUIDE_VERSIONS as Record<string, number>)[entry.id]).toBe(entry.version);
       expect(GUIDE_CATALOG).toContain(entry);
-      expect(entry.kind).toBe('dasar');
     }
+    for (const entry of SERIAL_DASAR_GUIDES) expect(entry.kind).toBe('dasar');
+    expect(SERIAL_CATAT_FORM_QC.kind).toBe('baru');
+    expect(SERIAL_CATAT_FORM_QC.dasar).toBe('serial-catat');
   });
 
   test('tiap panduan ringkas (maksimal 7 langkah) dan izinnya sesuai tugasnya', () => {
@@ -68,14 +80,18 @@ describe('panduan Serial Number', () => {
     for (const entry of [SERIAL_DAFTAR, SERIAL_DETAIL, SERIAL_LAPORAN_DAFTAR]) {
       expect(entry.izin).toEqual({ module: 'serial', level: 'view' });
     }
-    for (const entry of [SERIAL_CATAT, SERIAL_LAPORAN]) {
+    for (const entry of [SERIAL_CATAT, SERIAL_CATAT_FORM_QC, SERIAL_LAPORAN]) {
       expect(entry.izin).toEqual({ module: 'serial', level: 'edit' });
     }
   });
 
-  test('pembaca (serial: view) ditawari daftar, detail, dan daftar Laporan; penulis semuanya', () => {
+  test('pembaca (serial: view) ditawari daftar, detail, dan daftar Laporan; penulis ditawari semua dasar, lalu panduan baru Form QC sesudah serial-catat selesai', () => {
     expect(serialIds(reader)).toEqual(['serial-daftar', 'serial-detail', 'serial-laporan-daftar']);
-    for (const entry of SERIAL_GUIDES) expect(serialIds(writer)).toContain(entry.id);
+    for (const entry of SERIAL_DASAR_GUIDES) expect(serialIds(writer)).toContain(entry.id);
+    expect(serialIds(writer)).not.toContain('serial-catat-form-qc');
+    const afterCatat = new Map([['serial-catat', SERIAL_CATAT.version]]);
+    expect(serialIds(writer, afterCatat)).toContain('serial-catat-form-qc');
+    expect(serialIds(reader, afterCatat)).not.toContain('serial-catat-form-qc');
   });
 
   test('tim servis tanpa serial tidak ditawari (belum dicakup panduan ini)', () => {
@@ -108,6 +124,9 @@ describe('panduan Serial Number', () => {
     const without = (...ids: string[]) => all.filter((o) => !ids.includes(o.entry.id));
     expect(idAt(without('serial-daftar'), '/serial')).toBe('serial-detail');
     expect(idAt(without('serial-catat'), '/serial/new')).toBeUndefined();
+    // Sesudah serial-catat selesai, panduan baru Form QC menjadi banner di /serial/new.
+    const afterCatat = offers(writer, new Map([['serial-catat', SERIAL_CATAT.version]]));
+    expect(idAt(afterCatat, '/serial/new')).toBe('serial-catat-form-qc');
     // Sesudah semuanya selesai, halaman Laporan/Pengaturan tidak jatuh ke banner halaman lain.
     const rest = without('serial-daftar', 'serial-detail');
     expect(idAt(rest, '/serial/reports')).toBe('serial-laporan-daftar');
@@ -153,25 +172,16 @@ describe('panduan Serial Number', () => {
     expect(save?.text).toContain('foto bukti kurang');
   });
 
-  test('laporan: pencarian menunggu hasil; langkah khusus hasil dilewati seketika (tanpa kartu pengganti)', () => {
+  test('laporan: alur multi-unit berurutan dari header, pindai, daftar unit, catatan @mention, hingga kirim', () => {
     const steps = SERIAL_LAPORAN.steps;
-    expect(steps[0]).toMatchObject({
-      target: 'report-serial',
-      advance: 'wait',
-      waitFor: 'report-result',
-    });
-    expect(steps.find((step) => step.target === 'report-result')?.langsung).toBeUndefined();
-    // Bagian yang hanya ada pada hasil tertentu: dilewati bila tak ada, jangan menampilkan kartu pengganti.
-    for (const target of [
-      'report-blocked-open',
-      'report-new-fields',
+    expect(steps.map((step) => step.target)).toEqual([
+      'report-header',
+      'report-serial',
+      'report-units',
       'report-message',
       'report-submit',
-    ]) {
-      const step = steps.find((candidate) => candidate.target === target);
-      expect(step?.langsung, target).toBe(true);
-      expect(step?.teksJikaKosong, target).toBeUndefined();
-    }
+    ]);
+    expect(steps[0]?.route).toBe('/serial/report');
     expect(steps.at(-1)?.target).toBe('report-submit');
   });
 
@@ -223,5 +233,15 @@ describe('panduan Serial Number', () => {
     expect(text).toContain('durasi');
     expect(text).not.toContain('lokasi, lama');
     expect(SERIAL_LAPORAN_DAFTAR.version).toBe(1);
+  });
+
+  test('panduan baru Form QC: 2 langkah di /serial/new memakai target data-tour yang sudah ada, tanpa menaikkan versi serial-catat', () => {
+    expect(SERIAL_CATAT_FORM_QC.steps.map((step) => step.target)).toEqual([
+      'serial-scan',
+      'serial-draft',
+    ]);
+    expect(SERIAL_CATAT_FORM_QC.steps[0]?.route).toBe('/serial/new');
+    expect(SERIAL_CATAT_FORM_QC.version).toBe(1);
+    expect(SERIAL_CATAT.version).toBe(3);
   });
 });

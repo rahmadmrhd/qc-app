@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { type ReactNode, useContext, useEffect } from 'react';
 import { ActionButton } from '@/components/action-button';
 import { BulkActiveContext } from '@/components/page/bulk-active';
@@ -9,8 +10,10 @@ import { useIsDesktop } from '@/hooks/use-is-desktop';
  * Bar aksi massal; tak dirender bila belum ada baris terpilih (ponsel: juga bila belum dalam mode pilih). `busy` (dari
  * `useBulkAction`) menonaktifkan semua tombol di dalamnya selama aksi berjalan, agar klik ganda tak mengirim dua kali.
  *
- * Desktop (>= 768 px): bar di ATAS tabel (`ListPage` menaruhnya di bawah bar judul, sebelum header tabel dan ikut
- * terukur dalam `--headroom-offset`) dengan urutan Batalkan pilihan, jumlah dipilih, spacer, lalu tombol aksi.
+ * Desktop (>= 768 px): bar di ATAS tabel (`ListPage` menaruhnya di dalam `HeadroomBar` yang sticky dan tertahan,
+ * terukur dalam `--headroom-offset`; pemakaian di luar `ListPage`, mis. form Keluar Gudang dan daftar serial Ready,
+ * menempel sendiri di `top-[var(--headroom-offset,0px)]`) dengan urutan Batalkan pilihan, jumlah dipilih, spacer, lalu
+ * tombol aksi.
  * Ponsel: SATU baris `fixed` di bawah layar (mode pilih tidak punya bar atas): kotak centang tri-state (semua,
  * sebagian, kosong), "N dipilih", lalu aksi; lebih dari dua aksi = aksi pertama langsung + menu "⋯". Tanpa tombol
  * "Batalkan pilihan": keluar lewat kosongkan kotak centang, tombol/gestur kembali, atau Escape (`SelectModeBar`).
@@ -46,12 +49,19 @@ export function BulkBar({
   }
   if (!active) return null;
 
+  const inHeadroom = bulkActive !== null;
+
   return (
     <section
       aria-label="Aksi massal"
       aria-busy={busy || undefined}
       data-slot="bulk-bar"
-      className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-2"
+      className={cn(
+        'flex flex-wrap items-center gap-2 rounded-lg border p-2',
+        inHeadroom
+          ? 'bg-muted/40'
+          : 'sticky top-[var(--headroom-offset,0px)] z-20 bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] shadow-sm',
+      )}
     >
       <ActionButton action="cancel" label="Batalkan pilihan" disabled={busy} onClick={onClear} />
       <span role="status" className="px-1 text-sm font-medium">

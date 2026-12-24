@@ -19,7 +19,12 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pop: vi.fn() }));
 vi.mock('@/hooks/use-stack-navigation', () => ({ useStackNavigation: () => nav }));
-const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toastMock = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  loading: vi.fn(),
+  dismiss: vi.fn(),
+}));
 vi.mock('sonner', () => ({ toast: toastMock, Toaster: () => null }));
 
 let me: MeDto;
@@ -183,8 +188,10 @@ function meWith(serial: 'view' | 'edit'): MeDto {
       serial,
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [
       {
@@ -192,7 +199,13 @@ function meWith(serial: 'view' | 'edit'): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial, serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial,
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
     locations: [
@@ -286,6 +299,7 @@ beforeEach(() => {
         ],
       });
     }
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
     if (id === 'serials.itemOptions') {
       return Promise.resolve({
         items: [
@@ -1130,7 +1144,7 @@ test('kepala dan kartu riwayat menampilkan badge Bukti foto QC hanya bila serial
   await waitFor(() => expect(screen.getAllByText('Bukti foto QC')).toHaveLength(2));
   expect(screen.getByRole('img', { name: 'Foto bukti 1' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/aaaaaaaa-1',
+    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb',
   );
 });
 
@@ -1467,10 +1481,10 @@ function adminMe(): MeDto {
   const base = meWith('edit');
   return {
     ...base,
-    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none' },
+    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     businessUnits: base.businessUnits.map((bu) => ({
       ...bu,
-      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none' },
+      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     })),
   };
 }
@@ -1480,10 +1494,10 @@ function serviceMe(): MeDto {
   const base = meWith('view');
   return {
     ...base,
-    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none' },
+    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     businessUnits: base.businessUnits.map((bu) => ({
       ...bu,
-      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none' },
+      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     })),
   };
 }
@@ -1513,4 +1527,153 @@ test('tim servis ponsel: bar bawah memuat Terima di servis + Diagnosis dan ⋯ (
   expect(await moreActionNames()).toEqual(['Catatan']);
   media.restore();
   window.innerWidth = 1024;
+});
+
+test('dialog Hapus memberi peringatan eksplisit bila serial masih aktif di laporan terbuka', async () => {
+  me = manageMe();
+  state = {
+    ...state,
+    serial: {
+      ...SERIAL,
+      status: 'reported',
+      openCaseId: 'c1',
+      openCaseNumber: 'LP/BU1/2611-0009',
+      openCase: {
+        id: 'c1',
+        number: 'LP/BU1/2611-0009',
+        openedOn: '2026-11-12',
+        closedOn: null,
+        outcome: null,
+      },
+    },
+  };
+  await renderPage({ tab: 'detail' });
+  await screen.findByRole('heading', { name: 'ABC123' });
+  await clickMoreAction('Hapus');
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent(
+    'Perhatian: ABC123 masih aktif di laporan LP/BU1/2611-0009; keluarkan dari laporan atau selesaikan dulu sebelum menghapus.',
+  );
+});
+
+test('detail Serial dengan qcResult: tampil bagian Hasil QC, maks. 3 aksi utama di header, dan Lihat hasil di linimasa', async () => {
+  me = manageMe();
+  const qcSummary = {
+    id: 'res-new',
+    versionId: 'v2',
+    formName: 'QC Router Wi-Fi',
+    version: 2,
+    verdict: 'pass' as const,
+    failNote: '',
+    answers: { led: 'Lulus' },
+    fields: [
+      {
+        key: 'led',
+        type: 'passfail' as const,
+        label: 'Lampu LED',
+        help: '',
+        required: true,
+        unit: '',
+        options: [],
+      },
+    ],
+    pdfState: 'ready' as const,
+    pdfAvailable: true,
+    publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
+    createdAt: '2026-11-12T03:00:00.000Z',
+    createdBy: 'budi@x.com',
+  };
+  state = {
+    ...state,
+    serial: { ...SERIAL, qcResult: qcSummary },
+    events: [
+      event({ id: 'e3', seq: 3, type: 'recheck', occurredOn: '2026-11-12', qcResultId: 'res-new' }),
+      event({
+        id: 'e1',
+        seq: 1,
+        type: 'recorded',
+        occurredOn: '2026-11-10',
+        qcResultId: 'res-old',
+      }),
+    ],
+  };
+  const original = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialQcResults.get') {
+      return Promise.resolve({
+        ...qcSummary,
+        id: 'res-old',
+        formName: 'QC Router Lama',
+        version: 1,
+        serialId: 's1',
+        serials: ['ABC123'],
+        itemLabel: 'Cisco C9200',
+        testDate: '2026-11-10',
+        revoked: false,
+        photos: [],
+      });
+    }
+    return original?.(id, input);
+  });
+
+  const { container } = await renderPage({ tab: undefined });
+  expect(await screen.findByRole('heading', { name: 'Hasil QC' })).toBeInTheDocument();
+  expect(screen.getByText('QC Router Wi-Fi')).toBeInTheDocument();
+  const wrapper = container.querySelector('[data-tour="serial-actions"]') as HTMLElement;
+  expect(actionLabels(wrapper)).toEqual([
+    'Lapor rusak',
+    'Ubah data',
+    'Cetak hasil QC',
+    'Aksi lainnya',
+  ]);
+  expect(await moreActionNames()).toEqual([
+    'Tempel stiker',
+    'Cek ulang',
+    'Catatan',
+    'Unduh PDF',
+    'Buat ulang PDF',
+    'Cabut tautan publik',
+    'Hapus',
+  ]);
+  await userEvent.keyboard('{Escape}');
+
+  await userEvent.click(screen.getByRole('tab', { name: 'Riwayat' }));
+  const buttons = await screen.findAllByRole('button', { name: 'Lihat hasil' });
+  expect(buttons).toHaveLength(2);
+  await userEvent.click(buttons[0] as HTMLElement);
+  expect(await screen.findByRole('dialog', { name: 'Hasil QC' })).toBeInTheDocument();
+  expect(await screen.findByText('QC Router Lama')).toBeInTheDocument();
+  expect(calls('serialQcResults.get')[0]?.[1]).toEqual({ id: 'res-old' });
+});
+
+test('detail Serial dengan qcResult untuk serial: edit (bukan manage): tanpa Buat ulang PDF dan tanpa Cabut tautan publik', async () => {
+  me = meWith('edit');
+  state = {
+    ...state,
+    serial: {
+      ...SERIAL,
+      qcResult: {
+        id: 'res-new',
+        versionId: 'v2',
+        formName: 'QC Router Wi-Fi',
+        version: 2,
+        verdict: 'pass',
+        failNote: '',
+        answers: {},
+        fields: [],
+        pdfState: 'failed',
+        pdfAvailable: false,
+        publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
+        createdAt: '2026-11-12T03:00:00.000Z',
+        createdBy: 'budi@x.com',
+      },
+    },
+  };
+  await renderPage({ tab: undefined });
+  expect(await screen.findByRole('heading', { name: 'Hasil QC' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Buat ulang PDF' })).toBeNull();
+  const menu = await moreActionNames();
+  expect(menu.some((label) => label.startsWith('Unduh PDF'))).toBe(true);
+  expect(menu.some((label) => label.includes('Buat ulang PDF'))).toBe(false);
+  expect(menu.some((label) => label.includes('Cabut tautan publik'))).toBe(false);
 });

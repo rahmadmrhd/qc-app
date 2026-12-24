@@ -43,6 +43,11 @@ function describeCount(count: StockCount | null): string {
 
 const signed = (delta: number): string => (delta > 0 ? `+${delta}` : String(delta));
 
+/** "(N entri serial digabung)" bila baris ini hasil penggabungan entri `serial` (server); kosong bila tidak. */
+function describeMerged(entry: StockEntryDto): string {
+  return entry.entryCount > 1 ? `(${entry.entryCount} entri serial digabung)` : '';
+}
+
 export interface StockHistoryProps {
   entries: readonly StockEntryDto[];
   locationNames: ReadonlyMap<string, string>;
@@ -67,6 +72,7 @@ function StockHistoryCard({
   showLocation: boolean;
 }) {
   const counted = describeCount(entry.count);
+  const merged = describeMerged(entry);
   return (
     <MobileCard
       title={KIND_LABEL[entry.kind]}
@@ -97,7 +103,7 @@ function StockHistoryCard({
         },
         ...(showLocation ? [{ id: 'location', label: 'Lokasi', value: locationName }] : []),
         { id: 'actor', label: 'Oleh', value: entry.actor },
-        ...(entry.reason !== '' || counted !== ''
+        ...(entry.reason !== '' || counted !== '' || merged !== ''
           ? [
               {
                 id: 'reason',
@@ -107,6 +113,9 @@ function StockHistoryCard({
                     {entry.reason !== '' ? <div>{entry.reason}</div> : null}
                     {counted !== '' ? (
                       <div className="text-xs text-muted-foreground">{counted}</div>
+                    ) : null}
+                    {merged !== '' ? (
+                      <div className="text-xs text-muted-foreground">{merged}</div>
                     ) : null}
                   </>
                 ),
@@ -175,6 +184,7 @@ export function StockHistory({
               ) : null}
               {entries.map((entry) => {
                 const counted = describeCount(entry.count);
+                const merged = describeMerged(entry);
                 return (
                   <TableRow key={entry.id}>
                     <TableCell className="whitespace-nowrap">{formatAuditTime(entry.ts)}</TableCell>
@@ -194,6 +204,9 @@ export function StockHistory({
                       {entry.reason !== '' ? <div>{entry.reason}</div> : null}
                       {counted !== '' ? (
                         <div className="text-xs text-muted-foreground">{counted}</div>
+                      ) : null}
+                      {merged !== '' ? (
+                        <div className="text-xs text-muted-foreground">{merged}</div>
                       ) : null}
                     </TableCell>
                     <TableCell>{entry.actor}</TableCell>

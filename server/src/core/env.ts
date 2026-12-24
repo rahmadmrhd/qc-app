@@ -48,6 +48,12 @@ export interface Env extends GoogleSettings {
   PROOF_STORE?: ProofStore;
   /** Batas total ukuran berkas sementara foto bukti (byte); kosong = bawaan 2 GiB. */
   PROOF_STAGING_MAX_BYTES?: number;
+  /** Akar penyimpanan berkas lokal (`FILES_DIR`); tes memakai folder sementara per proses. */
+  FILES_DIR?: string;
+  /** Driver untuk unggahan baru (`FILES_STORAGE_DEFAULT`); kosong = `drive`. */
+  FILES_STORAGE_DEFAULT?: 'drive' | 'local';
+  /** Ambang peringatan sisa ruang disk `FILES_DIR`, persen (bawaan 15). */
+  FILES_DISK_ALERT_PERCENT?: number;
   /** Pengirim Web Push (kunci VAPID terkonfigurasi); kosong = push dinonaktifkan (notifikasi push ditandai `skipped`). */
   PUSH?: PushSender;
   /** Kunci publik VAPID (base64url) untuk klien; bersama `PUSH`. */

@@ -3,6 +3,7 @@ import type { Level } from '@shared/permissions';
 import { expect, test } from 'vitest';
 import { makeMe } from '@/test/make-me';
 import {
+  arrivalLinkAccess,
   brandLinkAccess,
   businessUnitLinkAccess,
   customerHandoversLinkAccess,
@@ -12,6 +13,7 @@ import {
   locationLinkAccess,
   manualBookLinkAccess,
   postelLinkAccess,
+  qcFormLinkAccess,
   qrPresetLinkAccess,
   roleLinkAccess,
   serialItemCreateAccess,
@@ -154,7 +156,13 @@ test('itemLinkAccess.canCreate: item edit pada BU aktif; view saja, BU nonaktif,
             code: 'OLD',
             name: 'Lama',
             status: 'inactive',
-            permissions: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
+            permissions: {
+              item: 'edit',
+              serial: 'none',
+              serialservice: 'none',
+              serialwh: 'none',
+              arrival: 'none',
+            },
           },
         ],
       }),
@@ -176,7 +184,7 @@ function bu(
     name: id,
     status: extra.status ?? 'active',
     ...(extra.deleted ? { deleted: true } : {}),
-    permissions: { item, serial, serialservice: 'none', serialwh: 'none' },
+    permissions: { item, serial, serialservice: 'none', serialwh: 'none', arrival: 'none' },
   } as MeDto['businessUnits'][number];
 }
 
@@ -216,10 +224,51 @@ test('customerHandoversLinkAccess: hanya pemegang handover: view', () => {
   expect(customerHandoversLinkAccess(null).canViewHandovers).toBe(false);
 });
 
+test('K1: qcFormLinkAccess memisahkan view (tampil/buka) dan edit (ubah tautan)', () => {
+  expect(qcFormLinkAccess(null)).toEqual({
+    canViewQcForm: false,
+    canEditQcForm: false,
+    openQcFormHref: undefined,
+  });
+  const none = qcFormLinkAccess(makeMe({ permissions: { qcform: 'none' } }));
+  expect(none).toEqual({
+    canViewQcForm: false,
+    canEditQcForm: false,
+    openQcFormHref: undefined,
+  });
+  const view = qcFormLinkAccess(makeMe({ permissions: { qcform: 'view' } }));
+  expect(view.canViewQcForm).toBe(true);
+  expect(view.canEditQcForm).toBe(false);
+  expect(view.openQcFormHref?.('qf 1')).toBe('/qcform/qf%201');
+  const edit = qcFormLinkAccess(makeMe({ permissions: { qcform: 'edit' } }));
+  expect(edit.canViewQcForm).toBe(true);
+  expect(edit.canEditQcForm).toBe(true);
+  expect(edit.openQcFormHref?.('qf1')).toBe('/qcform/qf1');
+});
+
+test('arrivalLinkAccess: tautan ke detail Barang Masuk hanya bagi pemegang arrival view', () => {
+  expect(
+    arrivalLinkAccess(makeMe({ permissions: { arrival: 'none' } })).openArrivalHref,
+  ).toBeUndefined();
+  expect(
+    arrivalLinkAccess(makeMe({ permissions: { arrival: 'view' } })).openArrivalHref?.('e 1'),
+  ).toBe('/serial/barang-masuk/e%201');
+  expect(
+    arrivalLinkAccess(makeMe({ permissions: { arrival: 'edit' } })).openArrivalHref?.('e1'),
+  ).toBe('/serial/barang-masuk/e1');
+  expect(arrivalLinkAccess(null).openArrivalHref).toBeUndefined();
+});
+
 test('di aplikasi desktop semua tautan Buka tidak tersedia (jendela baru ditolak cangkang); Tambah tak terpengaruh; peramban tetap', () => {
   const me = makeMe({
     itemLevel: 'manage',
-    permissions: { access: 'manage', sticker: 'manage', qrcode: 'manage' },
+    permissions: {
+      access: 'manage',
+      sticker: 'manage',
+      qrcode: 'manage',
+      qcform: 'manage',
+      arrival: 'view',
+    },
   });
   const links = () => ({
     ...itemFormLinkAccess(me),
@@ -227,9 +276,11 @@ test('di aplikasi desktop semua tautan Buka tidak tersedia (jendela baru ditolak
     ...manualBookLinkAccess(me),
     ...qrPresetLinkAccess(me),
     ...postelLinkAccess(me),
+    ...arrivalLinkAccess(me),
     ...locationLinkAccess(me),
     ...roleLinkAccess(me),
     ...customerLinkAccess(me),
+    ...qcFormLinkAccess(me),
   });
   // Peramban: tautan ada.
   expect(links().openItemHref?.('i1')).toBe('/item/i1');

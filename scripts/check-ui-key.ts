@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import {
   normalizeFingerprint,
   normalizePublicKeyInput,
@@ -31,7 +31,6 @@ export interface CheckUiKeyResult {
 
 function readPrivateKey(file: string): string {
   try {
-    if (!statSync(file).isFile()) throw new Error('bukan berkas');
     return readFileSync(file, 'utf8');
   } catch {
     // Jalur boleh disebut; isi kunci tak pernah.

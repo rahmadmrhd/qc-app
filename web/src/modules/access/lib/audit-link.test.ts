@@ -100,7 +100,7 @@ test('stiker dan jenis stiker tak punya halaman lihat: tanpa tautan', () => {
   expect(auditTargetLink(entry('stickerType'), admin)).toBeUndefined();
 });
 
-test('serial menaut bila serial atau serialservice: view (izin global)', () => {
+test('serial dan laporan rusak menaut bila serial atau serialservice: view', () => {
   expect(auditTargetLink(entry('serial', 's1'), me({ permissions: { serial: 'view' } }))).toEqual({
     to: '/serial/$serialId',
     params: { serialId: 's1' },
@@ -112,6 +112,19 @@ test('serial menaut bila serial atau serialservice: view (izin global)', () => {
     ),
   ).toBeDefined();
   expect(auditTargetLink(entry('serial'), me())).toBeUndefined();
+  expect(
+    auditTargetLink(entry('serialReport', 'rep1'), me({ permissions: { serial: 'view' } })),
+  ).toEqual({
+    to: '/serial/reports/$caseId',
+    params: { caseId: 'rep1' },
+  });
+  expect(
+    auditTargetLink(entry('serialReport', 'rep1'), me({ permissions: { serialservice: 'view' } })),
+  ).toEqual({
+    to: '/serial/reports/$caseId',
+    params: { caseId: 'rep1' },
+  });
+  expect(auditTargetLink(entry('serialReport', 'rep1'), me())).toBeUndefined();
 });
 
 test('serah terima menaut bila handover: view atau qc: edit di salah satu lokasi', () => {

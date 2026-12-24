@@ -16,6 +16,8 @@ export interface TrayController {
 export function createTrayController(actions: {
   openWindow(): void;
   quit(): void;
+  /** Ikon saat pengembangan; terkemas = ikon exe. */
+  iconPath?: string;
 }): TrayController {
   let tray: Tray | null = null;
   let creating = false;
@@ -23,9 +25,11 @@ export function createTrayController(actions: {
     show() {
       if (tray || creating) return;
       creating = true;
-      // Ikon = ikon berkas aplikasi (terpasang: ikon QC App; pengembangan: ikon Electron).
-      void app
-        .getFileIcon(process.execPath, { size: 'small' })
+      void (
+        actions.iconPath
+          ? Promise.resolve(actions.iconPath)
+          : app.getFileIcon(process.execPath, { size: 'small' })
+      )
         .then((icon) => {
           if (!creating || tray) return;
           tray = new Tray(icon);

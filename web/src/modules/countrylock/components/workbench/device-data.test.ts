@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import type { InjectLastResult } from '../../use-country-lock';
-import { deviceDataFromMulti, deviceDataFromSingle, deviceDataRows } from './device-data';
+import { newRecord } from '../../lib/device-records';
+import { deviceDataFromMulti, deviceDataFromRecord, deviceDataRows } from './device-data';
 
 function rowValue(rows: ReturnType<typeof deviceDataRows>, label: string): string {
   return rows.find((row) => row.label === label)?.value ?? '(tidak ada)';
@@ -109,52 +109,36 @@ test('deviceDataFromMulti: credentialsExhausted=true menang atas credentialSourc
   expect(rowValue(rows, 'Sumber kredensial')).toBe('Ditolak');
 });
 
-test('deviceDataFromSingle: belum pernah terbaca (info null, last null) → semua "—"', () => {
-  const rows = deviceDataFromSingle(null, null, '', false);
-  expect(rowValue(rows, 'Model')).toBe('—');
-  expect(rowValue(rows, 'Serial')).toBe('—');
-  expect(rowValue(rows, 'Negara')).toBe('—');
-  expect(rowValue(rows, 'Status')).toBe('—');
-});
+const RECORD = {
+  ...newRecord('ether3', 'SN123'),
+  address: '192.168.1.20',
+  updatedAt: 1_798_044_451_445,
+};
 
-test('deviceDataFromSingle: info ping terbaca tanpa hasil inject → status "Terbaca" dan bidang dari info', () => {
-  const rows = deviceDataFromSingle(
-    { model: 'M1', serial: 'S1', country: 'ID' },
-    null,
-    '10.0.0.1',
-    false,
-  );
-  expect(rowValue(rows, 'Alamat')).toBe('10.0.0.1');
-  expect(rowValue(rows, 'Model')).toBe('M1');
-  expect(rowValue(rows, 'Serial')).toBe('S1');
-  expect(rowValue(rows, 'Negara')).toBe('ID');
+test('deviceDataFromRecord: terbaca tanpa inject = "Terbaca", bidang yang tak diketahui "—"', () => {
+  const rows = deviceDataFromRecord(RECORD, false);
+  expect(rowValue(rows, 'Interface')).toBe('ether3');
+  expect(rowValue(rows, 'Serial')).toBe('SN123');
   expect(rowValue(rows, 'Status')).toBe('Terbaca');
+  expect(rowValue(rows, 'Model')).toBe('—');
+  expect(rowValue(rows, 'Sumber kredensial')).toBe('—');
 });
 
-test('deviceDataFromSingle: hasil baca-ulang verifikasi (last.info) menang atas info ping terakhir', () => {
-  const last: InjectLastResult = {
-    outcome: 'success',
-    at: Date.now(),
-    message: '',
-    device: { model: 'PING_MODEL', serial: 'PING_SN', country: 'XX', address: '10.0.0.1' },
-    info: { model: 'VERIFIED_MODEL', serial: 'VERIFIED_SN', country: 'ID' },
-  };
-  const rows = deviceDataFromSingle(null, last, '10.0.0.1', true);
-  expect(rowValue(rows, 'Model')).toBe('VERIFIED_MODEL');
-  expect(rowValue(rows, 'Serial')).toBe('VERIFIED_SN');
-  expect(rowValue(rows, 'Negara')).toBe('ID');
+test('deviceDataFromRecord: hasil inject, firmware, kredensial, dan waktu pembaruan', () => {
+  const rows = deviceDataFromRecord(
+    {
+      ...RECORD,
+      firmware: 'AC',
+      credential: 'Antrean (admin)',
+      info: { model: 'RB941', serial: 'SN123', country: 'indonesia' },
+      last: { outcome: 'success', at: 1, message: '' },
+    },
+    true,
+  );
+  expect(rowValue(rows, 'Negara')).toBe('Indonesia');
   expect(rowValue(rows, 'Status')).toBe('Berhasil');
+  expect(rowValue(rows, 'Firmware')).toBe('AC');
+  expect(rowValue(rows, 'Sumber kredensial')).toBe('Antrean (admin)');
+  expect(rowValue(rows, 'Aktivitas terakhir')).toMatch(/2026/);
   expect(rowValue(rows, 'Di draft')).toBe('Ya');
-});
-
-test('deviceDataFromSingle: hasil gagal tanpa info tetap menampilkan salinan device dan status "Gagal"', () => {
-  const last: InjectLastResult = {
-    outcome: 'failed',
-    at: Date.now(),
-    message: 'Kredensial ditolak',
-    device: { model: 'M', serial: 'S', country: 'ID', address: '10.0.0.1' },
-  };
-  const rows = deviceDataFromSingle(null, last, '10.0.0.1', false);
-  expect(rowValue(rows, 'Status')).toBe('Gagal');
-  expect(rowValue(rows, 'Model')).toBe('M');
 });

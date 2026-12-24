@@ -3,6 +3,7 @@ import { loadUserContext, type UserContext } from '@server/modules/access/contex
 import { seedBusinessUnit, seedLocation, seedRole, seedUser } from '@server-test/access-fixtures';
 import { captureAppErrorAsync } from '@server-test/errors';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
+import { WIDGET_IDS } from '@shared/dashboard';
 import type { DashboardReportDto, SaveDashboardReportInput } from '@shared/dashboard-report';
 import { REPORT_LIMITS } from '@shared/dashboard-report';
 import { insertShareStmt, loadShare } from '../share-repo';
@@ -111,9 +112,9 @@ const widgets = (count: number) =>
   }));
 
 describe('validasi', () => {
-  test('13 widget, nama kosong atau > 120, penerima kosong atau > 20, jadwal dan linkDays tak sah = VALIDATION', () => {
+  test('tanpa widget, widget ganda, nama kosong atau > 120, penerima kosong atau > 20, jadwal dan linkDays tak sah = VALIDATION', () => {
     const cases: Array<[string, Record<string, unknown>]> = [
-      ['widgets', { widgets: widgets(13) }],
+      ['widgets', { widgets: [] }],
       ['name', { name: '   ' }],
       ['name', { name: 'x'.repeat(121) }],
       ['recipients', { recipients: [] }],
@@ -140,14 +141,21 @@ describe('validasi', () => {
     }
   });
 
-  test('12 widget dan 20 penerima sah', () => {
-    expect(() =>
-      validateSaveReport({
-        ...input(),
-        widgets: widgets(12),
-        recipients: Array.from({ length: 20 }, (_, index) => `a${index}@contoh.id`),
-      }),
-    ).not.toThrow();
+  test('widget ganda = VALIDATION', () => {
+    const error = thrown(() =>
+      validateSaveReport({ ...input(), widgets: widgets(1).concat(widgets(1)) }),
+    );
+    expect([error.code, error.fields?.['widgets[1].id']]).toEqual(['VALIDATION', 'Widget ganda']);
+  });
+
+  test('tanpa batas jumlah widget: semua WIDGET_IDS dan 20 penerima sah', () => {
+    expect(WIDGET_IDS.length).toBeGreaterThan(13); // melampaui batas lama (12)
+    const parsed = validateSaveReport({
+      ...input(),
+      widgets: WIDGET_IDS.map((id) => ({ id, filters: {} })),
+      recipients: Array.from({ length: 20 }, (_, index) => `a${index}@contoh.id`),
+    });
+    expect(parsed.widgets.map((widget) => widget.id)).toEqual([...WIDGET_IDS]);
   });
 
   test('penerima dinormalisasi huruf kecil, duplikat dibuang; nama dibersihkan dari karakter kontrol dan bidi', () => {

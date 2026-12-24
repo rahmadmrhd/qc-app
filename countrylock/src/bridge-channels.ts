@@ -14,9 +14,12 @@
  * `backupAndApply` mencadangkan keadaan aktual lalu menjalankan rencana yang sudah ditinjau operator; di jembatan
  * lama UI tak menawarkan dialog Terapkan, `UI_MIN_BRIDGE_VERSION` tidak naik. v19: `routerRotation` (rotasi
  * interface Mode Tunggal, fase 6 potongan): pindah port aktif ke router jump tanpa colok-cabut kabel; di
- * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v20: `bundle.apply` (tombol Terapkan
+ * untuk bundel yang diunduh selama inject); jembatan lama mengganti bundel sendiri, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
+ * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 19;
+export const BRIDGE_VERSION = 21;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -40,6 +43,7 @@ export const BRIDGE_CHANNELS = {
   catalogStatus: 'qc:catalog:status',
   // Bundel Country Lock dari server (jembatan v12, `BUNDLE_BRIDGE_VERSION`).
   bundleGet: 'qc:bundle:get',
+  bundleApply: 'qc:bundle:apply',
   bundleSync: 'qc:bundle:sync',
   bundleStatus: 'qc:bundle:status',
   // Jaringan komputer (jembatan v14, `NETWORK_BRIDGE_VERSION`): adapter Ethernet QC dan IP bundel.
@@ -101,6 +105,7 @@ export const BRIDGE_CHANNELS = {
   routerRotationCandidates: 'qc:routerrotation:candidates',
   routerRotationSetCandidates: 'qc:routerrotation:setCandidates',
   routerRotationSwitchTo: 'qc:routerrotation:switchTo',
+  routerRotationMoveTo: 'qc:routerrotation:moveTo',
   routerRotationStatus: 'qc:routerrotation:status',
 } as const satisfies Record<string, string>;
 
@@ -166,9 +171,14 @@ export const NOTIFICATIONS_BRIDGE_VERSION = 4;
  * bersama, 2026-11-18). UI yang dibangun dari repo ini memakainya, jadi `UI_MIN_BRIDGE_VERSION` mengikutinya.
  */
 export const DRAFT_BRIDGE_VERSION = 8;
-/** Batas baris snapshot draft (sama dengan `SERIAL_LIMITS.tableRows`; dijaga tes web) dan ukuran JSON-nya. */
+/**
+ * Batas baris snapshot draft (sama dengan `SERIAL_LIMITS.tableRows`; dijaga tes web) dan ukuran JSON-nya.
+ * 32 MiB (naik dari 8 MiB untuk Form QC): menampung satu batch penuh (200 baris) jawaban form batas maksimum
+ * (60 isian x 2000 karakter + catatan tidak lolos) maupun 1000 baris berform ukuran wajar, sambil tetap membatasi
+ * memori IPC dari renderer.
+ */
 export const DRAFT_MAX_ROWS = 1000;
-export const DRAFT_MAX_BYTES = 8 * 1024 * 1024;
+export const DRAFT_MAX_BYTES = 32 * 1024 * 1024;
 /**
  * Status sinkron bundel Country Lock berubah (proses utama -> renderer); isinya hanya `BundleStatus`, tanpa token.
  * Diperkenalkan di jembatan v12.
@@ -180,6 +190,8 @@ export const BUNDLE_CHANGE_EVENT = 'qc:bundle:changed';
  * (`UI_MIN_BRIDGE_VERSION`).
  */
 export const BUNDLE_BRIDGE_VERSION = 12;
+/** Jembatan paling rendah yang punya `bundle.apply`; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan. */
+export const BUNDLE_APPLY_BRIDGE_VERSION = 20;
 /** Status jaringan komputer berubah (proses utama -> renderer); isinya hanya `NetworkStatus`. Diperkenalkan di jembatan v14. */
 export const NETWORK_CHANGE_EVENT = 'qc:network:changed';
 /**
@@ -226,3 +238,5 @@ export const ROUTER_SYNC_BRIDGE_VERSION = 18;
  * dinaikkan.
  */
 export const ROUTER_ROTATION_BRIDGE_VERSION = 19;
+/** Jembatan paling rendah yang punya `routerRotation.moveTo` (pindah port perangkat ke bridge Merk lain). */
+export const ROUTER_BRAND_MOVE_BRIDGE_VERSION = 21;

@@ -227,3 +227,106 @@ test('item tidak dikenal tetap ditandai pilih ulang walau BU ada di daftar BU tu
   });
   expect(report.rows[0]?.unresolved).toEqual(['item']);
 });
+
+const FORM_V2 = {
+  formId: 'f1',
+  name: 'QC Router',
+  versionId: 'v2',
+  version: 2,
+  fields: [
+    {
+      key: 'a',
+      type: 'text' as const,
+      label: 'Fisik',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    },
+    {
+      key: 'n',
+      type: 'number' as const,
+      label: 'Tegangan',
+      help: '',
+      required: false,
+      unit: 'V',
+      options: [],
+    },
+  ],
+};
+
+test('verifikasi impor qcForm: versi sama masuk apa adanya; versi beda membawa jawaban cocok dan menandai needsFormRefill', async () => {
+  const baseRows = rowsFor([{ id: 'i1' }, { id: 'i1' }]).map(
+    (r, i): StagingRow => ({
+      ...r,
+      qcForm:
+        i === 0
+          ? {
+              formId: 'f1',
+              versionId: 'v2',
+              version: 2,
+              formName: '',
+              answers: { a: 'bagus', n: '12' } as Record<string, string>,
+              verdict: 'pass',
+              failNote: '',
+            }
+          : {
+              formId: 'f1',
+              versionId: 'v1',
+              version: 1,
+              formName: '',
+              answers: { a: 'bagus', n: 'bukan-angka', hapus: 'x' } as Record<string, string>,
+              verdict: 'pass',
+              failNote: '',
+            },
+    }),
+  );
+  const report = await verifyImported(baseRows, {
+    ...deps(bus),
+    findItems: async () => [{ ...lookup('i1'), qcForm: FORM_V2 }],
+  });
+  expect(report.formRefill).toBe(1);
+  expect(report.formMissing).toBe(0);
+  // Baris 0: versi sama -> masuk apa adanya, tanpa needsFormRefill.
+  expect(report.rows[0]?.needsFormRefill).toBeUndefined();
+  expect(report.rows[0]?.qcForm).toMatchObject({
+    formId: 'f1',
+    versionId: 'v2',
+    formName: 'QC Router',
+    answers: { a: 'bagus', n: '12' },
+  });
+  // Baris 1: versi berbeda -> jawaban cocok terbawa, tak cocok dibuang, needsFormRefill = true.
+  expect(report.rows[1]?.needsFormRefill).toBe(true);
+  expect(report.rows[1]?.qcForm?.answers).toEqual({ a: 'bagus' });
+});
+
+test('verifikasi impor qcForm: form dilepas dari Tipe membuang jawaban lama dan menandai needsFormRefill; berkas lama tanpa qcForm pada Tipe berform menandai qcFormRequired', async () => {
+  const detached = rowsFor([{ id: 'i1' }]).map((r) => ({
+    ...r,
+    qcForm: {
+      formId: 'f1',
+      versionId: 'v1',
+      version: 1,
+      formName: '',
+      answers: { a: 'x' },
+      verdict: 'pass' as const,
+      failNote: '',
+    },
+  }));
+  const r1 = await verifyImported(detached, {
+    ...deps(bus),
+    findItems: async () => [lookup('i1')],
+  });
+  expect(r1.formRefill).toBe(1);
+  expect(r1.rows[0]?.qcForm).toBeUndefined();
+  expect(r1.rows[0]?.needsFormRefill).toBe(true);
+
+  const missing = rowsFor([{ id: 'i2' }]);
+  const r2 = await verifyImported(missing, {
+    ...deps(bus),
+    findItems: async () => [{ ...lookup('i2'), qcForm: FORM_V2 }],
+  });
+  expect(r2.formMissing).toBe(1);
+  expect(r2.rows[0]?.qcForm).toBeUndefined();
+  expect(r2.rows[0]?.qcFormRequired).toBe(true);
+});

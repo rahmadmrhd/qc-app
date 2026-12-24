@@ -446,9 +446,9 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     return out;
   }
 
-  function log(d: DeviceRecord, text: string): void {
-    d.log.push(`[${clockText(ports.now())}] ${mask(text)}`);
-    if (d.log.length > MAX_LOG_LINES) d.log.splice(0, d.log.length - MAX_LOG_LINES);
+  function log(d: DeviceRecord, text: string, lines = d.log): void {
+    lines.push(`[${clockText(ports.now())}] ${mask(text)}`);
+    if (lines.length > MAX_LOG_LINES) lines.splice(0, lines.length - MAX_LOG_LINES);
     scheduleEmit();
   }
 
@@ -1154,7 +1154,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       job.phase = 'injecting';
       setStatus(d, 'injecting', 'Inject...');
-      log(d, `=== Mulai inject (${ip}) ===`);
+      d.sshLog = [];
+      log(d, `Proses inject dimulai (${ip})`);
       let result: Awaited<ReturnType<MultiPorts['inject']>>;
       try {
         const pending = ports.inject(
@@ -1169,7 +1170,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
           (message) => {
             if (r.devices.get(mac) !== d || d.status !== 'injecting') return;
             d.message = mask(message);
-            log(d, message);
+            log(d, message, d.sshLog);
           },
         );
         // Didaftarkan sebelum `injectWithGrace`: saat hasil biasa sampai di bawah, sesinya sudah tercatat tertutup.
@@ -1282,16 +1283,16 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       // Ditulis SEBELUM status `success` terlihat, jadi renderer tak pernah melihat "Selesai" tanpa peristiwanya.
       if (!recordEvent(d, event)) return;
       setStatus(d, 'success', 'Selesai');
-      log(d, '=== Selesai ===');
+      log(d, 'Inject berhasil');
       return;
     }
     if (result.stage === 'cancelled' || job.cancelled) {
       setStatus(d, 'failed', MSG_CANCELLED);
-      log(d, '=== Dibatalkan oleh operator ===');
+      log(d, 'Inject dibatalkan operator');
       return;
     }
     setStatus(d, 'failed', result.message || 'Inject gagal');
-    log(d, `=== Gagal: ${d.message} ===`);
+    log(d, `Inject gagal: ${d.message}`);
   }
 
   /**
@@ -1590,7 +1591,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         log(d, 'Mencatat ulang hasil inject');
         if (recordEvent(d, pendingEvent)) {
           setStatus(d, 'success', 'Selesai');
-          log(d, '=== Selesai ===');
+          log(d, 'Inject berhasil');
         }
         return;
       }

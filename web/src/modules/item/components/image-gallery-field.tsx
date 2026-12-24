@@ -112,6 +112,7 @@ export function ImageGalleryField({
           id={id}
           alt={alt}
           className={variant === 'thumb' ? 'size-full' : 'max-h-[70dvh] max-w-full'}
+          size={variant === 'thumb' ? 'thumb' : undefined}
         />
       ),
     };

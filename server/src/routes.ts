@@ -1,6 +1,7 @@
 import type { RouteTable } from '@server/core/router';
 import { accessRoutes } from '@server/modules/access/routes';
 import { activityRoutes } from '@server/modules/activity/routes';
+import { arrivalRoutes } from '@server/modules/arrival/routes';
 import { authApiRoutes } from '@server/modules/auth/api';
 import { brandRoutes } from '@server/modules/brand/routes';
 import { countryLockRoutes } from '@server/modules/countrylock/routes';
@@ -17,7 +18,9 @@ import { jobsRoutes } from '@server/modules/jobs/routes';
 import { pushRoutes } from '@server/modules/notification/push-routes';
 import { notificationRoutes } from '@server/modules/notification/routes';
 import { postelRoutes } from '@server/modules/postel/routes';
+import { qcFormRoutes } from '@server/modules/qcform/routes';
 import { qrcodeRoutes } from '@server/modules/qrcode/routes';
+import { serialQcResultRoutes } from '@server/modules/serial/qc-result-routes';
 import { serialRoutes } from '@server/modules/serial/routes';
 import { serialwhRoutes } from '@server/modules/serialwh/routes';
 import { stickerRoutes } from '@server/modules/sticker/routes';
@@ -44,12 +47,15 @@ function realRoutes(): RouteTable {
     ...handoverRoutes(),
     ...qrcodeRoutes(),
     ...postelRoutes(),
+    ...qcFormRoutes(),
     ...notificationRoutes(),
     ...desktopApiRoutes(),
     ...guideRoutes(),
     ...pushRoutes(),
+    ...serialQcResultRoutes(),
     ...serialRoutes(),
     ...serialwhRoutes(),
+    ...arrivalRoutes(),
     ...jobsRoutes(),
     ...stickerRoutes(),
   };

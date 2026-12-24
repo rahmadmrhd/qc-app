@@ -6,7 +6,7 @@
 //   (biasa)     : instans tunggal; qc://country-lock mengarahkan jendela yang sudah ada.
 
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,7 @@ import {
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
 // entri `listBridgeHosts`.
 import { macKey } from '@countrylock/network';
+import { BUILD_ID_FILE } from '@shared/build-id';
 import {
   app,
   type BrowserWindow,
@@ -130,11 +131,21 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+/** Jarak pemeriksaan bundel Country Lock selama jendela terlihat. */
+const BUNDLE_POLL_MS = 60 * 1000;
+/** Jarak pemeriksaan bundel tampilan (UI) selama jendela terlihat. */
+const UI_POLL_MS = 60 * 1000;
+
 function uiRoot(): string {
   // Terkemas: UI dasar di samping asar. Pengembangan: hasil `bun run build:web` (atau `bun run build`).
   return app.isPackaged
     ? join(process.resourcesPath, 'ui-baseline')
     : resolve(app.getAppPath(), '..', 'server', 'dist');
+}
+
+/** Terkemas: exe sudah membawa ikonnya. Pengembangan: exe-nya milik Electron, jadi berkasnya dipakai langsung. */
+function devIconPath(): string | undefined {
+  return app.isPackaged ? undefined : join(app.getAppPath(), 'assets', 'icon.ico');
 }
 
 function routeFromArgv(argv: readonly string[]): string | null {
@@ -433,8 +444,11 @@ function runApp(): void {
       onChange: emitAuth,
     });
     loginFlow = flow;
+    // Id build server beda dari id UI yang dipakai = periksa bundel UI baru segera (diisi setelah `runCheck` ada).
+    let onServerBuild: (id: string) => void = () => undefined;
     // /api dan /auth diteruskan proses utama ke server (net.fetch); token tak pernah ke renderer.
     const proxy = createApiProxy({
+      onServerBuild: (id) => onServerBuild(id),
       settings: () => settings.get(),
       tokens,
       fetchImpl: net.fetch as typeof fetch,
@@ -570,7 +584,7 @@ function runApp(): void {
     });
 
     // Bundel Country Lock dari server (pengaturan, firmware, skrip): satu sesi aktif dibagi IPC, runner Multi, dan host Multi.
-    // Bundel `ready` hasil sinkron baru dipromosikan saat tak ada inject tunggal maupun Multi yang berjalan. Token bersama
+    // Bundel `ready` hasil sinkron dipromosikan saat senggang; yang datang selama inject/Multi menunggu Terapkan. Token bersama
     // (`CATALOG_TOKEN`) hanya di proses utama; renderer hanya menerima `BundleStatus`/`BundleDto`.
     const clStore = createBundleStore(join(userData, 'countrylock'));
     const clBundles = createBundleSession({
@@ -584,10 +598,11 @@ function runApp(): void {
         (ipcHandle?.isInjecting() ?? false) ||
         multiHost.isRunning() ||
         (ipcHandle?.isRouterApplying() ?? false),
+      isInjecting: () => (ipcHandle?.isInjecting() ?? false) || multiHost.isRunning(),
       // Promosi, pemulihan, dan temuan rusak diteruskan ke renderer lewat status sinkron.
       onChange: (change) => clSync.sessionChanged(change),
     });
-    // Begitu tak ada lagi inject/Multi, bundel `ready` yang tertahan langsung dipakai (dan diumumkan).
+    // Sesudah sibuk, bundel `ready` yang tertahan dipakai, kecuali yang datang selama inject/Multi (menunggu Terapkan).
     const promoteIdleBundle = (): void => {
       try {
         clBundles.refresh();
@@ -595,9 +610,10 @@ function runApp(): void {
         // Galat tak terduga (galat berkas dilaporkan sesi lewat `onChange`): dicoba lagi pada pemakaian berikutnya.
       }
     };
-    // Unduhan bundel menahan inject mesin Multi dari status sinkron ini, tanpa bergantung pada renderer.
+    // Unduhan bundel menahan mesin Multi yang belum berjalan dari status sinkron ini, tanpa bergantung pada renderer.
     const holdMulti = forwardBundleHold({
       setBundleHold: (reason) => multiHost.setBundleHold(reason),
+      isRunning: () => multiHost.isRunning(),
     });
     // Layanan jaringan komputer (fase 3) dibuat setelah host Multi; sebelum itu pergantian bundel tak perlu diteruskan
     // karena layanan membaca bundel aktif dari `expected()` dan memeriksa saat `start()`.
@@ -615,6 +631,10 @@ function runApp(): void {
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         holdMulti(status);
+        clBundles.holdReady({
+          ready: status.readyNumber,
+          downloading: status.state === 'syncing' && status.phase !== 'manifest',
+        });
         // Bundel aktif berganti: IP komputer dan router yang diharapkan ikut berganti.
         if (status.activeNumber !== lastActiveBundle) {
           lastActiveBundle = status.activeNumber;
@@ -829,20 +849,15 @@ function runApp(): void {
     // (MAC/serial)") yang sudah menyebut serial sebagai opsi utama sejak awal; implementasi 2026-12-13 sempat
     // menyimpang ke `identity::board` sebagai skema utama, diperbaiki di sini. Fallback `ib:<identity>::<board>`
     // HANYA untuk router yang tak melaporkan serial (CHR/non-RouterBoard) -- prefiks `sn:`/`ib:` memisahkan dua
-    // namespace kunci secara eksplisit (tak pernah ambigu satu sama lain). BUKAN alamat IP -- cache di memori
-    // proses per `options.host` supaya panggilan berulang dalam satu sesi tak memicu `probeRouter` berulang.
-    // Cache dibuang (bukan diperbarui) bila probe gagal; `null` dikembalikan, JANGAN memakai cache basi.
-    const routerKeyCache = new Map<string, string>();
+    // namespace kunci secara eksplisit (tak pernah ambigu satu sama lain). BUKAN alamat IP. SENGAJA tanpa cache:
+    // router lain dapat menempati IP yang sama, jadi kunci selalu dibaca dari probe segar (cache lama tak pernah
+    // dibaca dan dibuang pada review PR 217-221); probe gagal = `null`.
     const resolveRouterKey = async (options: ProbeRouterOptions): Promise<string | null> => {
       const probe = await probeRouter(options);
-      if (!probe.ok) {
-        routerKeyCache.delete(options.host);
-        return null;
-      }
+      if (!probe.ok) return null;
       const key = probe.facts.serialNumber
         ? `sn:${probe.facts.serialNumber}`
         : `ib:${probe.facts.identity ?? ''}::${probe.facts.board}`;
-      routerKeyCache.set(options.host, key);
       return key;
     };
     const resolveOptions = async (
@@ -890,7 +905,10 @@ function runApp(): void {
         return { width: width ?? 0, height: height ?? 0 };
       },
       focusMain: () => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+        // Hanya bila jendela ini sedang dipakai: penampil dibuka ulang otomatis dan tak boleh merebut fokus aplikasi lain.
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) {
+          mainWindow.webContents.focus();
+        }
       },
       emit: (status) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1025,6 +1043,7 @@ function runApp(): void {
     mainWindow = createMainWindow({
       preloadPath: PRELOAD_PATH,
       route: initialRoute,
+      iconPath: devIconPath(),
       blockReload: () => gate.isReloadBlocked(),
     });
     mainWindow.on('closed', () => {
@@ -1075,6 +1094,7 @@ function runApp(): void {
     const tray = createTrayController({
       openWindow: focusWindow,
       quit: () => void requestQuit(),
+      iconPath: devIconPath(),
     });
     const notifier = createNotifier({
       supported: notificationsSupported,
@@ -1202,7 +1222,7 @@ function runApp(): void {
       recover();
     });
 
-    // Pemeriksaan pembaruan UI: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam.
+    // Pemeriksaan pembaruan UI: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap menit selama terlihat.
     let lastCheck = 0;
     const runCheck = async (minGapMs: number): Promise<void> => {
       if (Date.now() - lastCheck < minGapMs) return;
@@ -1215,8 +1235,28 @@ function runApp(): void {
       }
     };
     void runCheck(0);
+    // Setiap respons API membawa id build web server (`X-QC-Build`): bila beda dari id UI yang sedang dipakai
+    // (`build-id.txt` di akar aktif), server sudah punya versi baru, jadi periksa bundel UI sekarang, tanpa menunggu jam
+    // berikutnya. Sekali per id server (id yang sama tak memicu ulang walau bundel baru belum diterapkan); renderer
+    // memasangnya sendiri begitu aman (`useAutoUiReload`), tak pernah saat inject (`isBusy`).
+    let lastServerBuild = '';
+    onServerBuild = (id) => {
+      if (id === lastServerBuild) return;
+      lastServerBuild = id;
+      let current = '';
+      try {
+        current = readFileSync(join(bundles.activeRoot(), BUILD_ID_FILE), 'utf8').trim();
+      } catch {
+        // UI tanpa penanda (lebih lama dari fitur ini): anggap berbeda.
+      }
+      if (current !== id) void runCheck(0);
+    };
     mainWindow.on('focus', () => void runCheck(10 * 60 * 1000));
-    setInterval(() => void runCheck(0), 60 * 60 * 1000).unref();
+    // Manifest ber-ETag (304 bila sama): cukup murah untuk diperiksa tiap menit selama jendela terlihat, supaya tampilan
+    // baru terpasang segera sesudah server berganti (keputusan pemilik 2026-12-24).
+    setInterval(() => {
+      if (mainWindow?.isVisible() && !mainWindow.isMinimized()) void runCheck(0);
+    }, UI_POLL_MS).unref();
     // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam. `refresh` tak
     // pernah melempar dan tanpa token (build tanpa katalog) tak menyentuh jaringan.
     let lastCatalog = 0;
@@ -1228,19 +1268,27 @@ function runApp(): void {
     runCatalog(0);
     mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
-    // Sinkron bundel Country Lock dengan pola yang sama (saat dibuka, fokus dengan jarak >= 10 menit, tiap jam). "Halaman
-    // dibuka" ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku;
-    // hanya tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token (build tanpa katalog) tak
-    // menyentuh jaringan.
-    let lastBundleSync = 0;
-    const runBundleSync = (minGapMs: number): void => {
-      if (Date.now() - lastBundleSync < minGapMs) return;
-      lastBundleSync = Date.now();
-      void clSync.refresh();
-    };
-    runBundleSync(0);
-    mainWindow.on('focus', () => runBundleSync(10 * 60 * 1000));
-    setInterval(() => runBundleSync(0), 60 * 60 * 1000).unref();
+    // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat, supaya
+    // bundel baru sampai tanpa membuka ulang aplikasi. Manifest (juga 304) dan unduhan berbagi batas 600 permintaan per
+    // 10 menit per IP: 30 komputer di satu jaringan memakai sekitar 300, sisanya untuk unduhan. "Halaman dibuka"
+    // ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku; hanya
+    // tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token tak menyentuh jaringan.
+    void clSync.refresh();
+    mainWindow.on('focus', () => void clSync.refresh({ quiet: true }));
+    // Jendela yang ditutup hanya sembunyi ke tray: menampilkannya lagi = aplikasi dibuka kembali, jadi bundel yang menunggu
+    // dipakai (selama masih sibuk tetap menunggu).
+    mainWindow.on('show', () => {
+      try {
+        clBundles.apply();
+      } catch {
+        // Dicoba lagi pada pemakaian berikutnya.
+      }
+    });
+    setInterval(() => {
+      if (mainWindow?.isVisible() && !mainWindow.isMinimized()) {
+        void clSync.refresh({ quiet: true });
+      }
+    }, BUNDLE_POLL_MS).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci
     // rilis tertanam dan alamat server sah. Alamat server yang diubah pengguna berlaku setelah aplikasi dimulai ulang.
     const updateServerUrl = settings.get().serverUrl;

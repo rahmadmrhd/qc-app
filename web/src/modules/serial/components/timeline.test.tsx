@@ -2,7 +2,7 @@ import type { SerialEventDto, SerialProofPhotoDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { Timeline } from './timeline';
 
 function event(seq: number, over: Partial<SerialEventDto> = {}): SerialEventDto {
@@ -284,4 +284,73 @@ test('kejadian recorded dari Keluar Gudang mode ready berjudul Dicatat Gudang ·
     />,
   );
   expect(screen.getByText('Dicatat Gudang · Ready')).toBeInTheDocument();
+});
+
+test('kejadian removed_from_report menampilkan alasan dan data.photoIds dirender sebagai thumbnail', () => {
+  renderWithClient(
+    <Timeline
+      events={[
+        event(1, {
+          type: 'removed_from_report',
+          data: { caseNumber: 'LP/BU1/2611-0001#2', reason: 'Salah pindai', photoIds: ['f-1'] },
+        }),
+      ]}
+    />,
+  );
+  expect(screen.getByText('Dikeluarkan dari LP/BU1/2611-0001#2: Salah pindai')).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Linimasa' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Foto lampiran kejadian')).toBeInTheDocument();
+});
+
+test('kejadian dengan qcResultId menampilkan tombol Lihat hasil hanya bila onOpenQcResult diberikan', async () => {
+  const onOpen = vi.fn();
+  const events = [
+    event(2, { type: 'recheck', qcResultId: 'res-2' }),
+    event(1, { type: 'recorded' }),
+  ];
+  const first = renderWithClient(
+    <Timeline events={events} foldPrevious={false} onOpenQcResult={onOpen} />,
+  );
+  const buttons = screen.getAllByRole('button', { name: 'Lihat hasil' });
+  expect(buttons).toHaveLength(1);
+  await userEvent.click(buttons[0] as HTMLElement);
+  expect(onOpen).toHaveBeenCalledWith('res-2');
+  first.unmount();
+
+  renderWithClient(<Timeline events={events} foldPrevious={false} />);
+  expect(screen.queryByRole('button', { name: 'Lihat hasil' })).toBeNull();
+});
+
+test('G5: kejadian report_failure menampilkan data.note internal sebagai Catatan cek ulang', () => {
+  renderWithClient(
+    <Timeline
+      events={[
+        event(1, {
+          type: 'report_failure',
+          message: 'Port mati',
+          data: { caseNumber: 'LP/SBY/2612-0001#1', note: 'Catatan internal gudang' },
+        }),
+      ]}
+      foldPrevious={false}
+    />,
+  );
+  expect(screen.getByText('Port mati')).toBeInTheDocument();
+  expect(screen.getByText('Catatan cek ulang: Catatan internal gudang')).toBeInTheDocument();
+});
+
+test('hasil inject Country Lock tampil di rincian kejadian; bentuk rusak diabaikan', () => {
+  const inject = {
+    outcome: 'success',
+    at: '2026-12-24T03:00:00.000Z',
+    model: 'RB941',
+    country: 'Indonesia',
+    firmware: 'AC 6.x',
+    interface: 'ether3',
+  };
+  const { rerender } = render(<Timeline events={[event(1, { data: { inject } })]} />);
+  expect(screen.getByRole('list', { name: 'Rincian' })).toHaveTextContent(
+    'Inject Country Lock berhasil: negara Indonesia, RB941, firmware AC 6.x, ether3',
+  );
+  rerender(<Timeline events={[event(1, { data: { inject: { outcome: 'x' } } })]} />);
+  expect(screen.queryByText(/Inject Country Lock/)).toBeNull();
 });

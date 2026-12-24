@@ -101,11 +101,13 @@ export interface MessageFieldProps {
   onChange: (value: string) => void;
   error?: string | undefined;
   disabled?: boolean;
+  /** Izinkan penyisipan gambar di editor (bawaan `true`). */
+  allowImages?: boolean;
   /** Ada gambar catatan yang masih diunggah (true) atau tidak (false); form induk menahan tombol kirim. */
   onBusyChange?: ((busy: boolean) => void) | undefined;
 }
 
-/** Catatan Markdown dengan gambar (maks. `messageImagesMax`), dipakai dialog update dan halaman Lapor Rusak. */
+/** Catatan Markdown, opsional dengan gambar (maks. `messageImagesMax`), dipakai dialog update dan halaman Lapor Rusak. */
 export function MessageField({
   id,
   label = 'Catatan',
@@ -114,6 +116,7 @@ export function MessageField({
   onChange,
   error,
   disabled,
+  allowImages = true,
   onBusyChange,
 }: MessageFieldProps) {
   return (
@@ -126,10 +129,11 @@ export function MessageField({
         labelledBy={`${id}-label`}
         required={required}
         mode="message"
+        allowImages={allowImages}
         value={value}
         onChange={onChange}
         maxLength={SERIAL_LIMITS.messageMax}
-        maxImages={SERIAL_LIMITS.messageImagesMax}
+        maxImages={allowImages ? SERIAL_LIMITS.messageImagesMax : 0}
         disabled={disabled ?? false}
         onBusyChange={onBusyChange}
       />

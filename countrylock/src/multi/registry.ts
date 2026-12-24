@@ -32,6 +32,8 @@ export interface DeviceRecord {
   /** Ping atau pembacaan berhasil terakhir yang menyambung bukti sebelumnya (ms); 0 = belum ada. */
   aliveAt: number;
   log: string[];
+  /** Komunikasi SSH inject terakhir; terpisah dari `log` agar tidak mendesak peristiwa ringkasnya keluar. */
+  sshLog: string[];
 }
 
 export const MSG_WAITING = 'Menunggu';
@@ -58,6 +60,7 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     lastSeenAt: now,
     aliveAt: 0,
     log: [],
+    sshLog: [],
   };
 }
 
