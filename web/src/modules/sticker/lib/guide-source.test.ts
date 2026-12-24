@@ -3,13 +3,9 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 const apiMock = vi.fn();
 const prepareImageMock = vi.fn();
-const prepareThumbnailMock = vi.fn();
 vi.mock('@/lib/api', () => ({ api: (...args: unknown[]) => apiMock(...args) }));
 vi.mock('@/modules/files/image', () => ({
   prepareImage: (...args: unknown[]) => prepareImageMock(...args),
-}));
-vi.mock('@/modules/files/thumbnail', () => ({
-  prepareThumbnail: (...args: unknown[]) => prepareThumbnailMock(...args),
 }));
 
 import { isBusy, resetBusyForTests } from '@/app/pwa/busy';
@@ -33,7 +29,6 @@ const dto: StickerGuideDto = {
 beforeEach(() => {
   apiMock.mockReset();
   prepareImageMock.mockReset();
-  prepareThumbnailMock.mockReset();
 });
 
 test('kunci cache, format yang didukung, dan batas nama', () => {
@@ -43,12 +38,12 @@ test('kunci cache, format yang didukung, dan batas nama', () => {
 });
 
 test('URL diturunkan dari id', () => {
-  expect(guideThumbUrl('g1')).toBe('/api/v1/sticker-guides/g1/thumbnail');
+  expect(guideThumbUrl('g1')).toBe('/api/v1/files/g1?size=thumb');
   expect(guidePreviewUrl('g1')).toBe('/api/v1/files/g1');
 });
 
 test('URL meloloskan id yang tidak aman', () => {
-  expect(guideThumbUrl('a/b?c')).toBe('/api/v1/sticker-guides/a%2Fb%3Fc/thumbnail');
+  expect(guideThumbUrl('a/b?c')).toBe('/api/v1/files/a%2Fb%3Fc?size=thumb');
   expect(guidePreviewUrl('a/b?c')).toBe('/api/v1/files/a%2Fb%3Fc');
 });
 
@@ -77,7 +72,7 @@ test('list meneruskan search/sort/mine/unused/cursor dan memetakan item', async 
     usageCount: 0,
     canRename: true,
     canRemove: true,
-    thumbUrl: '/api/v1/sticker-guides/g1/thumbnail',
+    thumbUrl: '/api/v1/files/g1?size=thumb',
     previewUrl: '/api/v1/files/g1',
   });
 });
@@ -98,26 +93,21 @@ test('rename dan remove memanggil id yang benar', async () => {
   expect(apiMock).toHaveBeenLastCalledWith('stickerGuides.remove', { id: 'g1' });
 });
 
-test('upload: prepareImage lalu prepareThumbnail, lalu mengirim metadata dan bagian multipart', async () => {
+test('upload: prepareImage lalu mengirim metadata dan bagian image saja (tanpa thumbnail)', async () => {
   const image = new Uint8Array([1, 2, 3]);
-  const thumbnail = new Uint8Array([9]);
   prepareImageMock.mockResolvedValue({ mime: 'image/webp', bytes: image, width: 800, height: 600 });
-  prepareThumbnailMock.mockResolvedValue({ mime: 'image/jpeg', bytes: thumbnail });
   apiMock.mockResolvedValue(dto);
   const file = new File(['x'], 'kardus.png', { type: 'image/png' });
   const item = await stickerGuideSource.upload(file, 'Kardus');
   expect(prepareImageMock).toHaveBeenCalledWith(file);
-  expect(prepareThumbnailMock).toHaveBeenCalledWith(file);
   expect(apiMock).toHaveBeenCalledWith(
     'stickerGuides.upload',
     {
       name: 'Kardus',
       mime: 'image/webp',
-      thumbMime: 'image/jpeg',
       width: 800,
       height: 600,
       image,
-      thumbnail,
     },
     {},
   );
@@ -141,12 +131,11 @@ test('list meneruskan urut usageDesc ke stickerGuides.list', async () => {
   expect(apiMock).toHaveBeenLastCalledWith('stickerGuides.list', { sort: 'usageDesc' });
 });
 
-test('I2: unggah (siapkan gambar dan thumbnail, lalu kirim) menandai registri sibuk sepanjang alur, termasuk saat gagal', async () => {
+test('I2: unggah (siapkan gambar, lalu kirim) menandai registri sibuk sepanjang alur, termasuk saat gagal', async () => {
   resetBusyForTests();
   let finishImage: (value: unknown) => void = () => undefined;
   let finishApi: (value: unknown) => void = () => undefined;
   prepareImageMock.mockReturnValue(new Promise((resolve) => (finishImage = resolve)));
-  prepareThumbnailMock.mockResolvedValue({ mime: 'image/webp', bytes: new Uint8Array(1) });
   apiMock.mockReturnValue(new Promise((resolve) => (finishApi = resolve)));
   const pending = stickerGuideSource.upload(new File(['x'], 'a.png', { type: 'image/png' }), 'A');
   expect(isBusy()).toBe(true);

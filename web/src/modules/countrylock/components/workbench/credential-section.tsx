@@ -1,4 +1,4 @@
-// Bagian "Kredensial tambahan" di panel kontrol (Task 5, spek §5.4/§5.10): DAFTAR username+password (bukan hanya
+// Bagian "Kredensial" di panel kontrol (Task 5, spek §5.4/§5.10): DAFTAR username+password (bukan hanya
 // jumlah seperti `MultiCredentialPanel` lama), dengan Tambah/Ubah/Hapus per baris. Sandi tampil APA ADANYA (A4
 // dibatalkan 2026-12-07, keputusan pemilik produk langsung): ini kredensial router/perangkat untuk operator
 // tepercaya, bukan rahasia akun; dialog "Ubah" menampilkan nilai tersimpan, bukan mulai kosong.
@@ -134,7 +134,7 @@ export function CredentialSection({
     <>
       <ControlSection
         id="control-panel-credentials"
-        title="Kredensial tambahan"
+        title="Kredensial"
         open={open}
         onToggle={onToggle}
         badge={
@@ -164,7 +164,7 @@ export function CredentialSection({
             {unsupportedNote ?? 'Aplikasi perlu diperbarui untuk memakai kolam kredensial ini.'}
           </p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Belum ada kredensial tambahan.</p>
+          <p className="text-sm text-muted-foreground">Belum ada kredensial.</p>
         ) : (
           <ul className="space-y-2">
             {rows.map((row) => (

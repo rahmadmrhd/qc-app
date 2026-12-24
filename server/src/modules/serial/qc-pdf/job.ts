@@ -3,9 +3,11 @@ import type { DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
 import { appError, isAppError } from '@server/core/errors';
+import { defaultStorage, type FileStorage, storeFor } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { redactSecrets } from '@server/core/redact';
 import { liveWhere } from '@server/core/soft-delete';
+import { discardUnattachedPlaced } from '@server/modules/files/placement';
 import { findActiveFile, insertFileStmt } from '@server/modules/files/repo';
 import { markFilesPendingDelete, purgePendingFilesById } from '@server/modules/files/service';
 import { insertJobStmt } from '@server/modules/jobs/repo';
@@ -81,6 +83,9 @@ interface PdfJobState extends Record<string, unknown> {
   /** Ditulis SEBELUM mengunggah: bila ada saat langkah unggah dimulai, langkah ini pengulangan (cek Drive dulu). */
   uploading?: boolean;
   driveId?: string;
+  /** Penyimpanan lokal: id baris `files` yang dialokasikan saat unggah (kunci berkas di disk) dan penanda isinya sudah tertulis. */
+  fileId?: string;
+  placed?: boolean;
   size?: number;
   /** Alasan ringkas galat terakhir (dibaca `onFail`). */
   lastError?: string;
@@ -174,11 +179,11 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
   const state = stateOf(ctx);
   const view = await loadLiveView(ctx);
   if (!view) {
-    await dropUnattachedDriveFile(env, state);
+    await dropUnattachedFile(env, state);
     await settleSkippedPdfState(env, resultIdOf(ctx));
     return SKIPPED;
   }
-  if (state.driveId) return { progress: 66 };
+  if (state.driveId || state.placed) return { progress: 66 };
   // Foto dicoba ulang di antara dua langkah: tunggu lagi, jangan membuat PDF tanpa foto itu.
   const waiting = waitForPhotos(ctx, view);
   if (waiting) return waiting;
@@ -222,6 +227,18 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
     ...(unavailablePhotoCount > 0 ? { unavailablePhotoCount } : {}),
   });
 
+  if (defaultStorage(env) === 'local') {
+    // Kunci lokal = id baris `files` (dialokasikan sekali); `put` atomik, jadi pengulangan cukup memeriksa `exists`.
+    const fileId = state.fileId ?? newId();
+    state.fileId = fileId;
+    await ctx.save(); // id tercatat sebelum menulis: crash di antara keduanya tak meninggalkan berkas tanpa rujukan
+    const local = storeFor(env, 'local');
+    if (!(await local.exists(fileId))) await local.put(fileId, pdf, { size: pdf.length });
+    state.placed = true;
+    state.size = pdf.length;
+    await ctx.save();
+    return { progress: 66 };
+  }
   const folderId = await ensureQcFormsFolder(env);
   const name = `qc-${view.record.id}-${ctx.job.id}.pdf`;
   const bridge = getBridge(env);
@@ -258,30 +275,34 @@ async function finishStep(ctx: StepContext): Promise<StepOutcome> {
     : null;
   if (!record || !liveSerial) {
     // Hasil atau serial terhapus selagi job berjalan: berkas yang sudah terunggah tak dipakai siapa pun.
-    await dropUnattachedDriveFile(env, state);
+    await dropUnattachedFile(env, state);
     await settleSkippedPdfState(env, resultId);
     return SKIPPED;
   }
-  if (!state.driveId || !state.size) throw appError('INTERNAL', 'Hasil unggah PDF tidak lengkap');
-  // Idempoten: bila pengulangan terjadi sesudah batch komit (sebelum status job tersimpan), berkas aktif ber-drive_id
-  // sama sudah terpasang sebagai `pdf_file_id`; langsung selesai tanpa menyisipkan baris `files` kedua.
+  if (!(state.driveId || state.placed) || !state.size)
+    throw appError('INTERNAL', 'Hasil unggah PDF tidak lengkap');
+  // Idempoten: bila pengulangan terjadi sesudah batch komit (sebelum status job tersimpan), berkas aktif yang sama
+  // (drive_id sama, atau id yang dialokasikan job untuk penyimpanan lokal) sudah terpasang sebagai `pdf_file_id`;
+  // langsung selesai tanpa menyisipkan baris `files` kedua.
   if (record.pdfFileId !== '') {
     const attached = await findActiveFile(env, record.pdfFileId);
     if (
       attached?.ownerType === 'serialqc' &&
       attached.ownerId === record.id &&
-      attached.driveId === state.driveId
+      (state.placed ? attached.id === state.fileId : attached.driveId === state.driveId)
     ) {
       await discardSupersededPdfs(env, record.id);
       return { progress: 100, done: { result: attached.id } };
     }
   }
   const now = nowIso(env);
-  const fileId = newId();
+  const storage: FileStorage = state.placed ? 'local' : 'drive';
+  const fileId = state.placed ? (state.fileId as string) : newId();
   await env.DB.batch([
     insertFileStmt(env.DB, {
       id: fileId,
-      driveId: state.driveId,
+      driveId: state.driveId ?? '',
+      storage,
       mime: QC_PDF_MIME,
       size: state.size,
       width: 0,
@@ -302,7 +323,7 @@ async function finishStep(ctx: StepContext): Promise<StepOutcome> {
 
 /**
  * Membuang PDF lama hasil ini: semua berkas `serialqc` aktif milik hasil selain yang kini ditunjuk `pdf_file_id`
- * DAN bukan `drive_id` yang sama. Best-effort: kegagalan pembersihan dicatat (rahasia dibersihkan) tanpa menggagalkan
+ * DAN bukan berkas Drive yang sama (`drive_id`). Best-effort: kegagalan pembersihan dicatat (rahasia dibersihkan) tanpa menggagalkan
  * langkah penutup.
  */
 async function discardSupersededPdfs(env: Env, resultId: string): Promise<void> {
@@ -312,7 +333,7 @@ async function discardSupersededPdfs(env: Env, resultId: string): Promise<void> 
     const attached = await findActiveFile(env, current.pdfFileId);
     if (!attached) return;
     const rows = await env.DB.prepare(
-      "SELECT id FROM files WHERE owner_type = 'serialqc' AND owner_id = ? AND status = 'active' AND id <> ? AND drive_id <> ?",
+      "SELECT id FROM files WHERE owner_type = 'serialqc' AND owner_id = ? AND status = 'active' AND id <> ? AND NOT (storage = 'drive' AND drive_id = ?)",
     )
       .bind(resultId, current.pdfFileId, attached.driveId)
       .all<{ id: string }>();
@@ -327,20 +348,9 @@ async function discardSupersededPdfs(env: Env, resultId: string): Promise<void> 
   }
 }
 
-/** Membuang berkas Drive hasil unggah job ini HANYA bila belum terpasang di baris `files` aktif mana pun. */
-async function dropUnattachedDriveFile(env: Env, state: PdfJobState): Promise<void> {
-  if (!state.driveId) return;
-  try {
-    const attached = await env.DB.prepare(
-      "SELECT 1 AS present FROM files WHERE drive_id = ? AND status = 'active' LIMIT 1",
-    )
-      .bind(state.driveId)
-      .first<{ present: number }>();
-    if (attached) return;
-    await viaBridge(() => getBridge(env).deleteFile(state.driveId as string));
-  } catch {
-    // pembersihan best-effort
-  }
+/** Membuang berkas hasil unggah job ini HANYA bila belum terpasang di baris `files` aktif mana pun. */
+function dropUnattachedFile(env: Env, state: PdfJobState): Promise<void> {
+  return discardUnattachedPlaced(env, state);
 }
 
 export const serialQcPdfHandler: JobHandler = {
@@ -362,7 +372,7 @@ export const serialQcPdfHandler: JobHandler = {
     const { env } = ctx;
     const state = stateOf(ctx);
     // Berkas Drive yang sudah terunggah tapi tak jadi dipakai dibuang; yang sudah terpasang di `files` aktif tetap utuh.
-    await dropUnattachedDriveFile(env, state);
+    await dropUnattachedFile(env, state);
     let resultId: string;
     try {
       resultId = resultIdOf(ctx);

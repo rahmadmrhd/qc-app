@@ -297,8 +297,9 @@ describe('serials.reportNew', () => {
   });
 
   test('gambar unggahan sendiri pada catatan diklaim pemilik serial baru', async () => {
-    const bytes = new Uint8Array(16);
+    const bytes = new Uint8Array(24);
     bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    bytes.set([0, 0, 0, 2, 0, 0, 0, 2], 16); // dimensi IHDR terbaca server
     const upload = await restClient(env).post('/files?width=2&height=2', {
       email: W,
       raw: bytes,

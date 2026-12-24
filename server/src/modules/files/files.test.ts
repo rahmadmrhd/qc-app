@@ -26,7 +26,8 @@ import {
 } from './service';
 import { validateGetFile, validateUploadFile } from './validate';
 
-const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
+// 24 byte: tanda tangan PNG + IHDR berlebar 10 dan bertinggi 20 (server menolak header dimensi yang tak terbaca).
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAU';
 
 /** Pembaca dengan izin item dan BU `bu-a`; berkas tanpa pemilik atau bukan milik item tak dibatasi BU. */
 const ALL_BU_VIEWER = {
@@ -40,7 +41,8 @@ const NO_ITEM = {
   itemBuIds: null,
   canReadStickerFiles: false,
 } as const;
-const JPEG = '/9j/4AAQSkZJRg==';
+// SOI + SOF0 (tinggi 20, lebar 10) agar dimensi terbaca dari header.
+const JPEG = '/9j/wAARCAAUAAoDASIAAhEBAxEB';
 
 let env: TestEnv;
 let admin: UserContext;
@@ -50,8 +52,8 @@ let logged: string[];
 const upload = (overrides: Record<string, unknown> = {}) => ({
   mime: 'image/png',
   bytes: bytesOfBase64(PNG),
-  width: 1,
-  height: 1,
+  width: 10,
+  height: 20,
   ...overrides,
 });
 
@@ -116,7 +118,7 @@ afterEach(() => {
 describe('unggah', () => {
   test('menyimpan ke Drive lewat jembatan dan mencatat metadata tanpa pemilik', async () => {
     const saved = await up();
-    expect(saved).toMatchObject({ mime: 'image/png', width: 1, height: 1, size: 16 });
+    expect(saved).toMatchObject({ mime: 'image/png', width: 10, height: 20, size: 24 });
     const rows = await files();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -656,11 +658,11 @@ describe('validasi', () => {
     expect(
       validateUploadFile(upload({ bytes: png(640, 480), width: 10, height: 10 })),
     ).toMatchObject({ width: 640, height: 480 });
-    // Header terpotong (tak terbaca): klaim yang sudah tervalidasi tetap dipakai.
-    expect(validateUploadFile(upload({ width: 7, height: 9 }))).toMatchObject({
-      width: 7,
-      height: 9,
-    });
+    // Header terpotong (tak terbaca) ditolak, klaim klien tidak dipakai (keputusan pemilik 2026-12-20).
+    const truncated = png(640, 480).slice(0, 12);
+    expect(fieldsOf(upload({ bytes: truncated, width: 7, height: 9 }))?.bytes).toBe(
+      'Dimensi gambar tidak terbaca',
+    );
   });
 
   test('validateGetFile mewajibkan id', () => {
@@ -743,14 +745,16 @@ describe('attachFiles', () => {
     expect(others.message).toBe(unknown.message);
     expect((await files())[0]?.owner_type).toBe('');
     expect(
+      // satu UPDATE klaim + satu penjaga hitungan (berlaku untuk semua jenis pemilik)
       await planAttachFiles(env, [mine.id], 'item', 'item-1', undefined, 'admin@gmail.com'),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 
   test('menerima id ganda; planAttachFiles menghasilkan pernyataan untuk batch pemanggil', async () => {
     const a = await up();
     const statements = await planAttachFiles(env, [a.id, a.id], 'item', 'item-1');
-    expect(statements).toHaveLength(1);
+    // satu UPDATE klaim (id ganda digabung) + satu penjaga hitungan
+    expect(statements).toHaveLength(2);
     expect((await files())[0]?.owner_id).toBe('');
     await env.DB.batch(statements);
     expect((await files())[0]?.owner_id).toBe('item-1');

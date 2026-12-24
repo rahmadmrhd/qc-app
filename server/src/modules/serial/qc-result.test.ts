@@ -24,8 +24,9 @@ const call = async (id: string, input: unknown, email: string = W): Promise<Call
 
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 async function uploadReportPhoto(email: string = W, marker = 1): Promise<string> {
-  const bytes = new Uint8Array(16);
+  const bytes = new Uint8Array(24);
   bytes.set(PNG_HEAD, 0);
+  bytes.set([0, 0, 0, 2, 0, 0, 0, 2], 16); // dimensi IHDR terbaca server
   bytes[8] = marker;
   const response = await restClient(env).post('/files?width=2&height=2', {
     email,

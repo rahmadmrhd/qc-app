@@ -106,7 +106,7 @@ async function filesOf(db: Db, ids: readonly string[]): Promise<CatalogFileDto[]
     const chunk = unique.slice(from, from + IN_CHUNK);
     const rows = await db
       .prepare(
-        `SELECT id, mime, size FROM files WHERE id IN (${placeholders(chunk.length)}) AND status = 'active' AND drive_id <> ''`,
+        `SELECT id, mime, size FROM files WHERE id IN (${placeholders(chunk.length)}) AND status = 'active' AND (storage = 'local' OR drive_id <> '')`,
       )
       .bind(...chunk)
       .all<{ id: string; mime: string; size: number | string }>();

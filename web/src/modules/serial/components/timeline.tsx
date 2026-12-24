@@ -4,7 +4,7 @@ import {
   WAREHOUSE_SOURCE,
   warehouseRecordedNote,
 } from '@shared/serial-warehouse';
-import type { SerialStatus } from '@shared/serials';
+import { readSerialInject, type SerialInject, type SerialStatus } from '@shared/serials';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Components } from 'react-markdown';
@@ -62,6 +62,24 @@ const DIAGNOSIS_STAGE_LABEL: Record<string, string> = {
   done: 'Selesai, kembali ke QC untuk cek ulang',
 };
 
+const INJECT_OUTCOME: Record<SerialInject['outcome'], string> = {
+  success: 'berhasil',
+  failed: 'gagal, perlu dicek ulang',
+  cancelled: 'dibatalkan',
+};
+
+/** "Inject Country Lock berhasil: negara Indonesia, firmware AC, ether3 (24 Des 2026 10.00)". */
+function injectDetail(inject: SerialInject): string {
+  const parts = [
+    inject.country && `negara ${inject.country}`,
+    inject.model,
+    inject.firmware && `firmware ${inject.firmware}`,
+    inject.interface,
+  ].filter((part) => part !== '');
+  const info = parts.length > 0 ? `: ${parts.join(', ')}` : '';
+  return `Inject Country Lock ${INJECT_OUTCOME[inject.outcome]}${info} (${formatStamp(inject.at)})`;
+}
+
 /** Judul kartu: kirim/terima menurut leg, selain itu label jenis riwayat. */
 function eventTitle(event: SerialEventDto): string {
   if (event.type === 'send' || event.type === 'receive') {
@@ -85,6 +103,8 @@ function eventDetails(event: SerialEventDto): string[] {
   const caseNumber = text(data.caseNumber);
   const damage = text(data.damage);
   const details: string[] = [];
+  const inject = readSerialInject(data.inject);
+  if (inject) details.push(injectDetail(inject));
   switch (event.type) {
     case 'recorded':
       if (data.status === 'failed') {
@@ -161,7 +181,7 @@ const shownChange = (field: string, value: string | null) =>
   field === 'note' && value !== null ? noteSummary(value) : value;
 
 function EventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 160);
   return (
     <button
       type="button"

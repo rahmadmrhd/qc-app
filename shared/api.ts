@@ -34,7 +34,13 @@ export interface ApiRouteDef {
   /** Badan permintaan mentah (unggah): `field` input memuat byte; Content-Type dari `mimeField` atau `contentType` tetap. */
   rawBody?: ApiRawBody;
   /** Badan multipart/form-data: tiap nama bagian = nama field input (byte). */
-  multipart?: { parts: readonly string[]; maxBytes: number; tooLarge: string };
+  multipart?: {
+    parts: readonly string[];
+    /** Bagian yang boleh tak dikirim klien (bagian pensiun yang diabaikan server); bagian lain wajib. */
+    optional?: readonly string[];
+    maxBytes: number;
+    tooLarge: string;
+  };
   /** Unduhan: isi respons = byte mentah; field keluaran lain dibentuk dari header. */
   download?: ApiDownload;
 }
@@ -182,6 +188,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'files.get': {
     verb: 'GET',
     path: '/files/{id}',
+    query: { size: 'string' },
     etag: 'id',
     binary: 'response',
     download: { bytesField: 'bytes', mimeField: 'mime', echo: ['id'], cache: 'immutable' },
@@ -213,6 +220,8 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     binary: 'multipart',
     multipart: {
       parts: ['image', 'thumbnail'],
+      // `thumbnail` pensiun (thumbnail dibuat server); klien lama masih mengirimnya dan server mengabaikannya.
+      optional: ['thumbnail'],
       // = MAX_IMAGE_BYTES + GUIDE_LIMITS.thumbMaxBytes + 64 KB ruang batas bagian dan header multipart
       maxBytes: 10_592_256,
       tooLarge: 'Ukuran gambar maksimal 10 MB',
@@ -873,6 +882,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.get': {
     verb: 'GET',
     path: '/serial-proofs/{id}',
+    query: { size: 'string' },
     binary: 'response',
     download: {
       bytesField: 'bytes',
@@ -1215,6 +1225,7 @@ export function toRequestParts<M extends ApiId>(id: M, input: ApiInput<M>): Requ
     for (const name of def.multipart.parts) {
       const data = rest[name];
       delete rest[name];
+      if (data === undefined && def.multipart.optional?.includes(name) === true) continue;
       if (!(data instanceof Uint8Array)) throw new Error(`Input ${id} harus memuat byte "${name}"`);
       parts[name] = data;
     }

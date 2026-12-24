@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { appError } from '@server/core/errors';
+import { createLocalFileStore } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { runPendingJobs } from '@server/jobs/runner';
 import { loadUserContext } from '@server/modules/access/context';
@@ -21,6 +24,7 @@ import {
   serialQcPdfHandler,
   serialQcPdfJobStmt,
 } from './job';
+import { loadQcResultPdfFile } from './store';
 
 // Job `serial_qc_pdf`: tunggu foto bukti, gambar PDF, unggah ke `qc-forms`, tandai `ready` (tiga langkah idempoten),
 // lewat runner nyata dan klien Google palsu (`env.BRIDGE`).
@@ -168,6 +172,7 @@ async function attachPhotoFile(result: Json, name: string): Promise<string> {
   await insertFileStmt(env.DB, {
     id: fileId,
     driveId: uploaded.id,
+    storage: 'drive',
     mime: 'image/webp',
     size: webp.length,
     width: 64,
@@ -727,5 +732,97 @@ describe('kegagalan', () => {
     expect(settled.pdf_state).toBe('ready');
     expect(settled.pdf_error).toBe('');
     expect(settled.pdf_file_id).toBe(done.pdf_file_id);
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  const localStore = () => createLocalFileStore(env.FILES_DIR as string);
+
+  test('PDF ditulis ke disk (kunci = id baris files), tanpa Drive dan tanpa folder qc-forms; terbaca lewat loadQcResultPdfFile', async () => {
+    const result = await saveResult();
+    const job = await jobOf(result.id);
+    expect(await runPendingJobs(env)).toBe(1);
+    expect((await findJob(env, job.id))?.status).toBe('done');
+    const after = await resultOf(result.id);
+    expect(after.pdf_state).toBe('ready');
+    const [file] = await rows('SELECT * FROM files WHERE id = ?', after.pdf_file_id);
+    expect(file).toMatchObject({
+      owner_type: 'serialqc',
+      owner_id: result.id,
+      mime: 'application/pdf',
+      storage: 'local',
+      drive_id: '',
+      status: 'active',
+    });
+    expect(drivePdfs()).toHaveLength(0);
+    expect(await rows("SELECT value FROM settings WHERE `key` = 'QC_FORMS_FOLDER_ID'")).toEqual([]);
+    const stored = await localStore().get(after.pdf_file_id);
+    expect(stored?.size).toBe(Number(file.size));
+    const loaded = await loadQcResultPdfFile(
+      env,
+      { id: result.id, pdfFileId: after.pdf_file_id },
+      'QC1',
+    );
+    expect(Buffer.from(loaded?.bytes.slice(0, 5) ?? []).toString()).toBe('%PDF-');
+    expect(await runPendingJobs(env)).toBe(0);
+  });
+
+  test('dua job untuk hasil yang sama menyisakan satu berkas lokal (yang lama dibuang dari disk)', async () => {
+    const result = await saveResult();
+    await runPendingJobs(env);
+    const first = await resultOf(result.id);
+    env.clock.advance(1000);
+    await env.DB.batch([serialQcPdfJobStmt(env, result.id)]);
+    await runPendingJobs(env);
+    const second = await resultOf(result.id);
+    expect(second.pdf_state).toBe('ready');
+    expect(second.pdf_file_id).not.toBe(first.pdf_file_id);
+    expect(await localStore().exists(second.pdf_file_id)).toBe(true);
+    expect(await localStore().exists(first.pdf_file_id)).toBe(false);
+    const live = await rows(
+      "SELECT id FROM files WHERE owner_type = 'serialqc' AND owner_id = ?",
+      result.id,
+    );
+    expect(live.map((row) => row.id)).toEqual([second.pdf_file_id]);
+  });
+
+  test('pengulangan langkah penutup tidak menggandakan baris files; PDF tetap satu', async () => {
+    const result = await saveResult();
+    const job = await jobOf(result.id);
+    await runPendingJobs(env);
+    await env.DB.prepare(
+      "UPDATE jobs SET status = 'running', step = 2, lease_until = 0 WHERE id = ?",
+    )
+      .bind(job.id)
+      .run();
+    await runPendingJobs(env);
+    expect(
+      await rows("SELECT id FROM files WHERE owner_type = 'serialqc' AND owner_id = ?", result.id),
+    ).toHaveLength(1);
+  });
+
+  test('serial terhapus saat job berjalan: berkas lokal yang belum terpasang dibuang', async () => {
+    const result = await saveResult({}, 'QC-DEL-LOCAL');
+    const job = await jobOf(result.id);
+    // Langkah 0 dan 1: PDF sudah ditulis ke disk tetapi belum masuk `files`.
+    await runJobStep(env, job.id, 1);
+    await runJobStep(env, job.id, 1);
+    const objects = join(env.FILES_DIR as string, 'objects');
+    const onDisk = () =>
+      existsSync(objects)
+        ? readdirSync(objects).flatMap((dir) => readdirSync(join(objects, dir)))
+        : [];
+    expect(onDisk()).toHaveLength(1);
+    await env.DB.prepare('UPDATE serials SET deleted_at = ? WHERE id = ?')
+      .bind(NOW, result.serial_id)
+      .run();
+    await runJobStep(env, job.id, 1);
+    expect((await findJob(env, job.id))?.result).toBe('dilewati');
+    expect((await resultOf(result.id)).pdf_file_id).toBe('');
+    expect(onDisk()).toEqual([]);
   });
 });

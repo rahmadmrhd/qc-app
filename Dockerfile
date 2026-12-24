@@ -77,6 +77,8 @@ COPY server/CHANGELOG.md server/CHANGELOG.md
 # CLI pemulihan cadangan (T31): dijalankan lewat `docker exec`; logikanya ada di server/src/modules/backup/restore.ts.
 COPY scripts/restore-backup.ts scripts/restore-backup.ts
 COPY scripts/verify-backup.ts scripts/verify-backup.ts
+# Skrip operator pemindah berkas Drive ke lokal: memakai alias @server/* dari server/tsconfig.json, jadi diletakkan di server/scripts.
+COPY server/scripts/migrate-files-to-local.ts server/scripts/migrate-files-to-local.ts
 COPY --from=web-build /app/server/dist server/dist
 # Berkas tes tidak dibutuhkan runtime.
 RUN find shared server/src -name '*.test.ts' -delete
@@ -89,6 +91,10 @@ RUN apk add --no-cache mariadb-client     && mkdir -p /var/backups/qc     && cho
 # Folder berkas sementara foto bukti QC Serial Number (volume `qc-proofs` dipasang di sini): dibuat dan dimiliki `bun`
 # SEBELUM USER dengan alasan yang sama seperti folder dump di atas.
 RUN mkdir -p /var/lib/qc/proofs && chown bun:bun /var/lib/qc/proofs
+
+# Berkas lokal (FILES_DIR): bind mount dari folder host (dimiliki UID 1000 = bun) dipasang di sini; direktori dibuat dan
+# dimiliki `bun` SEBELUM USER agar menjalankan image tanpa mount tetap dapat menulis.
+RUN mkdir -p /app/files && chown bun:bun /app/files
 
 # SHA commit yang dibangun (build-arg dari CI; dilaporkan /api/ping). Sengaja SETELAH semua RUN tahap runtime (apk add,
 # mkdir) agar SHA yang berubah tiap commit tidak membatalkan cache lapisan itu. Bukan rahasia.

@@ -18,7 +18,7 @@ const status = (patch: Partial<BundleStatus>): BundleStatus => ({
 describe('forwardBundleHold', () => {
   test('status sinkron proses utama menahan dan melepas mesin tanpa renderer', () => {
     const setBundleHold = vi.fn();
-    const onStatus = forwardBundleHold({ setBundleHold });
+    const onStatus = forwardBundleHold({ setBundleHold, isRunning: () => false });
     onStatus(status({ state: 'syncing', phase: 'manifest' }));
     onStatus(status({ state: 'syncing', phase: 'download' }));
     onStatus(status({ state: 'syncing', phase: 'verify' }));
@@ -31,6 +31,13 @@ describe('forwardBundleHold', () => {
     ]);
   });
 
+  test('batch yang sedang berjalan tidak ditahan', () => {
+    const setBundleHold = vi.fn();
+    const onStatus = forwardBundleHold({ setBundleHold, isRunning: () => true });
+    onStatus(status({ state: 'syncing', phase: 'download' }));
+    expect(setBundleHold.mock.calls).toEqual([[null]]);
+  });
+
   test.each([
     status({ state: 'error', error: 'DISK' }),
     status({ state: 'error', error: 'UNAVAILABLE' }),
@@ -38,7 +45,7 @@ describe('forwardBundleHold', () => {
     status({ state: 'idle' }),
   ])('keadaan akhir %j melepas kunci', (end) => {
     const setBundleHold = vi.fn();
-    const onStatus = forwardBundleHold({ setBundleHold });
+    const onStatus = forwardBundleHold({ setBundleHold, isRunning: () => false });
     onStatus(status({ state: 'syncing', phase: 'activate' }));
     onStatus(end);
     expect(setBundleHold.mock.calls.at(-1)?.[0]).toBeNull();

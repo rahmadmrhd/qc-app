@@ -12,8 +12,9 @@ import type {
   MultiStartDto,
   QcBridge,
 } from '@countrylock/bridge-contract';
-import { normalizeSerial } from '@shared/serials';
+import { injectText, normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { safeLine } from './lib/safe-text';
 import { draftBlockerOf } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
@@ -188,6 +189,7 @@ export function useMulti(
           break;
         }
         const acked: string[] = [];
+        const added: string[] = [];
         const pending = new Set<string>();
         for (const event of events) {
           try {
@@ -202,6 +204,15 @@ export function useMulti(
               locationLabel: event.target.locationLabel,
               clientId: multiClientId(event.eventId),
               injectedAt: event.injectedAt,
+              // Mesin Multi tidak membaca ulang perangkat sesudah skrip, jadi negaranya tidak diklaim di sini.
+              inject: {
+                outcome: 'success',
+                at: event.injectedAt,
+                model: injectText(event.model),
+                country: '',
+                firmware: '',
+                interface: '',
+              },
             });
             // `duplicate` = baris sudah ada dan tersimpan (kiriman ulang): aman di-ack. `full` = belum tercatat dan
             // `unsaved` = baris di memori tetapi gagal tersimpan: tetap di proses utama (`unsaved` dicoba lagi).
@@ -211,6 +222,7 @@ export function useMulti(
               pending.add(event.mac);
               retryRef.current = true;
             } else {
+              if (result === 'added') added.push(normalizeSerial(event.serial));
               acked.push(event.eventId);
             }
           } catch {
@@ -218,6 +230,21 @@ export function useMulti(
             pending.add(event.mac);
             retryRef.current = true;
           }
+        }
+        if (added.length > 0) {
+          toast.success(
+            added.length === 1
+              ? `SN ${added[0]} tercatat di draft`
+              : `${added.length} serial tercatat di draft`,
+          );
+        }
+        if (pending.size > 0) {
+          toast.error(`${pending.size} serial belum tercatat di draft`, {
+            id: 'country-lock-unrecorded',
+            description: 'Draft penuh atau gagal disimpan. Datanya tetap aman dan dicoba lagi.',
+            duration: 10_000,
+            closeButton: true,
+          });
         }
         if (aliveRef.current) setUnrecorded(pending);
         // Potongan <= `MULTI_ACK_MAX` (skema kanal menolak lebih): satu potongan gagal tak menghalangi sisanya.

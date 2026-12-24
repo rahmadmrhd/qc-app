@@ -19,7 +19,7 @@ import { noteSummary } from '../lib/note-summary';
 import { ProofGallery } from './proof-gallery';
 
 export function AuthEventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 160);
   return <EventPhotoThumbFrame url={url} isLoading={isLoading} onOpen={() => onOpen(id)} />;
 }
 

@@ -19,7 +19,8 @@ export function hasUiBridge(bridge: QcBridge | null): bridge is QcBridge {
   );
 }
 
-let ready = false;
+/** Versi UI yang siap diterapkan; `null` = tidak ada. */
+let ready: string | null = null;
 let watched: QcBridge | null = null;
 let unsubscribe: (() => void) | null = null;
 const listeners = new Set<() => void>();
@@ -37,8 +38,8 @@ export function startUiUpdateWatch(): void {
   if (!hasUiBridge(bridge) || watched === bridge) return;
   unsubscribe?.();
   watched = bridge;
-  unsubscribe = bridge.ui.onUpdateReady(() => {
-    ready = true;
+  unsubscribe = bridge.ui.onUpdateReady(({ uiVersion }) => {
+    ready = uiVersion;
     emit();
   });
 }
@@ -48,7 +49,7 @@ export function resetUiUpdateStore(): void {
   unsubscribe?.();
   unsubscribe = null;
   watched = null;
-  ready = false;
+  ready = null;
   emit();
 }
 
@@ -59,11 +60,11 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Bundel UI baru sudah siap diterapkan (pengumuman sudah diterima pada sesi ini)? */
-export function useUiUpdateReady(): boolean {
+/** Versi bundel UI baru yang siap diterapkan (pengumuman sudah diterima pada sesi ini), atau `null`. */
+export function useUiUpdateReady(): string | null {
   return useSyncExternalStore(
     subscribe,
     () => ready,
-    () => false,
+    () => null,
   );
 }

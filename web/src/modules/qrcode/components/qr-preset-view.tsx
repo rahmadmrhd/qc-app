@@ -55,7 +55,7 @@ export interface QrPresetViewProps {
 }
 
 function PresetPreview({ preset }: { preset: QrPresetDto }) {
-  const { url } = useFileUrl(preset.defaultLogoId);
+  const { url } = useFileUrl(preset.defaultLogoId, 640);
   return (
     <LabelPreview
       title={preset.title}

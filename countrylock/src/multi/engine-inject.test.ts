@@ -482,8 +482,10 @@ describe('engine: inject, antrean, dan peristiwa', () => {
     await f.advance(0);
     const d = device(engine, MAC1);
     expect(d?.message).toBe('Mengirim skrip');
-    expect(d?.log.some((l) => /^\[\d\d:\d\d:\d\d\] Mengirim skrip$/.test(l))).toBe(true);
-    expect(d?.log.some((l) => l.includes('Mulai inject (10.0.0.2)'))).toBe(true);
+    expect(d?.sshLog?.some((l) => /^\[\d\d:\d\d:\d\d\] Mengirim skrip$/.test(l))).toBe(true);
+    // Log perangkat hanya peristiwa ringkas, bukan komunikasi SSH.
+    expect(d?.log.some((l) => l.includes('Mengirim skrip'))).toBe(false);
+    expect(d?.log.some((l) => l.includes('Proses inject dimulai (10.0.0.2)'))).toBe(true);
     await engine.stop();
   });
 

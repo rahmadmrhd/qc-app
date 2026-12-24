@@ -88,14 +88,12 @@ function baseProps(patch: Partial<SingleDeviceFormProps> = {}): SingleDeviceForm
     missing: [],
     injectBlocker: null,
     draftNotLoading: true,
-    deviceWebSupported: false,
     onSelectBrand: vi.fn(),
     onSelectTipe: vi.fn(),
     onSelectFirmware: vi.fn(),
     onToggleAutoInject: vi.fn(),
     onInject: vi.fn(),
     onOpenCredentials: vi.fn(),
-    onViewSingle: vi.fn(),
     ...patch,
   };
 }
@@ -428,45 +426,6 @@ describe('SingleDeviceForm', () => {
     expect(onOpenCredentials).toHaveBeenCalled();
   });
 
-  test('tombol Lihat perangkat hanya tampil saat deviceWebSupported; memanggil onViewSingle saat diklik', async () => {
-    const onViewSingle = vi.fn();
-    const user = userEvent.setup();
-    const { rerender } = render(<SingleDeviceForm {...baseProps({ deviceWebSupported: false })} />);
-    expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).not.toBeInTheDocument();
-    rerender(
-      <SingleDeviceForm
-        {...baseProps({ deviceWebSupported: true, brandId: BRAND_ID, onViewSingle })}
-      />,
-    );
-    const button = screen.getByRole('button', { name: 'Lihat perangkat' });
-    expect(button).not.toBeDisabled();
-    await user.click(button);
-    expect(onViewSingle).toHaveBeenCalled();
-  });
-
-  test('tombol Lihat perangkat nonaktif tanpa Merk, dengan IP perangkat hilang, atau sedang inject', () => {
-    const { rerender } = render(
-      <SingleDeviceForm {...baseProps({ deviceWebSupported: true, brandId: null })} />,
-    );
-    expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
-    rerender(
-      <SingleDeviceForm
-        {...baseProps({ deviceWebSupported: true, brandId: BRAND_ID, missingDeviceIp: true })}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
-    rerender(
-      <SingleDeviceForm
-        {...baseProps({
-          deviceWebSupported: true,
-          brandId: BRAND_ID,
-          state: { ...INITIAL_SESSION, injecting: true },
-        })}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
-  });
-
   test('pesan "Wajib diisi" menyebutkan nama field yang kosong; menambah petunjuk sinkron katalog bila belum siap', () => {
     render(
       <SingleDeviceForm
@@ -582,6 +541,24 @@ describe('SingleDeviceForm', () => {
       name: 'Mikrotik Lain',
       bridge: 'BridgeAll',
     };
+
+    test('jembatan yang bisa memindahkan port: Merk beda bridge tetap dapat dipilih', async () => {
+      const onSelectBrand = vi.fn();
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({
+            currentBridge: 'BridgeAll',
+            activePort: 'ether2',
+            brandChoices: [BRAND_CHOICE, otherBridgeChoice],
+            brandMoveSupported: true,
+            onSelectBrand,
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Ubiquiti Lain' }));
+      expect(onSelectBrand).toHaveBeenCalledWith('brand-2');
+    });
 
     test('Merk beda bridge dinonaktifkan HANYA bila activePort sudah terisi', async () => {
       render(

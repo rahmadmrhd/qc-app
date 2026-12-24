@@ -27,7 +27,7 @@ function PhotoRow({
   onRemove: () => void;
   disabled: boolean;
 }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 320);
   return (
     <div className="group relative aspect-square overflow-hidden rounded-md border bg-muted/30">
       {isLoading ? (

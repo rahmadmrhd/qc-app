@@ -97,7 +97,7 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
                 <img
                   // Hasil bercap memakai id yang sama dengan foto asli: ganti kunci saat status berubah agar dimuat ulang.
                   key={`${photo.id}-${photo.state}`}
-                  src={proofThumbUrl(photo.id)}
+                  src={proofThumbUrl(photo.id, 'thumb')}
                   alt={`Foto bukti ${index + 1}`}
                   loading="lazy"
                   className="aspect-square size-28 object-cover"

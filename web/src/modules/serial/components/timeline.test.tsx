@@ -337,3 +337,20 @@ test('G5: kejadian report_failure menampilkan data.note internal sebagai Catatan
   expect(screen.getByText('Port mati')).toBeInTheDocument();
   expect(screen.getByText('Catatan cek ulang: Catatan internal gudang')).toBeInTheDocument();
 });
+
+test('hasil inject Country Lock tampil di rincian kejadian; bentuk rusak diabaikan', () => {
+  const inject = {
+    outcome: 'success',
+    at: '2026-12-24T03:00:00.000Z',
+    model: 'RB941',
+    country: 'Indonesia',
+    firmware: 'AC 6.x',
+    interface: 'ether3',
+  };
+  const { rerender } = render(<Timeline events={[event(1, { data: { inject } })]} />);
+  expect(screen.getByRole('list', { name: 'Rincian' })).toHaveTextContent(
+    'Inject Country Lock berhasil: negara Indonesia, RB941, firmware AC 6.x, ether3',
+  );
+  rerender(<Timeline events={[event(1, { data: { inject: { outcome: 'x' } } })]} />);
+  expect(screen.queryByText(/Inject Country Lock/)).toBeNull();
+});

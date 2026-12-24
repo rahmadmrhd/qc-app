@@ -72,8 +72,8 @@ test('foto selesai: gambar kecil dari serialProofs.get; tanpa label status', () 
   renderGallery([photo('aaaaaaaa-1'), photo('bbbbbbbb-2')]);
   const images = screen.getAllByRole('img');
   expect(images.map((img) => img.getAttribute('src'))).toEqual([
-    '/api/v1/serial-proofs/aaaaaaaa-1',
-    '/api/v1/serial-proofs/bbbbbbbb-2',
+    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb',
+    '/api/v1/serial-proofs/bbbbbbbb-2?size=thumb',
   ]);
   expect(screen.queryByText('Menunggu cap')).not.toBeInTheDocument();
   expect(screen.queryByText('Gagal')).not.toBeInTheDocument();

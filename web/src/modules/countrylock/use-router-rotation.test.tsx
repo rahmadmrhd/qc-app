@@ -244,3 +244,44 @@ describe('useRouterRotation', () => {
     }).not.toThrow();
   });
 });
+
+test.each([true, false])('moveTo (ok: %s) memuat ulang daftar interface', async (ok) => {
+  let loads = 0;
+  const bridge = createFakeBridge({
+    routerRotation: {
+      interfaces: async () => {
+        loads += 1;
+        return [];
+      },
+      moveTo: async (_from, _to, port) =>
+        ok ? { ok: true, active: port } : { ok: false, outcome: 'verify-failed' },
+    },
+  });
+  const { result } = renderHook(() => useRouterRotation(bridge, 'u'));
+  await waitFor(() => expect(loads).toBe(1));
+  await act(async () => {
+    await result.current.moveTo('u', 'm', 'ether3', 'sn:A');
+  });
+  expect(loads).toBe(2);
+});
+
+test('daftar interface kosong (router putus) tidak menimpa yang sudah ada; fokus jendela memuat ulang', async () => {
+  const port = (name: string) => ({ name, running: true, mac: '', type: 'ether', bridge: null });
+  let next = [port('ether3')];
+  const bridge = createFakeBridge({ routerRotation: { interfaces: async () => next } });
+  const { result } = renderHook(() => useRouterRotation(bridge, 'u'));
+  await waitFor(() => expect(result.current.interfaces).toHaveLength(1));
+  next = [];
+  await act(async () => {
+    await result.current.moveTo('u', 'm', 'ether3', 'sn:A');
+  });
+  expect(result.current.interfaces).toHaveLength(1);
+  next = [port('ether3'), port('ether4')];
+  act(() => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  await waitFor(() => expect(result.current.interfaces).toHaveLength(2));
+  next = [port('ether3')];
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.interfaces).toHaveLength(1));
+});

@@ -170,7 +170,10 @@ test('Tambahkan menutup dialog dan mengunggah di latar; foto selesai masuk nilai
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
   const final = onChange.mock.calls[1]?.[0] as ProofPhotoRef[];
   expect(final.map((photo) => photo.id)).toEqual(['p1', 'p2']);
-  expect(final[0]).toMatchObject({ mime: 'image/webp', thumbUrl: '/api/v1/serial-proofs/p1' });
+  expect(final[0]).toMatchObject({
+    mime: 'image/webp',
+    thumbUrl: '/api/v1/serial-proofs/p1?size=thumb',
+  });
   await waitFor(() => expect(screen.queryByTestId('attachment-pending')).not.toBeInTheDocument());
   expect(openButton()).toHaveTextContent('Foto (2)');
   // Berkas melewati pengecilan/cap yang sama sebelum diunggah.
@@ -182,7 +185,7 @@ test('Tambahkan menutup dialog dan mengunggah di latar; foto selesai masuk nilai
   );
   expect(screen.getByRole('img', { name: 'Foto bukti 1' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/p1',
+    '/api/v1/serial-proofs/p1?size=thumb',
   );
 });
 
@@ -301,6 +304,6 @@ test('foto dengan thumbUrl tak tepercaya merender URL turunan id, bukan thumbUrl
   });
   expect(screen.getByRole('img', { name: 'Foto bukti 1' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/z1',
+    '/api/v1/serial-proofs/z1?size=thumb',
   );
 });

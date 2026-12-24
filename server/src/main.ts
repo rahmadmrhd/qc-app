@@ -1,4 +1,4 @@
-import { prepareDatabase, StartupError } from '@server/boot';
+import { checkFilesDir, prepareDatabase, StartupError } from '@server/boot';
 import { ConfigError, loadConfig } from '@server/config';
 import { closeAllNotificationStreams } from '@server/modules/notification/stream-hub';
 import { bunServeOptions, createServer } from '@server/server';
@@ -32,6 +32,16 @@ try {
   console.error(error instanceof StartupError ? error.message : String(error));
   await app.stop();
   process.exit(1);
+}
+
+const filesCheck = await checkFilesDir(config);
+if (!filesCheck.ok) {
+  if (filesCheck.fatal) {
+    console.error(`${filesCheck.error} FILES_STORAGE_DEFAULT=local, jadi server tidak dimulai.`);
+    await app.stop();
+    process.exit(1);
+  }
+  console.warn(`${filesCheck.error} (FILES_STORAGE_DEFAULT=drive: server tetap berjalan.)`);
 }
 
 const server = Bun.serve(bunServeOptions(app, { host: config.host, port: config.port }));

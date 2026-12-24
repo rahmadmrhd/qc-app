@@ -59,6 +59,7 @@ import type {
 import type {
   SerialCustody,
   SerialEventType,
+  SerialInject,
   SerialProofState,
   SerialReportEventType,
   SerialStatus,
@@ -386,9 +387,11 @@ export interface UploadFileInput {
 
 export interface GetFileInput {
   id: string;
+  /** `thumb`, `original`, atau lebar (dibulatkan ke `FILE_SIZES`); hanya gambar. */
+  size?: string;
 }
 
-/** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `stickerGuides.thumbnail`. */
+/** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `files.get?size=thumb`. */
 export interface StickerGuideDto {
   id: string;
   name: string;
@@ -421,15 +424,20 @@ export interface StickerGuidePageDto {
   nextCursor: string | null;
 }
 
-/** Unggah gambar pustaka: gambar penuh dan thumbnail sebagai bagian multipart `image` dan `thumbnail`. */
+/**
+ * Unggah gambar pustaka: gambar penuh sebagai bagian multipart `image`. `thumbMime` dan `thumbnail` hanya dikirim klien
+ * lama dan diabaikan server (thumbnail dibuat server lewat `files.get?size=thumb`).
+ */
 export interface UploadStickerGuideInput {
   name: string;
   mime: string;
-  thumbMime: string;
+  /** @deprecated Diabaikan server. */
+  thumbMime?: string;
   width: number;
   height: number;
   image: Uint8Array;
-  thumbnail: Uint8Array;
+  /** @deprecated Diabaikan server. */
+  thumbnail?: Uint8Array;
 }
 
 export interface RenameStickerGuideInput {
@@ -446,6 +454,7 @@ export interface GetStickerGuideThumbInput {
 }
 
 export interface FileContentDto {
+  /** Id berkas; untuk varian ukuran (`files.get?size=`) berisi `<id>-<lebar>` agar ETag tiap varian berbeda. */
   id: string;
   mime: string;
   bytes: Uint8Array;
@@ -3104,6 +3113,8 @@ export interface UploadSerialProofInput {
 }
 export interface GetSerialProofInput {
   id: string;
+  /** `thumb`, `original`, atau lebar (lihat `GetFileInput.size`); hanya berlaku untuk foto `done` (hasil bercap). */
+  size?: string;
 }
 export interface SerialProofContentDto {
   id: string;
@@ -3260,6 +3271,8 @@ export interface SerialRowInput {
   serial2?: string;
   /** Asal catatan; disimpan di `data` kejadian `recorded`. Bawaan `manual`. */
   source?: 'manual' | 'countrylock';
+  /** Hasil inject Country Lock perangkat ini; disimpan di `data.inject` kejadian `recorded`/`recheck`. */
+  inject?: SerialInject;
   /**
    * Stiker yang ditempel. TIDAK dikirim (undefined) = SEMUA stiker yang berlaku bagi (item, BU) dengan `defaultQty`
    * (sama dengan bawaan web dan `.qcsn`); `[]` eksplisit = tanpa stiker. Maks. 20 pilihan eksplisit.

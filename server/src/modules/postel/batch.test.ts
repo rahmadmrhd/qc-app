@@ -111,6 +111,7 @@ describe('runPostelBatch', () => {
       insertFileStmt(env.DB, {
         id,
         driveId: 'd',
+        storage: 'drive',
         mime: 'application/pdf',
         size: 1,
         width: 0,

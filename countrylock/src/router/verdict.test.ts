@@ -69,7 +69,7 @@ describe('prioritas', () => {
   test('networkReady false mengalahkan probe sukses', () => {
     const v = judgeRouter(input({ networkReady: false }));
     expect(v.kind).toBe('waiting-network');
-    expect(v.message).toBe('Menunggu jaringan komputer sesuai (lihat kartu Jaringan)');
+    expect(v.message).toBe('Menunggu jaringan komputer sesuai');
   });
 
   test('pending = checking, walau probe sudah ada', () => {

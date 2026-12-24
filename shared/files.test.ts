@@ -8,6 +8,7 @@ import {
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   parseFileRef,
+  parseFileSize,
   readImageDimensions,
 } from './files';
 import { POSTEL_LIMITS } from './postel';
@@ -254,5 +255,26 @@ describe('isPostelFileMime', () => {
     expect(isPostelFileMime('image/gif')).toBe(false);
     expect(isPostelFileMime('text/html')).toBe(false);
     expect(isPostelFileMime(undefined)).toBe(false);
+  });
+});
+
+describe('parseFileSize', () => {
+  test('kosong dan original = asli', () => {
+    expect(parseFileSize(undefined)).toEqual({ kind: 'original' });
+    expect(parseFileSize('original')).toEqual({ kind: 'original' });
+  });
+  test('thumb = 320', () => {
+    expect(parseFileSize('thumb')).toEqual({ kind: 'width', width: 320 });
+  });
+  test('angka dibulatkan ke atas ke daftar tetap', () => {
+    expect(parseFileSize('1')).toEqual({ kind: 'width', width: 160 });
+    expect(parseFileSize('160')).toEqual({ kind: 'width', width: 160 });
+    expect(parseFileSize('161')).toEqual({ kind: 'width', width: 320 });
+    expect(parseFileSize('500')).toEqual({ kind: 'width', width: 640 });
+    expect(parseFileSize('1280')).toEqual({ kind: 'width', width: 1280 });
+  });
+  test('di atas 1280 atau tidak valid = invalid', () => {
+    for (const v of ['1281', '0', '', '-5', '1.5', 'abc', '1e3', ' 160', '99999999999'])
+      expect(parseFileSize(v)).toEqual({ kind: 'invalid' });
   });
 });

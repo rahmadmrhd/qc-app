@@ -1,3 +1,5 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { type Db, toDbError } from '@server/core/db';
 import { applyMigrations, loadMigrations, type Migration } from '@server/core/migrate';
 
@@ -45,4 +47,39 @@ export async function prepareDatabase(db: Db, migrations?: Migration[]): Promise
     }
   }
   return applied;
+}
+
+export interface FilesDirCheck {
+  ok: boolean;
+  /** Pesan galat (tanpa jalur lengkap dari pustaka) bila `ok` false. */
+  error?: string;
+  /** `true` = penyimpanan lokal dipakai untuk unggahan baru, jadi kegagalan harus menghentikan start. */
+  fatal: boolean;
+}
+
+/**
+ * Uji tulis `FILES_DIR` saat start: membuat `tmp/` dan menulis lalu menghapus satu berkas kecil. Bila
+ * `FILES_STORAGE_DEFAULT=local`, gagal = `fatal` (unggahan baru pasti gagal; lebih baik berhenti jelas daripada menerima
+ * traffic); bila `drive`, hanya peringatan (berkas Drive tetap dapat disajikan, hanya cache varian dan penyapu yang terganggu).
+ */
+export async function checkFilesDir(config: {
+  filesDir: string;
+  filesStorageDefault: 'drive' | 'local';
+}): Promise<FilesDirCheck> {
+  const fatal = config.filesStorageDefault === 'local';
+  try {
+    const tmp = join(config.filesDir, 'tmp');
+    await mkdir(tmp, { recursive: true });
+    const probe = join(tmp, `.write-test-${crypto.randomUUID()}`);
+    await writeFile(probe, 'ok');
+    await rm(probe, { force: true });
+    return { ok: true, fatal };
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    return {
+      ok: false,
+      fatal,
+      error: `FILES_DIR (${config.filesDir}) tidak dapat ditulis${code ? ` (${code})` : ''}. Periksa pemilik folder (UID 1000:1000) dan izinnya.`,
+    };
+  }
 }

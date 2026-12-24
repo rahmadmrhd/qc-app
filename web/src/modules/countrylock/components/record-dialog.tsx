@@ -35,12 +35,15 @@ export function RecordDialog({
   onOpenChange,
   draft,
   catalog = null,
+  editId = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   draft: DraftControl;
   /** Potret katalog offline tersinkron (termasuk definisi Form QC); `null` = belum tersinkron, tanpa fallback offline. */
   catalog?: DesktopCatalogDto | null;
+  /** Baris yang langsung dibuka form ubahnya; dialog ikut tertutup sesudah form itu selesai. */
+  editId?: string | null;
 }) {
   const parentClient = useQueryClient();
   const catalogRef = useRef<DesktopCatalogDto | null>(catalog);
@@ -92,6 +95,11 @@ export function RecordDialog({
               draft={draft}
               onAllSaved={() => onOpenChange(false)}
               onUploadsPendingChange={setUploadsPending}
+              initialEditId={editId ?? undefined}
+              onInitialEditDone={() => {
+                // Foto yang masih diunggah batal bila dialog dilepas: biarkan terbuka sampai selesai.
+                if (!uploadsPending) onOpenChange(false);
+              }}
             />
           </QueryClientProvider>
         </DialogContent>

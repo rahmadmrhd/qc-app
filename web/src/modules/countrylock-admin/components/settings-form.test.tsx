@@ -333,7 +333,7 @@ describe('SettingsForm', () => {
       }
     });
 
-    test('DHCP Server poolLabel "all": IP Pool dihitung read-only dari alamat dan DHCP Network yang cocok', async () => {
+    test('DHCP Server poolLabel "all": IP Pool dihitung read-only dari alamat bridge, tanpa menunggu DHCP Network', async () => {
       await form();
       await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
       await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'BridgeAll');
@@ -344,23 +344,19 @@ describe('SettingsForm', () => {
       await userEvent.type(await screen.findByLabelText('Nama DHCP Server 1'), 'dhcp1');
       await pickSelect(screen, 'Bridge DHCP Server 1', 'BridgeAll');
       await userEvent.type(screen.getByLabelText('Lease time DHCP Server 1'), '1m');
-      // Tanpa DHCP Network yang cocok: pratinjau menampilkan "—".
-      expect(screen.getByText('IP Pool: —')).toBeInTheDocument();
-      await userEvent.click(screen.getByRole('button', { name: 'Tambah DHCP Network' }));
-      await userEvent.type(await screen.findByLabelText('Subnet 1'), '192.168.88.0/24');
-      await userEvent.type(screen.getByLabelText('Gateway 1'), '192.168.88.1');
       const expected = dhcpServerPoolRanges(
         {
           routerDesired: {
             bridges: [{ name: 'BridgeAll' }],
             addresses: [{ address: '192.168.88.2/24', bridge: 'BridgeAll' }],
             dhcpServers: [],
-            dhcpNetworks: [{ network: '192.168.88.0/24', gateway: '192.168.88.1' }],
+            dhcpNetworks: [],
           },
           network: SETTINGS.network,
         },
         { name: 'dhcp1', bridge: 'BridgeAll', poolLabel: 'all', leaseTime: '1m' },
       );
+      expect(expected).not.toBeNull();
       expect(screen.getByText(`IP Pool: ${expected}`)).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
       await waitFor(() => expect(saveCall()).toBeDefined());

@@ -826,6 +826,9 @@
     "id": "files.get",
     "verb": "GET",
     "path": "/files/{id}",
+    "query": {
+      "size": "string"
+    },
     "status": 200,
     "etag": "id",
     "download": {
@@ -1506,6 +1509,9 @@
     "id": "serialProofs.get",
     "verb": "GET",
     "path": "/serial-proofs/{id}",
+    "query": {
+      "size": "string"
+    },
     "status": 200,
     "download": {
       "bytesField": "bytes",
@@ -2089,7 +2095,8 @@
     "download": {
       "bytesField": "bytes",
       "mimeField": "mime"
-    }
+    },
+    "deprecated": true
   },
   {
     "id": "stickerGuides.upload",

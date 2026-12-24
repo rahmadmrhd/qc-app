@@ -270,11 +270,12 @@ export function libraryLimitGuardStmts(db: Preparer, max: number): DbStatement[]
 
 export function insertGuideStmt(
   db: Preparer,
-  guide: { id: string; name: string; thumbMime: string; thumb: Uint8Array; updatedAt: string },
+  guide: { id: string; name: string; updatedAt: string },
 ): DbStatement {
+  // Kolom `thumb`/`thumb_mime` pensiun (NOT NULL tanpa default; dibuang di migrasi contract rilis berikutnya): isi kosong.
   return db
     .prepare(
       'INSERT INTO sticker_guide_images (id, name, thumb_mime, thumb, updated_at) VALUES (?, ?, ?, ?, ?)',
     )
-    .bind(guide.id, guide.name, guide.thumbMime, guide.thumb, guide.updatedAt);
+    .bind(guide.id, guide.name, '', new Uint8Array(0), guide.updatedAt);
 }

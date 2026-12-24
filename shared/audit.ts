@@ -113,6 +113,7 @@ export const AUDIT_NON_ENTITY_ACTIONS: ReadonlySet<string> = new Set([
   'qrcode.logo_library_update',
   'qrcode.pdf_upload',
   'qrcode.pdf_clone',
+  'files.sweep_unattached',
 ]);
 
 /** Jenis entitas yang diubah oleh `action`, atau `undefined` bila aksi itu tak menaut ke entitas ber-View. */

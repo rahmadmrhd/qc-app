@@ -19,6 +19,8 @@ extraResources:
   - from: ../server/dist
     to: ui-baseline
 win:
+  # Dipakai exe, installer, dan uninstaller. Beda dari ikon web/PWA; dibuat `scripts/make-desktop-icon.ts`.
+  icon: assets/icon.ico
   target:
     - target: nsis
       arch:

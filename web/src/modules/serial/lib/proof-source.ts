@@ -18,10 +18,10 @@ export interface ProofPhotoRef {
 
 /**
  * Pratinjau dimuat langsung lewat `<img src>` (sesi lewat cookie same-origin). Rute `serialProofs.get` selalu
- * divalidasi ulang (isi pada id yang sama berubah dari foto asli menjadi hasil bercap).
+ * divalidasi ulang (isi pada id yang sama berubah dari foto asli menjadi hasil bercap). `size` hanya dihormati server untuk foto selesai.
  */
-export const proofThumbUrl = (id: string): string =>
-  `${API_BASE}/serial-proofs/${encodeURIComponent(id)}`;
+export const proofThumbUrl = (id: string, size?: string): string =>
+  `${API_BASE}/serial-proofs/${encodeURIComponent(id)}${size ? `?size=${size}` : ''}`;
 
 /** `LibraryItem` hasil unggah membawa `mime` tambahan agar dapat dipetakan ke `ProofPhotoRef`. */
 interface ProofLibraryItem extends LibraryItem {
@@ -69,7 +69,7 @@ export const proofSource: FileSource = {
         usageCount: 0,
         canRename: false,
         canRemove: false,
-        thumbUrl: proofThumbUrl(dto.id),
+        thumbUrl: proofThumbUrl(dto.id, 'thumb'),
         previewUrl: proofThumbUrl(dto.id),
         mime: dto.mime,
       };

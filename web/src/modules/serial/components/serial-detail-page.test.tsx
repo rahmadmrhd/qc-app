@@ -1144,7 +1144,7 @@ test('kepala dan kartu riwayat menampilkan badge Bukti foto QC hanya bila serial
   await waitFor(() => expect(screen.getAllByText('Bukti foto QC')).toHaveLength(2));
   expect(screen.getByRole('img', { name: 'Foto bukti 1' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/aaaaaaaa-1',
+    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb',
   );
 });
 

@@ -42,6 +42,8 @@ export function createElectronDeviceView(win: BrowserWindow, host: string): Devi
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      // Penampil terbuka sendiri saat ping hijau: ketikan operator (sandi, serial) tak boleh pindah ke halaman perangkat.
+      focusOnNavigation: false,
     },
   });
   const contents = view.webContents;
