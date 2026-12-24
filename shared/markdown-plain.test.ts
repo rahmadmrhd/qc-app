@@ -39,6 +39,13 @@ describe('markdownToPlain', () => {
     expect(markdownToPlain('a <<a>script>alert(1)<<b>/script> b').text).toBe('a alert(1) b');
   });
 
+  test('catatan 5.000 karakter berisi tag bersarang tetap cepat', () => {
+    const evil = '<'.repeat(1000) + 'a>'.repeat(1000) + '<a'.repeat(1000);
+    const start = performance.now();
+    markdownToPlain(evil);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   test('kosong tetap kosong', () => {
     expect(markdownToPlain('')).toEqual({ text: '', imageCount: 0 });
   });

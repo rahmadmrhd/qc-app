@@ -59,11 +59,11 @@ export function markdownToPlain(markdown: string): { text: string; imageCount: n
       .replace(/(^|[^\w_])_(?!\s)(.+?)(?<!\s)_(?!\w)/g, '$1$2')
       .replace(/~~(.+?)~~/g, '$1')
       .replace(/`([^`]*)`/g, '$1');
-    // Diulang sampai tetap: membuang satu tag dapat membentuk tag baru (`<<a>script>`).
+    // Diulang sampai tetap: membuang satu tag dapat membentuk tag baru (`<<a>script>`). `[^<>]` (bukan `[^>]`) menjaga biayanya kecil.
     let before: string;
     do {
       before = line;
-      line = line.replace(/<\/?[A-Za-z][^>]*>/g, '');
+      line = line.replace(/<\/?[A-Za-z][^<>]*>/g, '');
     } while (line !== before);
     // Buang karakter kontrol/pengatur arah tanpa merusak indentasi daftar.
     const indent = /^[ \t]*/.exec(line)?.[0].replaceAll('\t', '  ') ?? '';
