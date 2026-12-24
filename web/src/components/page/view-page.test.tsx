@@ -591,7 +591,7 @@ test('leadActionId: satu aksi prioritas; aksi solid yang aktif mengalahkan Ubah,
   expect(leadActionId([{ ...done, disabled: true }, edit])).toBe('edit');
   expect(leadActionId([stock, edit])).toBe('edit');
   expect(leadActionId([stock])).toBe('stock');
-  // Aksi solid di luar batas tombol ponsel tersembunyi di menu, jadi tak mengalahkan Ubah.
+  // Aksi solid di posisi ketiga tersembunyi di menu ponsel, jadi tak mengalahkan Ubah.
   expect(leadActionId([off, edit, { ...done, id: 'done-3' }])).toBe('edit');
   expect(leadActionId([off])).toBeUndefined();
 });
