@@ -143,6 +143,11 @@ function uiRoot(): string {
     : resolve(app.getAppPath(), '..', 'server', 'dist');
 }
 
+/** Terkemas: exe sudah membawa ikonnya. Pengembangan: exe-nya milik Electron, jadi berkasnya dipakai langsung. */
+function devIconPath(): string | undefined {
+  return app.isPackaged ? undefined : join(app.getAppPath(), 'assets', 'icon.ico');
+}
+
 function routeFromArgv(argv: readonly string[]): string | null {
   for (const arg of argv) {
     const parsed = arg.startsWith('qc://') ? parseQcUrl(arg) : null;
@@ -1038,6 +1043,7 @@ function runApp(): void {
     mainWindow = createMainWindow({
       preloadPath: PRELOAD_PATH,
       route: initialRoute,
+      iconPath: devIconPath(),
       blockReload: () => gate.isReloadBlocked(),
     });
     mainWindow.on('closed', () => {
@@ -1088,6 +1094,7 @@ function runApp(): void {
     const tray = createTrayController({
       openWindow: focusWindow,
       quit: () => void requestQuit(),
+      iconPath: devIconPath(),
     });
     const notifier = createNotifier({
       supported: notificationsSupported,

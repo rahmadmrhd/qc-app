@@ -279,6 +279,8 @@ Sesi lain mengerjakan migrasi dari Cloudflare Worker ke VPS (rencana `docs/super
 ## 14. Diserahkan ke builder
 Nama modul/izin/rute final; bentuk persis manifest dan penanda router; pustaka SQLite dan pustaka SSH/SFTP/OCR; bentuk terminal manual; tempat distribusi installer dan pembaruan otomatis; deteksi "aplikasi desktop terpasang" dari web (best-effort); struktur folder `desktop/`; detail visual halaman; strategi unggah bertahap berkas besar; format dan lokasi log lokal (tanpa kata sandi); bentuk manifest UI, algoritma tanda tangan, dan penerbitan bundel UI dari CI.
 
+**Keputusan pemilik produk 2026-12-24: ikon desktop berbeda dari ikon web.** Aplikasi desktop memakai monogram QC yang sama ditambah lencana biru bergambar komputer (exe, installer, jendela, tray; `desktop/assets/icon.ico`, dibuat `scripts/make-desktop-icon.ts`). Ikon web dan PWA tidak berubah. Alasan: pengguna bingung membedakan aplikasi desktop dan PWA; sebelumnya desktop memakai ikon bawaan Electron.
+
 ## 15. Belum diketahui / asumsi untuk dikonfirmasi pemilik
 1. ~~Asumsi cakupan UI~~ **Dikonfirmasi pemilik 2026-11-06**: desktop menampilkan seluruh aplikasi web; hanya Country Lock yang lolos tanpa login dan tanpa server (§3.3).
 2. ~~Asumsi sumber Tipe~~ **Dikonfirmasi pemilik 2026-11-06**: Tipe = Data Item web, dan katalognya harus tersedia offline untuk Country Lock (§6.6).

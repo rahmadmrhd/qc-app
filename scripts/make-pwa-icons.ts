@@ -40,7 +40,7 @@ const DIAG = Math.SQRT1_2;
 /** Radius sudut membulat ikon `any`. */
 const CORNER = 0.22;
 
-function inGlyph(x: number, y: number): boolean {
+export function inGlyph(x: number, y: number): boolean {
   // "Q": cincin + ekor diagonal (kapsul dengan ujung bulat).
   const qx = x - Q_CENTER.x;
   const qy = y - Q_CENTER.y;
@@ -62,7 +62,7 @@ function inGlyph(x: number, y: number): boolean {
 }
 
 /** True bila titik di dalam persegi bersudut membulat satu satuan. */
-function inRoundedSquare(x: number, y: number): boolean {
+export function inRoundedSquare(x: number, y: number): boolean {
   const dx = Math.max(CORNER - x, 0, x - (1 - CORNER));
   const dy = Math.max(CORNER - y, 0, y - (1 - CORNER));
   return dx * dx + dy * dy <= CORNER * CORNER;
