@@ -527,7 +527,8 @@ document.addEventListener('click',e=>{
     closeFly(); if(was) return;
     const r=t.getBoundingClientRect(),f=document.createElement('div');
     f.className='flyout';f.dataset.for=t.querySelector('.lbl').textContent;
-    f.innerHTML=`<div class="fh">${f.dataset.for}</div>`+t.nextElementSibling.innerHTML;
+    const fh=document.createElement('div');fh.className='fh';fh.textContent=f.dataset.for;
+    f.append(fh,...t.nextElementSibling.cloneNode(true).childNodes);
     f.style.left=(r.right+8)+'px';f.style.top=r.top+'px';
     document.body.appendChild(f);return;
   }

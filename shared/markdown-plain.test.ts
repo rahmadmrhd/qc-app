@@ -35,6 +35,10 @@ describe('markdownToPlain', () => {
     expect(text).toContain('baris dua');
   });
 
+  test('tag bersarang tidak menyisakan tag baru', () => {
+    expect(markdownToPlain('a <<a>script>alert(1)<<b>/script> b').text).toBe('a alert(1) b');
+  });
+
   test('kosong tetap kosong', () => {
     expect(markdownToPlain('')).toEqual({ text: '', imageCount: 0 });
   });

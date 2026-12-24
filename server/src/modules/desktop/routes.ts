@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { type DriveDownload, getBridge } from '@server/core/bridge-client';
 import { nowOf } from '@server/core/env';
@@ -125,9 +125,12 @@ const MEMO_MAX_DIRS = 4;
 async function loadManifest(staticDir: string): Promise<Served | null> {
   const manifestPath = join(staticDir, MANIFEST_FILE);
   const signaturePath = join(staticDir, SIGNATURE_FILE);
+  // Satu handle per berkas: ukuran yang diperiksa dan isi yang dibaca pasti milik berkas yang sama walau jalurnya diganti.
+  await using manifestFile = await open(manifestPath);
+  await using signatureFile = await open(signaturePath);
   const [manifestStat, signatureStat] = await Promise.all([
-    stat(manifestPath),
-    stat(signaturePath),
+    manifestFile.stat(),
+    signatureFile.stat(),
   ]);
   // Batas ukuran diperiksa SEBELUM membaca isi.
   if (manifestStat.size > MAX_MANIFEST_BYTES || signatureStat.size > MAX_SIGNATURE_FILE_BYTES) {
@@ -137,8 +140,8 @@ async function loadManifest(staticDir: string): Promise<Served | null> {
   const known = memo.get(staticDir);
   if (known?.key === key) return known.served;
 
-  const json = (await readFile(manifestPath)).toString('utf8');
-  const signature = (await readFile(signaturePath)).toString('utf8').trim();
+  const json = await manifestFile.readFile('utf8');
+  const signature = (await signatureFile.readFile('utf8')).trim();
   if (!SIGNATURE_PATTERN.test(signature)) {
     console.warn('Manifest UI ditolak: ui-manifest.sig bukan tanda tangan base64url 64 byte');
     return null;

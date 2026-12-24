@@ -908,7 +908,7 @@ describe('deploy-server.yml: kunci tanda tangan manifest UI desktop', () => {
       const footer = '-----END PUBLIC KEY-----';
       const variants = [
         `${header}\n${body}\n${footer}`,
-        `${header}\r\n${body.replace('\n', '\r\n')}\r\n${footer}\r\n`,
+        `${header}\r\n${body.replaceAll('\n', '\r\n')}\r\n${footer}\r\n`,
         `${header} ${ONE_LINE} ${footer}`,
         `${header}\\n${ONE_LINE}\\n${footer}`,
         ONE_LINE,
