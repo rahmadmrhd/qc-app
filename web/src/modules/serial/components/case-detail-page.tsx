@@ -490,8 +490,6 @@ export function CaseDetailPage({
             action: 'edit' as const,
             label: 'Ubah laporan',
             primary: true,
-            // Sama di desktop dan ponsel: hanya aksi alur yang solid (bar bawah ponsel bawaannya memaksa solid).
-            variant: 'outline' as const,
             onSelect: () => setEditOpen(true),
           },
         ]

@@ -412,7 +412,7 @@ test('foto seret-lepas: versi laporan basi (CONFLICT) mengulang SEKALI dengan da
   expect(updateCalls[1]?.expectedUpdatedAt).toBe(fresh.updatedAt);
 });
 
-test('ponsel: linimasa di panel Info tanpa tombol terpisah; Ubah laporan outline seperti desktop', async () => {
+test('ponsel: linimasa di panel Info tanpa tombol terpisah; Ubah laporan outline karena Update Servis yang jadi prioritas', async () => {
   const width = window.innerWidth;
   window.innerWidth = 375;
   try {
