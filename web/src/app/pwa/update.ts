@@ -618,9 +618,11 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
       // Halaman masih utuh: jangan menahan niat muat ulang selama unduhan; spanduk menampilkan kemajuannya.
       if (urgent) waitForNewWorker(win, current.installing);
       else {
-        // Percobaan otomatis dikembalikan untuk dipakai setelah unduhan selesai; klik pengguna memunculkan spanduk.
-        if (autoInitiated) clearAutoReloadGuard(win);
-        autoAttempted = !autoInitiated;
+        // Percobaan otomatis dikembalikan untuk dipakai setelah unduhan selesai.
+        if (autoInitiated) {
+          clearAutoReloadGuard(win);
+          autoAttempted = false;
+        }
         stopWaiting();
       }
       return;
@@ -716,6 +718,8 @@ function reload() {
 function startReload(auto: boolean) {
   // Sudah menunggu (installing/pengambilalihan): klik ulang tidak menumpuk penunggu.
   if (cancelPending) return;
+  // Klik pengguna (juga dari spanduk lain) memunculkan spanduk ini agar kemajuannya terlihat.
+  if (!auto) autoAttempted = true;
   autoInitiated = auto;
   reloadRequested = true;
   const win = currentWin ?? window;

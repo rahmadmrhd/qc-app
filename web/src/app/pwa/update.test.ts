@@ -1566,3 +1566,16 @@ test('unduhan lama yang masih maju tidak menyerah setelah 15 detik; isian baru m
     expect(s.reg.updateSW).toHaveBeenCalledTimes(dirty ? 0 : 1);
   }
 });
+
+test('unduhan: Muat ulang dari spanduk lain saat SW sedang dipasang memunculkan spanduk kemajuan', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  expect(hook.result.current.visible).toBe(false);
+  act(() => hook.result.current.reload());
+  expect(hook.result.current).toMatchObject({ pending: true, downloading: true, visible: true });
+});
