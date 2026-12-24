@@ -4,7 +4,6 @@ import type { SerialChangeDto } from '@shared/contract';
 import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
 import { splitBatchChanges } from './report-read';
 import {
-  validateAddSerialReportNote,
   validateAddSerialReportUnits,
   validateCreateSerialReport,
   validateGetSerialReport,
@@ -271,14 +270,6 @@ describe('report-validate', () => {
         photoIds: [],
       }).note,
     ).toBe('Baru');
-    expect(
-      validateAddSerialReportNote({
-        id: 'rep-1',
-        clientId: UUID,
-        occurredOn: '2026-12-16',
-        message: 'Catatan progres',
-      }).message,
-    ).toBe('Catatan progres');
     expect(
       validateAddSerialReportUnits({
         id: 'rep-1',

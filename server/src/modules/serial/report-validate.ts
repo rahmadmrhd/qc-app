@@ -1,6 +1,5 @@
 import { readFilterList, readObject } from '@server/core/validate';
 import type {
-  AddSerialReportNoteInput,
   AddSerialReportUnitsInput,
   CreateSerialReportInput,
   GetSerialReportInput,
@@ -485,19 +484,6 @@ export function validateUpdateSerialReport(raw: unknown): UpdateSerialReportInpu
   );
   reader.done();
   return { id, expectedUpdatedAt, note, photoIds };
-}
-
-export function validateAddSerialReportNote(raw: unknown): AddSerialReportNoteInput {
-  const reader = readObject(raw);
-  const id = reader.str('id', { required: true, max: 100 });
-  const clientId = readClientUuid(reader);
-  const occurredOn = readOccurredDate(reader, 'occurredOn');
-  const message = readMarkdownNoImages(reader, 'message', reader.raw('message'), {
-    max: SERIAL_LIMITS.messageMax,
-    requiredMessage: 'Catatan wajib diisi',
-  });
-  reader.done();
-  return { id, clientId, occurredOn, message };
 }
 
 export function validateAddSerialReportUnits(raw: unknown): AddSerialReportUnitsInput {

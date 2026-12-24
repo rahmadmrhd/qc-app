@@ -1,5 +1,5 @@
 import { writeAudit } from '@server/core/audit';
-import { CAS_FAIL_SQL, isGuardFailure } from '@server/core/cas';
+import { isGuardFailure } from '@server/core/cas';
 import { DbError, type DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
@@ -10,7 +10,6 @@ import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
 import { planAttachFiles } from '@server/modules/files/service';
 import type {
-  AddSerialReportNoteInput,
   AddSerialReportUnitsInput,
   RemoveSerialReportUnitsInput,
   SerialReportDetailDto,
@@ -18,7 +17,7 @@ import type {
   UpdateSerialReportUnitInput,
 } from '@shared/contract';
 import { wibDateIso } from '@shared/postel';
-import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS, SERIAL_STATUS_LABELS } from '@shared/serials';
+import { SERIAL_REPORT_LIMITS, SERIAL_STATUS_LABELS } from '@shared/serials';
 import { modulesOn, readableBuIds } from './access';
 import {
   hasEarlierCase,
@@ -250,101 +249,6 @@ export async function updateSerialReportUnit(
     await env.DB.batch(stmts);
   } catch (error) {
     if (isGuardFailure(error)) throw staleError(STALE_MESSAGE);
-    throw error;
-  }
-  return getSerialReport(env, user, { id: reportId });
-}
-
-/** Menambahkan catatan tingkat LP pada linimasa (`serial_report_events`). */
-export async function addSerialReportNote(
-  env: Env,
-  user: UserContext,
-  input: AddSerialReportNoteInput,
-): Promise<SerialReportDetailDto> {
-  const { report, mods } = await loadEditableReport(env, user, input.id, 'edit_or_note');
-  const reportId = report.id.trim();
-  if (await checkReportEventReplay(env, user, reportId, input.clientId, 'note')) {
-    return getSerialReport(env, user, { id: reportId });
-  }
-  const today = wibDateIso(nowOf(env));
-  if (input.occurredOn > today) {
-    throw validationError('occurredOn', 'Tanggal tidak boleh di masa depan');
-  }
-  if (input.occurredOn < report.opened_on.trim()) {
-    throw validationError('occurredOn', 'Tanggal tidak boleh sebelum laporan dibuka');
-  }
-  const now = nowIso(env);
-  // Catatan tambahan juga dituang ke catatan laporan (paragraf baru) agar pembaca tak perlu mencarinya di linimasa.
-  // Diberi atribusi (penulis, tim, tanggal kejadian) karena catatan laporan dapat ditulis tim QC maupun servis.
-  const author = (user.name.trim() || user.email).replace(/[*_`[\]<>\\]/g, '');
-  const attributed = `**${author}** (${mods.serial ? 'QC' : 'Servis'}, ${input.occurredOn}):\n${input.message}`;
-  const appended = report.note === '' ? attributed : `${report.note}\n\n${attributed}`;
-  if ([...appended].length > SERIAL_LIMITS.messageMax) {
-    throw validationError(
-      'message',
-      `Catatan laporan akan melebihi ${SERIAL_LIMITS.messageMax} karakter. Ringkas catatan laporan lebih dulu.`,
-    );
-  }
-
-  try {
-    await env.DB.batch([
-      env.DB.prepare(
-        `UPDATE serial_reports SET note = CASE WHEN NOT EXISTS (SELECT 1 FROM serial_cases cx WHERE cx.report_id = ? AND cx.closed_on = '' AND cx.removed_at = '') THEN ${CAS_FAIL_SQL} WHEN CHAR_LENGTH(note) + CASE WHEN note = '' THEN 0 ELSE 2 END + CHAR_LENGTH(?) > ? THEN ${CAS_FAIL_SQL} WHEN note = '' THEN ? ELSE CONCAT(note, CHAR(10), CHAR(10), ?) END, updated_at = ?, updated_by = ? WHERE id = ?`,
-      ).bind(
-        reportId,
-        attributed,
-        SERIAL_LIMITS.messageMax,
-        attributed,
-        attributed,
-        nextStamp(now, report.updated_at),
-        user.email,
-        reportId,
-      ),
-      insertReportEventStmt(env.DB, {
-        id: newId(),
-        reportId,
-        type: 'note',
-        occurredOn: input.occurredOn,
-        message: input.message,
-        data: {},
-        actorId: user.userId ?? '',
-        actorName: user.name,
-        actorTeam: mods.serial ? 'qc' : 'service',
-        now,
-        clientId: input.clientId,
-      }),
-      writeAudit(env.DB, {
-        ts: now,
-        actor: user.email,
-        action: 'serialreport.note',
-        target: report.number,
-        targetId: reportId,
-        after: { occurredOn: input.occurredOn },
-      }),
-    ]);
-  } catch (error) {
-    // Penjaga panjang di SQL: dua catatan serentak tak boleh melewati batas gabungan.
-    if (isGuardFailure(error)) {
-      // Laporan bisa tertutup tepat setelah dimuat: jawab konflik, bukan pesan batas panjang.
-      const nowCases = await loadCasesByReport(env.DB, reportId);
-      if (!nowCases.some((c) => c.closed_on === '' && c.removed_at === '')) {
-        throw appError('CONFLICT', REPORT_CLOSED);
-      }
-      throw validationError(
-        'message',
-        `Catatan laporan akan melebihi ${SERIAL_LIMITS.messageMax} karakter. Ringkas catatan laporan lebih dulu.`,
-      );
-    }
-    if (
-      error instanceof DbError &&
-      error.kind === 'duplicate' &&
-      error.key === 'serial_report_events_client_id'
-    ) {
-      if (await checkReportEventReplay(env, user, reportId, input.clientId, 'note')) {
-        return getSerialReport(env, user, { id: reportId });
-      }
-      throw appError('CONFLICT', REPLAY_CONFLICT);
-    }
     throw error;
   }
   return getSerialReport(env, user, { id: reportId });

@@ -1615,12 +1615,6 @@
     "status": 200
   },
   {
-    "id": "serialReports.note",
-    "verb": "POST",
-    "path": "/serial-reports/{id}/notes",
-    "status": 200
-  },
-  {
     "id": "serialReports.removeUnits",
     "verb": "POST",
     "path": "/serial-reports/{id}/units/remove",

@@ -18,7 +18,6 @@ import { lookupSerials, reportNewSerial } from './report';
 import { actSerialReportBatch, serviceBatchSerialReport } from './report-batch';
 import { createSerialReport } from './report-create';
 import {
-  addSerialReportNote,
   addSerialReportUnits,
   removeSerialReportUnits,
   updateSerialReport,
@@ -26,7 +25,6 @@ import {
 } from './report-manage';
 import { getSerialReport, listSerialReports } from './report-read';
 import {
-  validateAddSerialReportNote,
   validateAddSerialReportUnits,
   validateCreateSerialReport,
   validateGetSerialReport,
@@ -108,7 +106,6 @@ type SerialMethod =
   | 'serialReports.create'
   | 'serialReports.get'
   | 'serialReports.update'
-  | 'serialReports.note'
   | 'serialReports.addUnits'
   | 'serialReports.removeUnits'
   | 'serialReports.updateUnit'
@@ -232,16 +229,6 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       },
       validate: validateUpdateSerialReport,
       handler: (input, ctx) => updateSerialReport(ctx.env, ctx.user, input),
-    },
-    'serialReports.note': {
-      permission: {
-        anyOf: [
-          { module: 'serial', level: 'edit' },
-          { module: 'serialservice', level: 'edit' },
-        ],
-      },
-      validate: validateAddSerialReportNote,
-      handler: (input, ctx) => addSerialReportNote(ctx.env, ctx.user, input),
     },
     'serialReports.addUnits': {
       permission: { module: 'serial', level: 'edit' },

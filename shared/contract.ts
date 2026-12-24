@@ -2719,7 +2719,6 @@ export interface ApiContract {
   'serialReports.create': { input: CreateSerialReportInput; output: SerialReportDetailDto };
   'serialReports.get': { input: GetSerialReportInput; output: SerialReportDetailDto };
   'serialReports.update': { input: UpdateSerialReportInput; output: SerialReportDetailDto };
-  'serialReports.note': { input: AddSerialReportNoteInput; output: SerialReportDetailDto };
   'serialReports.addUnits': { input: AddSerialReportUnitsInput; output: SerialReportDetailDto };
   'serialReports.removeUnits': {
     input: RemoveSerialReportUnitsInput;
@@ -3893,13 +3892,6 @@ export interface UpdateSerialReportInput {
   expectedUpdatedAt: string;
   note: string;
   photoIds: string[];
-}
-
-export interface AddSerialReportNoteInput {
-  id: string;
-  clientId: string;
-  occurredOn: string;
-  message: string;
 }
 
 export interface AddSerialReportUnitsInput {
