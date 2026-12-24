@@ -3,7 +3,7 @@
 // memeriksa KONSISTENSI statis Dockerfile, .dockerignore, compose.yml, dan .env.example dengan `config.ts`.
 // Build image dan jalannya kontainer diverifikasi di Actions (T28) dan VPS dev (T27), bukan di sini.
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectNoViolations, type GuardHint } from '../../scripts/guard-hints';
 import { MAX_REQUEST_BODY_BYTES } from './http/body';
@@ -72,6 +72,7 @@ const NOT_IN_ENV_EXAMPLE = new Set([
   'DATABASE_URL',
   'RESTORE_DATABASE_URL', // disusun compose dari QC_RESTORE_DB_* (keputusan pemilik 2026-11-27)
   'BACKUP_LOCAL_DIR', // tetap /var/backups/qc (volume qc-backups); bukan pilihan operator
+  'FILES_DIR', // tetap /app/files (bind mount QC_FILES_DIR); folder host dipilih lewat QC_FILES_DIR
   'PROOF_STAGING_DIR', // tetap /var/lib/qc/proofs (volume qc-proofs); bukan pilihan operator
 ]);
 
@@ -291,7 +292,11 @@ describe('deploy: compose.yml qc-app', () => {
 
   test('port hanya ke loopback host, memori dibatasi, bergantung pada qc-db yang sehat', () => {
     expect(app.ports).toEqual(['127.0.0.1:${APP_PORT:?APP_PORT wajib diisi}:8788']);
-    expect(app.mem_limit).toBe('256m');
+    expect(app.mem_limit).toBe('${QC_APP_MEM_LIMIT:-256m}');
+    expectInEnvExample(
+      ['QC_APP_MEM_LIMIT'],
+      'Variabel memori qc-app yang dipakai compose belum tercantum di deploy/.env.example',
+    );
     expect(app.restart).toBe('unless-stopped');
     expect(app.depends_on).toEqual({ 'qc-db': { condition: 'service_healthy' } });
   });
@@ -306,6 +311,12 @@ describe('deploy: compose.yml qc-app', () => {
     expect(app.volumes).toEqual([
       'qc-backups:/var/backups/qc',
       'qc-proofs:/var/lib/qc/proofs',
+      {
+        type: 'bind',
+        source: '${QC_FILES_DIR:-./files}',
+        target: '/app/files',
+        bind: { create_host_path: false },
+      },
       {
         type: 'bind',
         source: '${QC_SECRETS_DIR:-./secrets}/google-sa.json',
@@ -341,9 +352,44 @@ describe('deploy: compose.yml qc-app', () => {
     expect(beforeUser).toContain('chown bun:bun /var/lib/qc/proofs');
   });
 
+  test('berkas lokal: bind mount QC_FILES_DIR ke /app/files, FILES_DIR tetap, folder di image dimiliki bun', () => {
+    const environment = app.environment as Record<string, string>;
+    expect(environment.FILES_DIR).toBe('/app/files');
+    expect('FILES_STORAGE_DEFAULT' in environment).toBe(true);
+    expect('FILES_DISK_ALERT_PERCENT' in environment).toBe(true);
+    expect(envExample).toContain('QC_FILES_DIR=');
+    expect(envExample).toContain('FILES_STORAGE_DEFAULT=');
+    const files = (app.volumes as unknown[]).find(
+      (volume) =>
+        typeof volume === 'object' && (volume as { target?: string }).target === '/app/files',
+    );
+    expect(files).toEqual({
+      type: 'bind',
+      source: '${QC_FILES_DIR:-./files}',
+      target: '/app/files',
+      bind: { create_host_path: false },
+    });
+    const beforeUser = dockerfile.slice(0, dockerfile.indexOf('USER bun'));
+    expect(beforeUser).toContain('mkdir -p /app/files');
+    expect(beforeUser).toContain('chown bun:bun /app/files');
+  });
+
   test('CLI pemulihan (T31) ikut di image agar dapat dijalankan lewat docker exec', () => {
     expect(dockerfile).toContain('COPY scripts/restore-backup.ts scripts/restore-backup.ts');
     expect(dockerfile).toContain('COPY scripts/verify-backup.ts scripts/verify-backup.ts');
+  });
+
+  test('skrip pemindah berkas Drive ke lokal ikut di image (tidak dikecualikan .dockerignore)', () => {
+    expect(dockerfile).toContain(
+      'COPY server/scripts/migrate-files-to-local.ts server/scripts/migrate-files-to-local.ts',
+    );
+    const ignore = dockerignore.split('\n');
+    const excluded = ignore.indexOf('server/scripts');
+    const reIncluded = ignore.indexOf('!server/scripts/migrate-files-to-local.ts');
+    expect(excluded).toBeGreaterThanOrEqual(0);
+    // Pengecualian harus SESUDAH pola yang mengecualikan folder (aturan terakhir yang menang).
+    expect(reIncluded).toBeGreaterThan(excluded);
+    expect(existsSync(join(ROOT, 'server/scripts/migrate-files-to-local.ts'))).toBe(true);
   });
 
   test('subnet jaringan dipatok dari variabel (I5) dan tidak memakai kolam otomatis Docker', () => {

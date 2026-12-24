@@ -403,6 +403,43 @@ describe('loadConfig: cadangan dan peringatan (T30/T32)', () => {
     }
   });
 
+  test('berkas lokal: bawaan dev ./data/files, produksi /app/files, penyimpanan bawaan drive, ambang 15', () => {
+    const dev = loadConfig(VALID);
+    expect(dev.filesDir.replaceAll('\\', '/')).toMatch(/\/data\/files$/);
+    expect(dev.filesStorageDefault).toBe('drive');
+    expect(dev.filesDiskAlertPercent).toBe(15);
+    const prod = {
+      ...VALID,
+      NODE_ENV: 'production',
+      APP_ORIGIN: 'https://qc.example.com',
+      GOOGLE_SA_KEY_FILE: '/run/secrets/google-sa.json',
+      GOOGLE_ROOT_FOLDER_ID: 'abcdefghij1234567890',
+    };
+    expect(loadConfig(prod).filesDir).toBe('/app/files');
+    const custom = loadConfig({
+      ...prod,
+      FILES_DIR: '/data/berkas',
+      FILES_STORAGE_DEFAULT: 'LOCAL',
+      FILES_DISK_ALERT_PERCENT: '25',
+    });
+    expect(custom.filesDir).toBe('/data/berkas');
+    expect(custom.filesStorageDefault).toBe('local');
+    expect(custom.filesDiskAlertPercent).toBe(25);
+  });
+
+  test('FILES_STORAGE_DEFAULT dan FILES_DISK_ALERT_PERCENT tak valid menggagalkan konfigurasi tanpa membocorkan nilai', () => {
+    const storage = errorOf({ ...VALID, FILES_STORAGE_DEFAULT: 's3-rahasia' });
+    expect(storage.problems.join(' ')).toContain('FILES_STORAGE_DEFAULT');
+    expect(storage.message).not.toContain('s3-rahasia');
+    for (const bad of ['abc', '0', '91', '1.5', '-5']) {
+      const error = errorOf({ ...VALID, FILES_DISK_ALERT_PERCENT: bad });
+      expect(error.problems.join(' ')).toContain('FILES_DISK_ALERT_PERCENT');
+    }
+    expect(errorOf({ ...VALID, FILES_DISK_ALERT_PERCENT: 'rahasia' }).message).not.toContain(
+      'rahasia',
+    );
+  });
+
   test('SMTP lengkap dirakit; penerima dipisah koma dan dipangkas', () => {
     const config = loadConfig({ ...VALID, ...SMTP });
     expect(config.smtp).toEqual({

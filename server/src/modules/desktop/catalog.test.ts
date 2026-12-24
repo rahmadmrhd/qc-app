@@ -536,4 +536,30 @@ describe('katalog desktop: berkas', () => {
     expect((await get('/files/..%2F..%2Fetc', auth)).status).toBe(404);
     expect((await get('/files/tidak-ada', auth)).status).toBe(404);
   });
+
+  test('berkas lokal (tanpa id Drive) ikut daftar katalog dan terunduh dari disk', async () => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+    const guideId = await seedUploaded('stickerguide');
+    await env.DB.prepare(
+      "INSERT INTO sticker_guide_images (id, name, thumb_mime, thumb, updated_at) VALUES (?, 'G', 'image/webp', ?, '2026-11-10T00:00:00.000Z')",
+    )
+      .bind(guideId, Uint8Array.from([1]))
+      .run();
+    await seedItem(env, { id: 'i1', brand: 'Acme', model: 'AP-1' });
+    await setLock('i1');
+    await env.DB.batch(
+      replaceItemInstructionStmts(
+        env.DB,
+        'i1',
+        [{ guideId, caption: '', buId: null, marks: [] }],
+        true,
+      ),
+    );
+    const catalog = (await (await get('', auth)).json()) as { files: { id: string }[] };
+    expect(catalog.files.map((file) => file.id)).toEqual([guideId]);
+    const ok = await get(`/files/${guideId}`, auth);
+    expect(ok.status).toBe(200);
+    expect([...new Uint8Array(await ok.arrayBuffer())]).toEqual([...bytesOfBase64(PNG)]);
+    expect(env.BRIDGE.state.files.size).toBe(0);
+  });
 });

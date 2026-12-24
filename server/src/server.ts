@@ -92,6 +92,9 @@ export function envFromConfig(config: Config, db: Db): Env {
     BACKUP_LOCAL_DIR: config.backupLocalDir,
     PROOF_STORE: createProofStore(config.proofStagingDir),
     PROOF_STAGING_MAX_BYTES: config.proofStagingMaxBytes,
+    FILES_DIR: config.filesDir,
+    FILES_STORAGE_DEFAULT: config.filesStorageDefault,
+    FILES_DISK_ALERT_PERCENT: config.filesDiskAlertPercent,
     BACKUP_DUMP: (outputPath) =>
       createMariadbDumpRunner(parseDatabaseUrl(config.databaseUrl))(outputPath),
     ...(backupVerify === undefined ? {} : { BACKUP_VERIFY: backupVerify }),

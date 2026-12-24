@@ -543,3 +543,22 @@ Spek: `docs/superpowers/specs/2026-12-18-barang-masuk-design.md`. Uji di staging
 | BM16 | Ubah data serial: ganti Item ke tipe berbeda dari kedatangan; ganti hanya catatan | Ganti Item ditolak dengan pesan gerbang; ganti catatan lolos |
 | BM17 | Akun hanya `arrival: edit` (tanpa `item: view`) membuka Impor | Halaman terbuka; pilihan Brand/BU dan "Pilih tipe yang ada" bekerja |
 | BM18 | Detail serial yang tipenya beda dari rujukan kedatangan | Lencana "Tipe berbeda dari kedatangan" dengan keterangan tipe dari kedatangan |
+
+## Penyimpanan berkas lokal dan ukuran gambar (2026-12-20)
+
+Spek: `docs/superpowers/specs/2026-12-20-penyimpanan-berkas-lokal-design.md`. Uji di staging dengan `FILES_STORAGE_DEFAULT=local`, `QC_FILES_DIR` terpasang, akun `item: edit`/`serial: edit`, dan akses shell ke folder host.
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| PL1 | Unggah gambar di form Item (mode `local`), simpan | Gambar tampil; di folder host ada `objects/<2 karakter terakhir id>/<id>`; tidak ada berkas baru di Drive; `files.storage = 'local'` |
+| PL2 | Buka `/api/v1/files/<id>?size=thumb` dan `?size=640` (di tab baru, sesi masuk) | Gambar WebP berukuran <= 320 / 640 px; muncul `derived/<id>/320.webp` dan `640.webp`; muat ulang tidak membuat ulang; `?size=5000` dan `?size=abc` ditolak; `?size=` pada PDF ditolak |
+| PL3 | Buka berkas milik item BU lain dengan `?size=thumb` (akun tanpa hak) | `NOT_FOUND`, sama dengan tanpa `size` |
+| PL4 | Grid Pustaka Gambar stiker, galeri foto bukti (foto selesai), logo QR, dan gambar sisip Markdown | Permintaan memakai `?size=`; tidak mengunduh berkas penuh (foto bukti belum selesai tetap asli) |
+| PL5 | Hapus berkas (mis. lepas gambar item lalu tunggu job pembersihan, atau hapus gambar pustaka) | Berkas di `objects/` dan folder `derived/<id>/` hilang |
+| PL6 | Unggah gambar lalu jangan simpan form; majukan jam 7 hari lebih (atau tunggu) | Unggahan yatim ditandai dan dibuang oleh penyapu; entri audit `files.sweep_unattached` |
+| PL7 | Unggah foto bukti Serial dan tunggu `done`; buat PDF Form QC | Hasil bercap dan PDF ada di `objects/`; unduh PDF dari detail serial dan halaman publik berfungsi |
+| PL8 | Sinkron bundel Country Lock di desktop dengan blob lokal (`cl_blobs.storage = 'local'`) | Unduhan Range berfungsi (lanjut setelah putus), sha256 cocok; berkas di `blobs/<2 huruf>/<sha256>` |
+| PL9 | Jalankan `migrate-files-to-local.ts` tanpa opsi, lalu `--apply --confirm-database <skema> --limit 5` | Dry-run tak mengubah apa pun; apply memindahkan 5 berkas (`storage = 'local'`, `drive_id` kosong), gambar tetap tampil; berkas Drive masih ada; ulang = tidak menggandakan |
+| PL10 | Ekspor PDF/PNG Manual Book dan buka PDF sumber QR | Tetap di Drive (id Drive terisi), tautan QR berfungsi; preview di aplikasi tampil |
+| PL11 | Naikkan `FILES_DISK_ALERT_PERCENT` (mis. 90) agar di atas sisa ruang, tunggu putaran jam-an | Surel peringatan disk ke `ALERT_TO`; tidak terkirim lagi dalam 12 jam |
+| PL12 | Compose dijalankan dengan `QC_FILES_DIR` menunjuk folder yang tak ada | `docker compose up` gagal (bukan membuat folder); setelah folder dibuat (UID 1000:1000) start normal |

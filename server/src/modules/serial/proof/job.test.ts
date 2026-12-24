@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { createLocalFileStore } from '@server/core/file-store';
 import { runPendingJobs } from '@server/jobs/runner';
-import { JOB_MAX_ATTEMPTS } from '@server/modules/jobs/consumer';
+import { JOB_MAX_ATTEMPTS, runJobStep } from '@server/modules/jobs/consumer';
 import { findJob } from '@server/modules/jobs/repo';
 import { restCall } from '@server-test/rest-call';
 import { restClient } from '@server-test/rest-client';
@@ -374,5 +377,87 @@ describe('foto bukti dan pustaka stiker', () => {
     expect(
       await rows('SELECT id FROM sticker_guide_images WHERE id = ?', proof?.fileId),
     ).toHaveLength(0);
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  test('foto done: berkas di disk (kunci = id baris files), tanpa Drive; unduhan lewat serialProofs.get', async () => {
+    const id = await upload(await realPng());
+    const jobId = await queue(id);
+    expect(await runPendingJobs(env)).toBe(1);
+    expect((await findJob(env, jobId))?.status).toBe('done');
+    const proof = await findProof(env.DB, id);
+    expect(proof?.state).toBe('done');
+    const [file] = await rows('SELECT * FROM files WHERE id = ?', proof?.fileId);
+    expect(file).toMatchObject({
+      owner_type: 'serialproof',
+      owner_id: 'sn-a',
+      storage: 'local',
+      drive_id: '',
+      mime: 'image/webp',
+      status: 'active',
+    });
+    expect(driveProofFiles()).toHaveLength(0);
+    expect(
+      await createLocalFileStore(env.FILES_DIR as string).exists(proof?.fileId as string),
+    ).toBe(true);
+    expect(await env.PROOF_STORE?.totalBytes()).toBe(0);
+    const response = await rest.get(`/serial-proofs/${id}`, { email: VIEWER });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/webp');
+    const meta = await new Bun.Image(new Uint8Array(await response.arrayBuffer())).metadata();
+    expect(meta.height).toBe(48 + stampFooterHeight(64));
+    // ?size= atas foto bukti: izin sama dengan unduhan asli (pembaca BU A boleh; penulis lain tidak ada di BU lain)
+    const fileId = proof?.fileId as string;
+    const sized = await rest.get(`/files/${fileId}?size=160`, { email: VIEWER });
+    expect(sized.status).toBe(200);
+    expect(sized.headers.get('content-type')).toBe('image/webp');
+  });
+
+  test('langkah unggah diulang sesudah berkas tertulis: tidak menulis ganda, satu baris files', async () => {
+    const id = await upload(await realPng());
+    const jobId = await queue(id);
+    // Langkah 0 (cap) dan 1 (tulis lokal) lalu langkah 2 diulang dua kali.
+    await runJobStep(env, jobId, 1);
+    await runJobStep(env, jobId, 1);
+    await runJobStep(env, jobId, 1);
+    await env.DB.prepare(
+      "UPDATE jobs SET status = 'running', step = 2, lease_until = 0 WHERE id = ?",
+    )
+      .bind(jobId)
+      .run();
+    await runPendingJobs(env);
+    expect(await rows("SELECT id FROM files WHERE owner_type = 'serialproof'")).toHaveLength(1);
+    const objects = join(env.FILES_DIR as string, 'objects');
+    expect(readdirSync(objects).flatMap((dir) => readdirSync(join(objects, dir)))).toHaveLength(1);
+  });
+
+  test('job gagal permanen sesudah berkas lokal tertulis: berkas dibuang dan foto failed', async () => {
+    const id = await upload(await realPng());
+    const jobId = await queue(id);
+    await runJobStep(env, jobId, 1);
+    await runJobStep(env, jobId, 1); // berkas lokal sudah tertulis
+    // Penyelesaian gagal terus (basis data menolak sisip files): job habis percobaan.
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    env.DB.prepare = ((sql: string) => {
+      if (sql.startsWith('INSERT INTO files')) throw new Error('database gagal');
+      return realPrepare(sql);
+    }) as typeof env.DB.prepare;
+    try {
+      await drain();
+    } finally {
+      env.DB.prepare = realPrepare as typeof env.DB.prepare;
+    }
+    expect((await findJob(env, jobId))?.status).toBe('failed');
+    expect((await findProof(env.DB, id))?.state).toBe('failed');
+    const objects = join(env.FILES_DIR as string, 'objects');
+    const left = existsSync(objects)
+      ? readdirSync(objects).flatMap((dir) => readdirSync(join(objects, dir)))
+      : [];
+    expect(left).toEqual([]);
   });
 });

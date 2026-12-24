@@ -28,7 +28,7 @@ setDefaultTimeout(60_000);
 
 const POSTEL_MESSAGE =
   'Stiker Postel dibuat otomatis; hanya minimum stok, alias, gambar, dan status yang dapat diubah';
-const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAU';
 
 let env: TestEnv;
 let admin: UserContext;

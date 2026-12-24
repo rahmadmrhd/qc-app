@@ -67,7 +67,7 @@ function AuthenticatedThumb({
   onOpen: () => void;
   onRemove?: () => void;
 }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 320);
   return (
     <ThumbFrame
       url={url}

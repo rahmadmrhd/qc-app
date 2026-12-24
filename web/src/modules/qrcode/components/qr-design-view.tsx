@@ -56,7 +56,7 @@ const nameOf = (design: QrDesignDto) => (design.name !== '' ? design.name : desi
 
 /** Pratinjau label 3 × 3 cm hanya-baca (logo dimuat lewat `files.get`). */
 function ReadOnlyPreview({ design }: { design: QrDesignDto }) {
-  const { url } = useFileUrl(design.logoFileId);
+  const { url } = useFileUrl(design.logoFileId, 640);
   return (
     <LabelPreview
       title={design.title}

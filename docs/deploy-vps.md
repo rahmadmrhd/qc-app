@@ -55,6 +55,22 @@ install -d -m 700 /root/apps/qc-app/production /root/apps/qc-app/production/secr
 
 Pembatalan: `rmdir`/`rm -r` direktori baru itu saja (belum berisi data pada tahap ini).
 
+### Folder berkas aplikasi (penyimpanan berkas lokal, 2026-12-20)
+
+Berkas biasa (gambar, lampiran, foto bukti, PDF Form QC, blob Country Lock) dapat disimpan di disk server (`FILES_STORAGE_DEFAULT=local`). Foldernya NYATA di host (bind mount ke `/app/files` di `qc-app`, bukan named volume) dan harus dimiliki UID 1000:1000 (pengguna `bun` di image); compose gagal start bila folder belum ada:
+
+```bash
+install -d -o 1000 -g 1000 -m 750 /root/apps/qc-app/staging/files
+# production: /root/apps/qc-app/production/files
+```
+
+Isi `QC_FILES_DIR=/root/apps/qc-app/<env>/files` di `.env` lingkungan itu. Isi folder: `objects/`, `derived/`, `blobs/`, `tmp/` (jangan diubah manual).
+
+- **Cadangan:** berkas lokal TIDAK punya salinan Drive bila `FILES_STORAGE_DEFAULT=local` (berkas lama yang belum dipindah masih di Drive). Cadangkan folder ini dari host dengan `rsync` atau `restic` ke lokasi di luar server (mis. `rsync -a --delete-after /root/apps/qc-app/production/files/ <tujuan>/files/`, dijadwalkan cron), bersama dump DB (cadangan aplikasi ke Drive hanya memuat database). Folder `tmp/` dan `derived/` boleh dikecualikan (dapat dibuat ulang; `derived/` dibuat malas dari berkas asli).
+- **Peringatan disk:** aplikasi mengirim surel ke `ALERT_TO` bila sisa ruang filesystem folder itu < `FILES_DISK_ALERT_PERCENT` (bawaan 15%; maks. sekali per 12 jam; perlu SMTP). Pantau juga `df -h` di host.
+- **Pemindahan berkas lama dari Drive:** `server/scripts/migrate-files-to-local.ts` (prosedur di `docs/ci-cd.md`, "Perubahan berkas deploy").
+- Pembatalan: kembalikan `FILES_STORAGE_DEFAULT` ke kosong (unggahan baru ke Drive); berkas yang sudah di disk tetap dibaca selama folder ada.
+
 ## 4. Berkas dari repositori
 
 Dari mesin pengembang (repo `qc`, working tree bersih di komit yang akan dipasang):
@@ -73,6 +89,8 @@ ssh rhd_vps_ipv4 'chmod 700 /root/apps/qc-app/deploy.sh; chmod 600 /root/apps/qc
 **Catatan 2026-11-23 (dashboard, ukuran pool):** `compose.yml` yang disalin di atas kini memuat `DB_POOL_SIZE`. Di `/root/apps/qc-app/<env>/.env`, isi `DB_POOL_SIZE=10` hanya bila perlu (kosong = 8). Salin `compose.yml` baru SEBELUM mengisinya: tanpa itu nilai di `.env` diabaikan tanpa pesan galat.
 
 **Catatan 2026-11-24 (memori qc-db per lingkungan):** `compose.yml` yang disalin di atas kini membaca `QC_DB_MEM_LIMIT` (bawaan `512m`), `QC_DB_BUFFER_POOL` (bawaan `256M`), dan `QC_DB_ARIA_CACHE` (bawaan `32M`) dari `.env`; kosongkan untuk memakai bawaan VPS bersama, atau isi nilai sendiri di mesin yang RAM-nya lebih besar. Salin juga `mariadb/qc.cnf` baru (ukuran cache tak lagi di sana), lalu `docker compose up -d qc-db` membuat ulang kontainer database. Rinci dan aturan angka: `docs/ci-cd.md` ("Catatan 2026-11-24") dan komentar di `deploy/.env.example`.
+
+**Catatan 2026-12-21 (memori qc-app):** `compose.yml` juga membaca `QC_APP_MEM_LIMIT` (bawaan `256m`). Untuk mesin 2 GB khusus production dengan swap 2 GB: `QC_APP_MEM_LIMIT=512m`, `QC_DB_MEM_LIMIT=768m`, `QC_DB_BUFFER_POOL=384M` (terukur 2026-12-21: puncak `qc-app` 179 MiB sebelum resize gambar ada).
 
 Ulangi untuk `production` bila perlu. Pembatalan: hapus berkas yang disalin.
 

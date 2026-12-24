@@ -69,6 +69,7 @@ export function ImagePicker({ value, onChange, label, onBusyChange }: ImagePicke
                 id={value}
                 alt={name}
                 className={variant === 'thumb' ? 'size-full' : 'max-h-[70dvh] max-w-full'}
+                size={variant === 'thumb' ? 'thumb' : undefined}
               />
             ),
           }

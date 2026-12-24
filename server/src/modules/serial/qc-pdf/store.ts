@@ -1,13 +1,11 @@
-import { getBridge, viaBridge } from '@server/core/bridge-client';
-import { base64ToBytes } from '@server/core/bytes';
 import type { Env } from '@server/core/env';
-import { cachedFileContent } from '@server/core/file-cache';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
-import { findActiveFile } from '@server/modules/files/repo';
+import { readPlaced } from '@server/modules/files/placement';
+import { type FileRecord, findActiveFile } from '@server/modules/files/repo';
 import { ensureNamedFolder } from '@server/modules/files/service';
 
 /**
- * Penyimpanan PDF hasil Form QC di Drive: subfolder `qc-forms` di bawah `GOOGLE_ROOT_FOLDER_ID` (subfolder langsung dari
+ * Penyimpanan PDF hasil Form QC (Drive, atau disk lokal bila `FILES_STORAGE_DEFAULT=local`); folder Drive: subfolder `qc-forms` di bawah `GOOGLE_ROOT_FOLDER_ID` (subfolder langsung dari
  * folder induk otomatis diizinkan penjaga klien Google; idnya dicatat di tabel `settings`, tanpa variabel `.env` baru).
  */
 export const QC_FORMS_FOLDER_SETTING = 'QC_FORMS_FOLDER_ID';
@@ -30,16 +28,10 @@ export function qcPdfFilename(serial: string): string {
   return `qc-${clean === '' ? 'hasil' : clean}.pdf`;
 }
 
-/** Isi PDF di Drive; `null` bila folder belum dibuat atau berkasnya tak ada. Pemeriksaan hak dilakukan pemanggil. */
-export async function readQcPdfBytes(env: Env, driveId: string): Promise<Uint8Array | null> {
-  const folderId = await folderIdOf(env, QC_FORMS_FOLDER_SETTING);
-  if (folderId === '') return null;
-  const bridge = getBridge(env);
-  const content = await cachedFileContent(env, folderId, driveId, async () => {
-    const read = await viaBridge(() => bridge.readFile(driveId, folderId));
-    return read ? { mime: QC_PDF_MIME, base64: read.base64 } : null;
-  });
-  return content ? base64ToBytes(content.base64) : null;
+/** Isi PDF menurut penyimpanannya; `null` bila folder Drive belum dibuat atau berkasnya tak ada. Hak diperiksa pemanggil. */
+export async function readQcPdfBytes(env: Env, file: FileRecord): Promise<Uint8Array | null> {
+  const folderId = file.storage === 'local' ? '' : await folderIdOf(env, QC_FORMS_FOLDER_SETTING);
+  return readPlaced(env, file, folderId);
 }
 
 /**
@@ -54,7 +46,7 @@ export async function loadQcResultPdfFile(
   if (record.pdfFileId === '') return null;
   const file = await findActiveFile(env, record.pdfFileId);
   if (file?.ownerType !== 'serialqc' || file.ownerId !== record.id) return null;
-  const bytes = await readQcPdfBytes(env, file.driveId);
+  const bytes = await readQcPdfBytes(env, file);
   if (!bytes) return null;
   return { bytes, mime: QC_PDF_MIME, filename: qcPdfFilename(serialNumber.trim()) };
 }
@@ -67,14 +59,9 @@ export async function readProofFileBytes(
 ): Promise<{ mime: string; bytes: Uint8Array } | null> {
   const record = await findActiveFile(env, fileId);
   if (record?.ownerType !== 'serialproof' || record.ownerId !== serialId) return null;
-  const folderId = await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
-  if (folderId === '') return null;
-  const bridge = getBridge(env);
-  const content = await cachedFileContent(env, folderId, record.driveId, async () => {
-    const read = await viaBridge(() => bridge.readFile(record.driveId, folderId));
-    return read ? { mime: record.mime, base64: read.base64 } : null;
-  });
-  return content ? { mime: record.mime, bytes: base64ToBytes(content.base64) } : null;
+  const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
+  const bytes = await readPlaced(env, record, folderId);
+  return bytes ? { mime: record.mime, bytes } : null;
 }
 
 /**

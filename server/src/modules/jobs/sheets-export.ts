@@ -85,6 +85,7 @@ export const EXPORT_TABLES: readonly ExportTableSpec[] = [
     'created_at',
     'created_by',
     'status',
+    'storage',
   ]),
   spec('handovers', [
     'id',

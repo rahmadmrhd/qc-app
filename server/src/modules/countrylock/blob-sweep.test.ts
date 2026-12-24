@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { utimesSync } from 'node:fs';
+import { join } from 'node:path';
+import { createLocalFileStore } from '@server/core/file-store';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { ensureBlobFolder, getBlob, storeBlob } from './blob-store';
+import { ensureBlobFolder, getBlob, storeBlob, withBlobLock } from './blob-store';
 import { sha256Hex } from './hash';
 import { BLOB_ORPHAN_GRACE_MS, sweepOrphanBlobs } from './sweep';
 import {
@@ -211,5 +214,110 @@ describe('storeBlob dan berkas kembar (review akhir M4)', () => {
     const row = await blobRow(sha);
     expect([healthyA, healthyB]).toContain(row?.driveFileId ?? '');
     expect(env.BRIDGE.calls.filter((call) => call.action === 'uploadFile')).toHaveLength(3);
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  const local = () => createLocalFileStore(env.FILES_DIR as string);
+
+  test('storeBlob menulis ke disk tanpa menyentuh Drive; idempoten; blob dengan sha256 salah ditolak', async () => {
+    const sha = await sha256Hex(bytesOf(10));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(10) });
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(10) });
+    expect(await blobRow(sha)).toMatchObject({ storage: 'local', driveFileId: '', size: 4 });
+    expect(env.BRIDGE.calls).toEqual([]);
+    expect(await local().exists(sha)).toBe(true);
+    const wrong = await sha256Hex(bytesOf(50));
+    await expect(storeBlob(env, { sha256: wrong, bytes: bytesOf(11) })).rejects.toThrow();
+    expect(await blobRow(wrong)).toBeNull();
+    expect(await local().exists(wrong)).toBe(false);
+  });
+
+  test('biner yatim lewat masa tenggang disapu (baris + berkas lokal); sebelumnya tidak', async () => {
+    const sha = await sha256Hex(bytesOf(10));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(10) });
+    later(BLOB_ORPHAN_GRACE_MS - DAY);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
+    later(BLOB_ORPHAN_GRACE_MS + DAY);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 1, driveFiles: 0, localFiles: 1 });
+    expect(await blobRow(sha)).toBeNull();
+    expect(await local().exists(sha)).toBe(false);
+  });
+
+  test('biner yang dirujuk revisi tak disentuh', async () => {
+    const sha = await upload('os/ref.bin', bytesOf(20));
+    later(BLOB_ORPHAN_GRACE_MS + DAY);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
+    expect(await local().exists(sha)).toBe(true);
+  });
+
+  test('berkas lokal tanpa baris: disapu hanya bila lebih tua dari masa tenggang (waktu ubah berkas)', async () => {
+    const sha = await sha256Hex(bytesOf(30));
+    await local().put(sha, bytesOf(30));
+    // baru ditulis: waktu ubah = sekarang (waktu nyata), jam uji di masa depan tidak mengubahnya; geser mtime ke masa lalu
+    const path = join(env.FILES_DIR as string, 'blobs', sha.slice(0, 2), sha);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
+    expect(await local().exists(sha)).toBe(true);
+    const old = new Date(T0 - 2 * BLOB_ORPHAN_GRACE_MS);
+    utimesSync(path, old, old);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0, localFiles: 1 });
+    expect(await local().exists(sha)).toBe(false);
+  });
+
+  test('berkas lokal tua yang ditunjuk baris tidak disapu', async () => {
+    const sha = await sha256Hex(bytesOf(40));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(40) });
+    // tandai baris dirujuk revisi agar tahap 1 juga tidak menghapusnya; berkas dibuat tua
+    await upload('os/x.bin', bytesOf(40));
+    const path = join(env.FILES_DIR as string, 'blobs', sha.slice(0, 2), sha);
+    const old = new Date(T0 - 2 * BLOB_ORPHAN_GRACE_MS);
+    utimesSync(path, old, old);
+    later(BLOB_ORPHAN_GRACE_MS + DAY);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
+    expect(await local().exists(sha)).toBe(true);
+  });
+
+  test('balapan penyapu vs unggah ulang: berkas dan baris selalu ada sesudahnya (kedua urutan)', async () => {
+    for (const order of ['sweep-first', 'store-first'] as const) {
+      const bytes = bytesOf(order === 'sweep-first' ? 60 : 70);
+      const sha = await sha256Hex(bytes);
+      await local().put(sha, bytes);
+      const path = join(env.FILES_DIR as string, 'blobs', sha.slice(0, 2), sha);
+      const old = new Date(T0 - 2 * BLOB_ORPHAN_GRACE_MS);
+      utimesSync(path, old, old);
+      later(BLOB_ORPHAN_GRACE_MS + DAY);
+      const sweep = () => sweepOrphanBlobs(env);
+      const store = () => storeBlob(env, { sha256: sha, bytes });
+      // Satu kunci menahan keduanya sehingga urutan antre dapat ditentukan.
+      await withBlobLock(sha, async () => {
+        if (order === 'sweep-first') void Promise.all([sweep(), store()]).then(() => undefined);
+        else void Promise.all([store(), sweep()]).then(() => undefined);
+      });
+      await withBlobLock(sha, async () => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await local().exists(sha)).toBe(true);
+      expect(await blobRow(sha)).toMatchObject({ storage: 'local' });
+    }
+  });
+
+  test('storeBlob menulis ulang berkas lokal yang hilang walau barisnya ada', async () => {
+    const sha = await sha256Hex(bytesOf(80));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(80) });
+    await local().delete(sha);
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(80) });
+    expect(await local().exists(sha)).toBe(true);
+  });
+
+  test('storeBlob pada baris yang ada menyegarkan created_at sehingga tak disapu', async () => {
+    const sha = await sha256Hex(bytesOf(90));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(90) });
+    later(BLOB_ORPHAN_GRACE_MS + DAY);
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(90) });
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
+    expect(await local().exists(sha)).toBe(true);
   });
 });

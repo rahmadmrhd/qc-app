@@ -181,7 +181,8 @@ export async function getProof(
     if (!file) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
     const content = await readFile(
       env,
-      { id: file.id },
+      // `size` hanya untuk foto `done`: berkasnya tak berubah lagi (varian `derived/` aman); foto sementara selalu asli.
+      input.size === undefined ? { id: file.id } : { id: file.id, size: input.size },
       {
         email: user.email,
         itemBuIds: null,

@@ -107,6 +107,7 @@ async function addDonePhoto(result: Json, id = newId()): Promise<string> {
   await insertFileStmt(env.DB, {
     id: fileId,
     driveId: uploaded.id,
+    storage: 'drive',
     mime: 'image/webp',
     size: webp.length,
     width: 16,

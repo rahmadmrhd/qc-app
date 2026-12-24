@@ -27,8 +27,9 @@ const call = async (email: string, id: string, input: unknown): Promise<Json> =>
   restCall(env, email, id, input);
 
 async function uploadImage(email: string, marker: number): Promise<string> {
-  const bytes = new Uint8Array(16);
+  const bytes = new Uint8Array(24);
   bytes.set(PNG_HEAD, 0);
+  bytes.set([0, 0, 0, 2, 0, 0, 0, 2], 16); // dimensi IHDR terbaca server
   bytes[8] = marker;
   const response = await restClient(env).post('/files?width=2&height=2', {
     email,
@@ -426,7 +427,7 @@ describe('GET /api/public/serial-reports/:token/files/:fileId', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
     const bytes = new Uint8Array(await response.arrayBuffer());
-    expect(bytes).toHaveLength(16);
+    expect(bytes).toHaveLength(24);
     expect(bytes[8]).toBe(11);
   });
 

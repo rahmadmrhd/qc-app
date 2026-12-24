@@ -5,7 +5,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
 import { useFileUrl } from '@/modules/files/queries';
 
 function FileImage({ id, alt }: { id: string; alt: string }) {
-  const { url, isLoading, isError } = useFileUrl(id);
+  const { url, isLoading, isError } = useFileUrl(id, 1280);
   if (isLoading) {
     return (
       <span

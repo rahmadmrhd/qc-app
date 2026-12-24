@@ -107,7 +107,7 @@ function ActUnitPhotoThumb({
   disabled: boolean;
   onRemove: () => void;
 }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 160);
   return (
     <div className="relative size-16 overflow-hidden rounded-md border bg-muted/30">
       {isLoading ? (

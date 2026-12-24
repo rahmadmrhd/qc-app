@@ -216,6 +216,7 @@ export function MarkDetails({
               id={sticker.fileId}
               alt={`Contoh ${sticker.name}`}
               className={cn(thumbSize, 'shrink-0')}
+              size="thumb"
             />
           ) : null}
           <div className="min-w-0">

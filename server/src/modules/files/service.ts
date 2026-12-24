@@ -1,18 +1,18 @@
 import { getBridge, viaBridge } from '@server/core/bridge-client';
-import { base64ToBytes, bytesToBase64 } from '@server/core/bytes';
 import { CAS_FAIL_SQL } from '@server/core/cas';
 import type { DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError } from '@server/core/errors';
-import { cachedFileContent, dropCachedFile } from '@server/core/file-cache';
+import { storeFor } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID, setSettingIfAbsent } from '@server/core/settings';
 import type { UserContext } from '@server/modules/access/context';
 import { involvedBuIds, readableSerialSql } from '@server/modules/serial/bu-history';
 import type { FileContentDto, FileDto, GetFileInput, UploadFileInput } from '@shared/contract';
-import type { FileOwnerType } from '@shared/files';
-import { isImageMime, MAX_UNATTACHED_UPLOADS } from '@shared/files';
+import type { FileOwnerType, FileSize } from '@shared/files';
+import { isImageMime, MAX_UNATTACHED_UPLOADS, parseFileSize } from '@shared/files';
+import { discardPlaced, placeNewFile, readPlaced } from './placement';
 import type { FileRecord } from './repo';
 import {
   countUnattached,
@@ -22,6 +22,7 @@ import {
   insertFileStmt,
   toFile,
 } from './repo';
+import { resizeWith } from './resize';
 
 export const DRIVE_FOLDER_NAME = 'QC App Files';
 
@@ -69,9 +70,9 @@ function toFileDto(file: FileRecord): FileDto {
 }
 
 /**
- * Unggah gambar. Urutan (Spek 8.2): Drive DULU lewat jembatan, lalu baris database. Bila database gagal setelah Drive
- * sukses, berkas Drive dibuang (best effort; yang tersisa dibersihkan cron) dan pengguna melihat galat jelas.
- * Bila jembatan gagal, tidak ada baris database sama sekali. Aman diulang.
+ * Unggah gambar. Urutan (Spek 8.2): penyimpanan (`FILES_STORAGE_DEFAULT`: lokal atau Drive) DULU, lalu baris database. Bila
+ * database gagal setelah itu, berkas dibuang (best effort; bila pembuangan juga gagal, berkas yatim itu hanya tercatat di log dan perlu dibersihkan manual: tak ada penyapu `objects/` atau Drive untuk berkas tanpa baris) dan pengguna melihat galat jelas.
+ * Bila penyimpanan gagal, tidak ada baris database sama sekali. Aman diulang.
  */
 export async function uploadFile(
   env: Env,
@@ -84,17 +85,13 @@ export async function uploadFile(
   if ((await countUnattached(env, actor.email)) >= MAX_UNATTACHED_UPLOADS) {
     throw appError('CONFLICT', limitMessage);
   }
-  const folderId =
-    (await folderIdOf(env, SETTING_DRIVE_FOLDER_ID)) || (await ensureDriveFolder(env));
   const id = newId();
   const name = `${id}.${EXTENSIONS[input.mime] ?? 'bin'}`;
-  const bridge = getBridge(env);
-  const driveId = await viaBridge(() =>
-    bridge.createFile(folderId, name, input.mime, bytesToBase64(input.bytes)),
-  );
+  const placed = await placeNewFile(env, { id, name, mime: input.mime, bytes: input.bytes });
   const record: FileRecord = {
     id,
-    driveId,
+    driveId: placed.driveId,
+    storage: placed.storage,
     mime: input.mime,
     size: input.bytes.length,
     width: input.width,
@@ -109,12 +106,11 @@ export async function uploadFile(
     await insertFileStmt(env.DB, record).run();
   } catch (error) {
     const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    console.error(`Pencatatan berkas gagal setelah unggah ke Drive: ${detail}`);
+    console.error(`Pencatatan berkas gagal setelah unggah ke penyimpanan: ${detail}`);
     try {
-      await bridge.trashFile(driveId);
-      await dropCachedFile(env, driveId);
+      await discardPlaced(env, record);
     } catch (trashError) {
-      console.error(`Berkas Drive ${driveId} yatim (gagal dibuang): ${String(trashError)}`);
+      console.error(`Berkas ${id} yatim (gagal dibuang): ${String(trashError)}`);
     }
     throw appError('INTERNAL', 'Gambar gagal disimpan. Coba unggah lagi.');
   }
@@ -263,16 +259,62 @@ export async function readFile(
   if (record.ownerType === '' && record.createdBy !== viewer.email) {
     throw appError('NOT_FOUND', 'Berkas tidak ditemukan');
   }
-  const folderId = await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
-  if (folderId === '') throw appError('NOT_FOUND', 'Isi berkas tidak ditemukan di Drive');
-  // Cache memori proses terikat folder aktif; dibaca SETELAH aturan akses di atas.
-  const bridge = getBridge(env);
-  const content = await cachedFileContent(env, folderId, record.driveId, async () => {
-    const read = await viaBridge(() => bridge.readFile(record.driveId, folderId));
-    return read ? { mime: record.mime, base64: read.base64 } : null;
+  // Ukuran diperiksa SETELAH semua aturan akses: izin `?size=` identik dengan berkas asli dan tak membuka keberadaannya.
+  const size = parseFileSize(input.size);
+  if (size.kind === 'invalid') throw appError('VALIDATION', 'Ukuran gambar tidak valid');
+  if (size.kind === 'width' && !isImageMime(record.mime)) {
+    throw appError('VALIDATION', 'Ukuran hanya untuk gambar');
+  }
+  const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
+  const original = (): Promise<Uint8Array | null> => readPlaced(env, record, folderId);
+  if (size.kind === 'width') {
+    const sized = await sizedContent(env, record, size.width, original);
+    // ETag rute ini = `id` keluaran; tiap varian ukuran mendapat nilai sendiri (`<id>-<lebar>`).
+    return { id: `${record.id}-${size.width}`, mime: sized.mime, bytes: sized.bytes };
+  }
+  const bytes = await original();
+  if (!bytes) throw appError('NOT_FOUND', 'Isi berkas tidak ditemukan');
+  return { id: record.id, mime: record.mime, bytes };
+}
+
+/** Resize yang sedang berjalan menurut `<id>:<lebar>`: permintaan serentak ke varian yang sama menunggu satu hasil. */
+const resizing = new Map<string, Promise<{ bytes: Uint8Array; mime: string }>>();
+
+/**
+ * Varian lebar `width` suatu gambar: dibaca dari `derived/<id>/<lebar>.webp` bila sudah ada, selain itu dibuat dari berkas
+ * asli (penyimpanan mana pun) lalu ditulis ke disk lokal (`FILES_DIR`, juga untuk asli di Drive). Tanpa `FILES_DIR` hasil
+ * tetap disajikan, hanya tak disimpan. Gagal menulis varian tidak menggagalkan respons.
+ */
+async function sizedContent(
+  env: Env,
+  record: FileRecord,
+  width: FileSize,
+  readOriginal: () => Promise<Uint8Array | null>,
+): Promise<{ bytes: Uint8Array; mime: string }> {
+  const local = env.FILES_DIR ? storeFor(env, 'local') : null;
+  // Cache varian hanyalah akselerasi: galat I/O `FILES_DIR` (izin, disk) dianggap "tidak ada" dan tak boleh merusak
+  // berkas aslinya (mis. berkas Drive tetap dapat disajikan lewat resize tanpa cache).
+  const cached = await local?.getDerived(record.id, width).catch((error: unknown) => {
+    console.error(`Varian ${width} berkas ${record.id} tak terbaca: ${String(error)}`);
+    return null;
   });
-  if (!content) throw appError('NOT_FOUND', 'Isi berkas tidak ditemukan di Drive');
-  return { id: record.id, mime: record.mime, bytes: base64ToBytes(content.base64) };
+  if (cached) return { bytes: cached, mime: 'image/webp' };
+  const key = `${local?.root ?? ''}:${record.id}:${width}`;
+  const running = resizing.get(key);
+  if (running) return running;
+  const job = (async () => {
+    const out = await resizeWith(readOriginal, width);
+    await local?.putDerived(record.id, width, out.bytes).catch((error: unknown) => {
+      console.error(`Varian ${width} berkas ${record.id} gagal disimpan: ${String(error)}`);
+    });
+    return out;
+  })();
+  resizing.set(key, job);
+  try {
+    return await job;
+  } finally {
+    resizing.delete(key);
+  }
 }
 
 /**
@@ -337,7 +379,9 @@ export async function planAttachFiles(
   // Gambar serial / lampiran LP: dua aksi serentak oleh pengunggah yang sama tidak boleh memasang unggahan yang sama
   // ke dua entitas (BU berbeda). `UPDATE ... AND owner_type = ''` hanya membuat pemasang kedua tak mengubah baris;
   // penjaga hitungan ini membatalkan seluruh batch bila ada berkas yang tidak berakhir milik target ini.
-  if ((ownerType === 'serial' || ownerType === 'serialreport') && toClaim.length > 0) {
+  // Berlaku untuk SEMUA jenis pemilik (item, stiker, logo QR, ...): penyapu unggahan yatim dapat menandai berkas
+  // `pending_delete` tepat sebelum klaim; tanpa penjaga ini klaim 0 baris diam-diam dan entitas merujuk berkas yang segera dibuang.
+  if (toClaim.length > 0) {
     claims.push(
       env.DB.prepare(
         `SELECT CASE WHEN (SELECT COUNT(*) FROM files WHERE id IN (${toClaim
@@ -370,7 +414,7 @@ export function markFilesPendingDelete(env: Env, ids: readonly string[]): DbStat
 }
 
 /**
- * Langkah 2-3: buang berkas `pending_delete` di Drive lalu hapus barisnya. Kegagalan jembatan pada satu
+ * Langkah 2-3: buang berkas `pending_delete` dari penyimpanannya (lokal atau Drive) lalu hapus barisnya. Kegagalan jembatan pada satu
  * berkas membiarkannya tetap `pending_delete` (diulang cron). Mengembalikan jumlah baris yang terhapus.
  */
 export async function purgePendingFiles(env: Env, limit = 20): Promise<number> {
@@ -398,15 +442,13 @@ export async function purgePendingFilesById(env: Env, ids: readonly string[]): P
 }
 
 async function purgeRows(env: Env, results: Parameters<typeof toFile>[0][]): Promise<number> {
-  const bridge = getBridge(env);
   let purged = 0;
   for (const row of results) {
     const file = toFile(row);
     try {
-      await bridge.trashFile(file.driveId);
-      await dropCachedFile(env, file.driveId);
+      await discardPlaced(env, { id: file.id, storage: file.storage, driveId: file.driveId });
     } catch (error) {
-      console.error(`Gagal membuang berkas Drive ${file.driveId}: ${String(error)}`);
+      console.error(`Gagal membuang berkas ${file.id}: ${String(error)}`);
       continue;
     }
     await env.DB.prepare("DELETE FROM files WHERE id = ? AND status = 'pending_delete'")

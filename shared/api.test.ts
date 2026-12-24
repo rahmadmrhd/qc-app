@@ -1371,3 +1371,19 @@ describe('rute biner', () => {
     ).toEqual({ id: 'f1', mime: 'image/png', bytes });
   });
 });
+
+test('stickerGuides.upload: bagian thumbnail opsional (pensiun), image tetap wajib', () => {
+  const base = { name: 'A', mime: 'image/png', width: 1, height: 1 };
+  const image = new Uint8Array([1]);
+  const parts = toRequestParts('stickerGuides.upload', { ...base, image });
+  expect(Object.keys(parts.multipart ?? {})).toEqual(['image']);
+  expect(parts.query).not.toHaveProperty('thumbMime');
+  const legacy = toRequestParts('stickerGuides.upload', {
+    ...base,
+    thumbMime: 'image/webp',
+    image,
+    thumbnail: new Uint8Array([2]),
+  });
+  expect(Object.keys(legacy.multipart ?? {})).toEqual(['image', 'thumbnail']);
+  expect(() => toRequestParts('stickerGuides.upload', base as never)).toThrow();
+});
