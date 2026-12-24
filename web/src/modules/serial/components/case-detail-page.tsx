@@ -10,7 +10,7 @@ import {
 } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Clock, MoreHorizontal, Pencil, Plus } from 'lucide-react';
+import { MoreHorizontal, Pencil, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BulkBar } from '@/components/data-table';
@@ -36,13 +36,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
-import {
   Table,
   TableBody,
   TableCell,
@@ -51,7 +44,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
@@ -210,8 +202,6 @@ export function CaseDetailPage({
   onBack,
 }: CaseDetailPageProps) {
   const desktop = useIsDesktop();
-  const phone = useIsMobile();
-  const [timelineOpen, setTimelineOpen] = useState(false);
   const detail = useQuery(serialReportDetailQueryOptions(caseId));
   const updateReport = useUpdateSerialReport();
   const updateUnit = useUpdateSerialReportUnit();
@@ -500,6 +490,8 @@ export function CaseDetailPage({
             action: 'edit' as const,
             label: 'Ubah laporan',
             primary: true,
+            // Sama di desktop dan ponsel: hanya aksi alur yang solid (bar bawah ponsel bawaannya memaksa solid).
+            variant: 'outline' as const,
             onSelect: () => setEditOpen(true),
           },
         ]
@@ -708,14 +700,12 @@ export function CaseDetailPage({
         aside={
           <>
             <ViewMeta createdBy={report.reporter} />
-            {phone ? null : (
-              <section className="space-y-2" aria-labelledby="report-timeline-title">
-                <h2 id="report-timeline-title" className="text-sm font-semibold">
-                  Linimasa
-                </h2>
-                <ReportTimelineAside items={report.timeline} mentions={mentionsConfig} />
-              </section>
-            )}
+            <section className="space-y-2" aria-labelledby="report-timeline-title">
+              <h2 id="report-timeline-title" className="text-sm font-semibold">
+                Linimasa
+              </h2>
+              <ReportTimelineAside items={report.timeline} mentions={mentionsConfig} />
+            </section>
           </>
         }
       >
@@ -1109,37 +1099,7 @@ export function CaseDetailPage({
             </FileDropZone>
           </div>
         </ViewSection>
-
-        {phone ? (
-          <Button
-            type="button"
-            variant="outline"
-            color="primary"
-            className="w-full"
-            onClick={() => setTimelineOpen(true)}
-          >
-            <Clock aria-hidden="true" />
-            Linimasa ({report.timeline.length})
-          </Button>
-        ) : null}
       </ViewPage>
-
-      {phone ? (
-        <Sheet open={timelineOpen} onOpenChange={setTimelineOpen}>
-          <SheetContent
-            side="bottom"
-            className="max-h-[85dvh] gap-0 pb-[env(safe-area-inset-bottom)]"
-          >
-            <SheetHeader className="border-b px-4 py-3 pr-12">
-              <SheetTitle>Linimasa</SheetTitle>
-              <SheetDescription className="sr-only">Riwayat kejadian laporan</SheetDescription>
-            </SheetHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm">
-              <ReportTimelineAside items={report.timeline} mentions={mentionsConfig} />
-            </div>
-          </SheetContent>
-        </Sheet>
-      ) : null}
 
       <ReportEditDialog open={editOpen} onOpenChange={setEditOpen} report={report} />
 

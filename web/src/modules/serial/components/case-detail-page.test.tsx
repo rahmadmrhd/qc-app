@@ -411,3 +411,19 @@ test('foto seret-lepas: versi laporan basi (CONFLICT) mengulang SEKALI dengan da
   expect(updateCalls[0]?.expectedUpdatedAt).toBe(stale.updatedAt);
   expect(updateCalls[1]?.expectedUpdatedAt).toBe(fresh.updatedAt);
 });
+
+test('ponsel: linimasa di panel Info tanpa tombol terpisah; Ubah laporan outline seperti desktop', async () => {
+  const width = window.innerWidth;
+  window.innerWidth = 375;
+  try {
+    await renderInRouter(<CaseDetailPage caseId="rep1" onBack={() => undefined} />);
+    const edit = await screen.findByRole('button', { name: 'Ubah laporan' });
+    expect(edit).toHaveAttribute('data-variant', 'outline');
+    await userEvent.click(await screen.findByRole('button', { name: 'Info halaman' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Info' });
+    expect(within(sheet).getByRole('list', { name: 'Linimasa laporan' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Linimasa \(/)).toBeNull();
+  } finally {
+    window.innerWidth = width;
+  }
+});
