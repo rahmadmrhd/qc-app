@@ -428,6 +428,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
       /** Ping tidak pernah putus: hanya pembacaan sesudah skrip yang gagal. */
       staysUp?: boolean;
       mode?: 'single' | 'multi';
+      draft?: FakeOverrides['draft'];
       rotation?: FakeOverrides['routerRotation'];
     } = {},
   ) {
@@ -435,13 +436,17 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     const device = { up: true, info: BEFORE };
     const holder: { bridge?: ReturnType<typeof createFakeBridge> } = {};
     let injects = 0;
+    let failedPings = 0;
     const bridge = createFakeBridge({
       device: {
-        ping: async () => ({
-          ok: device.up,
-          kind: device.up ? ('success' as const) : ('timeout' as const),
-        }),
-        readInfo: async () => ({ ok: true as const, info: device.info }),
+        ping: async () => {
+          if (!device.up) failedPings += 1;
+          return {
+            ok: device.up,
+            kind: device.up ? ('success' as const) : ('timeout' as const),
+          };
+        },
+        readInfo: async () => ({ ok: true as const, info: { ...device.info } }),
       },
       inject: {
         run: async (req) => {
@@ -458,6 +463,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
         },
       },
       ...(options.rotation ? { routerRotation: options.rotation } : {}),
+      ...(options.draft ? { draft: options.draft } : {}),
     });
     holder.bridge = bridge;
     const mount = () =>
@@ -486,9 +492,13 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
       mount,
       select,
       injects: () => injects,
+      failedPings: () => failedPings,
       boot: (info: typeof BEFORE) => {
         device.info = info;
         device.up = true;
+      },
+      setUp: (up: boolean) => {
+        device.up = up;
       },
     };
   }
@@ -591,6 +601,66 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     };
     return { port, switchCalls, rotation };
   }
+
+  test('negara tidak terbaca bukan bukti negara berubah', async () => {
+    const { result, boot } = await injectThenReboot({ staysUp: true });
+    boot({ ...BEFORE, country: '' });
+    await waitFor(() => expect(result.current.lock.info?.country).toBe(''), { timeout: 8000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+  }, 15_000);
+
+  test('ping putus di interface lain bukan bukti perangkat ini memulai ulang', async () => {
+    const { switchCalls, rotation } = twoPorts();
+    const { result, setUp, failedPings } = await injectThenReboot({ staysUp: true, rotation });
+    const moveTo = async (target: string) => {
+      await act(async () => {
+        await result.current.lock.routerRotation.switchTo(target);
+      });
+    };
+    await moveTo('ether3');
+    setUp(false);
+    await waitFor(() => expect(failedPings()).toBeGreaterThan(1), { timeout: 8000 });
+    await moveTo('ether2');
+    setUp(true);
+    await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), { timeout: 8000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+    expect(switchCalls).toEqual(['ether3', 'ether2']);
+  }, 25_000);
+
+  test('draft gagal disimpan: catatan tetap gagal agar dipastikan lagi pada bacaan berikutnya', async () => {
+    let broken = false;
+    let saves = 0;
+    const { result, boot, setUp } = await injectThenReboot({
+      draft: {
+        save: async () => {
+          saves += 1;
+          if (broken) throw new Error('disk penuh');
+        },
+      },
+    });
+    broken = true;
+    const before = saves;
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(saves).toBeGreaterThan(before), { timeout: 8000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+    expect(saves).toBe(before + 1); // tidak mengulang tanpa henti
+    broken = false;
+    setUp(false);
+    await waitFor(() => expect(result.current.lock.state.serial).toBe(''), { timeout: 8000 });
+    setUp(true);
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+      timeout: 8000,
+    });
+  }, 25_000);
 
   test('SN terbaca di interface lain: hasilnya tampil di sana, interface tidak maju', async () => {
     const { port, switchCalls, rotation } = twoPorts();

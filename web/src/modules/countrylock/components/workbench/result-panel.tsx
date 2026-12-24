@@ -165,7 +165,8 @@ export function ResultPanel(p: {
           ) : null}
           {needsRecheck && p.last.outcome === 'failed' ? (
             <p className="text-sm text-muted-foreground">
-              Hasil menjadi berhasil sendiri begitu perangkat ini terbaca lagi.
+              Hasil menjadi berhasil sendiri bila perangkat ini terputus lalu terbaca lagi, atau
+              negaranya berubah.
             </p>
           ) : null}
           {p.last.outcome === 'success' && p.last.device ? (

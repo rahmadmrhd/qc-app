@@ -396,8 +396,10 @@ export function useCountryLock(
     info: NonNullable<InjectProgressDto['info']>;
     promise: Promise<AddInjectedResult>;
   } | null>(null);
-  /** Ping perangkat terakhir yang gagal (`Date.now()`). */
-  const lastDownRef = useRef(0);
+  /** Ping gagal terakhir (`Date.now()`) per alamat dan interface: perangkat lain yang mati bukan bukti reboot. */
+  const lastDownRef = useRef(new Map<string, number>());
+  /** Bacaan yang hasilnya gagal disimpan ke draft: dicoba lagi pada bacaan berikutnya, bukan diulang terus. */
+  const unsavedInfoRef = useRef<DeviceInfo | null>(null);
   /** Konfirmasi sesudah reboot sedang disimpan: efeknya tidak boleh berjalan dua kali. */
   const confirmingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -682,7 +684,11 @@ export function useCountryLock(
           // galat jaringan/IPC = ping gagal
         }
         if (!alive) return;
-        if (!ok) lastDownRef.current = Date.now();
+        const { status: rotationStatus, switching } = routerRotationRef.current;
+        // Selama port berpindah, ping yang gagal belum tentu milik interface yang tercatat aktif.
+        if (!ok && !switching) {
+          lastDownRef.current.set(`${host}|${rotationStatus?.activePort ?? ''}`, Date.now());
+        }
         if (ok) {
           if (!stateRef.current.devicePingable) {
             apply({ type: 'ping-device', ok: true, serial: stateRef.current.serial });
@@ -1106,14 +1112,20 @@ export function useCountryLock(
   // catatan perangkat, jadi tetap berlaku sesudah tampilan dimuat ulang. Harus sebelum efek Auto Inject: serialnya
   // ditandai selesai lebih dulu.
   useEffect(() => {
-    if (info === null || state.injecting || draft.status !== 'ready' || confirmingRef.current) {
-      return;
-    }
+    if (info === null || state.injecting || draft.status !== 'ready') return;
+    if (confirmingRef.current || unsavedInfoRef.current === info) return;
     const record = awaitingReboot(records, info.serial);
     if (!record?.last) return;
     const { last } = record;
-    const rebooted = lastDownRef.current > (last.scriptAt ?? last.at);
-    if (!rebooted && info.country === (last.info?.country ?? '')) return;
+    const downAt = Math.max(
+      lastDownRef.current.get(`${record.address}|${record.interface}`) ?? 0,
+      lastDownRef.current.get(`${record.address}|`) ?? 0, // interface belum diketahui saat itu
+    );
+    const rebooted = downAt > (last.scriptAt ?? last.at);
+    const before = last.info?.country ?? '';
+    // Negara yang tidak terbaca bukan bukti berubah.
+    const changed = before !== '' && info.country !== '' && info.country !== before;
+    if (!rebooted && !changed) return;
     const now = Date.now();
     const country = countryLabel(info.country);
     const summary = successText(country);
@@ -1125,7 +1137,7 @@ export function useCountryLock(
         // Draft disimpan lebih dulu: bila aplikasi mati di tengah, catatan yang masih gagal membuatnya diulang.
         const inject = draft.rows.find((row) => row.serial === key)?.inject;
         if (inject) {
-          await draft
+          const saved = await draft
             .recordInject(info.serial, {
               ...inject,
               outcome: 'success',
@@ -1133,7 +1145,12 @@ export function useCountryLock(
               model: injectText(info.model),
               country: injectText(country),
             })
-            .catch(() => undefined);
+            .catch(() => false);
+          if (!saved) {
+            unsavedInfoRef.current = info;
+            toast.error('Hasil inject belum tersimpan ke draft', { description: `SN ${key}` });
+            return;
+          }
         }
         // Di-inject ulang selagi draft disimpan: hasil percobaan baru itu yang berlaku.
         if (stateRef.current.injecting) return;
