@@ -1,6 +1,5 @@
 import type { IdBatchInput } from '@shared/batch';
 import type {
-  AddSerialReportNoteInput,
   AddSerialReportUnitsInput,
   ApplyStickersBatchInput,
   CreateSerialReportInput,
@@ -541,14 +540,6 @@ export function useUpdateSerialReportUnit() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateSerialReportUnitInput) => api('serialReports.updateUnit', input),
-    onSuccess: (saved) => applySavedReport(queryClient, saved),
-  });
-}
-
-export function useAddSerialReportNote() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: AddSerialReportNoteInput) => api('serialReports.note', input),
     onSuccess: (saved) => applySavedReport(queryClient, saved),
   });
 }

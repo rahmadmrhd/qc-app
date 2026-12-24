@@ -125,22 +125,6 @@ export function updateCaseUnitContentStmt(
     .bind(unitNote, JSON.stringify(unitPhotoIds), now, caseId);
 }
 
-/** Mengganti catatan unit (hasil penempelan catatan servis) tanpa menyentuh foto; tidak memeriksa status tutup. */
-export function setCaseUnitNoteStmt(
-  db: Preparer,
-  caseId: string,
-  expectedUnitNote: string,
-  unitNote: string,
-  now: string,
-): DbStatement {
-  // CAS atas catatan lama: catatan unit yang diubah pihak lain di sela proses membatalkan batch, bukan ditimpa diam-diam.
-  return db
-    .prepare(
-      `UPDATE serial_cases SET unit_note = CASE WHEN unit_note = ? THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
-    )
-    .bind(expectedUnitNote, unitNote, now, caseId);
-}
-
 /**
  * Mengeluarkan unit dari laporan terbuka: mengisi `closed_on` = tanggal keluar, mengosongkan `outcome`, serta mencatat
  * jejak keluar (`removed_at`, `removed_by`, `removed_reason`). Penjaga CAS: sudah tertutup atau dikeluarkan = batal.

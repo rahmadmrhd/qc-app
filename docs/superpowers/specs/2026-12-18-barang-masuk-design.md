@@ -251,4 +251,4 @@ Disetujui pemilik produk. Rinci dan ruang lingkup lengkap ada pada bullet "Revis
 
 - Gerbang Barang Masuk berlaku juga pada Lapor Rusak serial TERDAFTAR (`kind: 'existing'`): laporan ditolak sampai data tipe diperbaiki lewat Ubah data. Alasan: konsisten dengan Cek ulang dan mencegah laporan atas tipe yang salah.
 - Pada item wajib foto atau berform, serial salah tipe ditolak sebelum dialog scan/Form QC terbuka (hanya toast); mengganti Item baris draft ke tipe salah ditolak dengan toast dan baris tidak dibuang.
-- Catatan Update Servis tetap SATU kartu catatan; tiap update ditempel sebagai entri terpisah dengan garis pemisah, pelaku, dan waktu WIB.
+- Catatan Update Servis tampil dalam SATU kartu bersama catatan laporan, dipisah garis per update dengan pelaku dan waktu. Diubah pemilik 2026-12-23: penggabungan hanya di tampilan, tidak di basis data, dan catatan servis tidak dapat diubah (rinci: `2026-12-16-laporan-rusak-banyak-unit-design.md` bagian 13 butir 10).

@@ -119,7 +119,7 @@ function PhoneMenuItem({
 }
 
 /** Aksi bersubmenu di bar judul desktop: satu tombol dengan satu dropdown (tanpa menu bersarang). */
-function DesktopSubmenu({ entry }: { entry: ViewAction }) {
+function DesktopSubmenu({ entry, lead }: { entry: ViewAction; lead: boolean }) {
   const group = (entry.submenu ?? []).filter((sub) => !sub.hidden);
   if (group.length === 0) return null;
   return (
@@ -128,6 +128,7 @@ function DesktopSubmenu({ entry }: { entry: ViewAction }) {
         <ActionButton
           action={entry.action}
           label={actionText(entry)}
+          emphasis={lead ? 'primary' : undefined}
           busy={entry.busy}
           disabled={entry.disabled}
         />
@@ -156,6 +157,25 @@ export function pickPrimaryActions(candidates: readonly ViewAction[]): ViewActio
   if (marked.length > 0) return marked;
   const first = candidates.find((entry) => !entry.submenu);
   return first ? [first] : [];
+}
+
+/**
+ * Aksi prioritas halaman: SATU tombol solid primary, sama di desktop dan ponsel (keputusan pemilik 2026-12-24). Bila ada
+ * aksi utama aktif yang sudah solid (mis. Mark done, Update Servis), ialah prioritasnya dan tak ada lagi yang ditonjolkan;
+ * selain itu aksi utama berwarna primary yang pertama. Dihitung dari tombol yang tampil di KEDUANYA, jadi menurut batas
+ * ponsel; hanya bila tak ada satu pun, entri bersubmenu (di ponsel ia di menu ⋯) ditonjolkan di desktop saja.
+ */
+export function leadActionId(visible: readonly ViewAction[]): string | undefined {
+  const shared = pickPrimaryActions(visible.filter((entry) => !entry.submenu));
+  const candidates =
+    shared.some((entry) => entry.primary) || !visible.some((entry) => entry.primary)
+      ? shared.slice(0, PHONE_PRIMARY_ACTIONS_MAX)
+      : pickPrimaryActions(visible);
+  const solid = (entry: ViewAction) => (entry.variant ?? ACTIONS[entry.action].variant) === 'solid';
+  if (candidates.some((entry) => solid(entry) && !entry.disabled)) return undefined;
+  return candidates.find(
+    (entry) => !entry.variant && (entry.color ?? ACTIONS[entry.action].color) === 'primary',
+  )?.id;
 }
 
 /**
@@ -259,6 +279,7 @@ export function ViewPage({
   const primaryActions = pickPrimaryActions(
     desktop ? visibleActions : visibleActions.filter((entry) => !entry.submenu),
   );
+  const leadId = leadActionId(visibleActions);
   const menuActions = visibleActions.filter((entry) => !primaryActions.includes(entry));
   const phonePrimaryActions = primaryActions.slice(0, PHONE_PRIMARY_ACTIONS_MAX);
   const phoneMenuActions = visibleActions.filter((entry) => !phonePrimaryActions.includes(entry));
@@ -378,7 +399,7 @@ export function ViewPage({
                   {desktop
                     ? primaryActions.map((entry) =>
                         entry.submenu ? (
-                          <DesktopSubmenu key={entry.id} entry={entry} />
+                          <DesktopSubmenu key={entry.id} entry={entry} lead={entry.id === leadId} />
                         ) : (
                           <DisabledReason
                             key={entry.id}
@@ -389,6 +410,7 @@ export function ViewPage({
                               label={entry.label}
                               color={entry.color}
                               variant={entry.variant}
+                              emphasis={entry.id === leadId ? 'primary' : undefined}
                               busy={entry.busy}
                               disabled={entry.disabled}
                               onClick={entry.onSelect}
@@ -493,7 +515,7 @@ export function ViewPage({
                   label={entry.label}
                   color={entry.color}
                   variant={entry.variant}
-                  emphasis="primary"
+                  emphasis={entry.id === leadId ? 'primary' : undefined}
                   busy={entry.busy}
                   disabled={entry.disabled}
                   onClick={entry.onSelect}

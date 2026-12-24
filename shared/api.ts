@@ -656,7 +656,6 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     ifMatch: 'expectedUpdatedAt',
     etag: 'updatedAt',
   },
-  'serialReports.note': { verb: 'POST', path: '/serial-reports/{id}/notes', status: 200 },
   'serialReports.addUnits': { verb: 'POST', path: '/serial-reports/{id}/units', status: 200 },
   // `/serial-reports/{id}/units/remove` didaftarkan SEBELUM `/serial-reports/{id}/units/{caseId}`.
   'serialReports.removeUnits': {

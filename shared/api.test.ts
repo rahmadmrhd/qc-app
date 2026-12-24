@@ -587,12 +587,6 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     note: 'Revisi catatan',
     photoIds: ['f1'],
   },
-  'serialReports.note': {
-    id: 'r1',
-    clientId: '123e4567-e89b-12d3-a456-426614174000',
-    occurredOn: '2026-12-16',
-    message: 'Catatan tambahan',
-  },
   'serialReports.addUnits': {
     id: 'r1',
     clientId: '123e4567-e89b-12d3-a456-426614174000',

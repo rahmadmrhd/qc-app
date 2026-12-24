@@ -12,7 +12,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { mockMatchMedia } from '@/test/match-media';
 import { clickMoreAction, hasNoMoreActions, moreActionNames } from '@/test/more-actions';
 import { PageContainer } from './page-container';
-import { DetailList, ViewMeta, ViewPage, ViewSection } from './view-page';
+import { DetailList, leadActionId, ViewMeta, ViewPage, ViewSection } from './view-page';
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'matchMedia');
@@ -579,3 +579,46 @@ test('ponsel: aside pindah ke bottom sheet dengan tombol pemicu di header halama
   );
   expect(screen.queryByRole('button', { name: 'Info halaman' })).not.toBeInTheDocument();
 });
+
+test('leadActionId: satu aksi prioritas; aksi solid yang aktif mengalahkan Ubah, yang nonaktif tidak', () => {
+  const onSelect = () => undefined;
+  const edit = { id: 'edit', action: 'edit', primary: true, onSelect } as const;
+  const done = { id: 'done', action: 'done', primary: true, onSelect } as const;
+  const stock = { id: 'stock', action: 'stock', primary: true, onSelect, submenu: [edit] } as const;
+  const off = { id: 'off', action: 'deactivate', primary: true, onSelect } as const;
+  expect(leadActionId([off, edit])).toBe('edit');
+  expect(leadActionId([done, edit])).toBeUndefined();
+  expect(leadActionId([{ ...done, disabled: true }, edit])).toBe('edit');
+  expect(leadActionId([stock, edit])).toBe('edit');
+  expect(leadActionId([stock])).toBe('stock');
+  // Aksi solid di posisi ketiga tersembunyi di menu ponsel, jadi tak mengalahkan Ubah.
+  expect(leadActionId([off, edit, { ...done, id: 'done-3' }])).toBe('edit');
+  expect(leadActionId([off])).toBeUndefined();
+});
+
+test.each([375, 1280])(
+  'aksi prioritas solid sama di lebar %i px; aksi primary lain tetap outline',
+  (width) => {
+    const before = window.innerWidth;
+    window.innerWidth = width;
+    try {
+      const onSelect = () => undefined;
+      render(
+        <ViewPage
+          title="X"
+          actionItems={[
+            { id: 'edit', action: 'edit', primary: true, onSelect },
+            { id: 'stickers', action: 'stickers', primary: true, onSelect },
+          ]}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Ubah' })).toHaveAttribute('data-variant', 'solid');
+      expect(screen.getByRole('button', { name: 'Tempel stiker' })).toHaveAttribute(
+        'data-variant',
+        'outline',
+      );
+    } finally {
+      window.innerWidth = before;
+    }
+  },
+);

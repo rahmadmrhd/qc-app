@@ -575,12 +575,6 @@ const WORST: Inputs = {
     note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
     photoIds: longList(SERIAL_REPORT_LIMITS.reportPhotosMax, () => UUID),
   },
-  'serialReports.note': {
-    id: UUID,
-    clientId: UUID,
-    occurredOn: '2026-11-14',
-    message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
-  },
   'serialReports.addUnits': {
     id: UUID,
     clientId: UUID,

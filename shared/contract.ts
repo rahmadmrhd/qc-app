@@ -2728,7 +2728,6 @@ export interface ApiContract {
   'serialReports.create': { input: CreateSerialReportInput; output: SerialReportDetailDto };
   'serialReports.get': { input: GetSerialReportInput; output: SerialReportDetailDto };
   'serialReports.update': { input: UpdateSerialReportInput; output: SerialReportDetailDto };
-  'serialReports.note': { input: AddSerialReportNoteInput; output: SerialReportDetailDto };
   'serialReports.addUnits': { input: AddSerialReportUnitsInput; output: SerialReportDetailDto };
   'serialReports.removeUnits': {
     input: RemoveSerialReportUnitsInput;
@@ -3819,7 +3818,7 @@ export interface SerialReportServiceSummaryDto {
   stage: string;
   actorName: string;
   messageSummary: string;
-  /** Catatan servis/rusak terakhir utuh (Markdown); `messageSummary` hanya baris pertamanya, dipotong. */
+  /** Catatan servis/rusak terakhir utuh (Markdown; catatan bersama bila catatan barisnya kosong); `messageSummary` hanya baris pertamanya, dipotong. */
   message?: string;
   photoCount: number;
 }
@@ -3906,13 +3905,6 @@ export interface UpdateSerialReportInput {
   expectedUpdatedAt: string;
   note: string;
   photoIds: string[];
-}
-
-export interface AddSerialReportNoteInput {
-  id: string;
-  clientId: string;
-  occurredOn: string;
-  message: string;
 }
 
 export interface AddSerialReportUnitsInput {

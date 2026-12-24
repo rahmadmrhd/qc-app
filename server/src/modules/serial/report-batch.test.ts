@@ -141,28 +141,19 @@ describe('serialReports.actBatch & serviceBatch', () => {
       closedOn: TODAY,
     });
 
-    // Catatan servis ikut masuk ke catatan laporan dan catatan unit (tanpa menelusuri linimasa).
+    // Catatan servis hanya tersimpan di kejadian (linimasa): catatan laporan dan catatan unit tak disentuh.
     const reportRow = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
       .bind(lp.id)
       .first<{ note: string }>();
-    expect(reportRow?.note).toContain(
-      'UNIT-1 · Diagnosis (tanggal kejadian 2026-11-12):\nMasih dicek IC',
-    );
-    expect(reportRow?.note).toContain(
-      'UNIT-3 · Rusak (tanggal kejadian 2026-11-12):\nPCB terbakar',
-    );
-    // Antar update dipisah garis, tiap entri memuat pelaku dan waktu.
-    expect(reportRow?.note).toContain(
-      '\n\n---\n\n**servis-edit@gmail.com** · Servis · 2026-11-12 10:00 WIB',
-    );
-    const unitRow = await env.DB.prepare(
-      'SELECT unit_note FROM serial_cases WHERE report_id = ? AND serial_id = ?',
-    )
-      .bind(lp.id, 'u1')
-      .first<{ unit_note: string }>();
-    expect(unitRow?.unit_note).toContain(
-      'Diagnosis (tanggal kejadian 2026-11-12):\nMasih dicek IC',
-    );
+    expect(reportRow?.note).toBe('Kerusakan batch 3 unit');
+    const unitNotes = (units: Json[]) => units.map((u) => u.unitNote);
+    expect(unitNotes(svc1.data.units)).toEqual(unitNotes(lp.units));
+    const svcEvent = svc1.data.timeline.find((ev: Json) => ev.type === 'service_diagnosis');
+    expect(svcEvent).toMatchObject({ message: 'Batch update servis', actorTeam: 'service' });
+    expect(svcEvent.units.map((u: Json) => [u.serial, u.stage, u.message])).toEqual([
+      ['UNIT-1', 'diagnosis', 'Masih dicek IC'],
+      ['UNIT-2', 'done', 'Sudah beres'],
+    ]);
 
     // Idempotensi serviceBatch mengembalikan data sama tanpa job dobel.
     const svcReplay = await call(SVC, 'serialReports.serviceBatch', {
@@ -216,10 +207,14 @@ describe('serialReports.actBatch & serviceBatch', () => {
       id: lp.id,
       clientId: crypto.randomUUID(),
       occurredOn: TODAY,
-      message: '',
-      rows: [{ serialId: 'u1', stage: 'done', message: 'Selesai susulan', photoIds: [] }],
+      message: 'Selesai susulan',
+      rows: [{ serialId: 'u1', stage: 'done', message: '', photoIds: [] }],
     });
     expect(svc2.ok).toBe(true);
+    // Catatan baris kosong: ringkasan servis terakhir memakai catatan bersama.
+    expect(svc2.data.units.find((u: Json) => u.serialId === 'u1').lastServiceSummary.message).toBe(
+      'Selesai susulan',
+    );
 
     // 4. QC Terima massal (u1, u2), lalu Cek ulang Lolos (u1+stiker s1, u2) -> menutup LP otomatis!
     const received = await call(W, 'serialReports.actBatch', {
@@ -250,50 +245,6 @@ describe('serialReports.actBatch & serviceBatch', () => {
     );
     expect(recheckTimeline?.message).toBe('Semua lolos kembali');
     expect(recheckTimeline?.units.every((u: Json) => (u.message ?? '') === '')).toBe(true);
-  });
-
-  test('catatan Update Servis melewati batas catatan unit: tak ditempel ke unit, tetap ke laporan, linimasa utuh', async () => {
-    const created = await call(W, 'serialReports.create', {
-      clientId: crypto.randomUUID(),
-      buId: 'bu-a',
-      openedOn: TODAY,
-      note: 'Laporan uji batas',
-      photoIds: [],
-      units: [
-        { kind: 'existing', serialId: 'u1', serial: 'UNIT-1', unitNote: '', unitPhotoIds: [] },
-      ],
-    });
-    expect(created.ok).toBe(true);
-    const lp = created.data;
-    const sentOut = await call(W, 'serialReports.actBatch', {
-      id: lp.id,
-      clientId: crypto.randomUUID(),
-      action: 'send',
-      occurredOn: TODAY,
-      message: '',
-      shipmentNote: 'JNE-9',
-      rows: [{ serialId: 'u1' }],
-    });
-    expect(sentOut.ok).toBe(true);
-    const longText = 'x'.repeat(1990);
-    const svc = await call(SVC, 'serialReports.serviceBatch', {
-      id: lp.id,
-      clientId: crypto.randomUUID(),
-      occurredOn: TODAY,
-      message: '',
-      rows: [{ serialId: 'u1', stage: 'diagnosis', message: longText, photoIds: [] }],
-    });
-    expect(svc.ok).toBe(true);
-    const unit = await env.DB.prepare(
-      'SELECT unit_note FROM serial_cases WHERE report_id = ? AND serial_id = ?',
-    )
-      .bind(lp.id, 'u1')
-      .first<{ unit_note: string }>();
-    expect(unit?.unit_note).toBe('');
-    const report = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
-      .bind(lp.id)
-      .first<{ note: string }>();
-    expect(report?.note).toContain(longText);
   });
 
   test('S3: actBatch recheck_pass/recheck_fail dengan Form QC per baris (wajib, verdict cocok, campuran berform+tanpa form, atomik, idempoten)', async () => {
