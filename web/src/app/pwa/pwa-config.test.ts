@@ -65,7 +65,10 @@ test('manifest memuat ikon 192 any, 512 any, 512 maskable yang berkasnya ada di 
     expect(icon).toBeDefined();
     expect(icon?.type).toBe('image/png');
     // vitest dijalankan dari folder `web/`.
-    expect(existsSync(resolve(process.cwd(), 'public', `.${icon?.src}`)), icon?.src).toBe(true);
+    const [file, version] = (icon?.src ?? '').split('?');
+    expect(existsSync(resolve(process.cwd(), 'public', `.${file}`)), icon?.src).toBe(true);
+    // Alamat berversi: tanpa ini PWA yang sudah terpasang tetap memakai ikon lama.
+    expect(version).toMatch(/^v=\d+$/);
   }
   expect(icons).toHaveLength(3);
 });

@@ -196,7 +196,7 @@ function checkManifest(files: DistFile[], problems: string[]): void {
       problems.push(`manifest.webmanifest: ikon ${required.size} ${required.purpose} tidak ada`);
       continue;
     }
-    const file = distPath(match.src);
+    const file = distPath(match.src.replace(/\?.*$/, ''));
     const iconFile = files.find((candidate) => candidate.file === file);
     if (!iconFile) {
       problems.push(`berkas ikon ${file} tidak ada di dist`);
