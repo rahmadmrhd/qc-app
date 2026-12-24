@@ -112,10 +112,7 @@ async function start() {
   });
 
   // Mutasi react-query yang berjalan membuat tidak aman memuat ulang (muat ulang otomatis hanya bila aman).
-  setMutationSource({
-    isMutating: () => queryClient.isMutating(),
-    subscribe: (callback) => queryClient.getMutationCache().subscribe(callback),
-  });
+  setMutationSource({ isMutating: () => queryClient.isMutating() });
   createRoot(root).render(
     <StrictMode>
       <ThemeProvider>

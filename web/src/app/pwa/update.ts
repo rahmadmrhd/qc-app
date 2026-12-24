@@ -6,7 +6,7 @@ import {
   subscribeOutdated,
 } from './client-outdated';
 import { countCached, loadPrecacheKeys } from './download-progress';
-import { isSafeToReload, isUnsafeForDisplay, subscribeSafety } from './safe-reload';
+import { isSafeToReload } from './safe-reload';
 
 /** Bentuk `registerSW` dari `virtual:pwa-register` yang dipakai di sini (disuntik agar mudah dites). */
 export type RegisterSW = (options: {
@@ -41,8 +41,6 @@ const AUTO_RELOAD_GUARD_MS = 60_000;
 const AUTO_STUCK_KEY = 'qc-pwa-auto-stuck';
 
 let needRefresh = false;
-// "Nanti": spanduk disembunyikan untuk sisa pemuatan halaman ini (tidak disimpan; pemicu baru mereset).
-let dismissed = false;
 let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
 let currentWin: Window | undefined;
 let currentRegistration: ServiceWorkerRegistration | undefined;
@@ -56,7 +54,7 @@ let checking = false;
 let downloadedFiles = 0;
 let downloadPercent: number | undefined;
 // Pembatal penunggu yang berjalan (SW baru masih dipasang, atau menunggu SW mengambil alih). Terisi = "pending":
-// tombol Muat ulang menampilkan umpan balik, klik ulang diabaikan, dan Nanti/pembersih membatalkannya.
+// tombol Muat ulang menampilkan umpan balik, klik ulang diabaikan, dan pembersih membatalkannya.
 let cancelPending: (() => void) | undefined;
 // Muat ulang OTOMATIS bila aman (keputusan pemilik 2026-11-13): hanya pada pemicu (pindah halaman, tab kembali
 // terlihat), satu percobaan per versi, lalu spanduk.
@@ -71,7 +69,7 @@ let autoGuardUntil = 0;
 let autoStuck = false;
 // sessionStorage tak dapat dipakai (tidak ada atau melempar): pembatas tak dapat dijamin, jadi hanya spanduk.
 let autoStorageUnavailable = false;
-// Muat ulang yang sedang menunggu dimulai otomatis (spanduk disembunyikan selama itu).
+// Muat ulang yang sedang menunggu dimulai otomatis (spanduk disembunyikan selama itu, kecuali halaman rusak).
 let autoInitiated = false;
 // Hindari memuat ulang dua kali untuk satu peristiwa (pendengar controllerchange sendiri + onNeedReload pustaka).
 let reloading = false;
@@ -84,11 +82,9 @@ function emit(): void {
   for (const listener of listeners) listener();
 }
 
-/** Menyalakan (atau mematikan) status versi baru; menyalakan juga memunculkan lagi spanduk yang disembunyikan. */
-function setNeedRefresh(value: boolean): void {
-  if (needRefresh === value && !(value && dismissed)) return;
-  needRefresh = value;
-  dismissed = false;
+function markNeedRefresh(): void {
+  if (needRefresh) return;
+  needRefresh = true;
   emit();
 }
 
@@ -130,7 +126,7 @@ function isOffline(): boolean {
 export function notifyChunkLoadFailure(): void {
   if (isOffline()) return;
   markUrgent();
-  setNeedRefresh(true);
+  markNeedRefresh();
   runCheck();
 }
 
@@ -142,18 +138,18 @@ export function notifyChunkLoadFailure(): void {
 export function notifyClientOutdated(): void {
   if (isOffline()) return;
   markUrgent();
-  setNeedRefresh(true);
+  markNeedRefresh();
   runCheck();
   maybeAutoReload();
 }
 
 /**
- * Server menyajikan id build web lain (header `X-QC-Build`): ada versi baru. Nyalakan spanduk dan minta peramban memeriksa
- * service worker sekarang, tanpa memuat ulang otomatis (pengguna yang memutuskan; FR-P12). Saat offline tidak melakukan apa-apa.
+ * Server menyajikan id build web lain (header `X-QC-Build`): ada versi baru. Minta peramban mengunduhnya sekarang; versi itu
+ * dipakai pada pemicu aman berikutnya (`maybeAutoReload`, FR-P12). Saat offline tidak melakukan apa-apa.
  */
 export function notifyBuildChanged(): void {
   if (isOffline()) return;
-  setNeedRefresh(true);
+  markNeedRefresh();
   runCheck();
 }
 
@@ -165,14 +161,21 @@ function setPending(cancel: (() => void) | undefined) {
 
 /**
  * Muat ulang otomatis: periksa ulang "aman" (keadaan dapat berubah selama menunggu SW). Bila kini tidak aman,
- * batalkan: spanduk tampil (percobaan sudah tercatat) dan Muat ulang oleh pengguna memuat ulang langsung. Klik
- * pengguna sendiri tidak diperiksa (keputusannya). Mengembalikan true bila dibatalkan. Dipakai SEBELUM mengaktifkan
+ * batalkan dan kembalikan percobaannya untuk pemicu aman berikutnya. Klik pengguna sendiri tidak diperiksa
+ * (keputusannya). Mengembalikan true bila dibatalkan. Dipakai SEBELUM mengaktifkan
  * SW yang baru selesai dipasang (SKIP_WAITING) dan sebelum memuat ulang.
  */
 function abortAutoIfUnsafe(): boolean {
   if (!autoInitiated || isSafeToReload()) return false;
+  returnAutoAttempt();
   stopWaiting();
   return true;
+}
+
+/** Percobaan otomatis yang tidak jadi memuat ulang boleh diulang (penanda macet tetap berlaku). */
+function returnAutoAttempt(): void {
+  clearAutoReloadGuard(currentWin ?? window);
+  autoAttempted = false;
 }
 
 /** Membatalkan niat muat ulang; spanduk kembali ke keadaan biasa. */
@@ -191,11 +194,8 @@ function reloadPage(win: Window) {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  // Spanduk bergantung pada "aman": ikut berubah saat formulir/penulisan/mutasi berubah.
-  const offSafety = subscribeSafety(listener);
   return () => {
     listeners.delete(listener);
-    offSafety();
   };
 }
 
@@ -225,18 +225,12 @@ export function startPwaUpdates(options: {
   cancelPending = undefined;
   reloading = false;
   checking = false;
-  // SW menunggu terakhir yang sudah diumumkan; pembanding agar "Nanti" bertahan untuk SW yang sama tetapi deploy
-  // berikutnya muncul lagi (workbox-window berhenti memanggil onNeedRefresh setelah pembaruan eksternal pertama).
-  let announcedWaiting: ServiceWorker | null = null;
   // Pembatal pendengar statechange pada SW yang sedang dipasang (dilepas di pembersih).
   const disposers = new Set<() => void>();
   let watchedInstalling: ServiceWorker | null = null;
 
   function announceWaiting() {
-    const waiting = registration?.waiting ?? null;
-    if (stopped || !waiting || waiting === announcedWaiting) return;
-    announcedWaiting = waiting;
-    setNeedRefresh(true);
+    if (!stopped && registration?.waiting) markNeedRefresh();
   }
 
   // registration.update() selesai SAAT SW baru masih `installing` (`waiting` baru terisi sesudah pra-cache), jadi
@@ -334,15 +328,9 @@ export function startPwaUpdates(options: {
     onNeedReload: () => {
       if (reloadRequested) reloadPage(win);
     },
-    onNeedRefresh: () => {
-      announcedWaiting = registration?.waiting ?? announcedWaiting;
-      setNeedRefresh(true);
-    },
+    onNeedRefresh: markNeedRefresh,
     onRegisteredSW: (_swUrl, registered) => {
       adopt(registered);
-      // Pustaka dapat mengumumkan SW menunggu sebelum registrasi diketahui: samakan pembanding agar pemeriksaan
-      // pertama tidak menganggapnya "baru" dan membatalkan Nanti.
-      if (needRefresh) announcedWaiting = registered?.waiting ?? null;
       // Halaman dimuat tanpa SW menunggu: yang macet sebelumnya sudah beres; percobaan otomatis boleh lagi.
       if (autoStuck && !registered?.waiting && !registered?.installing) {
         autoStuck = false;
@@ -372,7 +360,7 @@ export function startPwaUpdates(options: {
   const onPreloadError = (event: Event) => {
     if (isOffline()) return;
     markUrgent();
-    setNeedRefresh(true);
+    markNeedRefresh();
     event.preventDefault();
     check();
   };
@@ -402,7 +390,7 @@ export function startPwaUpdates(options: {
     offOutdatedWatch = undefined;
     offBuildWatch?.();
     offBuildWatch = undefined;
-    // Lepas rujukan ke jendela/registrasi lama; status spanduk (needRefresh/dismissed) sengaja dibiarkan.
+    // Lepas rujukan ke jendela/registrasi lama; status spanduk (needRefresh) sengaja dibiarkan.
     updateSW = undefined;
     currentWin = undefined;
     currentRegistration = undefined;
@@ -549,6 +537,7 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
   };
   const finish = () => {
     cancel();
+    if (abortAutoIfUnsafe()) return;
     // Penantian panjang: pengguna mungkin sudah mengisi sesuatu sejak menekan tombol (FR-P13).
     if (extended && !isSafeToReload()) stopWaiting();
     else done();
@@ -580,8 +569,6 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
 /** Menunggu SW yang sedang dipasang, lalu mengaktifkannya (atau memuat ulang bila ia gagal/melewati batas waktu). */
 function waitForNewWorker(win: Window, installing: ServiceWorker) {
   waitForInstall(win, installing, () => {
-    // Tidak aman sebelum SW baru diaktifkan: jangan SKIP_WAITING (versi baru tidak boleh mengambil alih halaman).
-    if (abortAutoIfUnsafe()) return;
     if (currentRegistration?.waiting && updateSW) activateWaiting(win);
     else reloadPage(win);
   });
@@ -619,10 +606,7 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
       if (urgent) waitForNewWorker(win, current.installing);
       else {
         // Percobaan otomatis dikembalikan untuk dipakai setelah unduhan selesai.
-        if (autoInitiated) {
-          clearAutoReloadGuard(win);
-          autoAttempted = false;
-        }
+        if (autoInitiated) returnAutoAttempt();
         stopWaiting();
       }
       return;
@@ -747,24 +731,12 @@ function startReload(auto: boolean) {
   reloadPage(win);
 }
 
-function dismiss() {
-  // Selama fase menunggu (SW dipasang/mengambil alih) Nanti diabaikan: SKIP_WAITING sudah terkirim dan tak dapat
-  // dibatalkan (keputusan pemilik 2026-11-13, N1).
-  if (cancelPending) return;
-  if (!needRefresh || dismissed) return;
-  dismissed = true;
-  for (const listener of listeners) listener();
-}
-
-// Snapshot primitif (bit): 1 = ada pembaruan, 2 = disembunyikan ("Nanti"), 4 = muat ulang tertunda, 8 = tidak aman
-// dimuat ulang (untuk tampilan: formulir kotor seketika atau penulisan >= 1 dtk), 16 = halaman rusak (galat muat potongan), 32 = percobaan otomatis versi ini sudah dilakukan,
+// Snapshot primitif (bit): 1 = ada pembaruan, 4 = muat ulang tertunda, 16 = halaman rusak (galat muat potongan), 32 = percobaan otomatis versi ini sudah dilakukan,
 // 64 = muat ulang yang tertunda dimulai otomatis, 128 = SW baru masih mengunduh, bit 8 ke atas = persen + 1 (0 = tak terukur).
 function snapshot(): number {
   return (
     (needRefresh ? 1 : 0) |
-    (dismissed ? 2 : 0) |
     (cancelPending ? 4 : 0) |
-    (isUnsafeForDisplay() ? 8 : 0) |
     (urgent ? 16 : 0) |
     (autoTried() ? 32 : 0) |
     (autoInitiated && cancelPending ? 64 : 0) |
@@ -773,15 +745,14 @@ function snapshot(): number {
 }
 
 /**
- * Status pembaruan: `needRefresh` menyala bila ada versi baru (mungkin masih `downloading`); `dismissed` bila pengguna memilih "Nanti";
+ * Status pembaruan: `needRefresh` menyala bila ada versi baru (mungkin masih `downloading`);
  * `reload` mengaktifkannya dan memuat ulang.
  */
 export function usePwaUpdate(): {
   needRefresh: boolean;
-  dismissed: boolean;
   /**
-   * Spanduk harus tampil: ada versi baru, tidak disembunyikan, DAN (halaman rusak, atau tidak aman dimuat ulang, atau
-   * percobaan otomatis sudah dilakukan). Saat aman, versi baru dipakai otomatis pada pemicu tanpa spanduk.
+   * Spanduk harus tampil: ada versi baru DAN (halaman rusak, atau percobaan otomatis sudah dilakukan). Selain itu versi
+   * baru diunduh diam-diam dan dipakai pada pemicu aman berikutnya (keputusan pemilik 2026-12-24).
    */
   visible: boolean;
   /** Muat ulang sedang menunggu (SW dipasang/mengambil alih): tombol memberi umpan balik dan klik ulang diabaikan. */
@@ -791,23 +762,17 @@ export function usePwaUpdate(): {
   /** Persen unduhan 0-100; undefined bila tidak terukur. */
   percent: number | undefined;
   reload: () => void;
-  dismiss: () => void;
 } {
   const value = useSyncExternalStore(subscribe, snapshot, () => 0);
   return useMemo(
     () => ({
       needRefresh: (value & 1) !== 0,
-      dismissed: (value & 2) !== 0,
       visible:
-        (value & 1) !== 0 &&
-        (value & 2) === 0 &&
-        (value & (8 | 16 | 32)) !== 0 &&
-        (value & 64) === 0,
+        (value & 1) !== 0 && ((value & 16) !== 0 || ((value & 32) !== 0 && (value & 64) === 0)),
       pending: (value & 4) !== 0,
       downloading: (value & 128) !== 0,
       percent: value >> 8 ? (value >> 8) - 1 : undefined,
       reload,
-      dismiss,
     }),
     [value],
   );
@@ -824,7 +789,6 @@ export function resetPwaUpdateForTests(): void {
   offBuildWatch?.();
   offBuildWatch = undefined;
   needRefresh = false;
-  dismissed = false;
   updateSW = undefined;
   currentWin = undefined;
   currentRegistration = undefined;
