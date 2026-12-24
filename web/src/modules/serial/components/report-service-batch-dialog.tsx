@@ -11,7 +11,7 @@ import {
   SERVICE_BATCH_STAGES,
   type ServiceBatchStage,
 } from '@shared/serials';
-import { AlertTriangle, Camera, FileText, X } from 'lucide-react';
+import { AlertTriangle, Camera, X } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
@@ -48,6 +48,7 @@ import { todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
 import { useServiceBatchSerialReport } from '../queries';
 import { UnitNoteDialog } from './unit-note-dialog';
+import { UnitNotePreview } from './unit-note-preview';
 import { UnitPhotoDialog } from './unit-photo-dialog';
 
 export interface ReportServiceBatchDialogProps {
@@ -294,7 +295,8 @@ export function ReportServiceBatchDialog({
                     <TableHead>Serial Number</TableHead>
                     <TableHead>Status saat ini</TableHead>
                     <TableHead className="min-w-52">Tahap</TableHead>
-                    <TableHead className="text-right">Catatan & Foto</TableHead>
+                    <TableHead className="min-w-64">Catatan</TableHead>
+                    <TableHead className="text-right">Foto</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -326,20 +328,32 @@ export function ReportServiceBatchDialog({
                           }
                         />
                       </TableCell>
+                      <TableCell className="min-w-64 max-w-96 align-top">
+                        <div className="space-y-1.5">
+                          {row.unit.unitNote.trim() !== '' ? (
+                            <div>
+                              <p className="text-[10px] font-medium uppercase text-muted-foreground">
+                                Catatan laporan
+                              </p>
+                              <UnitNotePreview note={row.unit.unitNote} />
+                            </div>
+                          ) : null}
+                          <div>
+                            <p className="text-[10px] font-medium uppercase text-muted-foreground">
+                              Catatan servis
+                            </p>
+                            <UnitNotePreview
+                              note={row.message}
+                              disabled={serviceBatch.isPending}
+                              onEdit={() => setNoteSerialId(row.unit.serialId)}
+                              editLabel={`Catatan servis ${serialLabel(row.unit)}`}
+                              emptyText="Belum ada catatan servis"
+                            />
+                          </div>
+                        </div>
+                      </TableCell>
                       <TableCell className="align-top text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            color={row.message.trim() !== '' ? 'primary' : 'secondary'}
-                            variant={row.message.trim() !== '' ? 'soft' : 'outline'}
-                            disabled={serviceBatch.isPending}
-                            onClick={() => setNoteSerialId(row.unit.serialId)}
-                            aria-label={`Catatan ${serialLabel(row.unit)}`}
-                          >
-                            <FileText className="mr-1 size-3.5" aria-hidden="true" />
-                            {row.message.trim() !== '' ? 'Catatan ✓' : 'Catatan'}
-                          </Button>
                           <Button
                             type="button"
                             size="sm"
@@ -405,18 +419,29 @@ export function ReportServiceBatchDialog({
                       updateRow(row.unit.serialId, { stage: next as ServiceBatchStage })
                     }
                   />
+                  <div className="space-y-1.5 rounded-md border bg-muted/30 p-2">
+                    {row.unit.unitNote.trim() !== '' ? (
+                      <div>
+                        <p className="text-[10px] font-medium uppercase text-muted-foreground">
+                          Catatan laporan
+                        </p>
+                        <UnitNotePreview note={row.unit.unitNote} />
+                      </div>
+                    ) : null}
+                    <div>
+                      <p className="text-[10px] font-medium uppercase text-muted-foreground">
+                        Catatan servis
+                      </p>
+                      <UnitNotePreview
+                        note={row.message}
+                        disabled={serviceBatch.isPending}
+                        onEdit={() => setNoteSerialId(row.unit.serialId)}
+                        editLabel={`Catatan servis ${serialLabel(row.unit)}`}
+                        emptyText="Belum ada catatan servis"
+                      />
+                    </div>
+                  </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      color={row.message.trim() !== '' ? 'primary' : 'secondary'}
-                      variant={row.message.trim() !== '' ? 'soft' : 'outline'}
-                      disabled={serviceBatch.isPending}
-                      onClick={() => setNoteSerialId(row.unit.serialId)}
-                    >
-                      <FileText className="mr-1.5 size-3.5" aria-hidden="true" />
-                      {row.message.trim() !== '' ? 'Catatan ✓' : 'Catatan'}
-                    </Button>
                     <Button
                       type="button"
                       size="sm"

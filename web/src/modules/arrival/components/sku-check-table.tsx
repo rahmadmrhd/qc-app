@@ -32,6 +32,7 @@ import { liveBuIdsWithLevelOf } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { ItemFormDialog } from '@/modules/item/components/item-form-dialog';
 import { arrivalMapItemSearchQueryOptions, arrivalWarnItemsQueryOptions } from '../import-queries';
+import type { BoxSizeStat } from '../lib/column-guess';
 import { renameItemModel } from '../lib/rename-item';
 
 const STATUS_ORDER: Record<ArrivalSkuStatus, number> = {
@@ -49,6 +50,8 @@ export interface SkuCheckTableProps {
   results: readonly ArrivalSkuCheckDto[];
   /** Jumlah serial per SKU (kunci = `sku` bersih atau `key` SKU). */
   serialCountBySku?: ReadonlyMap<string, number>;
+  /** Unit per carton hasil hitung dari file, per `key` SKU (dasar `items.box_size`). */
+  boxStats?: ReadonlyMap<string, BoxSizeStat>;
   isLoading?: boolean;
   error?: unknown;
   /** Dipanggil saat pengguna menekan "Coba lagi" ketika pemeriksaan SKU gagal. */
@@ -178,6 +181,50 @@ function MapExistingItemDialog({
   );
 }
 
+/** Pilihan nilai Qty/Unit per carton: nilai dari file (per jumlah carton) dan nilai di sistem saat ini. */
+function BoxChoice({
+  row,
+  stat,
+  value,
+  onChange,
+}: {
+  row: ArrivalSkuCheckDto;
+  stat: BoxSizeStat | undefined;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const itemBox = row.itemBoxSize ?? 0;
+  const options = new Map<number, string[]>();
+  for (const candidate of stat?.candidates ?? []) {
+    options.set(candidate.value, [`file: ${candidate.cartons} carton`]);
+  }
+  if (itemBox > 0) options.set(itemBox, [...(options.get(itemBox) ?? []), 'nilai di sistem']);
+  return (
+    <fieldset className="space-y-2 rounded-lg border p-2">
+      <legend className="px-1 text-xs text-muted-foreground">
+        Qty/Unit per carton (sekarang di sistem: {itemBox === 0 ? 'belum diisi' : itemBox})
+      </legend>
+      {options.size > 1 ? (
+        <p className="text-xs text-muted-foreground">
+          Ada nilai berbeda. Pilih nilai yang benar untuk tipe ini.
+        </p>
+      ) : null}
+      {[...options].map(([optionValue, sources]) => (
+        <label key={optionValue} className="flex cursor-pointer items-center gap-2">
+          <input
+            type="radio"
+            name={`arrival-box-${row.key}`}
+            checked={value === optionValue}
+            onChange={() => onChange(optionValue)}
+          />
+          <span className="font-medium tabular-nums">{optionValue} unit/carton</span>
+          <span className="text-xs text-muted-foreground">({sources.join(', ')})</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /**
  * Daftar hasil pemeriksaan SKU terhadap Item Brand & BU entry dengan aksi cepat:
  * Buat tipe, Pilih tipe yang ada (+ saran satu klik), Samakan nama (dengan konfirmasi), dan Lepas.
@@ -187,6 +234,7 @@ export function SkuCheckTable({
   buId,
   results,
   serialCountBySku,
+  boxStats,
   isLoading = false,
   error = null,
   onRetry,
@@ -202,17 +250,31 @@ export function SkuCheckTable({
   const [showAll, setShowAll] = useState(false);
   const [createTarget, setCreateTarget] = useState<ArrivalSkuCheckDto | null>(null);
   const [mapTarget, setMapTarget] = useState<ArrivalSkuCheckDto | null>(null);
-  const [renameTarget, setRenameTarget] = useState<ArrivalSkuCheckDto | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{
+    row: ArrivalSkuCheckDto;
+    withName: boolean;
+    withBox: boolean;
+  } | null>(null);
+  const [chosenBox, setChosenBox] = useState(0);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
+
+  // Qty/Unit per carton perlu disesuaikan bila Item sudah ada dan nilainya beda dengan nilai dominan dari file.
+  const boxNeeded = (row: ArrivalSkuCheckDto): boolean => {
+    const stat = boxStats?.get(row.key);
+    return Boolean(row.itemId && stat && (row.itemBoxSize ?? 0) !== stat.dominant);
+  };
 
   const warnItemIds = useMemo(() => {
     const ids = new Set<string>();
     for (const row of results) {
-      if (row.status === 'warn' && row.itemId) ids.add(row.itemId);
+      if (!row.itemId) continue;
+      const stat = boxStats?.get(row.key);
+      const boxIssue = Boolean(stat && (row.itemBoxSize ?? 0) !== stat.dominant);
+      if (row.status === 'warn' || boxIssue) ids.add(row.itemId);
     }
     return [...ids].sort();
-  }, [results]);
+  }, [results, boxStats]);
   const editableBuIds = useMemo(() => liveBuIdsWithLevelOf(me, 'item', 'edit'), [me]);
   const canEditEntryBu = buId !== '' && editableBuIds.includes(buId);
 
@@ -286,13 +348,31 @@ export function SkuCheckTable({
     toast.success(`Pemetaan SKU ${row.sku} dilepas`);
   }
 
+  function openAdjust(row: ArrivalSkuCheckDto) {
+    setRenameError(null);
+    setChosenBox(boxStats?.get(row.key)?.dominant ?? 0);
+    setRenameTarget({ row, withName: row.status === 'warn', withBox: boxNeeded(row) });
+  }
+
   async function handleConfirmRename() {
-    if (!renameTarget?.itemId) return;
+    if (!renameTarget?.row.itemId) return;
+    const { row, withName, withBox } = renameTarget;
     setRenaming(true);
     setRenameError(null);
     try {
-      await renameItemModel(renameTarget.itemId, renameTarget.sku, queryClient);
-      toast.success(`Nama tipe disamakan menjadi ${renameTarget.sku}`);
+      await renameItemModel(
+        row.itemId as string,
+        withName ? row.sku : (row.itemName ?? row.sku),
+        queryClient,
+        withBox ? chosenBox : undefined,
+      );
+      toast.success(
+        withName && withBox
+          ? `Tipe disamakan menjadi ${row.sku} dengan ${chosenBox} unit/carton`
+          : withName
+            ? `Nama tipe disamakan menjadi ${row.sku}`
+            : `Qty/Unit per carton ${row.itemName ?? row.sku} diubah menjadi ${chosenBox}`,
+      );
       setRenameTarget(null);
       onChanged();
     } catch (err) {
@@ -331,6 +411,47 @@ export function SkuCheckTable({
           </Badge>
         );
     }
+  }
+
+  function unmapButton(row: ArrivalSkuCheckDto, fullWidth: boolean, rowBusy: boolean) {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        color="secondary"
+        className={fullWidth ? 'w-full' : undefined}
+        disabled={rowBusy}
+        onClick={() => handleUnmap(row)}
+      >
+        <Unlink className="size-3.5" aria-hidden />
+        Lepas
+      </Button>
+    );
+  }
+
+  /** Teks Qty/Unit per carton dari file (nilai dominan) dan peringatan bila beragam atau beda dengan sistem. */
+  function renderBox(row: ArrivalSkuCheckDto) {
+    const stat = boxStats?.get(row.key);
+    if (!stat) return <span className="text-muted-foreground">—</span>;
+    const mixed = stat.candidates.length > 1;
+    const itemBox = row.itemBoxSize ?? 0;
+    return (
+      <div className="space-y-0.5">
+        <div className="font-medium tabular-nums">{stat.dominant} unit/carton</div>
+        {mixed ? (
+          <div className="text-xs text-warning-text">
+            Beragam antar carton:{' '}
+            {stat.candidates.map((c) => `${c.value} (${c.cartons} carton)`).join(', ')}
+          </div>
+        ) : null}
+        {row.itemId && itemBox !== stat.dominant ? (
+          <div className="text-xs text-warning-text">
+            {itemBox === 0 ? 'Di sistem belum diisi' : `Di sistem ${itemBox} unit/carton`}
+          </div>
+        ) : null}
+      </div>
+    );
   }
 
   function renderActions(row: ArrivalSkuCheckDto, fullWidth = false) {
@@ -395,46 +516,43 @@ export function SkuCheckTable({
       );
     }
 
-    if (row.status === 'warn') {
+    const needsBox = boxNeeded(row);
+    if (row.status === 'warn' || needsBox) {
       const state = renameStateOf(row.itemId);
+      const label =
+        row.status === 'warn'
+          ? needsBox
+            ? 'Sesuaikan Nama dan Qty/Unit'
+            : 'Samakan nama'
+          : 'Sesuaikan Qty/Unit';
       return (
         <div className="space-y-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            color="warning"
-            className={fullWidth ? 'w-full' : undefined}
-            disabled={rowBusy || !state.allowed}
-            onClick={() => {
-              setRenameError(null);
-              setRenameTarget(row);
-            }}
+          <div
+            className={cn(
+              'flex flex-wrap items-center gap-1.5',
+              fullWidth && 'flex-col items-stretch',
+            )}
           >
-            <Pencil className="size-3.5" aria-hidden />
-            Samakan nama
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              color="warning"
+              className={fullWidth ? 'w-full' : undefined}
+              disabled={rowBusy || !state.allowed}
+              onClick={() => openAdjust(row)}
+            >
+              <Pencil className="size-3.5" aria-hidden />
+              {label}
+            </Button>
+            {row.status === 'mapped' ? unmapButton(row, fullWidth, rowBusy) : null}
+          </div>
           {!state.allowed ? <p className="text-xs text-muted-foreground">{state.reason}</p> : null}
         </div>
       );
     }
 
-    if (row.status === 'mapped') {
-      return (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          color="secondary"
-          className={fullWidth ? 'w-full' : undefined}
-          disabled={rowBusy}
-          onClick={() => handleUnmap(row)}
-        >
-          <Unlink className="size-3.5" aria-hidden />
-          Lepas
-        </Button>
-      );
-    }
+    if (row.status === 'mapped') return unmapButton(row, fullWidth, rowBusy);
 
     return null;
   }
@@ -525,6 +643,9 @@ export function SkuCheckTable({
                       {serialCountBySku ? (
                         <th className="border-b px-3 py-2 text-right font-medium">Serial</th>
                       ) : null}
+                      {boxStats ? (
+                        <th className="border-b px-3 py-2 text-left font-medium">Qty/Unit</th>
+                      ) : null}
                       <th className="border-b px-3 py-2 text-left font-medium">Tipe di sistem</th>
                       <th className="border-b px-3 py-2 text-left font-medium">Status</th>
                       <th className="border-b px-3 py-2 text-left font-medium">Aksi</th>
@@ -549,6 +670,9 @@ export function SkuCheckTable({
                               {count ?? '—'}
                             </td>
                           ) : null}
+                          {boxStats ? (
+                            <td className="border-b px-3 py-2">{renderBox(row)}</td>
+                          ) : null}
                           <td className="border-b px-3 py-2 whitespace-nowrap">
                             {row.itemName ?? (
                               <span className="text-muted-foreground">Tidak ada</span>
@@ -572,6 +696,19 @@ export function SkuCheckTable({
                   if (count !== null) subtitleParts.push(`${count} serial`);
                   if (row.status === 'warn' && row.itemName) {
                     subtitleParts.push(`di sistem: ${row.itemName}`);
+                  }
+                  const boxStat = boxStats?.get(row.key);
+                  if (boxStat) {
+                    subtitleParts.push(
+                      `${boxStat.dominant} unit/carton${boxStat.candidates.length > 1 ? ' (beragam)' : ''}`,
+                    );
+                    if (row.itemId && (row.itemBoxSize ?? 0) !== boxStat.dominant) {
+                      subtitleParts.push(
+                        (row.itemBoxSize ?? 0) === 0
+                          ? 'Qty/Unit sistem belum diisi'
+                          : `Qty/Unit sistem ${row.itemBoxSize}`,
+                      );
+                    }
                   }
                   return (
                     <MobileCard
@@ -626,29 +763,49 @@ export function SkuCheckTable({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Samakan nama tipe?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {renameTarget?.withName && renameTarget.withBox
+                ? 'Sesuaikan nama dan Qty/Unit tipe?'
+                : renameTarget?.withBox
+                  ? 'Sesuaikan Qty/Unit per carton?'
+                  : 'Samakan nama tipe?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Nama tipe di sistem akan diubah mengikuti penulisan SKU dari brand.
+              {renameTarget?.withName
+                ? 'Nama tipe di sistem akan diubah mengikuti penulisan SKU dari brand.'
+                : 'Pcs per kardus tipe di sistem akan diubah mengikuti file kedatangan.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {renameTarget ? (
             <div className="space-y-3 text-sm">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-lg border p-2">
-                  <div className="text-xs text-muted-foreground">Sekarang</div>
-                  <div className="font-medium">{renameTarget.itemName}</div>
-                </div>
-                <div className="rounded-lg border p-2">
-                  <div className="text-xs text-muted-foreground">Menjadi</div>
-                  <div className="font-semibold">{renameTarget.sku}</div>
-                </div>
-              </div>
-              <Alert color="warning">
-                <AlertDescription>
-                  Nama berubah di seluruh aplikasi: daftar Item, catatan Serah Terima, stiker, dan
-                  serial yang memakai tipe ini.
-                </AlertDescription>
-              </Alert>
+              {renameTarget.withName ? (
+                <>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-lg border p-2">
+                      <div className="text-xs text-muted-foreground">Sekarang</div>
+                      <div className="font-medium">{renameTarget.row.itemName}</div>
+                    </div>
+                    <div className="rounded-lg border p-2">
+                      <div className="text-xs text-muted-foreground">Menjadi</div>
+                      <div className="font-semibold">{renameTarget.row.sku}</div>
+                    </div>
+                  </div>
+                  <Alert color="warning">
+                    <AlertDescription>
+                      Nama berubah di seluruh aplikasi: daftar Item, catatan Serah Terima, stiker,
+                      dan serial yang memakai tipe ini.
+                    </AlertDescription>
+                  </Alert>
+                </>
+              ) : null}
+              {renameTarget.withBox ? (
+                <BoxChoice
+                  row={renameTarget.row}
+                  stat={boxStats?.get(renameTarget.row.key)}
+                  value={chosenBox}
+                  onChange={setChosenBox}
+                />
+              ) : null}
               {renameError ? (
                 <Alert color="destructive">
                   <AlertDescription>{renameError}</AlertDescription>
@@ -665,7 +822,7 @@ export function SkuCheckTable({
               disabled={renaming}
               onClick={() => void handleConfirmRename()}
             >
-              {renaming ? 'Menyimpan…' : 'Samakan nama'}
+              {renaming ? 'Menyimpan…' : renameTarget?.withName ? 'Terapkan' : 'Sesuaikan'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -692,7 +849,14 @@ export function SkuCheckTable({
         allowedBuIds={buId !== '' ? [buId] : undefined}
         initialValues={
           createTarget && brandId !== '' && buId !== ''
-            ? { brandId, model: createTarget.sku, businessUnitIds: [buId] }
+            ? {
+                brandId,
+                model: createTarget.sku,
+                businessUnitIds: [buId],
+                ...(boxStats?.get(createTarget.key)
+                  ? { boxSize: boxStats.get(createTarget.key)?.dominant }
+                  : {}),
+              }
             : undefined
         }
         onCreated={() => {

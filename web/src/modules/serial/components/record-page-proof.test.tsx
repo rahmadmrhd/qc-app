@@ -2,6 +2,7 @@ import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { addSerials, type StagingRow } from '../lib/draft';
 import { loadDraft, saveDraft } from '../lib/draft-store';
@@ -11,7 +12,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   api: apiMock,
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -263,6 +266,10 @@ test('handleRef.save: ada baris gagal = false dan draft tetap', async () => {
   const saved = (await pending) ?? true;
   expect(saved).toBe(false);
   expect(screen.getByText('Ditolak')).toBeInTheDocument();
+  expect(toast.warning).toHaveBeenCalledWith(
+    expect.stringContaining('1 Serial Number tersimpan, 1 baris gagal'),
+    expect.anything(),
+  );
 });
 
 /** Klik Simpan pada baris/halaman, lalu konfirmasi ringkasan (dialog `alertdialog`) bila tampil. */

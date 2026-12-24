@@ -464,4 +464,71 @@ describe('SkuCheckTable', () => {
     expect(container.querySelector('table')).toBeNull();
     expect(container.querySelectorAll('[data-slot="mobile-card"]')).toHaveLength(4);
   });
+
+  test('Qty/Unit per carton: tampil unit/carton, peringatan beda dengan sistem, dan Sesuaikan Qty/Unit menyimpan nilai terpilih', async () => {
+    const onChanged = vi.fn();
+    const client = makeQueryClient({ buA: 'edit' });
+    const results: ArrivalSkuCheckDto[] = [
+      {
+        sku: 'RD-5G30-LW',
+        key: 'rd5g30lw',
+        status: 'match',
+        itemId: 'item-warn',
+        itemName: 'RD-5G30-LW',
+        itemBoxSize: 0,
+        suggestions: [],
+      },
+    ];
+    const boxStats = new Map([
+      [
+        'rd5g30lw',
+        {
+          dominant: 20,
+          candidates: [
+            { value: 20, cartons: 12 },
+            { value: 10, cartons: 1 },
+          ],
+        },
+      ],
+    ]);
+
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <SkuCheckTable
+              brandId="b1"
+              buId="bu-a"
+              results={results}
+              boxStats={boxStats}
+              onChanged={onChanged}
+              onMapSku={vi.fn()}
+              onUnmapSku={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    expect(screen.getByText('20 unit/carton')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Beragam antar carton: 20 \(12 carton\), 10 \(1 carton\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Di sistem belum diisi')).toBeInTheDocument();
+
+    const button = await screen.findByRole('button', { name: 'Sesuaikan Qty/Unit' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await userEvent.click(screen.getByRole('radio', { name: /10 unit\/carton/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sesuaikan' }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const save = calls.find((c) => c.id === 'items.save')?.input as {
+      boxSize: number;
+      model: string;
+    };
+    expect(save.boxSize).toBe(10);
+    // Nama tidak berubah pada penyesuaian Qty/Unit saja.
+    expect(save.model).toBe('RD-5G30-LW');
+  });
 });

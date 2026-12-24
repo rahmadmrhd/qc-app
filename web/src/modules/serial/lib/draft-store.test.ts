@@ -253,3 +253,11 @@ test('parseDraftRows: bukan larik = kosong; entri rusak dan clientId kembar dibu
   expect(parsed.every((row) => row.selected === false)).toBe(true);
   expect(parseDraftRows(rows(1005))).toHaveLength(1000);
 });
+
+test('draf lama tanpa verdict dibaca sebagai Lolos; verdict fail + catatan baris tanpa form terbawa', () => {
+  const base = rows(2).map((row) => ({ ...row }));
+  const raw = [base[0], { ...base[1], verdict: 'fail', failNote: 'Layar retak' }];
+  const parsed = parseDraftRows(JSON.parse(JSON.stringify(raw)));
+  expect(parsed[0]?.verdict).toBeUndefined();
+  expect(parsed[1]).toMatchObject({ verdict: 'fail', failNote: 'Layar retak' });
+});

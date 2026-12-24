@@ -185,7 +185,7 @@ export const SERIAL_CATAT_FORM_QC: GuideEntry = {
   kind: 'baru',
   status: 'disimpan',
   version: 1,
-  title: 'Mengisi Form QC saat mencatat Serial Number',
+  title: 'Mengisi Template Form QC saat mencatat Serial Number',
   grup: 'Serial Number',
   izin: SERIAL_EDIT,
   halaman: '/serial/new',
@@ -194,12 +194,12 @@ export const SERIAL_CATAT_FORM_QC: GuideEntry = {
     {
       target: 'serial-scan',
       route: '/serial/new',
-      text: 'Tipe yang punya Form QC memakai alur khusus saat dipindai. Begitu scan atau ketik SN (atau dua SN untuk Tipe berpasangan), dialog Form QC langsung terbuka dengan 4 langkah: isi form, foto bukti (wajib kalau Tipenya wajib foto, selain itu opsional), stiker, lalu tentukan hasil (bawaannya Lolos; kalau Tidak lolos wajib isi catatan). Saat cek ulang, jawaban lama yang masih cocok otomatis terbawa sebagai nilai awal.',
+      text: 'Tipe yang punya Template Form QC memakai alur khusus saat dipindai. Begitu scan atau ketik SN (atau dua SN untuk Tipe berpasangan), dialog Template Form QC langsung terbuka dengan 4 langkah: isi form, foto bukti (wajib kalau Tipenya wajib foto, selain itu opsional), stiker, lalu tentukan hasil (bawaannya Lolos; kalau Tidak lolos wajib isi catatan). Saat cek ulang, jawaban lama yang masih cocok otomatis terbawa sebagai nilai awal.',
       advance: 'next',
     },
     {
       target: 'serial-draft',
-      text: 'Di draft, baris berform menampilkan hasil Form QC-nya dan tetap bisa diubah lewat dialog Ubah baris. Berkas .qcsn juga membawa jawaban form; kalau versi form berubah saat impor, baris ditandai perlu isi ulang dan menahan Simpan sampai dikonfirmasi. Saat menekan Simpan, baris yang Tidak lolos (baik baru maupun cek ulang) langsung membuka dialog laporan rusak wajib sebelum data dikirim, dan hasil tiap unit otomatis dibuatkan PDF ber-QR di detail Serial.',
+      text: 'Di draft, baris berform menampilkan hasil Template Form QC-nya dan tetap bisa diubah lewat dialog Ubah baris. Berkas .qcsn juga membawa jawaban form; kalau versi form berubah saat impor, baris ditandai perlu isi ulang dan menahan Simpan sampai dikonfirmasi. Saat menekan Simpan, baris yang Tidak lolos (baik baru maupun cek ulang) langsung membuka dialog laporan rusak wajib sebelum data dikirim, dan hasil tiap unit otomatis dibuatkan PDF ber-QR di detail Serial.',
       advance: 'next',
     },
   ],

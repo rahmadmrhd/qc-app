@@ -59,6 +59,15 @@ test('menampilkan ringkasan, tabel isian, dan Tipe terhubung dengan tautan', asy
   expect(screen.getByRole('link', { name: 'PBE M5-400' })).toHaveAttribute('href', '/item/i1');
 });
 
+test('isian di bawah section diberi indentasi, section sendiri tidak', async () => {
+  media = mockMatchMedia(true);
+  await renderInRouter(<QcFormView form={form} onBack={vi.fn()} />);
+  const indented = screen.getByText('Warna').closest('div');
+  const section = screen.getByText('Fisik').closest('div');
+  expect(indented?.className).toContain('ml-5');
+  expect(section?.className ?? '').not.toContain('ml-5');
+});
+
 test('hanya qcform: view: tidak ada Ubah, Aktifkan, atau Hapus', async () => {
   media = mockMatchMedia(true);
   await renderInRouter(<QcFormView form={form} onBack={vi.fn()} />);
@@ -67,7 +76,7 @@ test('hanya qcform: view: tidak ada Ubah, Aktifkan, atau Hapus', async () => {
 
 test('form tidak ada: pesan tidak ditemukan', async () => {
   await renderInRouter(<QcFormView form={undefined} onBack={vi.fn()} />);
-  expect(screen.getByText('Form QC tidak ditemukan')).toBeInTheDocument();
+  expect(screen.getByText('Template Form QC tidak ditemukan')).toBeInTheDocument();
 });
 
 test('G14(f): teks konfirmasi hapus dan ringkasan memakai form.itemCount (semua Tipe hidup), bukan hanya form.items.length', () => {

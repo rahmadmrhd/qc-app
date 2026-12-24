@@ -51,6 +51,26 @@ describe('model JSON kanonik', () => {
     expect(canonicalFieldsJson([a])).toBe(canonicalFieldsJson([shuffled]));
   });
 
+  test('properti Yes/No hanya masuk JSON bila terisi; tersimpan dan terbaca kembali utuh', () => {
+    const plain = field('k', { type: 'passfail' });
+    expect(canonicalFieldsJson([plain])).not.toContain('yesLabel');
+    expect(canonicalFieldsJson([plain])).not.toContain('allowNote');
+    const rich = field('k', {
+      type: 'passfail',
+      yesLabel: 'Normal',
+      noLabel: 'Rusak',
+      allowNote: true,
+      noteLabel: 'Keterangan',
+    });
+    const parsed = parseQcFieldsJson(canonicalFieldsJson([rich]));
+    expect(parsed[0]).toMatchObject({
+      yesLabel: 'Normal',
+      noLabel: 'Rusak',
+      allowNote: true,
+      noteLabel: 'Keterangan',
+    });
+  });
+
   test('data tersimpan rusak dibaca sebagai kosong; form lama dengan key/opsi tak ketat tetap terbaca', () => {
     expect(parseQcFieldsJson('bukan json')).toEqual([]);
     expect(parseQcFieldsJson('{"a":1}')).toEqual([]);
@@ -83,6 +103,39 @@ describe('model JSON kanonik', () => {
 });
 
 describe('saveQcForm', () => {
+  test('menyimpan isian Yes/No berlabel kustom dengan catatan; mengubah labelnya membuat versi baru', async () => {
+    const user = await admin();
+    const yn = field('p', {
+      type: 'passfail',
+      yesLabel: 'Normal',
+      noLabel: 'Rusak',
+      allowNote: true,
+    });
+    const first = await saveQcForm(
+      env,
+      { name: 'YN', description: '', fields: [yn], itemIds: [] },
+      user,
+    );
+    expect(first.fields[0]).toMatchObject({
+      yesLabel: 'Normal',
+      noLabel: 'Rusak',
+      allowNote: true,
+    });
+    const second = await saveQcForm(
+      env,
+      {
+        id: first.id,
+        expectedUpdatedAt: first.updatedAt,
+        name: 'YN',
+        description: '',
+        fields: [{ ...yn, yesLabel: 'Baik' }],
+        itemIds: [],
+      },
+      user,
+    );
+    expect(second.version).toBe(first.version + 1);
+  });
+
   test('menyimpan ulang dengan properti isian berurutan lain tidak membuat versi baru', async () => {
     const user = await admin();
     const first = await saveQcForm(

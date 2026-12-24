@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { BarcodeEngine } from '../lib/barcode-engine';
 import type { ProofPhotoRef } from '../lib/proof-source';
@@ -13,6 +15,9 @@ const prepareImageMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   api: apiMock,
+}));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
 }));
 vi.mock('@/modules/files/image', () => ({ prepareImage: prepareImageMock }));
 // Pemilih lokasi memuat daftar lewat query (butuh QueryClient + akun); di sini cukup kotak yang menampilkan labelnya.
@@ -80,6 +85,7 @@ function ClosableDialog({
 }
 
 let uploadCounter = 0;
+let arrivalBad: string[] = [];
 /** Unggahan yang ditahan (saat `defer` menyala) dan jumlah yang dibatalkan lewat AbortSignal. */
 let defer = false;
 let held: Array<() => void> = [];
@@ -92,6 +98,7 @@ const removed = () =>
 
 beforeEach(() => {
   uploadCounter = 0;
+  arrivalBad = [];
   defer = false;
   held = [];
   aborted = 0;
@@ -108,7 +115,7 @@ beforeEach(() => {
     height: 10,
   });
   apiMock.mockReset();
-  apiMock.mockImplementation((id: string, _input: unknown, options?: { signal?: AbortSignal }) => {
+  apiMock.mockImplementation((id: string, input: unknown, options?: { signal?: AbortSignal }) => {
     if (id === 'serialProofs.upload') {
       uploadCounter += 1;
       const dto = {
@@ -130,6 +137,18 @@ beforeEach(() => {
         held.push(() => resolve(dto));
       });
     }
+    if (id === 'arrivals.checkSerials') {
+      const { items } = input as { items: Array<{ serial: string }> };
+      return Promise.resolve(
+        items.map((item) =>
+          arrivalBad.includes(item.serial)
+            ? { ok: false, message: 'Tipe seharusnya Y (BM/X)' }
+            : { ok: true },
+        ),
+      );
+    }
+    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+    if (id === 'serials.buOptions') return Promise.resolve({ businessUnits: [] });
     return Promise.resolve({ id: 'x' });
   });
 });
@@ -160,29 +179,32 @@ function setup(
   let time = 5_000_000;
   const onConfirm = vi.fn((_result: StrictScanResult) => undefined);
   const onOpenChange = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <ProofSessionHost {...(options.onRow ? { onRow: options.onRow } : {})}>
-      {(proof) => (
-        <ClosableDialog onOpenChange={onOpenChange}>
-          {(handleOpenChange) => (
-            <StrictScanDialog
-              ownerId="owner-1"
-              proof={proof}
-              open
-              onOpenChange={handleOpenChange}
-              initialSerial={options.initialSerial}
-              initialSerial2={options.initialSerial2}
-              info={options.info ?? INFO}
-              isKnown={options.isKnown ?? (() => false)}
-              onConfirm={onConfirm}
-              capacity={options.capacity}
-              createEngine={async () => engine}
-              now={() => time}
-            />
-          )}
-        </ClosableDialog>
-      )}
-    </ProofSessionHost>,
+    <QueryClientProvider client={client}>
+      <ProofSessionHost {...(options.onRow ? { onRow: options.onRow } : {})}>
+        {(proof) => (
+          <ClosableDialog onOpenChange={onOpenChange}>
+            {(handleOpenChange) => (
+              <StrictScanDialog
+                ownerId="owner-1"
+                proof={proof}
+                open
+                onOpenChange={handleOpenChange}
+                initialSerial={options.initialSerial}
+                initialSerial2={options.initialSerial2}
+                info={options.info ?? INFO}
+                isKnown={options.isKnown ?? (() => false)}
+                onConfirm={onConfirm}
+                capacity={options.capacity}
+                createEngine={async () => engine}
+                now={() => time}
+              />
+            )}
+          </ClosableDialog>
+        )}
+      </ProofSessionHost>
+    </QueryClientProvider>,
   );
   return {
     ...view,
@@ -564,15 +586,16 @@ test('pair langkah 1: kamera tetap menyala sampai SN 1 dan SN 2 terisi, baru pin
   const ctx = setup({ info: PAIR_INFO });
   await screen.findByLabelText('Pratinjau kamera');
   expect(screen.getByTestId('strict-steps')).toHaveTextContent('1. Pasangan serial');
-  expect(screen.getByText(/Scan SN 1 untuk pasangan ini/)).toBeInTheDocument();
+  expect(screen.getByText(/Scan atau ketik SN 1 dan SN 2/)).toBeInTheDocument();
   ctx.state.current = ['AAA1'];
-  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveTextContent('AAA1'));
-  // Masih langkah 1: kamera belum dilepas dan belum ada field serial.
-  expect(screen.getByText(/Scan SN 2 untuk pasangan ini/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveValue('AAA1'));
+  // Masih langkah 1: kamera belum dilepas dan belum ada kartu informasi.
+  expect(screen.getByText(/Scan atau ketik SN 2/)).toBeInTheDocument();
   expect(ctx.track.stop).not.toHaveBeenCalled();
-  expect(screen.queryByRole('textbox', { name: 'SN 1' })).not.toBeInTheDocument();
+  expect(screen.queryByTestId('strict-confirm')).not.toBeInTheDocument();
   ctx.state.current = ['AAA2'];
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('AAA2'));
+  await screen.findByTestId('strict-confirm');
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('AAA2');
   expect(screen.getByRole('textbox', { name: 'SN 1' })).toHaveValue('AAA1');
   expect(ctx.track.stop).toHaveBeenCalled();
   expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent(
@@ -584,7 +607,7 @@ test('pair langkah 1: serial yang sama dengan SN 1 atau yang sudah dipakai ditol
   const ctx = setup({ info: PAIR_INFO, isKnown: (serial) => serial === 'OLD9' });
   await screen.findByLabelText('Pratinjau kamera');
   ctx.state.current = ['AAA1'];
-  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveTextContent('AAA1'));
+  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveValue('AAA1'));
   ctx.state.current = [];
   // Beri waktu agar kamera melihat bingkai kosong (seri berakhir), lalu lewati jendela bacaan ulang supaya
   // penolakan berasal dari aturan pasangan, bukan penjaga bacaan ganda.
@@ -594,8 +617,9 @@ test('pair langkah 1: serial yang sama dengan SN 1 atau yang sudah dipakai ditol
   await waitFor(() => expect(screen.getByText(/sama dengan SN 1/)).toBeInTheDocument());
   ctx.state.current = ['OLD9'];
   await waitFor(() => expect(screen.getByText(/sudah ada di draft/)).toBeInTheDocument());
-  expect(screen.queryByRole('textbox', { name: 'SN 2' })).not.toBeInTheDocument();
-  expect(screen.getByTestId('pair-slot-1')).toHaveTextContent('AAA1');
+  expect(screen.queryByTestId('strict-confirm')).not.toBeInTheDocument();
+  expect(screen.getByTestId('pair-slot-2')).toHaveValue('');
+  expect(screen.getByTestId('pair-slot-1')).toHaveValue('AAA1');
 });
 
 test('pair langkah 2: SN 2 kosong, sama dengan SN 1, atau sudah dipakai menahan Simpan; cap memuat kedua serial', async () => {
@@ -642,4 +666,112 @@ test('item bukan pair tidak menampilkan penanda langkah, SN 2, atau serial2 pada
   await addPhotos(2);
   await userEvent.click(save());
   expect(ctx.onConfirm.mock.calls[0]?.[0]).not.toHaveProperty('serial2');
+});
+
+test('langkah 1: serial dapat diketik manual lalu Lanjut membawa ke Verifikasi tanpa menunggu scan', async () => {
+  setup();
+  await screen.findByLabelText('Pratinjau kamera');
+  const lanjut = () => screen.getByRole('button', { name: 'Lanjut' });
+  expect(lanjut()).toBeDisabled();
+  await userEvent.type(screen.getByTestId('pair-slot-1'), 'typed-77');
+  expect(lanjut()).toBeEnabled();
+  await userEvent.click(lanjut());
+  await screen.findByTestId('strict-confirm');
+  expect(serialField()).toHaveValue('TYPED-77');
+});
+
+test('langkah 1 item pair: SN 1 dan SN 2 diketik manual, Lanjut aktif bila keduanya sah dan berbeda', async () => {
+  setup({ info: PAIR_INFO });
+  await screen.findByLabelText('Pratinjau kamera');
+  const lanjut = () => screen.getByRole('button', { name: 'Lanjut' });
+  await userEvent.type(screen.getByTestId('pair-slot-1'), 'p1');
+  expect(lanjut()).toBeDisabled();
+  await userEvent.type(screen.getByTestId('pair-slot-2'), 'p1');
+  expect(screen.getByText('SN 2 tidak boleh sama dengan SN 1.')).toBeInTheDocument();
+  expect(lanjut()).toBeDisabled();
+  await userEvent.clear(screen.getByTestId('pair-slot-2'));
+  await userEvent.type(screen.getByTestId('pair-slot-2'), 'p2');
+  await userEvent.click(lanjut());
+  await screen.findByTestId('strict-confirm');
+  expect(screen.getByRole('textbox', { name: 'SN 1' })).toHaveValue('P1');
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('P2');
+});
+
+test('Verifikasi: Edit memuat BU dan stiker; hasil Tidak lolos wajib catatan dan ikut onConfirm', async () => {
+  apiMock.mockImplementation((id: string) => {
+    if (id === 'serials.stickerOptions') {
+      return Promise.resolve({
+        stickers: [{ id: 's1', name: 'Stiker QC', alias: '', typeName: 'QC', defaultQty: 1 }],
+      });
+    }
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({
+        businessUnits: [{ id: 'b1', code: 'NET', name: 'Networking' }],
+      });
+    }
+    if (id === 'serialProofs.upload') {
+      uploadCounter += 1;
+      return Promise.resolve({
+        id: `p${uploadCounter}`,
+        state: 'draft',
+        mime: 'image/webp',
+        size: 100,
+        width: 10,
+        height: 10,
+        filename: `bukti-p${uploadCounter}.webp`,
+        error: null,
+      });
+    }
+    return Promise.resolve({ id: 'x' });
+  });
+  const ctx = setup({
+    initialSerial: 'v1',
+    info: { ...INFO, proofMin: 1, itemId: 'i1', buId: 'b1' },
+  });
+  await screen.findByTestId('strict-confirm');
+  await addPhotos(1);
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(await screen.findByRole('checkbox', { name: 'Stiker QC' })).toBeChecked();
+  expect(screen.getByRole('combobox', { name: /Business Unit/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Stiker QC' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Selesai' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tidak lolos' }));
+  expect(save()).toBeDisabled();
+  await userEvent.type(screen.getByLabelText(/Catatan tidak lolos/), 'LAN mati');
+  expect(save()).toBeEnabled();
+  await userEvent.click(save());
+  const result = ctx.onConfirm.mock.calls[0]?.[0] as StrictScanResult;
+  expect(result).toMatchObject({
+    buId: 'b1',
+    stickers: [],
+    verdict: 'fail',
+    failNote: 'LAN mati',
+  });
+});
+
+test('langkah 1: serial terbaca menunggu cek Barang Masuk; bersih = lanjut ke langkah 2', async () => {
+  const ctx = setup({ info: { ...INFO, itemId: 'item-1' } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['ABC123'];
+  await waitFor(() => expect(serialField()).toHaveValue('ABC123'));
+  expect(apiMock).toHaveBeenCalledWith('arrivals.checkSerials', {
+    items: [{ serial: 'ABC123', itemId: 'item-1' }],
+  });
+});
+
+test('langkah 1: serial salah tipe menurut Barang Masuk langsung ditolak (toast, kolom kosong), tak masuk langkah 2', async () => {
+  arrivalBad = ['BAD1'];
+  const ctx = setup({ info: { ...INFO, itemId: 'item-1' } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['BAD1'];
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('Tipe seharusnya Y'),
+      expect.objectContaining({ id: 'arrival-gate-scan-rejected' }),
+    ),
+  );
+  expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument();
+  expect(screen.getByLabelText(/Serial \(ketik atau scan\)/)).toHaveValue('');
+  expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
+  expect(ctx.onConfirm).not.toHaveBeenCalled();
 });

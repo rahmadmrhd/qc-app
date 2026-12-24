@@ -18,7 +18,7 @@ import {
   splitSerialPairInput,
 } from '@shared/serials';
 import type { ProofPhotoRef } from './proof-source';
-import { type StagingQcForm, toRowQcForm } from './qc-form';
+import { applyRowVerdict, rowVerdict, type StagingQcForm, toRowQcForm } from './qc-form';
 
 /** Pesan bila draft sudah memuat `SERIAL_LIMITS.tableRows` baris (jalur item wajib foto menolak dari awal). */
 export const DRAFT_FULL_NOTE = `Draft sudah penuh (maks. ${SERIAL_LIMITS.tableRows} baris). Simpan dulu atau hapus beberapa baris sebelum menambah serial.`;
@@ -115,6 +115,13 @@ export interface StagingRow {
    */
   qcForm?: StagingQcForm;
   /**
+   * Hasil baris TANPA Form QC (tombol Lolos/Tidak lolos); tiada = Lolos. Baris berform memakai `qcForm.verdict`.
+   * "Tidak lolos" memicu laporan rusak saat Simpan dan wajib `failNote`.
+   */
+  verdict?: 'pass' | 'fail';
+  /** Catatan "Tidak lolos" baris tanpa Form QC. */
+  failNote?: string;
+  /**
    * Form QC berubah sejak berkas `.qcsn` diekspor (versi berbeda atau form diganti/dilepas): baris menahan Simpan
    * semua sampai pengguna membuka dan mengonfirmasi ulang isian formnya.
    */
@@ -200,7 +207,11 @@ export type BulkPatch = Partial<
     | 'serialCount'
     | 'qcFormRequired'
   >
->;
+> & {
+  /** Hasil massal (Lolos/Tidak lolos); `failNote` wajib bila `fail`. Baris berform memakai Form QC-nya (verdict disinkronkan). */
+  verdict?: 'pass' | 'fail';
+  failNote?: string;
+};
 
 /** Semua nomor (slot 1 dan 2, ternormalisasi) yang sudah ada di tabel. */
 export function allNumbers(rows: readonly StagingRow[]): Set<string> {
@@ -464,12 +475,15 @@ export function applyBulk(
     serialCount: _count,
     sample: _sample,
     qcFormRequired: _qcRequired,
-    ...recheckPatch
+    verdict: _verdictOnly,
+    failNote: _noteOnly,
+    ...recheckFieldPatch
   } = patch;
+  const { verdict: patchVerdict, failNote: patchFailNote, ...fieldPatch } = patch;
   return rows.map((row) => {
     if (!ids.has(row.clientId)) return row;
     const recheck = row.existing !== undefined;
-    const effective: BulkPatch = recheck ? recheckPatch : patch;
+    const effective: BulkPatch = recheck ? recheckFieldPatch : fieldPatch;
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14).
     const dropSerial2 = !recheck && losesSerial2(effective);
     const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
@@ -487,6 +501,8 @@ export function applyBulk(
       qcForm: oldQcForm,
       needsFormRefill: oldNeedsFormRefill,
       qcFormRequired: oldQcFormRequired,
+      verdict: oldVerdict,
+      failNote: oldFailNote,
       ...withoutSerial2
     } = row;
     // Hasil form milik Tipe lamanya: Tipe diganti = hasil & tanda isi-ulang dibuang (jawaban tak berlaku bagi form lain).
@@ -499,17 +515,29 @@ export function applyBulk(
         ? effective.qcFormRequired === true
         : oldQcFormRequired === true;
     const { qcFormRequired: _effReq, ...effectiveRest } = effective;
+    const keptVerdict =
+      oldVerdict !== undefined && !itemChanged
+        ? { verdict: oldVerdict, ...(oldFailNote !== undefined ? { failNote: oldFailNote } : {}) }
+        : {};
     const rest =
       dropSerial2 || oldSerial2 === undefined
-        ? { ...withoutSerial2, ...keptQcForm, ...keptRefill }
-        : { ...withoutSerial2, ...keptQcForm, ...keptRefill, serial2: oldSerial2 };
-    return {
+        ? { ...withoutSerial2, ...keptQcForm, ...keptRefill, ...keptVerdict }
+        : { ...withoutSerial2, ...keptQcForm, ...keptRefill, ...keptVerdict, serial2: oldSerial2 };
+    const built: StagingRow = {
       ...rest,
       ...effectiveRest,
       ...(nextRequired ? { qcFormRequired: true as const } : {}),
       ...(resetStickers ? { stickers: recheck ? [] : null } : {}),
       ...(unresolved && unresolved.length > 0 ? { unresolved } : {}),
     };
+    // Hasil massal: baris yang Form QC-nya wajib tetapi belum diisi tidak disentuh (hasilnya diputuskan lewat form).
+    if (
+      patchVerdict === undefined ||
+      (built.qcForm === undefined && built.qcFormRequired === true)
+    ) {
+      return built;
+    }
+    return applyRowVerdict(built, patchVerdict, patchFailNote ?? '');
   });
 }
 
@@ -568,7 +596,7 @@ export function existingFailReportProblem(
   me?: Pick<MeDto, 'isSuperAdmin' | 'businessUnits' | 'deletedBusinessUnitIds'>,
 ): string | null {
   const existing = row.existing;
-  if (!existing || row.qcForm?.verdict !== 'fail') return null;
+  if (!existing || rowVerdict(row) !== 'fail') return null;
   const buId = existing.buId;
   const buLabel = formatBuLabel({ code: existing.buCode, name: existing.buName }) || buId;
   const buInfo = me?.businessUnits.find((bu) => bu.id === buId);
@@ -637,7 +665,10 @@ function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
     qcFormRequired: oldRequired,
     ...rest
   } = row;
-  const keepsBu = refresh && row.buId !== '' && existing.recheckBuIds.includes(row.buId);
+  // Baris dari dialog scan Tipe berform (sudah punya hasil form) membawa BU/stiker pilihan pengguna: dipertahankan.
+  const chosenInDialog = !refresh && oldQcForm !== undefined;
+  const keepsBu =
+    (refresh || chosenInDialog) && row.buId !== '' && existing.recheckBuIds.includes(row.buId);
   const defaultBu = existing.recheckBuIds.includes(existing.buId);
   const kept = unresolved?.filter((key) => key === 'location');
   return {
@@ -657,7 +688,7 @@ function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
         ? formatBuLabel({ code: existing.buCode, name: existing.buName })
         : '',
     ...(existing.proofMin > 0 ? { proofMin: existing.proofMin } : {}),
-    ...(refresh ? {} : { sample: false, stickers: [] }),
+    ...(refresh ? {} : chosenInDialog ? { sample: false } : { sample: false, stickers: [] }),
     ...(kept && kept.length > 0 ? { unresolved: kept } : {}),
   };
 }

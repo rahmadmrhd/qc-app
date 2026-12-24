@@ -1,5 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { getOutdatedLevel, subscribeOutdated } from './client-outdated';
+import {
+  getOutdatedLevel,
+  isBuildChanged,
+  subscribeBuildChanged,
+  subscribeOutdated,
+} from './client-outdated';
 import { isSafeToReload, isUnsafeForDisplay, subscribeSafety } from './safe-reload';
 
 /** Bentuk `registerSW` dari `virtual:pwa-register` yang dipakai di sini (disuntik agar mudah dites). */
@@ -64,6 +69,7 @@ let autoInitiated = false;
 let reloading = false;
 // Satu langganan tingkat `outdated`: `startPwaUpdates` yang dipanggil ulang mengganti, bukan menumpuk.
 let offOutdatedWatch: (() => void) | undefined;
+let offBuildWatch: (() => void) | undefined;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -125,6 +131,16 @@ export function notifyClientOutdated(): void {
   setNeedRefresh(true);
   runCheck();
   maybeAutoReload();
+}
+
+/**
+ * Server menyajikan id build web lain (header `X-QC-Build`): ada versi baru. Nyalakan spanduk dan minta peramban memeriksa
+ * service worker sekarang, tanpa memuat ulang otomatis (pengguna yang memutuskan; FR-P12). Saat offline tidak melakukan apa-apa.
+ */
+export function notifyBuildChanged(): void {
+  if (isOffline()) return;
+  setNeedRefresh(true);
+  runCheck();
 }
 
 function setPending(cancel: (() => void) | undefined) {
@@ -312,6 +328,9 @@ export function startPwaUpdates(options: {
   });
   // 426 yang datang sebelum pendaftaran selesai tetap ditangani.
   if (getOutdatedLevel() === 'outdated') notifyClientOutdated();
+  offBuildWatch?.();
+  offBuildWatch = subscribeBuildChanged(notifyBuildChanged);
+  if (isBuildChanged()) notifyBuildChanged();
 
   return () => {
     stopped = true;
@@ -322,6 +341,8 @@ export function startPwaUpdates(options: {
     win.clearInterval(timer);
     offOutdatedWatch?.();
     offOutdatedWatch = undefined;
+    offBuildWatch?.();
+    offBuildWatch = undefined;
     // Lepas rujukan ke jendela/registrasi lama; status spanduk (needRefresh/dismissed) sengaja dibiarkan.
     updateSW = undefined;
     currentWin = undefined;
@@ -691,6 +712,8 @@ export function usePwaUpdateSnapshotForTests(): boolean {
 export function resetPwaUpdateForTests(): void {
   offOutdatedWatch?.();
   offOutdatedWatch = undefined;
+  offBuildWatch?.();
+  offBuildWatch = undefined;
   needRefresh = false;
   dismissed = false;
   updateSW = undefined;

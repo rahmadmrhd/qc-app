@@ -33,7 +33,7 @@ export interface QcFormsTableProps {
 }
 
 /**
- * Tabel Form QC (kit CRUD): [Aksi][Nama → View][Tipe terhubung][Versi][Isian][Hasil][Status]. Hapus hanya untuk form
+ * Tabel Template Form QC (kit CRUD): [Aksi][Nama → View][Tipe terhubung][Versi][Isian][Hasil][Status]. Hapus hanya untuk form
  * Nonaktif (server menolak selain itu); di ponsel menjadi kartu (Nama = judul, Status = badge).
  */
 export function QcFormsTable({
@@ -137,13 +137,13 @@ export function QcFormsTable({
       rows={forms}
       rowKey={(form) => form.id}
       columns={columns}
-      label="Daftar Form QC"
+      label="Daftar Template Form QC"
       rowTo={(form) => ({ to: '/qcform/$formId', params: { formId: form.id } })}
       selectLabel={(form) => form.name}
       selection={selection}
       rowSelectable={rowSelectable}
       actions={actions}
-      empty="Belum ada Form QC."
+      empty="Belum ada Template Form QC."
       {...rest}
     />
   );

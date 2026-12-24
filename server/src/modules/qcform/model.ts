@@ -17,6 +17,14 @@ export interface QcFormRecord {
 
 /** Bentuk tetap satu isian (urutan kunci stabil) agar JSON versi dapat dibandingkan sebagai teks. */
 function canonicalField(field: QcFormField): QcFormField {
+  // Properti passfail opsional hanya ditulis bila terisi: versi lama (tanpa properti itu) tetap sama persis sebagai teks.
+  const passfail: Partial<QcFormField> = {};
+  if (field.type === 'passfail') {
+    if (field.yesLabel) passfail.yesLabel = field.yesLabel;
+    if (field.noLabel) passfail.noLabel = field.noLabel;
+    if (field.allowNote === true) passfail.allowNote = true;
+    if (field.allowNote === true && field.noteLabel) passfail.noteLabel = field.noteLabel;
+  }
   return {
     key: field.key,
     type: field.type,
@@ -25,6 +33,7 @@ function canonicalField(field: QcFormField): QcFormField {
     required: field.required,
     unit: field.unit,
     options: [...field.options],
+    ...passfail,
   };
 }
 
@@ -47,6 +56,10 @@ export function parseQcFieldsJson(text: string): QcFormField[] {
         required: field.required === true,
         unit: String(field.unit ?? ''),
         options: Array.isArray(field.options) ? field.options.map(String) : [],
+        ...(typeof field.yesLabel === 'string' ? { yesLabel: field.yesLabel } : {}),
+        ...(typeof field.noLabel === 'string' ? { noLabel: field.noLabel } : {}),
+        ...(field.allowNote === true ? { allowNote: true } : {}),
+        ...(typeof field.noteLabel === 'string' ? { noteLabel: field.noteLabel } : {}),
       }),
     );
   } catch {

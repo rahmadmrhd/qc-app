@@ -7,9 +7,9 @@ export const FIELD_TYPE_OPTIONS: { value: QcFieldType; label: string }[] = [
   { value: 'number', label: 'Angka' },
   { value: 'select', label: 'Pilihan tunggal' },
   { value: 'multi', label: 'Pilihan ganda' },
-  { value: 'passfail', label: 'Lulus / Gagal' },
+  { value: 'passfail', label: 'Yes/No' },
   { value: 'date', label: 'Tanggal' },
-  { value: 'section', label: 'Judul seksi' },
+  { value: 'section', label: 'Section' },
 ];
 
 export function fieldTypeLabel(type: QcFieldType): string {
@@ -33,8 +33,10 @@ export function newField(type: QcFieldType = 'text'): QcFormField {
 
 /** Ganti jenis isian dan rapikan properti yang tak berlaku bagi jenis baru. */
 export function changeFieldType(field: QcFormField, type: QcFieldType): QcFormField {
+  // Label Yes/No dan catatan hanya milik jenis Yes/No.
+  const { yesLabel: _y, noLabel: _n, allowNote: _a, noteLabel: _l, ...base } = field;
   return {
-    ...field,
+    ...(type === 'passfail' ? field : base),
     type,
     required: type === 'section' ? false : field.required,
     unit: type === 'number' ? field.unit : '',
@@ -44,6 +46,17 @@ export function changeFieldType(field: QcFormField, type: QcFieldType): QcFormFi
 
 export function duplicateField(field: QcFormField): QcFormField {
   return { ...field, key: newUuid(), options: [...field.options] };
+}
+
+/** Indeks isian yang berada di bawah sebuah section (diindentasi); section sendiri dan isian sebelum section pertama tidak. */
+export function indentedKeys(fields: readonly QcFormField[]): ReadonlySet<string> {
+  const keys = new Set<string>();
+  let inSection = false;
+  for (const field of fields) {
+    if (field.type === 'section') inSection = true;
+    else if (inSection) keys.add(field.key);
+  }
+  return keys;
 }
 
 /** Pindahkan isian satu langkah; di ujung daftar tidak berubah. */

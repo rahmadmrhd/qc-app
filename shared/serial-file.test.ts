@@ -336,7 +336,7 @@ describe('parseQcsn qcForm (form QC custom)', () => {
   });
 
   test('batas ukuran: terlalu banyak jawaban, nilai terlalu panjang, terlalu banyak pilihan, catatan panjang', () => {
-    const many = Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`k${i}`, 'x']));
+    const many = Object.fromEntries(Array.from({ length: 121 }, (_, i) => [`k${i}`, 'x']));
     const longValue = { k1: 'x'.repeat(2001) };
     const manyOptions = { k1: Array.from({ length: 31 }, (_, i) => `o${i}`) };
     const rows = [
@@ -348,7 +348,7 @@ describe('parseQcsn qcForm (form QC custom)', () => {
       row({
         clientId: 'lim-row-0000006',
         qcForm: qcForm({
-          answers: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`k${i}`, 'x'])),
+          answers: Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`k${i}`, 'x'])),
         }),
       }),
     ];

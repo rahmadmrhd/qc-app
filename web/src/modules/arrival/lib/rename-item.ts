@@ -6,7 +6,12 @@ import { brandKeys } from '@/modules/brand/keys';
 import { itemKeys, patchItemInLists, toItemSummary } from '@/modules/item/queries';
 import { stickerKeys } from '@/modules/sticker/keys';
 
-function buildRenameInput(item: ItemDto, nextModel: string): SaveItemInput {
+/** `boxSize` tak diisi = `item.boxSize` dipertahankan. */
+export function buildRenameInput(
+  item: ItemDto,
+  nextModel: string,
+  boxSize?: number,
+): SaveItemInput {
   return {
     id: item.id,
     expectedUpdatedAt: item.updatedAt,
@@ -18,7 +23,7 @@ function buildRenameInput(item: ItemDto, nextModel: string): SaveItemInput {
     parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
-    boxSize: item.boxSize,
+    boxSize: boxSize ?? item.boxSize,
     serialCount: item.serialCount,
     aliases: [...item.aliases],
     stickerPhotos: item.stickerPhotos.map((photo) => {
@@ -44,16 +49,17 @@ function buildRenameInput(item: ItemDto, nextModel: string): SaveItemInput {
 }
 
 /**
- * Mengubah hanya `model` pada sebuah Item melalui jalur `items.get` -> `items.save` yang ada,
+ * Mengubah hanya `model` (dan, bila diberikan, `boxSize`) pada sebuah Item melalui jalur `items.get` -> `items.save` yang ada,
  * sehingga penjaga versi (`expectedUpdatedAt`), hak per BU, dan audit tetap berlaku.
  */
 export async function renameItemModel(
   itemId: string,
   model: string,
   queryClient?: QueryClient,
+  boxSize?: number,
 ): Promise<ItemDto> {
   const current = await api('items.get', { id: itemId });
-  const saved = await api('items.save', buildRenameInput(current, model));
+  const saved = await api('items.save', buildRenameInput(current, model, boxSize));
   if (queryClient) {
     queryClient.setQueryData(itemKeys.one(saved.id), saved);
     patchItemInLists(queryClient, toItemSummary(saved));

@@ -112,6 +112,10 @@ function cleanFields(fields: readonly QcFormField[]): QcFormField[] {
     required: field.required,
     unit: oneLine(field.unit),
     options: field.options.map(oneLine),
+    ...(field.yesLabel ? { yesLabel: oneLine(field.yesLabel) } : {}),
+    ...(field.noLabel ? { noLabel: oneLine(field.noLabel) } : {}),
+    ...(field.allowNote === true ? { allowNote: true } : {}),
+    ...(field.allowNote === true && field.noteLabel ? { noteLabel: oneLine(field.noteLabel) } : {}),
   }));
 }
 

@@ -56,7 +56,7 @@ import { serialActorModules } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { createImageFileSource } from '@/modules/files/file-source';
 import { useFileUrl } from '@/modules/files/queries';
-import { QcFieldInput } from '@/modules/qcform/components/field-input';
+import { QcFieldList } from '@/modules/qcform/components/field-input';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { serialKeys } from '../keys';
 import { isProofRejection } from '../lib/draft';
@@ -811,17 +811,14 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
                   {qcFormDef.fields.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Form ini belum punya isian.</p>
                   ) : (
-                    qcFormDef.fields.map((field) => (
-                      <QcFieldInput
-                        key={field.key}
-                        field={field}
-                        value={qcAnswers[field.key]}
-                        carried={qcCarriedKeys.has(field.key)}
-                        disabled={act.isPending}
-                        idPrefix="act-qc"
-                        onChange={(value) => setQcAnswer(field.key, value)}
-                      />
-                    ))
+                    <QcFieldList
+                      fields={qcFormDef.fields}
+                      answers={qcAnswers}
+                      carriedKeys={qcCarriedKeys}
+                      disabled={act.isPending}
+                      idPrefix="act-qc"
+                      onAnswer={setQcAnswer}
+                    />
                   )}
                 </section>
               ) : (

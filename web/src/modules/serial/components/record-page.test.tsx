@@ -11,7 +11,15 @@ import { exportQcsn } from '../lib/qcsn';
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
-vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: {
+    success: toastSuccess,
+    error: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -461,7 +469,9 @@ test('semua baris tersimpan: onAllSaved dipanggil dan draft localStorage kosong'
   await clickSaveRow(/^Simpan 2 serial/);
   await waitFor(() => expect(onAllSaved).toHaveBeenCalledTimes(1), { timeout: 10_000 });
   expect(onAllSaved).toHaveBeenCalledWith(2);
-  expect(toastSuccess).toHaveBeenCalledWith('Serial Number berhasil disimpan');
+  expect(toastSuccess).toHaveBeenCalledWith('Serial Number berhasil disimpan', {
+    id: 'serial-save',
+  });
   expect(screen.queryAllByRole('row')).toHaveLength(0);
   const draft = localStorage.getItem('qc.serial.draft:a@gmail.com');
   expect(draft === null || draft === '[]').toBe(true);

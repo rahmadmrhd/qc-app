@@ -244,18 +244,20 @@ export async function queryItemOptions(
   };
 }
 
-/** Jalur Catat Serial WH: pemegang `serialwh: edit` pada BU itu, item aktif, hidup, dan terpasang pada BU tersebut. */
+/** Jalur Catat Serial WH: pemegang `serialwh: edit` pada BU itu, item aktif, hidup, dan terpasang pada salah satu BU tulisnya. */
 async function activeItemInBuForWarehouse(
   env: Env,
   user: UserContext,
   itemId: string,
   buId: string,
 ): Promise<boolean> {
-  if (!buIdsWithLevel(user.businessUnits, 'serialwh', 'edit').includes(buId)) return false;
+  const writable = buIdsWithLevel(user.businessUnits, 'serialwh', 'edit');
+  if (!writable.includes(buId)) return false;
+  // Lintas BU (keputusan 2026-12-19): item cukup tertaut ke salah satu BU tulis user, sama dengan submit WH.
   const hit = await env.DB.prepare(
-    `SELECT 1 AS ok FROM items i WHERE ${liveWhere('i')} AND i.id = ? AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
+    `SELECT 1 AS ok FROM items i WHERE ${liveWhere('i')} AND i.id = ? AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id IN (${placeholders(writable.length)}))`,
   )
-    .bind(itemId, buId)
+    .bind(itemId, ...writable)
     .first<{ ok: number }>();
   return hit !== null;
 }

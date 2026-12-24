@@ -278,7 +278,7 @@ export function useFirmwareOptions(brandId: string): readonly ClFirmwareOptionDt
   return query.data ?? NO_FIRMWARE_OPTIONS;
 }
 
-// --- Pilihan Form QC (field "Form QC" form Tipe; `qcForms.list` status aktif, pencarian di server) -------------------
+// --- Pilihan Template Form QC (field "Template Form QC" form Tipe; `qcForms.list` status aktif, pencarian di server) -------------------
 
 export const QC_FORM_OPTION_LIMIT = 30;
 
@@ -304,7 +304,7 @@ export function qcFormOptionsQuery(term: string) {
 
 const NO_QC_FORM_OPTIONS: readonly QcFormOption[] = [];
 
-/** Form QC aktif untuk dipilih; `enabled` salah (tanpa izin `qcform: view`) = tidak memanggil server sama sekali. */
+/** Template Form QC aktif untuk dipilih; `enabled` salah (tanpa izin `qcform: view`) = tidak memanggil server sama sekali. */
 export function useQcFormOptions(term: string, enabled: boolean): readonly QcFormOption[] {
   const query = useQuery({ ...qcFormOptionsQuery(term), enabled });
   return query.data?.items.map((form) => ({ id: form.id, name: form.name })) ?? NO_QC_FORM_OPTIONS;

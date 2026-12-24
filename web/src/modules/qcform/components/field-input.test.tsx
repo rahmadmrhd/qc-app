@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { pickSelect } from '@/test/link-field';
-import { QcFieldInput, type QcFieldValue } from './field-input';
+import { QcFieldInput, QcFieldList, type QcFieldValue } from './field-input';
 
 const base: QcFormField = {
   key: 'k1',
@@ -80,4 +80,50 @@ test('pilihan tunggal lewat Select; seksi hanya judul; carried memberi penanda',
   expect(screen.getByTestId('value')).toHaveTextContent('"Biru"');
   expect(screen.getByRole('heading', { name: 'Fisik' })).toBeInTheDocument();
   expect(screen.getByText('dari cek terakhir')).toBeInTheDocument();
+});
+
+test('Yes/No: label kustom tampil, nilai tersimpan tetap Lulus/Gagal, catatan hanya bila diaktifkan', async () => {
+  const field: QcFormField = {
+    ...base,
+    type: 'passfail',
+    label: 'Kondisi',
+    yesLabel: 'Normal',
+    noLabel: 'Rusak',
+    allowNote: true,
+    noteLabel: 'Keterangan',
+  };
+  render(<Harness field={field} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Rusak' }));
+  expect(screen.getByTestId('value')).toHaveTextContent('"Gagal"');
+  expect(screen.queryByRole('button', { name: 'Lulus' })).toBeNull();
+  expect(screen.getByText('Keterangan')).toBeInTheDocument();
+});
+
+test('Yes/No tanpa allowNote tidak menampilkan kolom catatan; deskripsi dirender sebagai Markdown', () => {
+  render(
+    <QcFieldInput
+      field={{ ...base, type: 'passfail', label: 'Layar', help: 'Periksa **retak**' }}
+      value={undefined}
+      onChange={() => undefined}
+    />,
+  );
+  expect(screen.queryByText('Catatan')).toBeNull();
+  expect(screen.getByText('retak').tagName).toBe('STRONG');
+});
+
+test('isian di bawah section diberi indentasi lewat QcFieldList', () => {
+  render(
+    <QcFieldList
+      fields={[
+        { ...base, key: 'pre', label: 'Sebelum' },
+        { ...base, key: 's', type: 'section', label: 'Bagian' },
+        { ...base, key: 'in', label: 'Sesudah' },
+      ]}
+      answers={{}}
+      onAnswer={() => undefined}
+    />,
+  );
+  const wrapperOf = (label: string) => screen.getByLabelText(label).closest('[data-field-key]');
+  expect(wrapperOf('Sebelum')?.className).not.toContain('border-l-2');
+  expect(wrapperOf('Sesudah')?.className).toContain('border-l-2');
 });

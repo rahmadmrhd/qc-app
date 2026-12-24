@@ -5,10 +5,17 @@ import { appError, isAppError } from '@server/core/errors';
 import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
+import { itemModelOf } from '@server/modules/arrival/gate';
 import { planAttachFiles } from '@server/modules/files/service';
+import { arrivalMismatchMessage } from '@shared/arrival';
 import type { SerialChangeDto, SerialReportUnitInput, SerialStickerPick } from '@shared/contract';
 import { wibDateIso } from '@shared/postel';
-import { SERIAL_STATUS_LABELS, serialReportUnitNumber, serialsOf } from '@shared/serials';
+import {
+  normalizeSerial,
+  SERIAL_STATUS_LABELS,
+  serialReportUnitNumber,
+  serialsOf,
+} from '@shared/serials';
 import { type StickerRaise, stickerRaise } from './act';
 import { insertCaseStmt } from './case-repo';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
@@ -35,6 +42,22 @@ import {
 } from './service';
 
 const DUPLICATE_SERIAL_MESSAGE = 'Serial Number sudah terdaftar';
+
+/** Gerbang Barang Masuk per unit laporan: tipe serial harus sama dengan rujukan entry aktif terbaru. */
+async function assertArrivalGate(
+  env: Env,
+  memo: SerialLookupMemo,
+  row: { serial: string; serial2?: string; itemId: string },
+  rowNum: number,
+): Promise<void> {
+  const hit = await memo.arrivalMismatchFor(row);
+  if (!hit) return;
+  const model = (await itemModelOf(env.DB, row.itemId)) ?? '';
+  throw validationError(
+    'units',
+    `Baris #${rowNum} (${row.serial}): ${arrivalMismatchMessage(hit.serial, model, hit.mismatch)}`,
+  );
+}
 
 export interface PreparedUnitsResult {
   statements: DbStatement[];
@@ -138,6 +161,16 @@ export async function prepareReportUnits(
       }
       const serialId = serialRow.id.trim();
       const existingItemId = serialRow.item_id.trim();
+      await assertArrivalGate(
+        env,
+        memo,
+        {
+          serial: serialRow.serial,
+          ...(serialRow.serial2 !== '' ? { serial2: serialRow.serial2 } : {}),
+          itemId: existingItemId,
+        },
+        i + 1,
+      );
       let effectiveLocationId = serialRow.location_id.trim();
       let effectiveLocationName = serialRow.location_name ?? '';
       let locationChanged = false;
@@ -346,6 +379,16 @@ export async function prepareReportUnits(
         `Baris #${i + 1} (${unit.serial}): ${PAIR_NOT_ALLOWED_MESSAGE}`,
       );
     }
+    await assertArrivalGate(
+      env,
+      memo,
+      {
+        serial: normalizeSerial(unit.serial),
+        ...(unit.serial2 !== undefined ? { serial2: normalizeSerial(unit.serial2) } : {}),
+        itemId: unit.itemId,
+      },
+      i + 1,
+    );
     const locationName = await memo.activeLocationName(unit.locationId);
     if (locationName === null) {
       throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${LOCATION_MESSAGE}`);

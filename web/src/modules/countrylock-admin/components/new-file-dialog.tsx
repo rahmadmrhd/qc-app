@@ -1,6 +1,7 @@
 import type { ClFileDetailDto } from '@shared/contract';
 import { type ClFileRole, SETTINGS_PATH, validateClPath } from '@shared/countrylock-bundle';
 import { type FormEvent, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { FormDialogShell } from '@/components/form-dialog-shell';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -57,10 +58,14 @@ export function NewFileDialog({ open, onOpenChange, folder = '', onCreated }: Ne
       { path: target, role, text: '', message: 'Berkas dibuat' },
       {
         onSuccess: (file) => {
+          toast.success('Berkas dibuat');
           onCreated(file);
           onOpenChange(false);
         },
-        onError: (failure) => setError(describeError(failure)),
+        onError: (failure) => {
+          setError(describeError(failure));
+          toast.error(describeError(failure));
+        },
       },
     );
   };

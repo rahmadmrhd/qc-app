@@ -2792,6 +2792,8 @@ export interface ApiContract {
   'arrivals.get': { input: GetArrivalInput; output: ArrivalDto };
   'arrivals.rows': { input: ListArrivalRowsInput; output: ArrivalRowsPageDto };
   'arrivals.checkSkus': { input: CheckArrivalSkusInput; output: ArrivalSkuCheckDto[] };
+  'arrivals.checkSerials': { input: CheckArrivalSerialsInput; output: ArrivalSerialCheckDto[] };
+  'arrivals.serials': { input: ListArrivalSerialsInput; output: ArrivalSerialsPageDto };
   'arrivals.itemOptions': { input: ListArrivalItemOptionsInput; output: ArrivalItemOptionsPageDto };
   'arrivals.importStart': { input: ImportArrivalStartInput; output: ImportArrivalStartOutput };
   'arrivals.importRows': { input: ImportArrivalRowsInput; output: ImportArrivalRowsOutput };
@@ -3814,6 +3816,8 @@ export interface SerialReportServiceSummaryDto {
   stage: string;
   actorName: string;
   messageSummary: string;
+  /** Catatan servis/rusak terakhir utuh (Markdown); `messageSummary` hanya baris pertamanya, dipotong. */
+  message?: string;
   photoCount: number;
 }
 
@@ -4267,6 +4271,8 @@ export interface ArrivalSkuCheckDto {
   status: ArrivalSkuStatus;
   itemId: string | null;
   itemName: string | null;
+  /** Pcs per kardus (`items.box_size`) tipe yang cocok; 0 = belum diisi. Tidak ada bila `itemId` null. */
+  itemBoxSize?: number;
   suggestions: Array<{ itemId: string; name: string }>;
 }
 
@@ -4337,6 +4343,44 @@ export interface CheckArrivalSkusInput {
   buId: string;
   skus: string[];
   skuMap?: ArrivalSkuMapEntry[];
+}
+
+/** Satu pemeriksaan gerbang tipe: nomor serial (belum/sudah dinormalisasi) terhadap Item yang dipilih. */
+export interface CheckArrivalSerialsInput {
+  /** Maks. 100 pasang. */
+  items: Array<{ serial: string; itemId: string }>;
+}
+
+/** Hasil gerbang tipe per masukan (urutan sama dengan masukan); `message` siap tampil bila `ok` false. */
+export interface ArrivalSerialCheckDto {
+  serial: string;
+  itemId: string;
+  ok: boolean;
+  message?: string;
+}
+
+/** Urutan pengelompokan daftar serial lintas entry: Kode BM lalu Tipe, atau Tipe lalu Kode BM. */
+export type ArrivalSerialGroupBy = 'entry-item' | 'item-entry';
+
+export interface ListArrivalSerialsInput {
+  /** Cari nomor serial (ternormalisasi) atau Carton ID. */
+  q?: string;
+  groupBy?: ArrivalSerialGroupBy;
+  buIds?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalSerialRowDto extends ArrivalRowDto {
+  entryId: string;
+  entryNumber: string;
+  arrivedOn: string;
+  buCode: string;
+}
+
+export interface ArrivalSerialsPageDto {
+  items: ArrivalSerialRowDto[];
+  nextCursor: string | null;
 }
 
 export interface ListArrivalItemOptionsInput {

@@ -1,16 +1,19 @@
 import type { RouteTable } from '@server/core/router';
+import { checkArrivalSerials } from './check-serials';
 import { importFinish, importRows, importStart } from './import';
 import { listArrivalItemOptions } from './options';
 import { checkArrivalSkus } from './resolve';
 import {
   getArrival,
   listArrivalRows,
+  listArrivalSerials,
   listArrivals,
   removeArrival,
   restoreArrival,
   updateArrival,
 } from './service';
 import {
+  validateCheckArrivalSerials,
   validateCheckArrivalSkus,
   validateGetArrival,
   validateImportArrivalFinish,
@@ -18,6 +21,7 @@ import {
   validateImportArrivalStart,
   validateListArrivalItemOptions,
   validateListArrivalRows,
+  validateListArrivalSerials,
   validateListArrivals,
   validateRemoveArrival,
   validateRestoreArrival,
@@ -29,6 +33,8 @@ type ArrivalMethod =
   | 'arrivals.get'
   | 'arrivals.rows'
   | 'arrivals.checkSkus'
+  | 'arrivals.checkSerials'
+  | 'arrivals.serials'
   | 'arrivals.itemOptions'
   | 'arrivals.importStart'
   | 'arrivals.importRows'
@@ -65,6 +71,22 @@ export function arrivalRoutes(): Pick<RouteTable, ArrivalMethod> {
       permission: EDIT,
       validate: validateCheckArrivalSkus,
       handler: (input, ctx) => checkArrivalSkus(ctx.env, ctx.user, input),
+    },
+    // Baca-saja untuk form Serial/Gudang: izin modul serial/serialwh (bukan arrival); handler membatasi pengungkapan.
+    'arrivals.checkSerials': {
+      permission: {
+        anyOf: [
+          { module: 'serial', level: 'edit' },
+          { module: 'serialwh', level: 'edit' },
+        ],
+      },
+      validate: validateCheckArrivalSerials,
+      handler: (input, ctx) => checkArrivalSerials(ctx.env, ctx.user, input),
+    },
+    'arrivals.serials': {
+      permission: VIEW,
+      validate: validateListArrivalSerials,
+      handler: (input, ctx) => listArrivalSerials(ctx.env, ctx.user, input),
     },
     'arrivals.itemOptions': {
       permission: EDIT,

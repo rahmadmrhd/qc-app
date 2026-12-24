@@ -168,11 +168,17 @@ async function activeBu(env: Env, buId: string): Promise<boolean> {
   return hit !== null;
 }
 
-async function itemUsable(env: Env, itemId: string, buId: string): Promise<boolean> {
+/**
+ * Item hidup/aktif dan tertaut ke SALAH SATU BU tulis `serialwh: edit` pengguna: BU serial tidak harus BU Item
+ * (aturan sama dengan Catat Serial Number, `activeItemWritableForBu`).
+ */
+async function itemUsable(env: Env, itemId: string, user: UserContext): Promise<boolean> {
+  const scope = whLiveBuIds(user, 'edit');
+  if (scope.length === 0) return false;
   const hit = await env.DB.prepare(
-    `SELECT 1 AS ok FROM items i WHERE ${liveWhere('i')} AND i.id = ? AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
+    `SELECT 1 AS ok FROM items i WHERE ${liveWhere('i')} AND i.id = ? AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id IN (${scope.map(() => '?').join(',')}))`,
   )
-    .bind(itemId, buId)
+    .bind(itemId, ...scope)
     .first<{ ok: number }>();
   return hit !== null;
 }
@@ -678,8 +684,8 @@ async function submitOnce(
   }
   if (plans.some((plan) => plan.createdNew)) {
     // Item hidup/aktif/tertaut ke BU SO dan BU aktif hanya disyaratkan untuk serial BARU (tingkat header: tetap melempar).
-    if (!(await itemUsable(env, header.itemId, buId))) throw fieldError('itemId', ITEM_MESSAGE);
     if (!(await activeBu(env, buId))) throw fieldError('buId', 'BU tidak aktif');
+    if (!(await itemUsable(env, header.itemId, user))) throw fieldError('itemId', ITEM_MESSAGE);
     const missing = new Set<string>();
     for (const plan of plans) {
       const locationId = plan.fresh?.locationId;

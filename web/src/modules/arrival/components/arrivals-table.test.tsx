@@ -102,6 +102,12 @@ test('ponsel (< 768 px) merender kartu tanpa tabel', async () => {
     'href',
     '/serial/barang-masuk/arr-1',
   );
+  // Kolom penting saja (No PO dan BU disembunyikan) sampai "Tampilkan kolom lain" ditekan.
+  expect(screen.queryByText('CO1021215')).toBeNull();
+  expect(screen.queryAllByText('UNF - Ubiquiti')).toHaveLength(0);
+  await userEvent.click(screen.getByRole('button', { name: 'Tampilkan kolom lain' }));
   expect(screen.getByText('CO1021215')).toBeInTheDocument();
   expect(screen.getAllByText('UNF - Ubiquiti')).toHaveLength(2);
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan kolom lain' }));
+  expect(screen.queryByText('CO1021215')).toBeNull();
 });

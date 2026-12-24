@@ -1,5 +1,13 @@
 import type { SerialDto, SerialQcResultSummaryDto } from '@shared/contract';
-import type { QcAnswers, QcFormField } from '@shared/qc-form';
+import {
+  hasNote,
+  PASSFAIL_NO,
+  PASSFAIL_YES,
+  passfailDisplay,
+  type QcAnswers,
+  type QcFormField,
+  qcNoteKey,
+} from '@shared/qc-form';
 import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -16,6 +24,8 @@ import {
 } from '@/components/ui/dialog';
 import { useMe } from '@/modules/auth/use-me';
 import { useFileUrl } from '@/modules/files/queries';
+import { MarkdownView } from '@/modules/markdown/markdown-view';
+import { indentedKeys } from '@/modules/qcform/lib/fields';
 import { formatDay } from '../lib/labels';
 import { VERDICT_LABEL } from '../lib/qc-form';
 import { type QcResultActions, useQcResultActions } from '../lib/use-qc-result-actions';
@@ -34,12 +44,22 @@ export function answerText(field: QcFormField, answers: QcAnswers): string {
   if (text.trim() === '') return EMPTY;
   if (field.type === 'number' && field.unit !== '') return `${text} ${field.unit}`;
   if (field.type === 'date') return formatDay(text);
+  if (field.type === 'passfail') return passfailDisplay(field, text);
   return text;
 }
 
-function answerClass(field: QcFormField, text: string): string {
-  if (field.type === 'passfail' && text === 'Lulus') return 'font-medium text-success-text';
-  if (field.type === 'passfail' && text === 'Gagal') return 'font-medium text-destructive-text';
+/** Catatan Markdown isian Yes/No dari jawaban; kosong bila tak ada. */
+function noteMarkdown(field: QcFormField, answers: QcAnswers): string {
+  if (!hasNote(field)) return '';
+  const value = answers[qcNoteKey(field.key)];
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function answerClass(field: QcFormField, answers: QcAnswers): string {
+  const stored = answers[field.key];
+  if (field.type === 'passfail' && stored === PASSFAIL_YES) return 'font-medium text-success-text';
+  if (field.type === 'passfail' && stored === PASSFAIL_NO)
+    return 'font-medium text-destructive-text';
   return 'font-medium';
 }
 
@@ -54,43 +74,53 @@ export function QcAnswerTable({
   fields: readonly QcFormField[];
   answers: QcAnswers;
 }) {
+  const indented = indentedKeys(fields);
   if (fields.length === 0)
     return <p className="text-sm text-muted-foreground">Form ini tanpa isian.</p>;
   return (
     <table aria-label="Jawaban form QC" className="w-full text-sm">
       <tbody>
-        {fields.map((field) =>
-          field.type === 'section' ? (
-            <tr key={field.key}>
-              <th
-                colSpan={2}
-                scope="colgroup"
-                className="border-b pt-3 pb-0.5 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-              >
-                {field.label}
-              </th>
-            </tr>
-          ) : (
+        {fields.map((field) => {
+          const indent = indented.has(field.key);
+          if (field.type === 'section') {
+            return (
+              <tr key={field.key}>
+                <th
+                  colSpan={2}
+                  scope="colgroup"
+                  className="border-b pt-3 pb-0.5 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                >
+                  {field.label}
+                </th>
+              </tr>
+            );
+          }
+          const text = answerText(field, answers);
+          const note = noteMarkdown(field, answers);
+          return (
             <tr key={field.key} className="border-b border-dashed align-top">
               <th
                 scope="row"
-                className="w-2/5 py-1.5 pr-3 text-left font-normal text-muted-foreground"
+                className={`w-2/5 py-1.5 pr-3 text-left font-normal text-muted-foreground ${indent ? 'pl-4' : ''}`}
               >
                 {field.label}
               </th>
-              {(() => {
-                const text = answerText(field, answers);
-                return (
-                  <td
-                    className={`whitespace-pre-line break-words py-1.5 ${answerClass(field, text)}`}
-                  >
-                    {text}
-                  </td>
-                );
-              })()}
+              <td
+                className={`whitespace-pre-line break-words py-1.5 ${answerClass(field, answers)}`}
+              >
+                {text}
+                {note !== '' ? (
+                  <div className="mt-1 whitespace-normal text-xs font-normal text-foreground">
+                    <span className="text-muted-foreground">
+                      {field.noteLabel?.trim() || 'Catatan'}:
+                    </span>
+                    <MarkdownView source={note} />
+                  </div>
+                ) : null}
+              </td>
             </tr>
-          ),
-        )}
+          );
+        })}
       </tbody>
     </table>
   );

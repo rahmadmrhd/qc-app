@@ -19,7 +19,12 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pop: vi.fn() }));
 vi.mock('@/hooks/use-stack-navigation', () => ({ useStackNavigation: () => nav }));
-const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toastMock = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  loading: vi.fn(),
+  dismiss: vi.fn(),
+}));
 vi.mock('sonner', () => ({ toast: toastMock, Toaster: () => null }));
 
 let me: MeDto;

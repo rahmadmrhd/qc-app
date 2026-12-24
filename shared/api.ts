@@ -818,6 +818,12 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     },
   },
   'arrivals.checkSkus': { verb: 'POST', path: '/arrivals/check-skus', status: 200 },
+  'arrivals.checkSerials': { verb: 'POST', path: '/arrivals/check-serials', status: 200 },
+  'arrivals.serials': {
+    verb: 'GET',
+    path: '/arrivals/serials',
+    query: { q: 'string', groupBy: 'string', buIds: 'list', cursor: 'string', limit: 'number' },
+  },
   'arrivals.itemOptions': {
     verb: 'GET',
     path: '/arrivals/item-options',

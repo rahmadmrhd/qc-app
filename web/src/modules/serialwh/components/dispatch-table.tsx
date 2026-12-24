@@ -2,6 +2,7 @@ import type { WarehouseItemOptionDto, WarehouseSerialDto } from '@shared/contrac
 import type { SerialStatus } from '@shared/serials';
 import { Link } from '@tanstack/react-router';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { ClampedText } from '@/components/clamped-text';
 import { type DataColumn, DataTable } from '@/components/data-table';
 import type { RowSelection } from '@/components/data-table/use-row-selection';
 import {
@@ -184,8 +185,12 @@ function RowBadges({ row }: { row: TableRow }) {
           );
         })}
       {row.reason ? (
-        <Badge color="destructive" variant="soft">
-          {row.reason}
+        <Badge
+          color="destructive"
+          variant="soft"
+          className="h-auto max-w-64 items-start whitespace-normal py-0.5 text-left"
+        >
+          <ClampedText text={row.reason} />
         </Badge>
       ) : null}
     </div>

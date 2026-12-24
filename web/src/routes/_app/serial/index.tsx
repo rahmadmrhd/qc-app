@@ -27,6 +27,7 @@ function SerialListRoute() {
       onSearchChange={(patch) =>
         void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })
       }
+      onReport={(ids) => stack.push({ to: '/serial/report', search: { ids } })}
       onNew={canRecordSerials(me) ? () => stack.push({ to: '/serial/new' }) : undefined}
     />
   );

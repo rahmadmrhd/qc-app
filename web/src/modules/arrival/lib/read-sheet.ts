@@ -21,6 +21,10 @@ export interface ParsedSheet {
   rowExcelNumbers?: number[];
   /** Metadata sel angka per baris/kolom (sparse; hanya diisi untuk baris yang punya sel angka Excel). */
   numericMeta?: Array<Array<SheetNumericMeta | undefined> | undefined>;
+  /** Nomor baris Excel 1-berbasis baris pertama (header) pada file asal; dipakai saat header diperlakukan sebagai data. */
+  headerExcelRow?: number;
+  /** Metadata sel angka baris pertama (header) pada file asal. */
+  headerNumericMeta?: Array<SheetNumericMeta | undefined>;
 }
 
 const SUPPORTED_EXT_RE = /\.(xlsx?|csv)$/i;
@@ -527,12 +531,67 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
     throw new Error('File hanya berisi header tanpa baris data.');
   }
 
+  let headerNumericMeta: Array<SheetNumericMeta | undefined> | undefined;
+  const headerMetaMap =
+    headerRowNum !== undefined ? metaByMatrixRow.get(headerRowNum - usedRange.s.r) : undefined;
+  if (headerMetaMap && headerMetaMap.size > 0) {
+    const shifted: Array<SheetNumericMeta | undefined> = [];
+    for (const [colIdx, entry] of headerMetaMap) {
+      const shiftedCol = colIdx - colDelta;
+      if (shiftedCol >= 0 && shiftedCol < width) shifted[shiftedCol] = entry;
+    }
+    headerNumericMeta = shifted;
+  }
+
   return {
     sheetName,
     header,
     rows,
     ...(minC > 0 ? { colStart: minC } : {}),
     rowExcelNumbers,
+    ...(headerRowNum !== undefined ? { headerExcelRow: headerRowNum + 1 } : {}),
+    ...(headerNumericMeta ? { headerNumericMeta } : {}),
     ...(hasNumericMeta ? { numericMeta } : {}),
   };
+}
+
+/**
+ * Menyesuaikan lembar dengan pilihan "Baris pertama adalah header". `hasHeader` true = lembar apa adanya.
+ * False = baris pertama (yang dibaca sebagai header) dijadikan baris data pertama dan header diganti
+ * "Kolom A", "Kolom B", ...
+ */
+export function applyHeaderMode(sheet: ParsedSheet, hasHeader: boolean): ParsedSheet {
+  if (hasHeader) return sheet;
+  const colStart = sheet.colStart ?? 0;
+  const header = sheet.header.map((_, idx) => `Kolom ${columnIndexToLetters(colStart + idx)}`);
+  const firstRowExcel = sheet.headerExcelRow ?? (sheet.rowExcelNumbers?.[0] ?? 2) - 1;
+  const hasMeta = sheet.headerNumericMeta !== undefined || sheet.numericMeta !== undefined;
+  return {
+    ...sheet,
+    header,
+    rows: [sheet.header, ...sheet.rows],
+    rowExcelNumbers: [
+      firstRowExcel,
+      ...(sheet.rowExcelNumbers ?? sheet.rows.map((_, idx) => idx + 2)),
+    ],
+    ...(hasMeta ? { numericMeta: [sheet.headerNumericMeta, ...(sheet.numericMeta ?? [])] } : {}),
+  };
+}
+
+const HEADER_WORD_RE =
+  /mac|serial|sku|type|tipe|model|carton|karton|description|deskripsi|qty|quantity|jumlah|no\.?$|item|part|product|produk|sn$/i;
+
+/**
+ * Menebak bahwa baris pertama sebenarnya DATA: tidak ada sel yang mirip kata header umum, dan ada sel yang
+ * tampak seperti nomor serial/MAC (huruf+angka tanpa spasi, atau 12 heksadesimal) atau angka panjang.
+ */
+export function looksHeaderless(sheet: ParsedSheet): boolean {
+  const cells = sheet.header.map((cell) => cell.trim()).filter((cell) => cell !== '');
+  if (cells.length === 0) return false;
+  if (cells.some((cell) => HEADER_WORD_RE.test(cell))) return false;
+  return cells.some((cell) => {
+    const compact = cell.replace(/[:.-]/g, '');
+    if (/^[0-9a-f]{12}$/i.test(compact)) return true;
+    return /^[A-Za-z0-9]{8,}$/.test(cell) && /\d/.test(cell);
+  });
 }

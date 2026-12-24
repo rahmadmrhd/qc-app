@@ -1,8 +1,10 @@
 import { formatBuLabel } from '@shared/business-units';
 import type { ArrivalSummaryDto } from '@shared/contract';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { type DataColumn, DataTable, LinkCell, type RowAction } from '@/components/data-table';
 import { DeletedBadge } from '@/components/soft-delete/deleted-badge';
+import { Button } from '@/components/ui/button';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { formatDay } from '@/modules/serial/lib/labels';
 
 export interface ArrivalsTableProps {
@@ -23,6 +25,9 @@ export interface ArrivalsTableProps {
   loadMoreError?: boolean;
   onLoadMore?: () => void;
 }
+
+/** Kolom yang disembunyikan di kartu ponsel sampai "Tampilkan kolom lain" ditekan. */
+const SECONDARY_COLUMNS = new Set(['poNumber', 'itemCount', 'createdBy', 'bu']);
 
 const COLUMNS: DataColumn<ArrivalSummaryDto>[] = [
   {
@@ -100,6 +105,17 @@ export function ArrivalsTable({
   loadMoreError,
   onLoadMore,
 }: ArrivalsTableProps) {
+  const mobile = useIsMobile();
+  const [showOtherColumns, setShowOtherColumns] = useState(false);
+  const columns = useMemo(
+    () =>
+      showOtherColumns
+        ? COLUMNS
+        : COLUMNS.map((column) =>
+            SECONDARY_COLUMNS.has(column.id) ? { ...column, mobile: 'hide' as const } : column,
+          ),
+    [showOtherColumns],
+  );
   const hasRowActions = Boolean(onDelete || onRestore);
   const actions = hasRowActions
     ? (entry: ArrivalSummaryDto): RowAction[] => {
@@ -135,28 +151,44 @@ export function ArrivalsTable({
     : undefined;
 
   return (
-    <DataTable
-      rows={entries}
-      rowKey={(entry) => entry.id}
-      columns={COLUMNS}
-      label="Daftar Barang Masuk"
-      rowTo={(entry) => ({
-        to: '/serial/barang-masuk/$entryId',
-        params: { entryId: entry.id },
-      })}
-      selectLabel={(entry) => entry.number}
-      actions={actions}
-      empty="Belum ada entry Barang Masuk."
-      filtered={filtered}
-      onClearFilters={onClearFilters}
-      emptyAction={emptyAction}
-      isLoading={isLoading}
-      isError={isError}
-      onRetry={onRetry}
-      hasMore={hasMore}
-      loadingMore={loadingMore}
-      loadMoreError={loadMoreError}
-      onLoadMore={onLoadMore}
-    />
+    <>
+      {mobile && entries.length > 0 ? (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            color="secondary"
+            aria-pressed={showOtherColumns}
+            onClick={() => setShowOtherColumns((value) => !value)}
+          >
+            {showOtherColumns ? 'Sembunyikan kolom lain' : 'Tampilkan kolom lain'}
+          </Button>
+        </div>
+      ) : null}
+      <DataTable
+        rows={entries}
+        rowKey={(entry) => entry.id}
+        columns={columns}
+        label="Daftar Barang Masuk"
+        rowTo={(entry) => ({
+          to: '/serial/barang-masuk/$entryId',
+          params: { entryId: entry.id },
+        })}
+        selectLabel={(entry) => entry.number}
+        actions={actions}
+        empty="Belum ada entry Barang Masuk."
+        filtered={filtered}
+        onClearFilters={onClearFilters}
+        emptyAction={emptyAction}
+        isLoading={isLoading}
+        isError={isError}
+        onRetry={onRetry}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        loadMoreError={loadMoreError}
+        onLoadMore={onLoadMore}
+      />
+    </>
   );
 }

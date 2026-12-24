@@ -2,6 +2,7 @@ import type { ClFileDto } from '@shared/contract';
 import { CL_TEXT_MAX_BYTES, hiddenCharLine, hiddenCharMessage } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
 import { FilePicker } from '@/components/file-dialog/file-picker';
 import { FormDialogShell } from '@/components/form-dialog-shell';
@@ -178,13 +179,17 @@ export function ScriptDraftDialog({
         : { path, role: 'script', text, message: 'Skrip dibuat' },
       {
         onSuccess: (created) => {
+          toast.success('Skrip dibuat');
           onSaved?.(created);
           onOpenChange(false);
         },
         onError: (failure) => {
           const pathMessage = failure instanceof ApiError ? failure.fields?.path : undefined;
           if (pathMessage) setNameError(pathMessage);
-          else setError(describeError(failure));
+          else {
+            setError(describeError(failure));
+            toast.error(describeError(failure));
+          }
         },
         onSettled: () => {
           sending.current = false;

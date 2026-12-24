@@ -51,6 +51,7 @@ export function NoteEditor({
       <WysiwygEditor
         id={id}
         mode="note"
+        lockChecklist
         value={value}
         onChange={(next) => {
           setTooLong(null);

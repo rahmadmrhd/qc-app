@@ -5,7 +5,8 @@ export const QC_FORM_LIMITS = {
   fieldsMax: 60,
   optionsMax: 30,
   labelMax: 200,
-  helpMax: 500,
+  helpMax: 1000,
+  noteMax: 2000,
   textareaMax: 2000,
   numberMax: 64,
   failNoteMax: 1000,
@@ -29,9 +30,49 @@ export interface QcFormField {
   required: boolean;
   unit: string;
   options: string[];
+  /** Hanya `passfail`: label tampil kustom untuk nilai tersimpan 'Lulus' (bawaan "Lulus"). */
+  yesLabel?: string;
+  /** Hanya `passfail`: label tampil kustom untuk nilai tersimpan 'Gagal' (bawaan "Gagal"). */
+  noLabel?: string;
+  /** Hanya `passfail`: sediakan kolom catatan (Markdown) di samping jawaban; disimpan di kunci `<key>__note`. */
+  allowNote?: boolean;
+  /** Label kolom catatan (bawaan "Catatan"). */
+  noteLabel?: string;
 }
 
 export type QcAnswers = Record<string, string | string[]>;
+
+/** Akhiran kunci jawaban catatan isian `passfail`: `<key>__note`. */
+export const QC_NOTE_SUFFIX = '__note';
+export const qcNoteKey = (key: string): string => `${key}${QC_NOTE_SUFFIX}`;
+export const isQcNoteKey = (key: string): boolean => key.endsWith(QC_NOTE_SUFFIX);
+
+/** Nilai tersimpan jawaban `passfail` (tetap 'Lulus'/'Gagal' agar data lama kompatibel). */
+export const PASSFAIL_YES = 'Lulus';
+export const PASSFAIL_NO = 'Gagal';
+
+/** Label tampil Yes/No sebuah isian `passfail` (label kustom, atau bawaan Lulus/Gagal). */
+export function passfailLabels(field: Pick<QcFormField, 'yesLabel' | 'noLabel'>): {
+  yes: string;
+  no: string;
+} {
+  return {
+    yes: field.yesLabel?.trim() || PASSFAIL_YES,
+    no: field.noLabel?.trim() || PASSFAIL_NO,
+  };
+}
+
+/** Teks tampil nilai tersimpan sebuah isian `passfail`; nilai lain dikembalikan apa adanya. */
+export function passfailDisplay(field: QcFormField, value: string): string {
+  const labels = passfailLabels(field);
+  if (value === PASSFAIL_YES) return labels.yes;
+  if (value === PASSFAIL_NO) return labels.no;
+  return value;
+}
+
+/** Isian `passfail` yang menyediakan catatan. */
+export const hasNote = (field: QcFormField): boolean =>
+  field.type === 'passfail' && field.allowNote === true;
 
 const NUMBER_RE = /^-?\d+(\.\d+)?$/;
 
@@ -47,7 +88,7 @@ export const FORBIDDEN_QC_FIELD_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 export function isSafeQcFieldKey(key: string): boolean {
-  return QC_FIELD_KEY_PATTERN.test(key) && !FORBIDDEN_QC_FIELD_KEYS.has(key);
+  return QC_FIELD_KEY_PATTERN.test(key) && !FORBIDDEN_QC_FIELD_KEYS.has(key) && !isQcNoteKey(key);
 }
 
 function isIsoDate(v: string): boolean {
@@ -75,7 +116,7 @@ function isIsoDate(v: string): boolean {
 }
 
 /**
- * Bantuan boleh multibaris: izinkan tab (`\t`), `\n`, dan `\r` (CRLF hasil tempel dari Windows), tolak karakter
+ * Deskripsi (Markdown) boleh multibaris: izinkan tab (`\t`), `\n`, dan `\r` (CRLF hasil tempel dari Windows), tolak karakter
  * kontrol C0 lain, DEL (0x7f), C1 (0x80-0x9f), pemisah baris/paragraf Unicode (U+2028/U+2029), dan pengatur arah teks.
  */
 function hasBadHelpChars(help: string): boolean {
@@ -97,23 +138,23 @@ export function validateQcFields(fields: readonly QcFormField[]): string | null 
     const n = i + 1;
     if (!f.key.trim()) return `Isian ${n}: key wajib diisi`;
     if (!isSafeQcFieldKey(f.key)) {
-      return `Isian ${n}: key hanya boleh huruf, angka, garis bawah, atau strip (maks. 64 karakter)`;
+      return `Isian ${n}: key hanya boleh huruf, angka, garis bawah, atau strip (maks. 64 karakter) dan tidak berakhiran "${QC_NOTE_SUFFIX}"`;
     }
     if (keys.has(f.key)) return `Isian ${n}: key "${f.key}" dipakai ganda`;
     keys.add(f.key);
     if (!f.label.trim()) return `Isian ${n}: label wajib diisi`;
     if (hasControlChars(f.label)) return `Isian ${n}: label memuat karakter kontrol`;
-    if (hasBadHelpChars(f.help)) return `Isian ${n}: bantuan memuat karakter kontrol`;
+    if (hasBadHelpChars(f.help)) return `Isian ${n}: deskripsi memuat karakter kontrol`;
     if (hasControlChars(f.unit)) return `Isian ${n}: satuan memuat karakter kontrol`;
     if (f.label.length > QC_FORM_LIMITS.labelMax) {
       return `Isian ${n}: label maksimal ${QC_FORM_LIMITS.labelMax} karakter`;
     }
     if (f.help.length > QC_FORM_LIMITS.helpMax) {
-      return `Isian ${n}: bantuan maksimal ${QC_FORM_LIMITS.helpMax} karakter`;
+      return `Isian ${n}: deskripsi maksimal ${QC_FORM_LIMITS.helpMax} karakter`;
     }
     if (f.type === 'section') {
-      if (f.required) return `Isian ${n}: seksi tidak boleh wajib diisi`;
-      if (f.options.length > 0) return `Isian ${n}: seksi tidak punya pilihan`;
+      if (f.required) return `Isian ${n}: section tidak boleh wajib diisi`;
+      if (f.options.length > 0) return `Isian ${n}: section tidak punya pilihan`;
     }
     const hasOptions = f.type === 'select' || f.type === 'multi';
     if (hasOptions) {
@@ -136,6 +177,23 @@ export function validateQcFields(fields: readonly QcFormField[]): string | null 
       return `Isian ${n}: hanya pilihan tunggal atau ganda yang punya pilihan`;
     }
     if (f.unit && f.type !== 'number') return `Isian ${n}: satuan hanya untuk isian angka`;
+    if (f.type !== 'passfail') {
+      if (f.yesLabel || f.noLabel || f.allowNote || f.noteLabel) {
+        return `Isian ${n}: label Yes/No dan catatan hanya untuk isian Yes/No`;
+      }
+    } else {
+      for (const extra of [f.yesLabel, f.noLabel, f.noteLabel]) {
+        if (extra === undefined) continue;
+        if (hasControlChars(extra)) return `Isian ${n}: label memuat karakter kontrol`;
+        if (extra.length > QC_FORM_LIMITS.labelMax) {
+          return `Isian ${n}: label maksimal ${QC_FORM_LIMITS.labelMax} karakter`;
+        }
+      }
+      if (f.noteLabel && !f.allowNote) return `Isian ${n}: label catatan butuh catatan diaktifkan`;
+      if (f.yesLabel && f.noLabel && f.yesLabel.trim() === f.noLabel.trim()) {
+        return `Isian ${n}: label Yes dan No tidak boleh sama`;
+      }
+    }
   }
   return null;
 }
@@ -180,7 +238,17 @@ export function validateQcAnswers(
   _verdict: 'pass' | 'fail',
 ): string | null {
   const byKey = new Map(fields.map((f) => [f.key, f]));
+  const noteKeys = new Map(fields.filter(hasNote).map((f) => [qcNoteKey(f.key), f]));
   for (const key of Object.keys(answers)) {
+    const note = noteKeys.get(key);
+    if (note) {
+      const v: unknown = answers[key];
+      if (typeof v !== 'string') return `Catatan "${note.label}" harus berupa teks`;
+      if (v.length > QC_FORM_LIMITS.noteMax) {
+        return `Catatan "${note.label}" maksimal ${QC_FORM_LIMITS.noteMax} karakter`;
+      }
+      continue;
+    }
     const f = byKey.get(key);
     if (!f || f.type === 'section') return `Jawaban untuk isian tak dikenal: ${key}`;
   }
@@ -210,7 +278,8 @@ export function validateQcAnswers(
         if (!f.options.includes(v)) return `"${f.label}" memuat pilihan yang tidak dikenal`;
         break;
       case 'passfail':
-        if (v !== 'Lulus' && v !== 'Gagal') return `"${f.label}" harus Lulus atau Gagal`;
+        if (v !== PASSFAIL_YES && v !== PASSFAIL_NO)
+          return `"${f.label}" harus ${PASSFAIL_YES} atau ${PASSFAIL_NO}`;
         break;
       case 'date':
         if (!isIsoDate(v)) return `"${f.label}" harus tanggal valid (YYYY-MM-DD)`;
@@ -235,6 +304,8 @@ export function carryAnswers(
   const dropped: string[] = [];
   for (const key of Object.keys(previous)) {
     if (!Object.hasOwn(previous, key) || FORBIDDEN_QC_FIELD_KEYS.has(key)) continue;
+    // Catatan ikut jawaban induknya (di bawah); sendirian tak berarti.
+    if (isQcNoteKey(key)) continue;
     const value: unknown = previous[key];
     if (isEmpty(value)) continue;
     const prev = prevByKey.get(key);
@@ -263,6 +334,11 @@ export function carryAnswers(
       }
     } else if (typeof value === 'string') {
       answers[key] = value;
+      if (hasNote(next) && hasNote(prev)) {
+        const noteKey = qcNoteKey(key);
+        const note: unknown = Object.hasOwn(previous, noteKey) ? previous[noteKey] : undefined;
+        if (typeof note === 'string' && note.trim() !== '') answers[noteKey] = note;
+      }
     } else {
       dropped.push(key);
     }

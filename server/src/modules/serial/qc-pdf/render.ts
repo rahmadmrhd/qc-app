@@ -1,4 +1,14 @@
-import { FORBIDDEN_QC_FIELD_KEYS, type QcAnswers, type QcFormField } from '@shared/qc-form';
+import { markdownToPlain } from '@shared/markdown-plain';
+import {
+  FORBIDDEN_QC_FIELD_KEYS,
+  hasNote,
+  PASSFAIL_NO,
+  PASSFAIL_YES,
+  passfailDisplay,
+  type QcAnswers,
+  type QcFormField,
+  qcNoteKey,
+} from '@shared/qc-form';
 import { PDFDocument, type PDFFont, type PDFPage, type RGB, rgb, StandardFonts } from 'pdf-lib';
 import { encode } from 'uqr';
 
@@ -189,7 +199,17 @@ function answerText(field: QcFormField, answers: QcAnswers): string {
   }
   if (typeof v !== 'string' || v.trim() === '') return '-';
   if (field.type === 'number' && field.unit) return `${v} ${field.unit}`;
+  if (field.type === 'passfail') return passfailDisplay(field, v);
   return v;
+}
+
+/** Catatan isian Yes/No sebagai teks polos (Markdown dihaluskan); kosong bila tak ada. */
+function noteText(field: QcFormField, answers: QcAnswers): string {
+  if (!hasNote(field)) return '';
+  const key = qcNoteKey(field.key);
+  if (!Object.hasOwn(answers, key)) return '';
+  const v: unknown = answers[key];
+  return typeof v === 'string' ? markdownToPlain(v).text.trim() : '';
 }
 
 function drawQr(page: PDFPage, text: string, x: number, yTop: number, size: number): void {
@@ -371,10 +391,25 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     }
     const label = wrap(clean(field.label), font, 9.5, LABEL_W);
     const raw = answerText(field, input.answers);
-    const answer = wrap(clean(raw), font, 9.5, ANSWER_W);
+    const note = noteText(field, input.answers);
+    const rawStored = Object.hasOwn(input.answers, field.key)
+      ? input.answers[field.key]
+      : undefined;
+    const answer = wrap(
+      clean(note === '' ? raw : `${raw}\n${field.noteLabel?.trim() || 'Catatan'}: ${note}`),
+      font,
+      9.5,
+      ANSWER_W,
+    );
     const total = Math.max(label.length, answer.length);
     const resultColor =
-      field.type === 'passfail' ? (raw === 'Lulus' ? GREEN : raw === 'Gagal' ? RED : BLACK) : BLACK;
+      field.type === 'passfail'
+        ? rawStored === PASSFAIL_YES
+          ? GREEN
+          : rawStored === PASSFAIL_NO
+            ? RED
+            : BLACK
+        : BLACK;
     const answerFont = field.type === 'passfail' && raw !== '-' ? bold : font;
     ensure(LH + 8);
     y -= 4;

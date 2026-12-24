@@ -494,6 +494,8 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     skus: ['U-PoE-EU', 'RD-5G30-LW'],
     skuMap: [{ sku: 'U-PoE+', itemId: '01j9z8x7w6v5t4s3r2q1p0n9m8' }],
   },
+  'arrivals.checkSerials': { items: [{ serial: 'SN1', itemId: 'i1' }] },
+  'arrivals.serials': { q: 'SN', groupBy: 'item-entry', buIds: ['bu1'], cursor: '50', limit: 50 },
   'arrivals.itemOptions': {
     brandId: 'b1',
     buId: 'bu1',

@@ -89,6 +89,7 @@ describe('resolveSkus', () => {
         status: 'match',
         itemId: 'i-lbe',
         itemName: 'LBE-5AC-Gen2',
+        itemBoxSize: 0,
         suggestions: [],
       },
     ]);
@@ -107,6 +108,7 @@ describe('resolveSkus', () => {
         status: 'warn',
         itemId: 'i-usw',
         itemName: 'USW PRO MAX 16',
+        itemBoxSize: 0,
         suggestions: [],
       },
     ]);
@@ -123,6 +125,7 @@ describe('resolveSkus', () => {
       status: 'match',
       itemId: 'i-lbe',
       itemName: 'LBE-5AC-Gen2',
+      itemBoxSize: 0,
       suggestions: [],
     });
   });
@@ -171,6 +174,7 @@ describe('resolveSkus', () => {
         status: 'mapped',
         itemId: 'i-poe',
         itemName: 'U-PoE',
+        itemBoxSize: 0,
         suggestions: [],
       },
       {
@@ -179,6 +183,7 @@ describe('resolveSkus', () => {
         status: 'match',
         itemId: 'i-lbe',
         itemName: 'LBE-5AC-Gen2',
+        itemBoxSize: 0,
         suggestions: [],
       },
       {
@@ -187,6 +192,7 @@ describe('resolveSkus', () => {
         status: 'warn',
         itemId: 'i-usw',
         itemName: 'USW PRO MAX 16',
+        itemBoxSize: 0,
         suggestions: [],
       },
       {
@@ -195,6 +201,7 @@ describe('resolveSkus', () => {
         status: 'match',
         itemId: 'i-lbe',
         itemName: 'LBE-5AC-Gen2',
+        itemBoxSize: 0,
         suggestions: [],
       },
     ]);

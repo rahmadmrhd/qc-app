@@ -173,18 +173,13 @@ function ConfirmBody({
       ? boxPlanSummary({ startNumber: boxStart, size: boxSize, count: rows.length })
       : null;
 
-  const needsItemBu = rows.some((row) => row.kind === 'new');
   const errors = {
     date:
       !isIsoDate(dispatchedOn) || dispatchedOn > today
         ? 'Tanggal catat tidak boleh setelah hari ini'
         : undefined,
-    bu:
-      buId === ''
-        ? 'BU wajib dipilih'
-        : needsItemBu && item && item.buIds.length > 0 && !item.buIds.includes(buId)
-          ? 'Item ini bukan milik BU tersebut; serial baru tidak dapat dibuat'
-          : undefined,
+    // Lintas BU: BU serial tidak harus BU Item (server memeriksa hak tulis pengguna).
+    bu: buId === '' ? 'BU wajib dipilih' : undefined,
     location: pickedLocationId === '' ? 'Lokasi wajib dipilih' : undefined,
     boxStart:
       boxStart === null || boxStart > WAREHOUSE_BOX_LIMITS.numberMax

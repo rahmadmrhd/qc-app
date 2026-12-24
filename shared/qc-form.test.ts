@@ -2,8 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import {
   carryAnswers,
   parseQcAnswersJson,
+  passfailDisplay,
+  passfailLabels,
   QC_FORM_LIMITS,
   type QcFormField,
+  qcNoteKey,
   validateQcAnswers,
   validateQcFields,
 } from './qc-form';
@@ -89,7 +92,9 @@ describe('validateQcFields', () => {
   test('label kosong atau terlalu panjang ditolak', () => {
     expect(validateQcFields([field({ key: 'a', label: '  ' })])).not.toBeNull();
     expect(validateQcFields([field({ key: 'a', label: 'x'.repeat(201) })])).not.toBeNull();
-    expect(validateQcFields([field({ key: 'a', help: 'x'.repeat(501) })])).not.toBeNull();
+    expect(
+      validateQcFields([field({ key: 'a', help: 'x'.repeat(QC_FORM_LIMITS.helpMax + 1) })]),
+    ).not.toBeNull();
   });
   test('section tidak boleh required atau punya opsi', () => {
     expect(validateQcFields([field({ key: 'a', type: 'section', required: true })])).not.toBeNull();
@@ -238,5 +243,70 @@ describe('parseQcAnswersJson (S8 prototype hardening)', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(parseQcAnswersJson('bukan-json')).toEqual(Object.create(null));
     expect(parseQcAnswersJson('[]')).toEqual(Object.create(null));
+  });
+});
+
+describe('isian Yes/No: label kustom dan catatan', () => {
+  const yn = field({
+    key: 'p',
+    type: 'passfail',
+    yesLabel: 'Normal',
+    noLabel: 'Rusak',
+    allowNote: true,
+    noteLabel: 'Keterangan',
+  });
+
+  test('label tampil kustom, nilai tersimpan tetap Lulus/Gagal', () => {
+    expect(passfailLabels(yn)).toEqual({ yes: 'Normal', no: 'Rusak' });
+    expect(passfailLabels(field({ key: 'q', type: 'passfail' }))).toEqual({
+      yes: 'Lulus',
+      no: 'Gagal',
+    });
+    expect(passfailDisplay(yn, 'Lulus')).toBe('Normal');
+    expect(passfailDisplay(yn, 'Gagal')).toBe('Rusak');
+    expect(validateQcAnswers([yn], { p: 'Lulus' }, 'pass')).toBeNull();
+    expect(validateQcAnswers([yn], { p: 'Normal' }, 'pass')).toContain('Lulus atau Gagal');
+  });
+
+  test('properti Yes/No dan catatan hanya untuk jenis passfail dan label tak boleh sama', () => {
+    expect(validateQcFields([yn])).toBeNull();
+    expect(validateQcFields([field({ key: 'a', allowNote: true })])).toContain(
+      'hanya untuk isian Yes/No',
+    );
+    expect(validateQcFields([field({ key: 'a', yesLabel: 'x' })])).toContain(
+      'hanya untuk isian Yes/No',
+    );
+    expect(validateQcFields([{ ...yn, noLabel: 'Normal' }])).toContain('tidak boleh sama');
+    expect(validateQcFields([{ ...yn, allowNote: false, noteLabel: 'x' }])).toContain('catatan');
+  });
+
+  test('key berakhiran __note ditolak agar tak bentrok dengan catatan', () => {
+    expect(validateQcFields([field({ key: 'a__note' })])).toContain('key');
+  });
+
+  test('catatan jawaban diterima hanya untuk isian passfail beratribut allowNote', () => {
+    const key = qcNoteKey('p');
+    expect(validateQcAnswers([yn], { p: 'Gagal', [key]: '**retak**' }, 'fail')).toBeNull();
+    const noNote = field({ key: 'p', type: 'passfail' });
+    expect(validateQcAnswers([noNote], { p: 'Gagal', [key]: 'x' }, 'fail')).toContain(
+      'tak dikenal',
+    );
+    expect(
+      validateQcAnswers(
+        [yn],
+        { p: 'Gagal', [key]: 'x'.repeat(QC_FORM_LIMITS.noteMax + 1) },
+        'fail',
+      ),
+    ).toContain('maksimal');
+  });
+
+  test('carryAnswers membawa catatan bersama jawabannya dan membuangnya bila catatan dimatikan', () => {
+    const key = qcNoteKey('p');
+    const prev = { p: 'Gagal', [key]: 'retak' };
+    expect(carryAnswers(prev, [yn], [yn]).answers).toEqual(prev);
+    const off = { ...yn, allowNote: false };
+    const carried = carryAnswers(prev, [yn], [off]);
+    expect(carried.answers).toEqual({ p: 'Gagal' });
+    expect(carried.dropped).toEqual([]);
   });
 });

@@ -86,7 +86,7 @@ export const itemFormSchema = z
       ),
     isCountryLock: z.boolean(),
     firmware: z.string(),
-    /** Form QC tertaut (opsional; '' = tanpa form). Hanya dikirim bila user memegang `qcform: edit` (`toSaveItemInput`). */
+    /** Template Form QC tertaut (opsional; '' = tanpa form). Hanya dikirim bila user memegang `qcform: edit` (`toSaveItemInput`). */
     qcFormId: z.string().optional(),
     /** Boleh inject paralel (Multi-Device desktop); hanya bermakna bila `isCountryLock`. */
     parallelInject: z.boolean(),
@@ -237,7 +237,7 @@ export function toSaveItemInput(
   id?: string,
   expectedUpdatedAt?: string,
   /**
-   * `qcForm` benar = user boleh mengatur Form QC (`qcform: edit`): `qcFormId` ikut dikirim ('' = dilepas, dikirim null).
+   * `qcForm` benar = user boleh mengatur Template Form QC (`qcform: edit`): `qcFormId` ikut dikirim ('' = dilepas, dikirim null).
    * Salah = tidak dikirim sama sekali agar tautan yang ada tak terlepas oleh form yang menyembunyikan/menonaktifkan field itu.
    */
   options: { qcForm?: boolean } = {},

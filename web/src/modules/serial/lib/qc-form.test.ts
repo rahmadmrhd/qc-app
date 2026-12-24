@@ -4,6 +4,7 @@ import type { StagingRow } from './draft';
 import {
   adaptAnswers,
   answersProblem,
+  applyRowVerdict,
   buildNewReportChunks,
   carryImportedAnswers,
   carryRecheckSeed,
@@ -12,6 +13,9 @@ import {
   parseStagingQcForm,
   photosProblem,
   qcFormSummary,
+  rowFailNote,
+  rowFailNoteMissing,
+  rowVerdict,
   type StagingQcForm,
   toPendingFailedUnits,
   toRowQcForm,
@@ -425,5 +429,68 @@ describe('buildNewReportChunks', () => {
     expect(chunks[0]?.input.photoIds).toEqual(['p-global']);
     expect(chunks[1]?.input.units).toHaveLength(5);
     expect(chunks[1]?.input.photoIds).toEqual([]);
+  });
+});
+
+describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
+  it('rowVerdict: Form QC menang, selain itu field baris, bawaan Lolos', () => {
+    expect(rowVerdict(row('a'))).toBe('pass');
+    expect(rowVerdict(row('a', { verdict: 'fail', failNote: 'x' }))).toBe('fail');
+    expect(rowVerdict(row('a', { qcForm: qc({ verdict: 'pass' }), verdict: 'fail' }))).toBe('pass');
+    expect(rowFailNote(row('a', { verdict: 'fail', failNote: 'rusak' }))).toBe('rusak');
+    expect(rowFailNote(row('a'))).toBe('');
+  });
+
+  it('rowFailNoteMissing menahan baris Tidak lolos tanpa catatan', () => {
+    expect(rowFailNoteMissing(row('a', { verdict: 'fail', failNote: '  ' }))).toBe(true);
+    expect(rowFailNoteMissing(row('a', { verdict: 'fail', failNote: 'ok' }))).toBe(false);
+    expect(rowFailNoteMissing(row('a'))).toBe(false);
+  });
+
+  it('applyRowVerdict: baris tanpa form memakai field baris, baris berform menyinkronkan Form QC', () => {
+    const plain = applyRowVerdict(row('a'), 'fail', ' port mati ');
+    expect(plain).toMatchObject({ verdict: 'fail', failNote: 'port mati' });
+    const back = applyRowVerdict(plain, 'pass', '');
+    expect(back.verdict).toBeUndefined();
+    expect(back.failNote).toBeUndefined();
+    const withForm = applyRowVerdict(row('b', { qcForm: qc() }), 'fail', 'rusak');
+    expect(withForm.qcForm).toMatchObject({ verdict: 'fail', failNote: 'rusak' });
+    expect(withForm.verdict).toBeUndefined();
+  });
+
+  it('applyRowVerdict: cek ulang Tidak lolos kembali ke BU serial saat ini', () => {
+    const existingRow = row('c', {
+      buId: 'bu2',
+      buLabel: 'X - Lain',
+      existing: {
+        id: 's1',
+        itemId: 'i1',
+        itemLabel: 'Zyra AX3000',
+        buId: 'bu1',
+        buCode: 'NET',
+        buName: 'Networking',
+        status: 'good',
+        hasOpenCase: false,
+        recheckBuIds: ['bu1', 'bu2'],
+        proofMin: 0,
+      },
+    });
+    const next = applyRowVerdict(existingRow, 'fail', 'x');
+    expect(next.buId).toBe('bu1');
+    expect(next.stickers).toEqual([]);
+  });
+
+  it('baris tanpa Form QC yang Tidak lolos masuk laporan rusak tanpa qcForm', () => {
+    const failed = row('d', { verdict: 'fail', failNote: 'LAN mati' });
+    expect(collectPendingFailedRows([row('e'), failed])).toEqual([failed]);
+    expect(toPendingFailedUnits([failed])[0]).toMatchObject({ failNote: 'LAN mati' });
+    const [chunk] = buildNewReportChunks(
+      [failed],
+      { note: '', openedOn: '2026-12-18', photoIds: [] },
+      () => 'rc1',
+    );
+    const unit = chunk?.input.units[0];
+    expect(unit).toMatchObject({ kind: 'new', unitNote: 'LAN mati' });
+    expect(unit && 'qcForm' in unit).toBe(false);
   });
 });

@@ -180,6 +180,25 @@ describe('renderQcPdf', () => {
     expect(plainText).not.toContain('->');
   });
 
+  test('Yes/No: label kustom dan catatan Markdown tercetak sebagai teks polos', async () => {
+    const fields = [
+      field('p', 'passfail', 'Kondisi', {
+        yesLabel: 'Normal',
+        noLabel: 'Rusak',
+        allowNote: true,
+        noteLabel: 'Keterangan',
+      }),
+    ];
+    const bytes = await renderQcPdf(
+      base({ fields, answers: { p: 'Gagal', p__note: 'Ada **retak** di sudut' } }),
+    );
+    const text = await extractPdfText(bytes);
+    expect(text).toContain('Rusak');
+    expect(text).not.toContain('Gagal');
+    expect(text).toContain('Keterangan: Ada retak di sudut');
+    expect(text).not.toContain('**');
+  });
+
   test('regresi DoS wrap: 60x2000 karakter tanpa spasi + angka 8000 digit selesai < 1500 ms dan teks utuh', async () => {
     const fields: QcFormField[] = [
       ...Array.from({ length: 60 }, (_, i) => field(`t${i}`, 'textarea', `Teks ${i}`)),

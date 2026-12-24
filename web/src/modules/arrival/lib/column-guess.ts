@@ -29,7 +29,7 @@ export const COLUMN_ROLE_OPTIONS: ReadonlyArray<{ value: ColumnRole; label: stri
 ];
 
 const UNIQUE_ROLES: readonly ActiveColumnRole[] = ['serial', 'sku', 'carton', 'serial2'];
-const REQUIRED_ROLES: readonly ('serial' | 'sku' | 'carton')[] = ['serial', 'sku', 'carton'];
+const REQUIRED_ROLES: readonly ('serial' | 'sku')[] = ['serial', 'sku'];
 
 /**
  * Menebak peran kolom awal dari nama header:
@@ -60,8 +60,8 @@ export function guessColumns(header: readonly string[]): ColumnRole[] {
 }
 
 /**
- * Mengembalikan pesan masalah pemetaan kolom, atau `null` bila `serial`, `sku`, dan `carton`
- * masing-masing dipilih tepat satu kali dan `serial2` paling banyak satu kali.
+ * Mengembalikan pesan masalah pemetaan kolom, atau `null` bila `serial` dan `sku` dipilih tepat satu kali
+ * serta `carton` dan `serial2` (opsional) paling banyak satu kali.
  */
 export function mappingProblem(roles: readonly ColumnRole[]): string | null {
   const counts: Record<ColumnRole, number> = {
@@ -93,6 +93,23 @@ export interface ParsedImportRow extends ImportArrivalRowInput {
   serial2?: string;
   sku: string;
   cartonId: string;
+}
+
+/** Satu baris file yang dilewati saat ekstraksi, untuk ditampilkan di daftar masalah. */
+export interface ImportProblem {
+  kind: 'invalid' | 'duplicate';
+  /** Nomor baris Excel 1-berbasis. */
+  excelRow: number;
+  /** Nilai sel bermasalah (serial, SKU, atau Carton ID). */
+  value: string;
+  reason: string;
+}
+
+/** Jumlah unit (baris file; serial pair = satu unit) per carton untuk satu SKU, hanya carton ber-ID. */
+export interface SkuCartonUnits {
+  key: string;
+  sku: string;
+  units: number[];
 }
 
 export interface SkuRowCount {
@@ -232,6 +249,10 @@ export interface ExtractedArrivalData {
   duplicateCount: number;
   /** Jumlah baris yang dilewati karena serial/SKU tidak sah. */
   invalidCount: number;
+  /** Baris yang dilewati (tidak sah/ganda) beserta alasannya, urut baris. */
+  problems: ImportProblem[];
+  /** Unit per carton per SKU (dasar perhitungan Qty/Unit per carton). */
+  cartonUnits: SkuCartonUnits[];
   /** Peringatan sel angka >= 1e15 atau teks notasi ilmiah pada kolom aktif (tidak memblokir impor). */
   longNumberWarnings: LongNumberWarning[];
 }
@@ -259,7 +280,7 @@ export function extractArrivalRows(
   const cartonIdx = roles.indexOf('carton');
   const serial2Idx = roles.indexOf('serial2');
 
-  if (serialIdx < 0 || skuIdx < 0 || cartonIdx < 0) {
+  if (serialIdx < 0 || skuIdx < 0) {
     return {
       rows: [],
       serialCount: 0,
@@ -267,6 +288,8 @@ export function extractArrivalRows(
       cartonCount: 0,
       duplicateCount: 0,
       invalidCount: 0,
+      problems: [],
+      cartonUnits: [],
       longNumberWarnings: [],
     };
   }
@@ -274,7 +297,7 @@ export function extractArrivalRows(
   const activeCols: Array<{ colIndex: number; role: ActiveColumnRole }> = [
     { colIndex: serialIdx, role: 'serial' as const },
     { colIndex: skuIdx, role: 'sku' as const },
-    { colIndex: cartonIdx, role: 'carton' as const },
+    ...(cartonIdx >= 0 ? [{ colIndex: cartonIdx, role: 'carton' as const }] : []),
     ...(serial2Idx >= 0 ? [{ colIndex: serial2Idx, role: 'serial2' as const }] : []),
   ].sort((a, b) => a.colIndex - b.colIndex);
 
@@ -282,6 +305,10 @@ export function extractArrivalRows(
   const seenSerials = new Set<string>();
   const cartons = new Set<string>();
   const skuMap = new Map<string, SkuRowCount>();
+  const problems: ImportProblem[] = [];
+  const firstExcelRowOfSerial = new Map<string, number>();
+  const cartonUnitsBySku = new Map<string, { sku: string; byCarton: Map<string, number> }>();
+  const skusOfCarton = new Map<string, Set<string>>();
   const longNumberWarnings: LongNumberWarning[] = [];
   let serialCount = 0;
   let duplicateCount = 0;
@@ -336,42 +363,54 @@ export function extractArrivalRows(
       else rawSerial2 = text;
     }
 
+    const excelRow = sheet.rowExcelNumbers?.[rowIndex] ?? rowIndex + 2;
+    const addProblem = (kind: ImportProblem['kind'], value: string, reason: string) => {
+      problems.push({ kind, excelRow, value, reason });
+    };
+
     const sku = stripCountryCode(stripControlChars(rawSku));
     const key = skuKeyOf(sku);
-    if (sku === '' || key === '' || [...sku].length > ARRIVAL_LIMITS.skuMax) {
+    if (sku === '' || key === '') {
       invalidCount++;
+      addProblem('invalid', rawSku.trim(), 'SKU kosong');
+      continue;
+    }
+    if ([...sku].length > ARRIVAL_LIMITS.skuMax) {
+      invalidCount++;
+      addProblem('invalid', sku, `SKU lebih dari ${ARRIVAL_LIMITS.skuMax} karakter`);
       continue;
     }
 
     const cartonId = stripControlChars(rawCarton);
     if ([...cartonId].length > ARRIVAL_LIMITS.cartonMax) {
       invalidCount++;
+      addProblem('invalid', cartonId, `Carton ID lebih dari ${ARRIVAL_LIMITS.cartonMax} karakter`);
       continue;
     }
 
     const validSerials: string[] = [];
 
-    const norm1 = normalizeSerial(rawSerial);
-    if (serialProblem(norm1) !== null) {
-      invalidCount++;
-    } else if (seenSerials.has(norm1)) {
-      duplicateCount++;
-    } else {
-      seenSerials.add(norm1);
-      validSerials.push(norm1);
-    }
-
-    if (!isEmptySerial2(rawSerial2)) {
-      const norm2 = normalizeSerial(rawSerial2);
-      if (serialProblem(norm2) !== null) {
+    const takeSerial = (raw: string) => {
+      const norm = normalizeSerial(raw);
+      const problem = serialProblem(norm);
+      if (problem !== null) {
         invalidCount++;
-      } else if (seenSerials.has(norm2)) {
+        addProblem('invalid', raw.trim(), SERIAL_PROBLEM_TEXT[problem]);
+      } else if (seenSerials.has(norm)) {
         duplicateCount++;
+        addProblem(
+          'duplicate',
+          norm,
+          `Serial ganda, sudah ada di baris ${firstExcelRowOfSerial.get(norm) ?? '?'}`,
+        );
       } else {
-        seenSerials.add(norm2);
-        validSerials.push(norm2);
+        seenSerials.add(norm);
+        firstExcelRowOfSerial.set(norm, excelRow);
+        validSerials.push(norm);
       }
-    }
+    };
+    takeSerial(rawSerial);
+    if (!isEmptySerial2(rawSerial2)) takeSerial(rawSerial2);
 
     if (validSerials.length === 0) continue;
 
@@ -384,6 +423,18 @@ export function extractArrivalRows(
     const existingSku = skuMap.get(key);
     if (existingSku) existingSku.count += addedSerials;
     else skuMap.set(key, { sku, count: addedSerials });
+
+    if (cartonId !== '') {
+      let entry = cartonUnitsBySku.get(key);
+      if (!entry) {
+        entry = { sku, byCarton: new Map() };
+        cartonUnitsBySku.set(key, entry);
+      }
+      entry.byCarton.set(cartonId, (entry.byCarton.get(cartonId) ?? 0) + 1);
+      const skusHere = skusOfCarton.get(cartonId) ?? new Set<string>();
+      skusHere.add(key);
+      skusOfCarton.set(cartonId, skusHere);
+    }
 
     rows.push(
       secondSerial !== undefined
@@ -399,6 +450,52 @@ export function extractArrivalRows(
     cartonCount: cartons.size,
     duplicateCount,
     invalidCount,
+    problems,
+    // Carton campuran (lebih dari satu SKU) tak dipakai sebagai dasar Qty/Unit per carton.
+    cartonUnits: [...cartonUnitsBySku].map(([key, entry]) => ({
+      key,
+      sku: entry.sku,
+      units: [...entry.byCarton]
+        .filter(([cartonId]) => (skusOfCarton.get(cartonId)?.size ?? 0) <= 1)
+        .map(([, units]) => units),
+    })),
     longNumberWarnings,
   };
+}
+
+const SERIAL_PROBLEM_TEXT = {
+  empty: 'Serial kosong',
+  too_long: 'Serial terlalu panjang',
+  control_chars: 'Serial memuat karakter kontrol',
+} as const;
+
+export interface BoxSizeCandidate {
+  /** Unit per carton. */
+  value: number;
+  /** Jumlah carton yang berisi `value` unit. */
+  cartons: number;
+}
+
+export interface BoxSizeStat {
+  /** Nilai terbanyak (seri: yang lebih besar). */
+  dominant: number;
+  /** Semua nilai berbeda, terbanyak dulu. */
+  candidates: BoxSizeCandidate[];
+}
+
+/** Batas atas pcs per kardus yang diterima server (`WAREHOUSE_BOX_LIMITS.sizeMax`). */
+const BOX_SIZE_MAX = 1000;
+
+/** Nilai unit/carton dominan dan semua nilai berbeda dari daftar unit per carton; `null` bila tak ada carton. */
+export function boxSizeStat(units: readonly number[]): BoxSizeStat | null {
+  const counts = new Map<number, number>();
+  for (const unit of units) {
+    if (unit < 1 || unit > BOX_SIZE_MAX) continue;
+    counts.set(unit, (counts.get(unit) ?? 0) + 1);
+  }
+  const candidates = [...counts]
+    .map(([value, cartons]) => ({ value, cartons }))
+    .sort((a, b) => b.cartons - a.cartons || b.value - a.value);
+  const dominant = candidates[0];
+  return dominant ? { dominant: dominant.value, candidates } : null;
 }

@@ -4,6 +4,7 @@ import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/filter-bar';
 import { Select } from '@/components/select';
 import { liveStatusFilterOptions } from '@/components/soft-delete/status-filter';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import type { ArrivalsSearch } from '../lib/list-filter';
@@ -59,7 +60,9 @@ export function ArrivalsFilters({
   const buIds = search.buIds ?? [];
   const buName = (id: string) => buOptions.find((option) => option.id === id)?.label;
 
-  const statusOptions = liveStatusFilterOptions(canEdit);
+  const view = search.view === 'serial' ? 'serial' : 'entry';
+  const groupBy = search.groupBy === 'item-entry' ? 'item-entry' : 'entry-item';
+  const statusOptions = view === 'serial' ? [] : liveStatusFilterOptions(canEdit);
   const status: 'live' | 'deleted' = search.status === 'deleted' && canEdit ? 'deleted' : 'live';
 
   return (
@@ -67,11 +70,38 @@ export function ArrivalsFilters({
       search={{
         value: text,
         onChange: setText,
-        placeholder: 'Cari nomor entry, No PO, atau nama Brand',
+        placeholder:
+          view === 'serial'
+            ? 'Cari nomor serial atau Carton ID'
+            : 'Cari nomor entry, No PO, atau nama Brand',
         label: 'Cari Barang Masuk',
       }}
     >
-      {brandOptions.length > 0 || brandIds.length > 0 ? (
+      <Tabs
+        value={view}
+        onValueChange={(next) =>
+          onChange({ view: next === 'serial' ? 'serial' : undefined, status: undefined })
+        }
+      >
+        <TabsList aria-label="Tampilan daftar">
+          <TabsTrigger value="entry">Per Kode Barang Masuk</TabsTrigger>
+          <TabsTrigger value="serial">Per Serial</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {view === 'serial' ? (
+        <Tabs
+          value={groupBy}
+          onValueChange={(next) =>
+            onChange({ groupBy: next === 'item-entry' ? 'item-entry' : undefined })
+          }
+        >
+          <TabsList aria-label="Urutan pengelompokan">
+            <TabsTrigger value="entry-item">Kode BM → Tipe</TabsTrigger>
+            <TabsTrigger value="item-entry">Tipe → Kode BM</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      ) : null}
+      {view === 'entry' && (brandOptions.length > 0 || brandIds.length > 0) ? (
         <FilterChip
           label="Brand"
           display={multiFilterDisplay(brandIds.map((id) => brandName(id) ?? 'Brand tidak dikenal'))}
