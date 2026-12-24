@@ -13,11 +13,40 @@ function restoreFocus() {
   main.focus({ preventScroll: true });
 }
 
+/** `aria-live="off"`: persen yang berubah tiap detik tidak dibacakan terus oleh pembaca layar. */
+function DownloadBar({ percent }: { percent: number | undefined }) {
+  return (
+    <div aria-live="off" className="mt-2 flex items-center gap-2">
+      <div
+        role="progressbar"
+        aria-label="Mengunduh versi baru"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+      >
+        {percent === undefined ? (
+          <div className="h-full w-full animate-pulse rounded-full bg-primary/50 motion-reduce:animate-none" />
+        ) : (
+          <div
+            className="h-full rounded-full bg-primary transition-[width]"
+            style={{ width: `${percent}%` }}
+          />
+        )}
+      </div>
+      {percent !== undefined && (
+        <span className="text-xs tabular-nums text-muted-foreground">{percent}%</span>
+      )}
+    </div>
+  );
+}
+
 /** Spanduk "Ada versi baru" (FR-P11-P13): tidak memuat ulang sendiri; peringatan bila ada formulir belum disimpan. */
 export function PwaUpdateBanner() {
-  const { visible, pending, reload, dismiss } = usePwaUpdate();
+  const { visible, pending, downloading, percent, reload, dismiss } = usePwaUpdate();
   const unsaved = useHasUnsavedChanges();
   if (!visible) return null;
+  const waiting = pending || downloading;
   return (
     <div
       role="status"
@@ -29,8 +58,11 @@ export function PwaUpdateBanner() {
         <p className="text-muted-foreground">
           {unsaved
             ? 'Ada formulir yang belum disimpan; perubahan itu akan hilang bila dimuat ulang.'
-            : 'Muat ulang untuk memakai versi terbaru.'}
+            : downloading
+              ? 'Sedang diunduh. Muat ulang bisa ditekan setelah selesai.'
+              : 'Muat ulang untuk memakai versi terbaru.'}
         </p>
+        {downloading && <DownloadBar percent={percent} />}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
         <Button
@@ -50,12 +82,14 @@ export function PwaUpdateBanner() {
         </Button>
         <Button
           size="sm"
-          onClick={reload}
-          aria-disabled={pending}
-          aria-busy={pending}
+          onClick={() => {
+            if (!waiting) reload();
+          }}
+          aria-disabled={waiting}
+          aria-busy={waiting}
           className="aria-disabled:opacity-50"
         >
-          {pending ? 'Memuat…' : 'Muat ulang'}
+          {pending ? 'Memuat…' : downloading ? 'Mengunduh…' : 'Muat ulang'}
         </Button>
       </div>
     </div>

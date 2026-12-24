@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { beginBusy, resetBusyForTests } from './busy';
-import { raiseOutdatedLevel, resetOutdatedForTests } from './client-outdated';
+import { raiseBuildChanged, raiseOutdatedLevel, resetOutdatedForTests } from './client-outdated';
 import { resetSafeReloadForTests, setMutationSource } from './safe-reload';
 import { resetUnsavedChangesForTests, useUnsavedChanges } from './unsaved-changes';
 import {
@@ -1403,4 +1403,148 @@ test('426: pembersih menghentikan langganan tingkat outdated', () => {
   stop();
   act(() => raiseOutdatedLevel('outdated'));
   expect(usePwaUpdateSnapshotForTests()).toBe(false);
+});
+
+// Unduhan versi baru (keputusan pemilik 2026-12-24): server sudah berganti build, SW baru belum selesai diunduh.
+const SCRIPT = 'https://qc.test/sw.js';
+function downloadSetup() {
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow();
+  const cached: string[] = [];
+  const names = Array.from({ length: 4 }, (_, i) => `https://qc.test/assets/${i}.js`);
+  Object.assign(view.win, {
+    fetch: async () => ({
+      ok: true,
+      text: async () => names.map((_, i) => `{url:"assets/${i}.js",revision:null}`).join(','),
+    }),
+    caches: {
+      keys: async () => ['workbox-precache-v2'],
+      open: async () => ({ keys: async () => cached.map((url) => ({ url })) }),
+    },
+  });
+  const sw = fakeWorker();
+  Object.assign(sw.worker, { scriptURL: SCRIPT });
+  return {
+    reg,
+    view,
+    sw,
+    cacheNext: () => cached.push(names[cached.length] as string),
+    install: () => Object.assign(reg.registration, { installing: sw.worker }),
+    finish: () => {
+      Object.assign(reg.registration, { installing: null, waiting: {} });
+      act(() => sw.setState('installed'));
+    },
+    hook: () => renderHook(() => usePwaUpdate()),
+    tick: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
+  };
+}
+
+test('unduhan: persen mengikuti berkas yang tersimpan, lalu selesai saat SW menunggu', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  expect(hook.result.current).toMatchObject({ downloading: true, percent: 0 });
+  s.cacheNext();
+  await s.tick(1_000);
+  expect(hook.result.current.percent).toBe(25);
+  s.finish();
+  expect(hook.result.current).toMatchObject({ downloading: false, percent: undefined });
+});
+
+test('unduhan gagal (redundant): keadaan mengunduh berakhir', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  Object.assign(s.reg.registration, { installing: null });
+  act(() => s.sw.setState('redundant'));
+  expect(hook.result.current.downloading).toBe(false);
+});
+
+test('unduhan: pindah halaman saat memeriksa atau mengunduh tidak memuat ulang dan tidak menghabiskan percobaan otomatis', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.reg.registerSw();
+  raiseBuildChanged();
+  notifyNavigation();
+  s.install();
+  await s.tick(0);
+  notifyNavigation();
+  await s.tick(20_000);
+  expect(s.view.location.reload).not.toHaveBeenCalled();
+  s.finish();
+  act(() => notifyNavigation());
+  expect(s.reg.updateSW).toHaveBeenCalledWith(true);
+});
+
+test('unduhan: Muat ulang ditekan sebelum pemeriksaan selesai tidak membuka versi lama', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  act(() => hook.result.current.reload());
+  expect(hook.result.current.pending).toBe(true);
+  s.install();
+  await s.tick(0);
+  expect(hook.result.current).toMatchObject({ pending: false, downloading: true });
+  expect(s.view.location.reload).not.toHaveBeenCalled();
+});
+
+test('build berganti tanpa SW baru: Muat ulang memuat ulang tanpa membuang cache', async () => {
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  raiseBuildChanged();
+  const hook = renderHook(() => usePwaUpdate());
+  act(() => hook.result.current.reload());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+  expect(view.cacheDelete).not.toHaveBeenCalled();
+});
+
+test('halaman dimuat ulang di tengah unduhan: register belum selesai, unduhan tetap terlihat', async () => {
+  const s = downloadSetup();
+  s.install();
+  Object.assign(s.reg.registration, { active: {} });
+  Object.assign(s.view.nav.serviceWorker as object, {
+    getRegistration: async () => s.reg.registration,
+  });
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  expect(hook.result.current.downloading).toBe(true);
+  s.reg.registerSw();
+  expect(s.reg.updateFoundListenerCount()).toBe(1);
+});
+
+test('unduhan lama yang masih maju tidak menyerah setelah 15 detik; isian baru membatalkan muat ulang', async () => {
+  for (const dirty of [false, true]) {
+    resetPwaUpdateForTests();
+    resetBusyForTests();
+    const s = downloadSetup();
+    startPwaUpdates({ register: s.reg.register, win: s.view.win });
+    s.install();
+    s.reg.registerSw();
+    notifyChunkLoadFailure();
+    const hook = s.hook();
+    await s.tick(0);
+    act(() => hook.result.current.reload());
+    s.cacheNext();
+    await s.tick(16_000);
+    expect(s.view.location.reload).not.toHaveBeenCalled();
+    expect(hook.result.current.pending).toBe(true);
+    if (dirty) beginBusy();
+    s.finish();
+    expect(s.reg.updateSW).toHaveBeenCalledTimes(dirty ? 0 : 1);
+  }
 });

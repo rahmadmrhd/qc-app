@@ -5,6 +5,7 @@ import {
   subscribeBuildChanged,
   subscribeOutdated,
 } from './client-outdated';
+import { countCached, loadPrecacheKeys } from './download-progress';
 import { isSafeToReload, isUnsafeForDisplay, subscribeSafety } from './safe-reload';
 
 /** Bentuk `registerSW` dari `virtual:pwa-register` yang dipakai di sini (disuntik agar mudah dites). */
@@ -21,8 +22,10 @@ const DEFAULT_INTERVAL_MS = 30 * 60_000;
 const MAX_INTERVAL_MS = 60 * 60_000;
 // Pemeriksaan karena fokus/visibilitas yang berdekatan dilipat menjadi satu.
 const EVENT_CHECK_DEBOUNCE_MS = 2_000;
-// Batas menunggu SW baru yang masih dipasang sebelum menyerah dan memuat ulang halaman.
+// Batas menunggu SW baru yang masih dipasang TANPA kemajuan unduhan sebelum menyerah dan memuat ulang halaman.
 const INSTALL_WAIT_MS = 15_000;
+// Jeda membaca kemajuan unduhan SW baru.
+const PROGRESS_POLL_MS = 1_000;
 // Batas menunggu SW yang sudah diminta aktif mengambil alih halaman (controllerchange) sebelum memuat ulang saja.
 const ACTIVATE_WAIT_MS = 10_000;
 // Pemulihan cangkang basi (halaman rusak, tak ada SW baru): batas menunggu hasil `registration.update()`, dan batas
@@ -47,6 +50,11 @@ let currentRegistration: ServiceWorkerRegistration | undefined;
 let reloadRequested = false;
 // Memeriksa pembaruan registrasi yang terpakai (no-op bila belum ada); diisi startPwaUpdates.
 let runCheck: () => void = () => undefined;
+// `registration.update()` milik kita sedang berjalan: belum diketahui ada SW baru atau tidak.
+let checking = false;
+// Kemajuan unduhan SW yang sedang dipasang: jumlah berkas tersimpan dan persennya (undefined = belum/tidak terukur).
+let downloadedFiles = 0;
+let downloadPercent: number | undefined;
 // Pembatal penunggu yang berjalan (SW baru masih dipasang, atau menunggu SW mengambil alih). Terisi = "pending":
 // tombol Muat ulang menampilkan umpan balik, klik ulang diabaikan, dan Nanti/pembersih membatalkannya.
 let cancelPending: (() => void) | undefined;
@@ -88,6 +96,11 @@ function markUrgent(): void {
   if (urgent) return;
   urgent = true;
   emit();
+}
+
+/** SW baru masih mengunduh berkasnya: memuat ulang sekarang hanya membuka versi lama lagi. */
+function isDownloading(): boolean {
+  return !!currentRegistration?.installing && !currentRegistration.waiting;
 }
 
 /** Percobaan otomatis untuk versi ini sudah dilakukan (atau diblokir pembatas lintas muat ulang). */
@@ -157,10 +170,15 @@ function setPending(cancel: (() => void) | undefined) {
  */
 function abortAutoIfUnsafe(): boolean {
   if (!autoInitiated || isSafeToReload()) return false;
+  stopWaiting();
+  return true;
+}
+
+/** Membatalkan niat muat ulang; spanduk kembali ke keadaan biasa. */
+function stopWaiting(): void {
   autoInitiated = false;
   reloadRequested = false;
   emit();
-  return true;
 }
 
 function reloadPage(win: Window) {
@@ -205,6 +223,7 @@ export function startPwaUpdates(options: {
   reloadRequested = false;
   cancelPending = undefined;
   reloading = false;
+  checking = false;
   // SW menunggu terakhir yang sudah diumumkan; pembanding agar "Nanti" bertahan untuk SW yang sama tetapi deploy
   // berikutnya muncul lagi (workbox-window berhenti memanggil onNeedRefresh setelah pembaruan eksternal pertama).
   let announcedWaiting: ServiceWorker | null = null;
@@ -228,6 +247,7 @@ export function startPwaUpdates(options: {
     const onChange = () => {
       if (installing.state === 'installed') announceWaiting();
       if (installing.state !== 'installing') dispose();
+      emit();
     };
     const dispose = () => {
       installing.removeEventListener('statechange', onChange);
@@ -235,21 +255,61 @@ export function startPwaUpdates(options: {
     };
     installing.addEventListener('statechange', onChange);
     disposers.add(dispose);
+    void trackDownload(installing);
+    emit();
+  }
+
+  async function trackDownload(installing: ServiceWorker) {
+    downloadedFiles = 0;
+    downloadPercent = undefined;
+    if (!installing.scriptURL) return;
+    const active = () =>
+      !stopped && watchedInstalling === installing && installing.state === 'installing';
+    const keys = await loadPrecacheKeys(win, installing.scriptURL);
+    while (keys.length > 0 && active()) {
+      const done = await countCached(win, keys);
+      if (done === undefined || !active()) return;
+      downloadedFiles = done;
+      downloadPercent = Math.floor((done / keys.length) * 100);
+      emit();
+      await new Promise((resolve) => win.setTimeout(() => resolve(undefined), PROGRESS_POLL_MS));
+    }
+  }
+
+  function adopt(found: ServiceWorkerRegistration | undefined) {
+    if (registration === found) return;
+    registration = found;
+    currentRegistration = found;
+    // Pembaruan SW yang dimulai peramban sendiri (navigasi, pemeriksaan 24 jam) juga dipantau, tanpa menunggu
+    // pemeriksaan kita berikutnya; pustaka berhenti memanggil onNeedRefresh setelah pembaruan eksternal pertama.
+    if (!found?.addEventListener) return;
+    const onUpdateFound = () => watchInstalling();
+    found.addEventListener('updatefound', onUpdateFound);
+    const disposeUpdateFound = () => {
+      found.removeEventListener('updatefound', onUpdateFound);
+      disposers.delete(disposeUpdateFound);
+    };
+    disposers.add(disposeUpdateFound);
   }
 
   function check() {
     if (stopped || !registration || win.navigator.onLine === false) return;
+    checking = true;
+    const settled = () => {
+      checking = false;
+    };
     try {
       // Galat jaringan/peramban pada pemeriksaan pembaruan tidak boleh mengganggu aplikasi.
       registration
         .update()
         .then(() => {
+          settled();
           announceWaiting();
           watchInstalling();
         })
-        .catch(() => undefined);
+        .catch(settled);
     } catch {
-      // Dibiarkan.
+      settled();
     }
   }
 
@@ -278,19 +338,7 @@ export function startPwaUpdates(options: {
       setNeedRefresh(true);
     },
     onRegisteredSW: (_swUrl, registered) => {
-      registration = registered;
-      currentRegistration = registered;
-      // Pembaruan SW yang dimulai peramban sendiri (navigasi, pemeriksaan 24 jam) juga dipantau, tanpa menunggu
-      // pemeriksaan kita berikutnya; pustaka berhenti memanggil onNeedRefresh setelah pembaruan eksternal pertama.
-      if (registered?.addEventListener) {
-        const onUpdateFound = () => watchInstalling();
-        registered.addEventListener('updatefound', onUpdateFound);
-        const disposeUpdateFound = () => {
-          registered.removeEventListener('updatefound', onUpdateFound);
-          disposers.delete(disposeUpdateFound);
-        };
-        disposers.add(disposeUpdateFound);
-      }
+      adopt(registered);
       // Pustaka dapat mengumumkan SW menunggu sebelum registrasi diketahui: samakan pembanding agar pemeriksaan
       // pertama tidak menganggapnya "baru" dan membatalkan Nanti.
       if (needRefresh) announcedWaiting = registered?.waiting ?? null;
@@ -305,6 +353,16 @@ export function startPwaUpdates(options: {
     onRegisterError: () => undefined,
   });
   runCheck = check;
+  // Halaman dimuat ulang di tengah unduhan: `register()` baru selesai sesudah pemasangan yang berjalan, jadi registrasi
+  // yang sudah ada diambil lebih dulu agar unduhan itu terlihat. Tanpa SW aktif = pemasangan pertama, bukan versi baru.
+  win.navigator.serviceWorker
+    .getRegistration?.()
+    .then((found) => {
+      if (stopped || registration || !found?.active) return;
+      adopt(found);
+      watchInstalling();
+    })
+    .catch(() => undefined);
   // Cangkang lama dapat meminta potongan lazy yang sudah tak ada di server setelah deploy: ajak pengguna memuat
   // ulang lewat spanduk (FR-P11/P12) dan periksa pembaruan. `preventDefault` menekan muat ulang otomatis
   // TanStack Router (isModuleNotFoundError), yang kini digantikan spanduk dan tombol "Muat ulang" (FR-P13);
@@ -426,6 +484,8 @@ function maybeAutoReload(): void {
   if (!win || !needRefresh || reloading || cancelPending) return;
   // Tanpa registrasi dikenal, "SKIP_WAITING" tak berarti (kecuali halaman rusak): jangan menebak.
   if (!currentRegistration && !urgent) return;
+  // Versi baru belum selesai diunduh: tunggu pemicu berikutnya tanpa menghabiskan satu-satunya percobaan.
+  if (!urgent && !currentRegistration?.waiting && (checking || isDownloading())) return;
   if (autoTried() || !isSafeToReload()) return;
   // Pembatas tak dapat ditulis: tanpa penyimpanan yang dapat dipakai tidak ada percobaan otomatis (hanya spanduk).
   if (!writeAutoReloadGuard(win)) {
@@ -465,9 +525,14 @@ export function attachNavigationTrigger(router: NavigationSource): () => void {
   });
 }
 
-/** Menunggu SW yang sedang dipasang selesai (installed/activated/redundant) atau batas waktu, lalu memanggil `done`. */
+/**
+ * Menunggu SW yang sedang dipasang selesai (installed/activated/redundant) lalu memanggil `done`; batas waktu hanya
+ * berlaku bila unduhannya tidak maju.
+ */
 function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
   let timer: ReturnType<Window['setTimeout']> | undefined;
+  let extended = false;
+  let seenFiles = downloadedFiles;
   const cancel = () => {
     worker.removeEventListener('statechange', onChange);
     if (timer !== undefined) win.clearTimeout(timer);
@@ -475,7 +540,19 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
   };
   const finish = () => {
     cancel();
-    done();
+    // Penantian panjang: pengguna mungkin sudah mengisi sesuatu sejak menekan tombol (FR-P13).
+    if (extended && !isSafeToReload()) stopWaiting();
+    else done();
+  };
+  const onTimeout = () => {
+    if (downloadedFiles > seenFiles) {
+      seenFiles = downloadedFiles;
+      extended = true;
+      timer = win.setTimeout(onTimeout, INSTALL_WAIT_MS);
+      return;
+    }
+    markAutoStuck(win);
+    finish();
   };
   const onChange = () => {
     if (
@@ -487,10 +564,7 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
     }
   };
   worker.addEventListener('statechange', onChange);
-  timer = win.setTimeout(() => {
-    markAutoStuck(win);
-    finish();
-  }, INSTALL_WAIT_MS);
+  timer = win.setTimeout(onTimeout, INSTALL_WAIT_MS);
   setPending(cancel);
 }
 
@@ -505,8 +579,8 @@ function waitForNewWorker(win: Window, installing: ServiceWorker) {
 }
 
 /**
- * Pemulihan cangkang basi: menunggu `registration.update()` (terbatas `RECOVER_UPDATE_WAIT_MS`); bila SW baru muncul,
- * pakai jalur aktivasi yang ada; bila tidak, lepas pendaftaran SW lama dan hapus Cache Storage milik Workbox lalu
+ * Belum ada SW baru yang terlihat: menunggu `registration.update()` (terbatas `RECOVER_UPDATE_WAIT_MS`); bila SW baru muncul,
+ * pakai jalur aktivasi yang ada; bila tidak dan halaman rusak (`urgent`), lepas pendaftaran SW lama dan hapus Cache Storage milik Workbox lalu
  * muat ulang agar cangkang baru diambil dari jaringan (SW didaftarkan ulang saat boot). Hanya menyentuh cache
  * pra-cache/aset Workbox: tidak ada jawaban API atau isi berkas di sana (FR-P8, NFR-P3).
  */
@@ -532,7 +606,14 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
       return;
     }
     if (current.installing && updateSW) {
-      waitForNewWorker(win, current.installing);
+      // Halaman masih utuh: jangan menahan niat muat ulang selama unduhan; spanduk menampilkan kemajuannya.
+      if (urgent) waitForNewWorker(win, current.installing);
+      else stopWaiting();
+      return;
+    }
+    // Halaman utuh tanpa SW baru (mis. sudah diaktifkan tab lain): cukup muat ulang, tanpa membuang cache.
+    if (!urgent) {
+      reloadPage(win);
       return;
     }
     // Tetap pending (tombol "Memuat…") selama pembersihan; pembersih halaman membatalkannya.
@@ -636,7 +717,8 @@ function startReload(auto: boolean) {
   // Halaman rusak (potongan lazy hilang di server) dan belum ada SW baru: pemeriksaan pembaruan mungkin belum selesai,
   // dan muat ulang biasa akan dijawab SW LAMA dengan index.html lama dari pra-cache (galat yang sama berulang sampai
   // hard refresh). Tunggu hasil pemeriksaan (terbatas waktu), lalu pulihkan cangkang bila tetap tak ada SW baru.
-  if (urgent && registration && updateSW) {
+  // Server yang sudah berganti build diperlakukan sama, tetapi tanpa pemulihan (halaman masih utuh).
+  if ((urgent || isBuildChanged()) && registration && updateSW) {
     recoverStaleShell(win, registration);
     return;
   }
@@ -656,7 +738,7 @@ function dismiss() {
 
 // Snapshot primitif (bit): 1 = ada pembaruan, 2 = disembunyikan ("Nanti"), 4 = muat ulang tertunda, 8 = tidak aman
 // dimuat ulang (untuk tampilan: formulir kotor seketika atau penulisan >= 1 dtk), 16 = halaman rusak (galat muat potongan), 32 = percobaan otomatis versi ini sudah dilakukan,
-// 64 = muat ulang yang tertunda dimulai otomatis.
+// 64 = muat ulang yang tertunda dimulai otomatis, 128 = SW baru masih mengunduh, bit 8 ke atas = persen + 1 (0 = tak terukur).
 function snapshot(): number {
   return (
     (needRefresh ? 1 : 0) |
@@ -665,12 +747,13 @@ function snapshot(): number {
     (isUnsafeForDisplay() ? 8 : 0) |
     (urgent ? 16 : 0) |
     (autoTried() ? 32 : 0) |
-    (autoInitiated && cancelPending ? 64 : 0)
+    (autoInitiated && cancelPending ? 64 : 0) |
+    (isDownloading() ? 128 | (((downloadPercent ?? -1) + 1) << 8) : 0)
   );
 }
 
 /**
- * Status pembaruan: `needRefresh` menyala bila versi baru sudah diunduh; `dismissed` bila pengguna memilih "Nanti";
+ * Status pembaruan: `needRefresh` menyala bila ada versi baru (mungkin masih `downloading`); `dismissed` bila pengguna memilih "Nanti";
  * `reload` mengaktifkannya dan memuat ulang.
  */
 export function usePwaUpdate(): {
@@ -683,6 +766,10 @@ export function usePwaUpdate(): {
   visible: boolean;
   /** Muat ulang sedang menunggu (SW dipasang/mengambil alih): tombol memberi umpan balik dan klik ulang diabaikan. */
   pending: boolean;
+  /** Versi baru masih diunduh: Muat ulang belum berguna. */
+  downloading: boolean;
+  /** Persen unduhan 0-100; undefined bila tidak terukur. */
+  percent: number | undefined;
   reload: () => void;
   dismiss: () => void;
 } {
@@ -697,6 +784,8 @@ export function usePwaUpdate(): {
         (value & (8 | 16 | 32)) !== 0 &&
         (value & 64) === 0,
       pending: (value & 4) !== 0,
+      downloading: (value & 128) !== 0,
+      percent: value >> 8 ? (value >> 8) - 1 : undefined,
       reload,
       dismiss,
     }),
@@ -729,6 +818,9 @@ export function resetPwaUpdateForTests(): void {
   autoStuck = false;
   autoStorageUnavailable = false;
   autoInitiated = false;
+  checking = false;
+  downloadedFiles = 0;
+  downloadPercent = undefined;
   runCheck = () => undefined;
   for (const listener of listeners) listener();
 }

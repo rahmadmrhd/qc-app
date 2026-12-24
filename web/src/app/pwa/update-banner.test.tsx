@@ -311,3 +311,19 @@ test('M-d: formulir belum disimpan memunculkan spanduk seketika (tanpa jeda)', (
   fake.announce();
   expect(screen.getByTestId('pwa-update-banner')).toBeInTheDocument();
 });
+
+test('versi baru masih diunduh: bilah progres tampil, Muat ulang belum bisa ditekan, Nanti tetap bisa', async () => {
+  const fake = startFake();
+  const installing = fakeWorker();
+  Object.assign(fake.registration, { waiting: null, installing: installing.worker });
+  render(<PwaUpdateBanner />);
+  fake.announce();
+  const button = screen.getByRole('button', { name: 'Mengunduh…' });
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('progressbar', { name: 'Mengunduh versi baru' })).toBeInTheDocument();
+  await userEvent.click(button);
+  expect(fake.reload).not.toHaveBeenCalled();
+  expect(button).toHaveTextContent('Mengunduh…');
+  await userEvent.click(screen.getByRole('button', { name: 'Nanti' }));
+  expect(screen.queryByTestId('pwa-update-banner')).not.toBeInTheDocument();
+});
