@@ -398,6 +398,8 @@ export function useCountryLock(
   } | null>(null);
   /** Ping gagal terakhir (`Date.now()`) per alamat dan interface: perangkat lain yang mati bukan bukti reboot. */
   const lastDownRef = useRef(new Map<string, number>());
+  /** Jumlah perpindahan port router, dan apakah perangkat sudah menjawab ping sejak perpindahan terakhir. */
+  const portMoveRef = useRef({ count: 0, answered: true });
   /** Bacaan yang hasilnya gagal disimpan ke draft: dicoba lagi pada bacaan berikutnya, bukan diulang terus. */
   const unsavedInfoRef = useRef<DeviceInfo | null>(null);
   /** Konfirmasi sesudah reboot sedang disimpan: efeknya tidak boleh berjalan dua kali. */
@@ -676,6 +678,7 @@ export function useCountryLock(
       while (alive) {
         let ok = false;
         let kind: PingKind = 'error';
+        const moves = portMoveRef.current.count;
         try {
           const result = await bridge.device.ping(host);
           ok = result.ok;
@@ -685,9 +688,13 @@ export function useCountryLock(
         }
         if (!alive) return;
         const { status: rotationStatus, switching } = routerRotationRef.current;
-        // Selama port berpindah, ping yang gagal belum tentu milik interface yang tercatat aktif.
-        if (!ok && !switching) {
-          lastDownRef.current.set(`${host}|${rotationStatus?.activePort ?? ''}`, Date.now());
+        // Sesudah port berpindah sambungan butuh waktu: ping gagal baru berarti perangkat mati bila ia sudah pernah menjawab
+        // di port itu.
+        if (!switching && portMoveRef.current.count === moves) {
+          if (ok) portMoveRef.current.answered = true;
+          else if (portMoveRef.current.answered) {
+            lastDownRef.current.set(`${host}|${rotationStatus?.activePort ?? ''}`, Date.now());
+          }
         }
         if (ok) {
           if (!stateRef.current.devicePingable) {
@@ -727,6 +734,16 @@ export function useCountryLock(
   // --- Interface aktif berpindah ----------------------------------------------------------
   const activePort = routerRotation.status?.activePort ?? '';
   const { movedTo } = routerRotation;
+  const { switching: portSwitching } = routerRotation;
+  const watchedPortRef = useRef(activePort);
+  useEffect(() => {
+    const previous = watchedPortRef.current;
+    watchedPortRef.current = activePort;
+    // Port yang baru diketahui ('' menjadi nama port) bukan perpindahan.
+    if (portSwitching || (previous !== '' && previous !== activePort)) {
+      portMoveRef.current = { count: portMoveRef.current.count + 1, answered: false };
+    }
+  }, [activePort, portSwitching]);
   const previousPortRef = useRef(activePort);
   useEffect(() => {
     const previous = previousPortRef.current;

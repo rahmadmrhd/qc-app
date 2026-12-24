@@ -428,6 +428,8 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
       /** Ping tidak pernah putus: hanya pembacaan sesudah skrip yang gagal. */
       staysUp?: boolean;
       mode?: 'single' | 'multi';
+      /** Port aktif sengaja belum terbaca saat inject. */
+      unknownPort?: boolean;
       draft?: FakeOverrides['draft'];
       rotation?: FakeOverrides['routerRotation'];
     } = {},
@@ -478,7 +480,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     const hook = mount();
     await select(hook);
     await waitFor(() => expect(hook.result.current.lock.state.serial).toBe('ABC123'));
-    if (options.rotation) {
+    if (options.rotation && !options.unknownPort) {
       await waitFor(() =>
         expect(hook.result.current.lock.routerRotation.status?.activePort).toBe('ether2'),
       );
@@ -493,9 +495,9 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
       select,
       injects: () => injects,
       failedPings: () => failedPings,
-      boot: (info: typeof BEFORE) => {
+      boot: (info: typeof BEFORE, up = true) => {
         device.info = info;
-        device.up = true;
+        device.up = up;
       },
       setUp: (up: boolean) => {
         device.up = up;
@@ -631,6 +633,58 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     });
     expect(result.current.lock.lastResult?.outcome).toBe('failed');
     expect(switchCalls).toEqual(['ether3', 'ether2']);
+  }, 25_000);
+
+  test('ping gagal sesaat sesudah port kembali bukan bukti memulai ulang', async () => {
+    const { rotation } = twoPorts();
+    const { result, setUp, failedPings } = await injectThenReboot({ staysUp: true, rotation });
+    for (const target of ['ether3', 'ether2']) {
+      if (target === 'ether2') setUp(false);
+      await act(async () => {
+        await result.current.lock.routerRotation.switchTo(target);
+      });
+    }
+    // Sambungan belum pulih: beberapa ping gagal di port yang benar.
+    const before = failedPings();
+    await waitFor(() => expect(failedPings()).toBeGreaterThan(before + 1), { timeout: 8000 });
+    setUp(true);
+    await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), { timeout: 8000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+  }, 25_000);
+
+  test('interface baru diketahui sesudah inject: ping putus tetap dikenali', async () => {
+    const { port, rotation } = twoPorts();
+    let known = false;
+    const { result, boot, failedPings } = await injectThenReboot({
+      rotation: {
+        ...rotation,
+        status: async () => ({
+          activePort: known ? port.active : null,
+          switching: false,
+          drift: 'none',
+          journal: null,
+        }),
+      },
+      unknownPort: true,
+      staysUp: true,
+    });
+    known = true;
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() =>
+      expect(result.current.lock.routerRotation.status?.activePort).toBe('ether2'),
+    );
+    const before = failedPings();
+    boot(BEFORE, false);
+    await waitFor(() => expect(failedPings()).toBeGreaterThan(before + 1), { timeout: 8000 });
+    boot(BEFORE);
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+      timeout: 8000,
+    });
   }, 25_000);
 
   test('draft gagal disimpan: catatan tetap gagal agar dipastikan lagi pada bacaan berikutnya', async () => {
