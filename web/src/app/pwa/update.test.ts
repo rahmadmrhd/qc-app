@@ -1463,7 +1463,7 @@ test('unduhan gagal (redundant): keadaan mengunduh berakhir', async () => {
   raiseBuildChanged();
   const hook = s.hook();
   await s.tick(0);
-  Object.assign(s.reg.registration, { installing: null });
+  // Urutan spesifikasi: `redundant` diumumkan selagi `installing` belum dikosongkan.
   act(() => s.sw.setState('redundant'));
   expect(hook.result.current.downloading).toBe(false);
 });
@@ -1494,8 +1494,26 @@ test('unduhan: Muat ulang ditekan sebelum pemeriksaan selesai tidak membuka vers
   expect(hook.result.current.pending).toBe(true);
   s.install();
   await s.tick(0);
-  expect(hook.result.current).toMatchObject({ pending: false, downloading: true });
+  expect(hook.result.current).toMatchObject({ pending: false, downloading: true, visible: true });
   expect(s.view.location.reload).not.toHaveBeenCalled();
+});
+
+test('unduhan: percobaan otomatis yang baru menemukan SW baru dikembalikan dan dipakai setelah unduhan selesai', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.reg.registerSw();
+  raiseBuildChanged();
+  await s.tick(0);
+  act(() => notifyNavigation());
+  s.install();
+  await s.tick(0);
+  expect(s.view.store.has('qc-pwa-auto-reload')).toBe(false);
+  const postMessage = vi.fn();
+  Object.assign(s.reg.registration, { installing: null, waiting: { postMessage } });
+  act(() => s.sw.setState('installed'));
+  act(() => notifyNavigation());
+  expect(s.reg.updateSW).toHaveBeenCalledWith(true);
+  expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
 });
 
 test('build berganti tanpa SW baru: Muat ulang memuat ulang tanpa membuang cache', async () => {

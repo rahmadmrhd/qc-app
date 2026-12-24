@@ -56,11 +56,11 @@ export function PwaUpdateBanner() {
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium">Ada versi baru</p>
         <p className="text-muted-foreground">
-          {unsaved
-            ? 'Ada formulir yang belum disimpan; perubahan itu akan hilang bila dimuat ulang.'
-            : downloading
-              ? 'Sedang diunduh. Muat ulang bisa ditekan setelah selesai.'
-              : 'Muat ulang untuk memakai versi terbaru.'}
+          {downloading
+            ? 'Sedang diunduh. Muat ulang bisa ditekan setelah selesai.'
+            : !unsaved && 'Muat ulang untuk memakai versi terbaru.'}
+          {unsaved &&
+            ' Ada formulir yang belum disimpan; perubahan itu akan hilang bila dimuat ulang.'}
         </p>
         {downloading && <DownloadBar percent={percent} />}
       </div>

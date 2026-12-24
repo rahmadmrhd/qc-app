@@ -100,7 +100,8 @@ function markUrgent(): void {
 
 /** SW baru masih mengunduh berkasnya: memuat ulang sekarang hanya membuka versi lama lagi. */
 function isDownloading(): boolean {
-  return !!currentRegistration?.installing && !currentRegistration.waiting;
+  // `state` ikut diperiksa: saat pemasangan gagal, `redundant` diumumkan sebelum `installing` dikosongkan.
+  return currentRegistration?.installing?.state === 'installing' && !currentRegistration.waiting;
 }
 
 /** Percobaan otomatis untuk versi ini sudah dilakukan (atau diblokir pembatas lintas muat ulang). */
@@ -432,6 +433,14 @@ function writeAutoReloadGuard(win: Window): boolean {
   }
 }
 
+function clearAutoReloadGuard(win: Window): void {
+  try {
+    win.sessionStorage?.removeItem(AUTO_RELOAD_GUARD_KEY);
+  } catch {
+    // Dibiarkan.
+  }
+}
+
 function readAutoStuck(win: Window): boolean {
   try {
     return win.sessionStorage?.getItem(AUTO_STUCK_KEY) === '1';
@@ -579,9 +588,9 @@ function waitForNewWorker(win: Window, installing: ServiceWorker) {
 }
 
 /**
- * Belum ada SW baru yang terlihat: menunggu `registration.update()` (terbatas `RECOVER_UPDATE_WAIT_MS`); bila SW baru muncul,
- * pakai jalur aktivasi yang ada; bila tidak dan halaman rusak (`urgent`), lepas pendaftaran SW lama dan hapus Cache Storage milik Workbox lalu
- * muat ulang agar cangkang baru diambil dari jaringan (SW didaftarkan ulang saat boot). Hanya menyentuh cache
+ * Belum ada SW baru yang terlihat: menunggu `registration.update()` (terbatas `RECOVER_UPDATE_WAIT_MS`); bila SW baru
+ * muncul, pakai jalur aktivasi yang ada; bila tidak dan halaman rusak (`urgent`), lepas pendaftaran SW lama dan hapus
+ * Cache Storage milik Workbox lalu muat ulang agar cangkang baru diambil dari jaringan (SW didaftarkan ulang saat boot). Hanya menyentuh cache
  * pra-cache/aset Workbox: tidak ada jawaban API atau isi berkas di sana (FR-P8, NFR-P3).
  */
 function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration) {
@@ -608,7 +617,12 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
     if (current.installing && updateSW) {
       // Halaman masih utuh: jangan menahan niat muat ulang selama unduhan; spanduk menampilkan kemajuannya.
       if (urgent) waitForNewWorker(win, current.installing);
-      else stopWaiting();
+      else {
+        // Percobaan otomatis dikembalikan untuk dipakai setelah unduhan selesai; klik pengguna memunculkan spanduk.
+        if (autoInitiated) clearAutoReloadGuard(win);
+        autoAttempted = !autoInitiated;
+        stopWaiting();
+      }
       return;
     }
     // Halaman utuh tanpa SW baru (mis. sudah diaktifkan tab lain): cukup muat ulang, tanpa membuang cache.
@@ -690,6 +704,8 @@ function activateWaiting(win: Window) {
   }, ACTIVATE_WAIT_MS);
   setPending(cancel);
   void updateSW?.(true);
+  // Pustaka baru dapat mengirim SKIP_WAITING setelah `register()`-nya selesai; registrasi kita bisa sudah ada lebih dulu.
+  currentRegistration?.waiting?.postMessage?.({ type: 'SKIP_WAITING' });
 }
 
 /** Tombol Muat ulang (klik pengguna). */
