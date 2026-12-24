@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { BADGE_COLOR, desktopIconIco, ICO_SIZES, renderDesktopIconRgba } from './make-desktop-icon';
-import { renderIconRgba } from './make-pwa-icons';
+import { desktopIconIco, ICO_SIZES, renderDesktopIconRgba } from './make-desktop-icon';
+import { LOGO_COLORS, renderIconRgba } from './make-pwa-icons';
 import { DESKTOP_ICON } from './paths';
 import { readPngSize } from './png';
 
@@ -27,16 +27,15 @@ test('ICO memuat semua ukuran Windows sebagai PNG yang benar, termasuk 256', () 
   });
 });
 
-test('lencana komputer terlihat di semua ukuran dan membedakannya dari ikon web', () => {
+test('bilah jendela biru terlihat di semua ukuran dan membedakannya dari ikon web', () => {
+  const near = (rgba: Uint8Array, size: number, color: readonly number[]) => {
+    // Kanan atas: di dalam bilah, di luar tiga titik jendela.
+    const offset = (Math.floor(size * 0.12) * size + Math.floor(size * 0.7)) * 4;
+    return color.every((value, c) => Math.abs((rgba[offset + c] ?? 0) - value) < 12);
+  };
   for (const size of ICO_SIZES) {
-    const rgba = renderDesktopIconRgba(size);
-    let badge = 0;
-    for (let i = 0; i < rgba.byteLength; i += 4) {
-      const near = BADGE_COLOR.every((value, c) => Math.abs((rgba[i + c] ?? 0) - value) < 40);
-      if (near && (rgba[i + 3] ?? 0) > 200) badge++;
-    }
-    expect(badge / (size * size)).toBeGreaterThan(0.08);
-    expect(Buffer.from(rgba).equals(Buffer.from(renderIconRgba(size, 'any')))).toBe(false);
+    expect(near(renderDesktopIconRgba(size), size, LOGO_COLORS.c)).toBe(true);
+    expect(near(renderIconRgba(size, 'any'), size, LOGO_COLORS.bg)).toBe(true);
   }
 });
 

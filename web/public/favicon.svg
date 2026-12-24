@@ -1,9 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <title>QC App</title>
-  <rect width="100" height="100" rx="22" fill="#0a0a0a"/>
-  <g fill="none" stroke="#fafafa" stroke-width="6.5">
-    <circle cx="34" cy="50" r="10.75"/>
-    <path d="M38.24 54.24L46.02 62.02" stroke-linecap="round"/>
-    <path d="M73.6 42.4A10.75 10.75 0 1 0 73.6 57.6"/>
+  <defs>
+    <g id="q" fill="none" stroke-linecap="round">
+      <circle cx="-12.5" cy="0" r="21.5"/>
+      <path d="M3.25 18.77L12.89 30.26"/>
+    </g>
+    <path id="c" fill="none" stroke-linecap="round" d="M28.97 -13.82A21.5 21.5 0 1 0 28.97 13.82"/>
+    <mask id="mq" maskUnits="userSpaceOnUse" x="-60" y="-60" width="120" height="120">
+      <rect x="-60" y="-60" width="120" height="120" fill="#fff"/>
+      <use href="#c" stroke="#000" stroke-width="15.6"/>
+      <rect x="-60" y="0" width="120" height="60" fill="#fff"/>
+    </mask>
+    <mask id="mc" maskUnits="userSpaceOnUse" x="-60" y="-60" width="120" height="120">
+      <rect x="-60" y="-60" width="120" height="120" fill="#fff"/>
+      <use href="#q" stroke="#000" stroke-width="15.6"/>
+      <rect x="-60" y="-60" width="120" height="60" fill="#fff"/>
+    </mask>
+  </defs>
+  <rect width="100" height="100" rx="22" fill="#16181d"/>
+  <g transform="translate(52.67 45.36) scale(1.06)" stroke-width="10">
+    <g mask="url(#mq)"><use href="#q" stroke="#f5f6f8"/></g>
+    <g mask="url(#mc)"><use href="#c" stroke="#4c8dff"/></g>
   </g>
 </svg>

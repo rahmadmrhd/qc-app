@@ -448,7 +448,7 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil awalnya gagal dan "Perlu dicek ulang", lalu menjadi berhasil dengan negara yang baru; penanda di draft hilang; interface maju bila ada kandidat lain | |
 | U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap gagal; berubah hanya saat perangkat pertama terbaca lagi | |
 | U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft menjadi berhasil; port router tidak dipindah | |
-| U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon QC dengan lencana biru bergambar komputer; PWA tetap ikon QC polos | |
+| U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon logo QC dengan bilah jendela biru bertiga titik di atasnya; PWA berikon logo QC yang sama tanpa bilah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

@@ -1,9 +1,9 @@
 /**
- * Pembangkit ikon PWA sementara: monogram "QC" (latar #0a0a0a, huruf #fafafa), tanpa dependensi (rasterisasi
- * supersampling 4x4 atas bentuk geometris + enkoder PNG `node:zlib`).
+ * Pembangkit ikon web/PWA dan favicon dari logo QC App (keputusan pemilik 2026-12-24): huruf Q berbentuk kaca pembesar
+ * dan huruf C yang saling mengait seperti rantai, palet "Grafit + biru". Tanpa dependensi (rasterisasi supersampling
+ * atas bentuk geometris + enkoder PNG `node:zlib`). Ikon desktop (`make-desktop-icon.ts`) memakai logo yang sama.
  *
- * Ganti PNG dan `favicon.svg` hasilnya dengan logo resmi bila tersedia (berkas di `web/public/icons/` dan
- * `web/public/favicon.svg`; nama berkas dan ukuran harus tetap sama, dijaga `scripts/verify-dist.ts`).
+ * Nama berkas dan ukuran harus tetap sama (dijaga `scripts/verify-dist.ts`).
  *
  * Jalankan: `bun run scripts/make-pwa-icons.ts` (menulis ke `web/public/`).
  */
@@ -22,43 +22,57 @@ export const PWA_ICON_SPECS: Record<string, { size: number; kind: IconKind }> = 
   'apple-touch-icon-180.png': { size: 180, kind: 'apple' },
 };
 
-const BG: [number, number, number] = [0x0a, 0x0a, 0x0a];
-const FG: [number, number, number] = [0xfa, 0xfa, 0xfa];
+export type Color = readonly [number, number, number];
 
-// Geometri monogram dalam satuan kanvas (0..1). Lebar total 0.6 (maks. 60%); jarak terjauh dari pusat 0.3 < 0.4
-// sehingga seluruh huruf berada di zona aman maskable (lingkaran radius 40%).
-export const RING_OUTER = 0.14;
-export const STROKE = 0.065;
-const RING_MID = RING_OUTER - STROKE / 2;
-export const Q_CENTER = { x: 0.34, y: 0.5 };
-export const C_CENTER = { x: 0.66, y: 0.5 };
-/** "C" terbuka di sisi kanan: sudut dalam +-OPENING (radian) dari arah kanan dibuang. */
-const OPENING = Math.PI / 4;
-const TAIL_FROM = 0.06;
-const TAIL_TO = 0.17;
-const DIAG = Math.SQRT1_2;
+export const LOGO_COLORS = {
+  bg: [0x16, 0x18, 0x1d],
+  q: [0xf5, 0xf6, 0xf8],
+  c: [0x4c, 0x8d, 0xff],
+} as const satisfies Record<string, Color>;
+
+// Geometri logo dalam satuan logo: titik (0, 0) di tengah kedua cincin, sumbu v ke bawah.
+/** Jarak pusat tiap cincin dari titik tengah. */
+const RING_X = 12.5;
+const RING_R = 21.5;
+const STROKE = 10;
+/** Lebar celah pada setiap persilangan. */
+const GAP = 2.8;
+const polar = (cx: number, radius: number, degrees: number) => ({
+  x: cx + radius * Math.cos((degrees * Math.PI) / 180),
+  y: radius * Math.sin((degrees * Math.PI) / 180),
+});
+/** Huruf C terbuka di kanan: +-40 derajat. Gagang Q miring 50 derajat. */
+const OPENING = 40;
+const C_END = polar(RING_X, RING_R, OPENING);
+const HANDLE_FROM = polar(-RING_X, RING_R + 3, 50);
+const HANDLE_TO = polar(-RING_X, RING_R + 18, 50);
+/** Titik tengah kotak batas logo, supaya logo tepat di tengah kanvas. */
+export const LOGO_CENTER = {
+  x: (C_END.x + STROKE / 2 - (RING_X + RING_R + STROKE / 2)) / 2,
+  y: (HANDLE_TO.y - RING_R) / 2,
+};
+/** Skala logo (satuan logo -> persen kanvas). Maskable lebih kecil: semua goresan di dalam zona aman radius 40%. */
+const LOGO_SCALE: Record<IconKind, number> = { any: 1.06, apple: 1.06, maskable: 0.95 };
 /** Radius sudut membulat ikon `any`. */
 const CORNER = 0.22;
 
-export function inGlyph(x: number, y: number): boolean {
-  // "Q": cincin + ekor diagonal (kapsul dengan ujung bulat).
-  const qx = x - Q_CENTER.x;
-  const qy = y - Q_CENTER.y;
-  const qr = Math.hypot(qx, qy);
-  if (qr <= RING_OUTER && qr >= RING_OUTER - STROKE) return true;
-  // Ekor: segmen sepanjang diagonal kanan-bawah; `along` = proyeksi titik pada arah diagonal.
-  const along = (qx + qy) * DIAG;
-  const clamped = Math.max(TAIL_FROM, Math.min(TAIL_TO, along));
-  const across = (qx - qy) * DIAG;
-  if (Math.hypot(along - clamped, across) <= STROKE / 2) return true;
-  // "C": cincin yang terbuka di kanan.
-  const cx = x - C_CENTER.x;
-  const cy = y - C_CENTER.y;
-  const cr = Math.hypot(cx, cy);
-  if (cr <= RING_OUTER && cr >= RING_OUTER - STROKE) {
-    return Math.abs(Math.atan2(cy, cx)) > OPENING;
-  }
-  return false;
+/** Huruf pada satu titik (satuan logo); `null` = latar. C di atas pada silang atas, Q di atas pada silang bawah. */
+export function logoAt(u: number, v: number): 'q' | 'c' | null {
+  const dx = HANDLE_TO.x - HANDLE_FROM.x;
+  const dy = HANDLE_TO.y - HANDLE_FROM.y;
+  const along = ((u - HANDLE_FROM.x) * dx + (v - HANDLE_FROM.y) * dy) / (dx * dx + dy * dy);
+  const t = Math.max(0, Math.min(1, along));
+  const handle = Math.hypot(u - HANDLE_FROM.x - t * dx, v - HANDLE_FROM.y - t * dy);
+  const ring = Math.abs(Math.hypot(u + RING_X, v) - RING_R);
+  const q = Math.min(ring, handle) - STROKE / 2;
+  const open = Math.abs(Math.atan2(v, u - RING_X)) < (OPENING * Math.PI) / 180;
+  const arc = open
+    ? Math.hypot(u - C_END.x, Math.abs(v) - C_END.y)
+    : Math.abs(Math.hypot(u - RING_X, v) - RING_R);
+  const c = arc - STROKE / 2;
+  if (q <= 0 && !(v < 0 && c < GAP)) return 'q';
+  if (c <= 0 && !(v >= 0 && q < GAP)) return 'c';
+  return null;
 }
 
 /** True bila titik di dalam persegi bersudut membulat satu satuan. */
@@ -68,37 +82,45 @@ export function inRoundedSquare(x: number, y: number): boolean {
   return dx * dx + dy * dy <= CORNER * CORNER;
 }
 
-const SUPERSAMPLE = 4;
-
-/** Raster RGBA (tidak premultiplied) ukuran `size` x `size`. */
-export function renderIconRgba(size: number, kind: IconKind): Uint8Array {
+/** Raster RGBA (tidak premultiplied) ukuran `size` x `size`; `colorAt` memakai satuan kanvas 0..1, `null` = transparan. */
+export function rasterize(
+  size: number,
+  colorAt: (x: number, y: number) => Color | null,
+): Uint8Array {
+  // Ikon kecil butuh tepi lebih halus; di ukuran besar 4x4 sudah cukup dan jauh lebih cepat.
+  const grid = size < 128 ? 8 : 4;
   const out = new Uint8Array(size * size * 4);
-  const samples = SUPERSAMPLE * SUPERSAMPLE;
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
-      let shape = 0;
-      let glyph = 0;
-      for (let sy = 0; sy < SUPERSAMPLE; sy++) {
-        for (let sx = 0; sx < SUPERSAMPLE; sx++) {
-          const x = (px + (sx + 0.5) / SUPERSAMPLE) / size;
-          const y = (py + (sy + 0.5) / SUPERSAMPLE) / size;
-          if (kind === 'any' && !inRoundedSquare(x, y)) continue;
-          shape++;
-          if (inGlyph(x, y)) glyph++;
+      const sum = [0, 0, 0];
+      let covered = 0;
+      for (let sy = 0; sy < grid; sy++) {
+        for (let sx = 0; sx < grid; sx++) {
+          const x = (px + (sx + 0.5) / grid) / size;
+          const y = (py + (sy + 0.5) / grid) / size;
+          const color = colorAt(x, y);
+          if (!color) continue;
+          covered++;
+          for (let c = 0; c < 3; c++) sum[c] = (sum[c] as number) + (color[c] as number);
         }
       }
-      if (shape === 0) continue; // transparan penuh
+      if (covered === 0) continue; // transparan penuh
       const offset = (py * size + px) * 4;
-      const mix = glyph / shape;
-      for (let channel = 0; channel < 3; channel++) {
-        out[offset + channel] = Math.round(
-          (BG[channel] as number) * (1 - mix) + (FG[channel] as number) * mix,
-        );
-      }
-      out[offset + 3] = Math.round((shape / samples) * 255);
+      for (let c = 0; c < 3; c++) out[offset + c] = Math.round((sum[c] as number) / covered);
+      out[offset + 3] = Math.round((covered / grid ** 2) * 255);
     }
   }
   return out;
+}
+
+export function renderIconRgba(size: number, kind: IconKind): Uint8Array {
+  const scale = LOGO_SCALE[kind] / 100;
+  return rasterize(size, (x, y) => {
+    if (kind === 'any' && !inRoundedSquare(x, y)) return null;
+    const u = (x - 0.5) / scale + LOGO_CENTER.x;
+    const v = (y - 0.5) / scale + LOGO_CENTER.y;
+    return LOGO_COLORS[logoAt(u, v) ?? 'bg'];
+  });
 }
 
 const CRC_TABLE = (() => {
@@ -160,24 +182,36 @@ export function renderIconPng(size: number, kind: IconKind): Uint8Array {
   return encodePng(renderIconRgba(size, kind), size, size);
 }
 
-/** Favicon SVG dengan monogram yang sama (path/circle, tanpa `<text>` agar tidak bergantung font). */
+/** Favicon SVG dengan logo yang sama (tanpa `<text>` agar tidak bergantung font); celah dibuat dengan mask. */
 export function faviconSvg(): string {
-  const n = (value: number) => Number((value * 100).toFixed(2)).toString();
-  const ring = n(RING_MID);
-  const stroke = n(STROKE);
-  const offset = RING_MID * DIAG;
-  const arcX = n(C_CENTER.x + offset);
-  const arcTop = n(C_CENTER.y - offset);
-  const arcBottom = n(C_CENTER.y + offset);
-  const tail = (radius: number) =>
-    `${n(Q_CENTER.x + radius * DIAG)} ${n(Q_CENTER.y + radius * DIAG)}`;
+  const n = (value: number) => Number(value.toFixed(2)).toString();
+  const hex = (color: Color) => `#${color.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  const scale = LOGO_SCALE.any;
+  const cut = n(STROKE + 2 * GAP);
+  const box = 'x="-60" y="-60" width="120" height="120"';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <title>QC App</title>
-  <rect width="100" height="100" rx="${n(CORNER)}" fill="#0a0a0a"/>
-  <g fill="none" stroke="#fafafa" stroke-width="${stroke}">
-    <circle cx="${n(Q_CENTER.x)}" cy="${n(Q_CENTER.y)}" r="${ring}"/>
-    <path d="M${tail(TAIL_FROM)}L${tail(TAIL_TO)}" stroke-linecap="round"/>
-    <path d="M${arcX} ${arcTop}A${ring} ${ring} 0 1 0 ${arcX} ${arcBottom}"/>
+  <defs>
+    <g id="q" fill="none" stroke-linecap="round">
+      <circle cx="${n(-RING_X)}" cy="0" r="${n(RING_R)}"/>
+      <path d="M${n(HANDLE_FROM.x)} ${n(HANDLE_FROM.y)}L${n(HANDLE_TO.x)} ${n(HANDLE_TO.y)}"/>
+    </g>
+    <path id="c" fill="none" stroke-linecap="round" d="M${n(C_END.x)} ${n(-C_END.y)}A${n(RING_R)} ${n(RING_R)} 0 1 0 ${n(C_END.x)} ${n(C_END.y)}"/>
+    <mask id="mq" maskUnits="userSpaceOnUse" ${box}>
+      <rect ${box} fill="#fff"/>
+      <use href="#c" stroke="#000" stroke-width="${cut}"/>
+      <rect x="-60" y="0" width="120" height="60" fill="#fff"/>
+    </mask>
+    <mask id="mc" maskUnits="userSpaceOnUse" ${box}>
+      <rect ${box} fill="#fff"/>
+      <use href="#q" stroke="#000" stroke-width="${cut}"/>
+      <rect x="-60" y="-60" width="120" height="60" fill="#fff"/>
+    </mask>
+  </defs>
+  <rect width="100" height="100" rx="${n(CORNER * 100)}" fill="${hex(LOGO_COLORS.bg)}"/>
+  <g transform="translate(${n(50 - LOGO_CENTER.x * scale)} ${n(50 - LOGO_CENTER.y * scale)}) scale(${n(scale)})" stroke-width="${n(STROKE)}">
+    <g mask="url(#mq)"><use href="#q" stroke="${hex(LOGO_COLORS.q)}"/></g>
+    <g mask="url(#mc)"><use href="#c" stroke="${hex(LOGO_COLORS.c)}"/></g>
   </g>
 </svg>
 `;
