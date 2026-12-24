@@ -1149,7 +1149,9 @@ describe('SN lebih awal saat verifying (butir 64, Task 9)', () => {
   test('baris draft muncul SEBELUM hasil akhir diterima; gagal sesudahnya menandai "Perlu dicek ulang" tanpa menghapusnya', async () => {
     const gate = deferred<InjectResult>();
     const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
+    let up = true;
     const run = (req: InjectRequest) => {
+      up = false; // memulai ulang; bila terbaca lagi, hasilnya menjadi berhasil
       bridgeRef.current?.emitProgress(
         {
           stage: 'verifying',
@@ -1160,7 +1162,10 @@ describe('SN lebih awal saat verifying (butir 64, Task 9)', () => {
       );
       return gate.promise;
     };
-    const bridge = createFakeBridge({ inject: { run } });
+    const bridge = createFakeBridge({
+      inject: { run },
+      device: { ping: async () => ({ ok: up, kind: up ? 'success' : 'timeout' }) },
+    });
     bridgeRef.current = bridge;
     renderPage(bridge);
     await selectBrandAndFirmware();

@@ -161,11 +161,11 @@ export function ResultPanel(p: {
           </div>
           {p.last.message ? <p className="text-sm break-words">{p.last.message}</p> : null}
           {needsRecheck ? (
-            <p className="text-sm text-warning-text">
-              Serial sudah tercatat, perlu dicek ulang.
-              {p.last.outcome === 'failed'
-                ? ' Hasil menjadi berhasil sendiri begitu perangkat ini terbaca lagi.'
-                : null}
+            <p className="text-sm text-warning-text">Serial sudah tercatat, perlu dicek ulang.</p>
+          ) : null}
+          {needsRecheck && p.last.outcome === 'failed' ? (
+            <p className="text-sm text-muted-foreground">
+              Hasil menjadi berhasil sendiri begitu perangkat ini terbaca lagi.
             </p>
           ) : null}
           {p.last.outcome === 'success' && p.last.device ? (
