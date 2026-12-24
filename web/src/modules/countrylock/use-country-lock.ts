@@ -84,6 +84,10 @@ export interface InjectLastResult {
    * (SN sudah sempat dicatat lebih awal ke draft — lihat `ResultPanel`/`DraftTable` "Perlu dicek ulang").
    */
   info?: InjectResult['info'];
+  /** Saat skrip selesai (tahap `verifying`): perangkat yang terputus sesudahnya berarti memulai ulang. */
+  scriptAt?: number;
+  /** Merk saat inject; interface hanya maju sendiri bila Merk terpilih masih sama. */
+  brandId?: string;
 }
 
 export interface CredentialPrompt {
@@ -297,7 +301,10 @@ export function useCountryLock(
   draft: DraftRows,
   networkStatus: NetworkStatus | null = null,
   routerStatus: RouterStatus | null = null,
+  mode: 'single' | 'multi' = 'single',
 ): UseCountryLock {
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const {
     bundle,
     status: bundleStatus,
@@ -385,9 +392,14 @@ export function useCountryLock(
    */
   const verifyingAddRef = useRef<{
     id: string;
+    at: number;
     info: NonNullable<InjectProgressDto['info']>;
     promise: Promise<AddInjectedResult>;
   } | null>(null);
+  /** Ping perangkat terakhir yang gagal (`Date.now()`). */
+  const lastDownRef = useRef(0);
+  /** Konfirmasi sesudah reboot sedang disimpan: efeknya tidak boleh berjalan dua kali. */
+  const confirmingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   /** Serial yang sudah berhasil di-inject pada sesi ini (jaring pengaman bila pencatatan ke draft gagal). */
@@ -447,6 +459,7 @@ export function useCountryLock(
           const target = targetRef.current;
           verifyingAddRef.current = {
             id: event.id,
+            at: Date.now(),
             info,
             promise: draftRef.current.addInjected({
               serial: info.serial,
@@ -669,6 +682,7 @@ export function useCountryLock(
           // galat jaringan/IPC = ping gagal
         }
         if (!alive) return;
+        if (!ok) lastDownRef.current = Date.now();
         if (ok) {
           if (!stateRef.current.devicePingable) {
             apply({ type: 'ping-device', ok: true, serial: stateRef.current.serial });
@@ -877,6 +891,8 @@ export function useCountryLock(
     updateDevice(startedOn, (record) => ({
       address: host,
       firmware: start.firmwareCode ?? '',
+      // Hasil percobaan sebelumnya tidak boleh dipastikan oleh bacaan sesudah percobaan ini.
+      last: null,
       ssh: [],
       log: [...record.log, logLine('Proses inject dimulai')],
     }));
@@ -1017,7 +1033,15 @@ export function useCountryLock(
         .catch(() => undefined);
     }
     updateDevice(deviceRef(), (record) => ({
-      last: { outcome, at: Date.now(), message, device, info },
+      last: {
+        outcome,
+        at: Date.now(),
+        message,
+        device,
+        info,
+        scriptAt: verifyingAdd?.at,
+        brandId: config.brandId,
+      },
       info: info ?? record.info,
       log: [...record.log, logLine(summary)],
     }));
@@ -1078,56 +1102,86 @@ export function useCountryLock(
 
   // --- Inject dipastikan sesudah perangkat memulai ulang ----------------------------------
   // Skrip sudah selesai, tetapi perangkat memulai ulang sehingga pembacaan sesudahnya gagal: begitu SN yang sama terbaca
-  // lagi, hasilnya menjadi berhasil. Diturunkan dari catatan perangkat, jadi tetap berlaku sesudah tampilan dimuat ulang.
-  // Harus sebelum efek Auto Inject: serialnya ditandai selesai lebih dulu.
+  // lagi, hasilnya menjadi berhasil. Buktinya: ping sempat putus sesudah skrip, atau negaranya berubah. Diturunkan dari
+  // catatan perangkat, jadi tetap berlaku sesudah tampilan dimuat ulang. Harus sebelum efek Auto Inject: serialnya
+  // ditandai selesai lebih dulu.
   useEffect(() => {
-    if (info === null || state.injecting || draft.status !== 'ready') return;
+    if (info === null || state.injecting || draft.status !== 'ready' || confirmingRef.current) {
+      return;
+    }
     const record = awaitingReboot(records, info.serial);
     if (!record?.last) return;
     const { last } = record;
+    const rebooted = lastDownRef.current > (last.scriptAt ?? last.at);
+    if (!rebooted && info.country === (last.info?.country ?? '')) return;
     const now = Date.now();
     const country = countryLabel(info.country);
     const summary = successText(country);
-    injectedSerialsRef.current.add(normalizeSerial(info.serial));
-    updateDevice(record, (current) => ({
-      info,
-      last: {
-        ...last,
-        outcome: 'success',
-        at: now,
-        message: 'Perangkat terbaca lagi sesudah memulai ulang',
-        info,
-      },
-      log: [...current.log, logLine(summary)],
-    }));
-    setProgress((current) => (current?.running ? current : null));
-    toast.success(summary, {
-      id: INJECT_TOAST,
-      description: [info.model, info.serial].filter((part) => part !== '').join(' · '),
-      duration: 5_000,
-      closeButton: true,
-    });
+    const key = normalizeSerial(info.serial);
+    injectedSerialsRef.current.add(key);
+    confirmingRef.current = true;
     void runBusy(async () => {
-      const key = normalizeSerial(info.serial);
-      const inject = draft.rows.find((row) => row.serial === key)?.inject;
-      if (inject) {
-        await draft
-          .recordInject(info.serial, {
-            ...inject,
-            outcome: 'success',
-            at: new Date(now).toISOString(),
-            model: injectText(info.model),
-            country: injectText(country),
-          })
-          .catch(() => undefined);
-      }
-      const rotation = currentOf(routerRotationRef);
-      if (
-        now - last.at <= REBOOT_ADVANCE_MS &&
-        !rotation.switching &&
-        (rotation.status?.activePort ?? '') === record.interface
-      ) {
-        await advanceInterface(() => record);
+      try {
+        // Draft disimpan lebih dulu: bila aplikasi mati di tengah, catatan yang masih gagal membuatnya diulang.
+        const inject = draft.rows.find((row) => row.serial === key)?.inject;
+        if (inject) {
+          await draft
+            .recordInject(info.serial, {
+              ...inject,
+              outcome: 'success',
+              at: new Date(now).toISOString(),
+              model: injectText(info.model),
+              country: injectText(country),
+            })
+            .catch(() => undefined);
+        }
+        // Di-inject ulang selagi draft disimpan: hasil percobaan baru itu yang berlaku.
+        if (stateRef.current.injecting) return;
+        const confirmed: InjectLastResult = {
+          ...last,
+          outcome: 'success',
+          at: now,
+          message: 'Perangkat terbaca lagi sesudah skrip selesai',
+          info,
+        };
+        // Perangkat dapat terbaca lagi di interface lain: hasilnya ditulis juga ke catatan yang sedang tampil.
+        const shown = currentDeviceRef.current;
+        const targets: DeviceRef[] = [record];
+        if (
+          shown &&
+          normalizeSerial(shown.serial) === key &&
+          recordKey(shown.interface, shown.serial) !== record.key
+        ) {
+          targets.push(shown);
+        }
+        for (const target of targets) {
+          updateDevice(target, (current) => ({
+            info,
+            last: confirmed,
+            log: [...current.log, logLine(summary)],
+          }));
+        }
+        setProgress((current) => (current?.running ? current : null));
+        toast.success(summary, {
+          id: INJECT_TOAST,
+          description: [info.model, info.serial].filter((part) => part !== '').join(' · '),
+          duration: 5_000,
+          closeButton: true,
+        });
+        const rotation = currentOf(routerRotationRef);
+        const activePort = rotation.status?.activePort ?? '';
+        if (
+          modeRef.current === 'single' &&
+          now - last.at <= REBOOT_ADVANCE_MS &&
+          last.brandId === brandIdRef.current &&
+          !rotation.switching &&
+          activePort !== '' &&
+          activePort === record.interface
+        ) {
+          await advanceInterface(() => record);
+        }
+      } finally {
+        confirmingRef.current = false;
       }
     });
   }, [info, state.injecting, draft, records, updateDevice, advanceInterface]);

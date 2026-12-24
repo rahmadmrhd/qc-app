@@ -143,6 +143,8 @@ function readLast(value: unknown): InjectLastResult | null {
       ? { device: { ...device, address: text(value.device.address) } }
       : {}),
     ...(info ? { info } : {}),
+    ...(typeof value.scriptAt === 'number' ? { scriptAt: value.scriptAt } : {}),
+    ...(typeof value.brandId === 'string' ? { brandId: value.brandId } : {}),
   };
 }
 

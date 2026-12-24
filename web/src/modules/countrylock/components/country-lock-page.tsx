@@ -150,6 +150,7 @@ export function CountryLockPage({
   const network = useNetwork(bridge);
   const networkHold = network.status?.held ?? null;
   const router = useRouter(bridge);
+  const [mode, setMode] = useState<'single' | 'multi'>('single');
   const {
     state,
     bundle,
@@ -169,7 +170,7 @@ export function CountryLockPage({
     routerRotation,
     completedInterfaces,
     actions,
-  } = useCountryLock(bridge, draft, network.status, router.status);
+  } = useCountryLock(bridge, draft, network.status, router.status, mode);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   /** Baris draft yang langsung dibuka form ubahnya; dialog Catat menutup sendiri sesudahnya. */
@@ -178,7 +179,6 @@ export function CountryLockPage({
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
-  const [mode, setMode] = useState<'single' | 'multi'>('single');
   // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
   // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
   // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)

@@ -447,6 +447,7 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U9 | Batch Multi beberapa perangkat, salah satunya gagal | Satu toast batch dengan jumlah, satu toast untuk yang gagal; pilih baris untuk melihat log SSH-nya | |
 | U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil awalnya gagal dan "Perlu dicek ulang", lalu menjadi berhasil dengan negara yang baru; penanda di draft hilang; interface maju bila ada kandidat lain | |
 | U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap gagal; berubah hanya saat perangkat pertama terbaca lagi | |
+| U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft menjadi berhasil; port router tidak dipindah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

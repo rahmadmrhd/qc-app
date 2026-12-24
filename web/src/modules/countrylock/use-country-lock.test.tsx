@@ -423,8 +423,15 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
 
   /** Skrip selesai, lalu perangkat memulai ulang: `run` gagal membawa info lama dan ping putus sampai `boot`. */
   async function injectThenReboot(
-    options: { scriptDone?: boolean; rotation?: FakeOverrides['routerRotation'] } = {},
+    options: {
+      scriptDone?: boolean;
+      /** Ping tidak pernah putus: hanya pembacaan sesudah skrip yang gagal. */
+      staysUp?: boolean;
+      mode?: 'single' | 'multi';
+      rotation?: FakeOverrides['routerRotation'];
+    } = {},
   ) {
+    const page = { mode: 'single' as 'single' | 'multi' };
     const device = { up: true, info: BEFORE };
     const holder: { bridge?: ReturnType<typeof createFakeBridge> } = {};
     let injects = 0;
@@ -439,7 +446,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
       inject: {
         run: async (req) => {
           injects += 1;
-          device.up = false;
+          device.up = options.staysUp === true;
           if (options.scriptDone === false) {
             return { ok: false, stage: 'failed', message: 'Sambungan ke perangkat terputus' };
           }
@@ -456,7 +463,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     const mount = () =>
       renderHook(() => {
         const draft = useDraftRows(bridge);
-        return { draft, lock: useCountryLock(bridge, draft) };
+        return { draft, lock: useCountryLock(bridge, draft, null, null, page.mode) };
       });
     const select = async (hook: ReturnType<typeof mount>) => {
       await waitFor(() => expect(hook.result.current.lock.bundle).not.toBeNull());
@@ -472,6 +479,8 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     }
     act(() => hook.result.current.lock.actions.inject());
     await waitFor(() => expect(hook.result.current.lock.lastResult?.outcome).toBe('failed'));
+    page.mode = options.mode ?? 'single';
+    hook.rerender();
     return {
       ...hook,
       mount,
@@ -541,6 +550,79 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     );
   }, 15_000);
 
+  test('negara tidak berubah tetapi perangkat sempat terputus: berhasil', async () => {
+    const { result, boot } = await injectThenReboot();
+    await waitFor(() => expect(result.current.lock.state.devicePingable).toBe(false), {
+      timeout: 8000,
+    });
+    boot(BEFORE);
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+      timeout: 8000,
+    });
+  }, 20_000);
+
+  test('perangkat tidak pernah terputus dan negaranya sama: tetap perlu dicek ulang', async () => {
+    const { result } = await injectThenReboot({ staysUp: true });
+    await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), { timeout: 8000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+    expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
+  }, 15_000);
+
+  /** Router dua kandidat; port aktif dapat dipindah dari luar lewat `port`. */
+  function twoPorts() {
+    const port = { active: 'ether2' };
+    const switchCalls: string[] = [];
+    const rotation: FakeOverrides['routerRotation'] = {
+      candidates: async () => ({ computerPort: null, selected: ['ether2', 'ether3'] }),
+      status: async () => ({
+        activePort: port.active,
+        switching: false,
+        drift: 'none',
+        journal: null,
+      }),
+      switchTo: async (_brandId, target) => {
+        switchCalls.push(target);
+        port.active = target;
+        return { ok: true, active: target };
+      },
+    };
+    return { port, switchCalls, rotation };
+  }
+
+  test('SN terbaca di interface lain: hasilnya tampil di sana, interface tidak maju', async () => {
+    const { port, switchCalls, rotation } = twoPorts();
+    const { result, boot } = await injectThenReboot({ rotation });
+    port.active = 'ether3';
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() =>
+      expect(result.current.lock.routerRotation.status?.activePort).toBe('ether3'),
+    );
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(result.current.draft.needsRecheck.size).toBe(0), { timeout: 8000 });
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'));
+    expect(result.current.lock.device?.interface).toBe('ether3');
+    expect(result.current.lock.device?.log.at(-1)?.text).toBe('Country berhasil Indonesia');
+    expect(switchCalls).toEqual([]);
+  }, 15_000);
+
+  test('halaman sudah di mode Multi: hasil dipastikan, tetapi port router tidak dipindah', async () => {
+    const { switchCalls, rotation } = twoPorts();
+    const { result, boot } = await injectThenReboot({ rotation, mode: 'multi' });
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+      timeout: 8000,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(switchCalls).toEqual([]);
+  }, 15_000);
+
   test('sesudah dipastikan berhasil, interface maju seperti inject yang langsung berhasil', async () => {
     const switchCalls: string[] = [];
     let activePort = 'ether2';
@@ -558,7 +640,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     expect(switchCalls).toEqual([]);
     boot({ ...BEFORE, country: 'indonesia' });
     await waitFor(() => expect(switchCalls).toEqual(['ether3']), { timeout: 8000 });
-    expect(result.current.lock.completedInterfaces.has('ether2')).toBe(true);
+    await waitFor(() => expect(result.current.lock.completedInterfaces.has('ether2')).toBe(true));
   }, 15_000);
 });
 
