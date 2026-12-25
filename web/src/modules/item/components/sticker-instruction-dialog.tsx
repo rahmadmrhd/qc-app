@@ -181,7 +181,7 @@ export function StickerInstructionDialog({
                 data-testid="instruction-photo-viewport"
                 style={{ contain: 'inline-size' }}
                 className={cn(
-                  'min-h-0 w-full min-w-0 flex-1 touch-manipulation select-none overflow-auto rounded-lg border bg-muted/30 p-2',
+                  'min-h-0 w-full min-w-0 flex-1 touch-pan-x touch-pan-y select-none overflow-auto rounded-lg border bg-muted/30 p-2',
                   zoomPan.zoom > 1 && 'cursor-grab active:cursor-grabbing',
                 )}
                 {...zoomPan.viewportProps}

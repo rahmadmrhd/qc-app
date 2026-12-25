@@ -121,7 +121,8 @@ test('tanpa navigasi aplikasi, lonceng, atau menu pengguna', async () => {
   expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.queryByRole('button', { name: /notifikasi/i })).toBeNull();
   expect(screen.queryByRole('button', { name: /keluar|akun|profil/i })).toBeNull();
-  expect(screen.queryByRole('link')).toBeNull();
+  // Satu-satunya tautan = tombol masuk, tanpa membawa token halaman ini.
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/login']);
 });
 
 test('widget tampil tanpa delta periode lalu', async () => {

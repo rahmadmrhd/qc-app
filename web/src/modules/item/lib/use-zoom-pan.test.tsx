@@ -156,3 +156,28 @@ test('double tap sentuh (mobile) memperbesar ke 200% dan menahan click kedua', (
   expect(screen.getByTestId('zoom')).toHaveTextContent('200%');
   expect(onCanvasClick).toHaveBeenCalledTimes(1);
 });
+
+test('cubit dua jari memperbesar foto, menahan zoom halaman, dan tidak menambah penanda', () => {
+  const onCanvasClick = vi.fn();
+  render(<Harness onCanvasClick={onCanvasClick} />);
+  const viewport = screen.getByTestId('viewport');
+  const fingers = (gap: number) => ({
+    touches: [
+      { clientX: 200 - gap / 2, clientY: 200 },
+      { clientX: 200 + gap / 2, clientY: 200 },
+    ],
+  });
+
+  // `fireEvent` mengembalikan false bila `preventDefault` dipanggil (zoom halaman ditahan).
+  expect(fireEvent.touchStart(viewport, fingers(100))).toBe(false);
+  expect(fireEvent.touchMove(viewport, fingers(200))).toBe(false);
+  expect(screen.getByTestId('zoom')).toHaveTextContent('200%');
+  fireEvent.touchMove(viewport, fingers(50));
+  expect(screen.getByTestId('zoom')).toHaveTextContent('50%');
+  fireEvent.touchEnd(viewport, { touches: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'kanvas' }));
+  expect(onCanvasClick).not.toHaveBeenCalled();
+
+  // Satu jari tetap milik geser/gulir bawaan.
+  expect(fireEvent.touchStart(viewport, { touches: [{ clientX: 10, clientY: 10 }] })).toBe(true);
+});

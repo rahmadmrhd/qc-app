@@ -17,6 +17,16 @@ const DRAG_THRESHOLD_PX = 5;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 24;
 
+/** Langkah zoom terdekat (skala logaritmik) dengan besar zoom hasil cubitan. */
+function nearestZoomIndex(target: number): number {
+  let best = 0;
+  ZOOM_STEPS.forEach((step, index) => {
+    const distance = Math.abs(Math.log(step / target));
+    if (distance < Math.abs(Math.log((ZOOM_STEPS[best] ?? 1) / target))) best = index;
+  });
+  return best;
+}
+
 interface AnchorPoint {
   relX: number;
   relY: number;
@@ -128,6 +138,56 @@ export function useZoomPan({
     viewport.addEventListener('wheel', onWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', onWheel);
   }, [viewport, applyZoom]);
+
+  // Cubit dua jari = zoom foto, bukan zoom halaman. Memakai touch event non-pasif: `preventDefault` di sini yang menahan
+  // zoom bawaan Safari iOS (yang mengabaikan `touch-action`), dan jarak dua jari langsung tersedia.
+  const zoomIndexRef = useRef(zoomIndex);
+  zoomIndexRef.current = zoomIndex;
+  useEffect(() => {
+    if (!viewport) return;
+    let start: { distance: number; zoom: number } | null = null;
+    const pinchOf = (touches: TouchList) => {
+      const [a, b] = [touches[0], touches[1]];
+      if (touches.length !== 2 || !a || !b) return null;
+      return {
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        clientX: (a.clientX + b.clientX) / 2,
+        clientY: (a.clientY + b.clientY) / 2,
+      };
+    };
+    const onStart = (event: TouchEvent) => {
+      const pinch = pinchOf(event.touches);
+      if (!pinch) return;
+      event.preventDefault();
+      start = {
+        distance: Math.max(1, pinch.distance),
+        zoom: ZOOM_STEPS[zoomIndexRef.current] ?? 1,
+      };
+      // Dua jari bukan geser, ketuk ganda, ataupun ketukan yang menambah penanda.
+      drag.current = null;
+      lastTap.current = null;
+      suppressClick.current = true;
+    };
+    const onMove = (event: TouchEvent) => {
+      const pinch = pinchOf(event.touches);
+      if (!start || !pinch) return;
+      event.preventDefault();
+      setZoomAt(nearestZoomIndex((start.zoom * pinch.distance) / start.distance), pinch);
+    };
+    const onEnd = (event: TouchEvent) => {
+      if (event.touches.length < 2) start = null;
+    };
+    viewport.addEventListener('touchstart', onStart, { passive: false });
+    viewport.addEventListener('touchmove', onMove, { passive: false });
+    viewport.addEventListener('touchend', onEnd);
+    viewport.addEventListener('touchcancel', onEnd);
+    return () => {
+      viewport.removeEventListener('touchstart', onStart);
+      viewport.removeEventListener('touchmove', onMove);
+      viewport.removeEventListener('touchend', onEnd);
+      viewport.removeEventListener('touchcancel', onEnd);
+    };
+  }, [viewport, setZoomAt]);
 
   // Pertahankan titik jangkar setelah ukuran konten berubah.
   // biome-ignore lint/correctness/useExhaustiveDependencies: harus berjalan tepat setelah zoomIndex mengubah DOM
