@@ -36,6 +36,8 @@ import {
   type RouterMode,
   type RouterModeResult,
   type RouterModeStatus,
+  type RouterSetupInspection,
+  type RouterSetupResult,
   type RouterStatus,
   RouterSyncPlanSchema,
   type UpdateNowResult,
@@ -52,6 +54,7 @@ import {
   type ModeGoal,
   type RouterFilePlan,
   type RouterFileSyncResult,
+  type SetupGoal,
 } from '@countrylock/router';
 import type { Brand } from '@countrylock/script-template';
 import {
@@ -84,6 +87,7 @@ import type { RouterBackupInput } from './router/router-backup';
 // (`index.ts`, jalur silent-write) agar keduanya tak pernah menyimpang diam-diam. Lihat dokumentasinya di `router-sync.ts`.
 import { type RouterSyncOptions, routerSyncOptionsFromBundle } from './router/router-sync';
 import type { RouterService } from './router/service';
+import type { SetupService } from './router/setup-service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { DraftStore } from './store/draft-store';
@@ -212,6 +216,10 @@ export interface IpcDeps {
     brandId: string,
     mode: RouterMode,
   ): Promise<{ options: ProbeRouterOptions; routerKey: string; goal: ModeGoal } | null>;
+  /** Setup router dari pabrik (jembatan v23). */
+  setupService: SetupService;
+  /** Sasaran setup dari bundel aktif, atau alasan tak dapat dihitung. */
+  currentSetupGoal(): SetupGoal | 'no-bundle' | 'unsupported-bundle';
   /**
    * Alasan inject tidak boleh jalan menurut keadaan router saat ini, atau `null`. `ip` = `null` saat Mulai Multi
    * (belum ada perangkat). Inject Multi per perangkat diperiksa `multi/host.ts` lewat fungsi yang sama.
@@ -931,6 +939,32 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const ctx = await deps.currentModeOptions(brandId, mode);
     if (!ctx) return { ok: false, outcome: 'unreachable' };
     return deps.modeService.apply(ctx.options, ctx.routerKey, ctx.goal, ports);
+  });
+
+  // Sandi label hanya diteruskan ke layanan; hasilnya kode alasan dan fakta router, tak pernah sandi.
+  const withSetupGoal = async <T>(
+    work: (goal: SetupGoal) => Promise<T>,
+  ): Promise<T | Extract<RouterSetupResult, { ok: false }>> => {
+    const goal = deps.currentSetupGoal();
+    return typeof goal === 'string' ? { ok: false, reason: goal } : work(goal);
+  };
+  handle(
+    BRIDGE_CHANNELS.routerSetupInspect,
+    async (_event, ...args): Promise<RouterSetupInspection> => {
+      const [password] = parseArgs(BRIDGE_ARGS.routerSetupInspect, args);
+      return withSetupGoal((goal) => deps.setupService.inspect(goal, password));
+    },
+  );
+  handle(
+    BRIDGE_CHANNELS.routerSetupEnableAdvanced,
+    async (_event, ...args): Promise<RouterSetupResult> => {
+      const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupEnableAdvanced, args);
+      return withSetupGoal((goal) => deps.setupService.enableAdvanced(goal, password, serial));
+    },
+  );
+  handle(BRIDGE_CHANNELS.routerSetupRun, async (_event, ...args): Promise<RouterSetupResult> => {
+    const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupRun, args);
+    return withSetupGoal((goal) => deps.setupService.run(goal, password, serial));
   });
 
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,

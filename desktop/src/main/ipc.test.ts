@@ -270,6 +270,12 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       apply: vi.fn(async () => ({ ok: true as const })),
     },
     currentModeOptions: vi.fn(async () => null),
+    setupService: {
+      inspect: vi.fn(async () => ({ ok: false as const, reason: 'unreachable' as const })),
+      enableAdvanced: vi.fn(async () => ({ ok: true as const })),
+      run: vi.fn(async () => ({ ok: true as const })),
+    },
+    currentSetupGoal: () => 'no-bundle',
     injectPreflight: vi.fn(async () => null),
     deviceWeb,
     emitProgress: (e) => progress.push(e),
@@ -3401,6 +3407,41 @@ describe('mode router (jembatan v23)', () => {
       await expect(call(BRIDGE_CHANNELS.routerModeApply, ...args)).rejects.toThrow();
     }
     expect(deps.modeService.apply).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('setup pabrik: sasaran dari bundel aktif, argumen dibatasi, sandi tak kembali', async () => {
+    const goal = {
+      ip: '192.168.88.2',
+      address: '192.168.88.2/24',
+      bridge: 'B',
+      password: 'bundel',
+    };
+    const without = setup();
+    expect(await without.call(BRIDGE_CHANNELS.routerSetupRun, 'label', 'SN1')).toEqual({
+      ok: false,
+      reason: 'no-bundle',
+    });
+    expect(without.deps.setupService.run).not.toHaveBeenCalled();
+    without.store.close();
+
+    const { call, deps, store } = setup({ currentSetupGoal: () => goal });
+    await call(BRIDGE_CHANNELS.routerSetupInspect, 'label');
+    await call(BRIDGE_CHANNELS.routerSetupEnableAdvanced, 'label', 'SN1');
+    await call(BRIDGE_CHANNELS.routerSetupRun, '', 'SN1');
+    expect(deps.setupService.inspect).toHaveBeenCalledWith(goal, 'label');
+    expect(deps.setupService.enableAdvanced).toHaveBeenCalledWith(goal, 'label', 'SN1');
+    expect(deps.setupService.run).toHaveBeenCalledWith(goal, '', 'SN1');
+    for (const args of [
+      ['label'],
+      ['label', ''],
+      ['x'.repeat(129), 'SN1'],
+      ['label', 'SN1', goal],
+    ]) {
+      const failed = call(BRIDGE_CHANNELS.routerSetupRun, ...args);
+      await expect(failed).rejects.toThrow();
+      await expect(failed).rejects.not.toThrow(/label|xxx/);
+    }
     store.close();
   });
 

@@ -30,7 +30,7 @@ import {
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
 // entri `listBridgeHosts`.
 import { macKey } from '@countrylock/network';
-import { modeGoalOf, type RouterMode } from '@countrylock/router';
+import { modeGoalOf, type RouterMode, setupGoalOf } from '@countrylock/router';
 import { BUILD_ID_FILE } from '@shared/build-id';
 import {
   app,
@@ -109,6 +109,7 @@ import { writeRouterBackup } from './router/router-backup';
 import { createRouterCredentialStore } from './router/router-credential-store';
 import { bundleRouterFiles, readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
+import { createSetupService } from './router/setup-service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
@@ -866,6 +867,14 @@ function runApp(): void {
       computerPort,
       computerArp: readArp,
     });
+    const setupService = createSetupService({
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+    });
+    const currentSetupGoal = () => {
+      const loaded = clBundles.peek();
+      return loaded ? (setupGoalOf(loaded.settings) ?? 'unsupported-bundle') : 'no-bundle';
+    };
     preflightWith = createInjectPreflight({
       bundle: () => clBundles.peek(),
       optionsOf: routerOptionsOf,
@@ -1014,6 +1023,8 @@ function runApp(): void {
       currentBundleOptions,
       modeService,
       currentModeOptions,
+      setupService,
+      currentSetupGoal,
       injectPreflight,
       ping: pingOnce,
       readDeviceInfo,

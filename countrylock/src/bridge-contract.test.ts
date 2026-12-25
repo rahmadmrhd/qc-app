@@ -717,7 +717,8 @@ describe('kanal router (jembatan v15)', () => {
           k.startsWith('router') &&
           !k.startsWith('routerSync') &&
           !k.startsWith('routerRotation') &&
-          !k.startsWith('routerMode'),
+          !k.startsWith('routerMode') &&
+          !k.startsWith('routerSetup'),
       ),
     ).toHaveLength(2);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);

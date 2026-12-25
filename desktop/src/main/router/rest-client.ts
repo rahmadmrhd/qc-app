@@ -149,7 +149,7 @@ export async function fetchRouterJson(
   }
 }
 
-export type RouterWriteMethod = 'GET' | 'PUT' | 'PATCH' | 'DELETE';
+export type RouterWriteMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type RouterRequestResult =
   | { ok: true; status: number; json: unknown }

@@ -28,6 +28,7 @@ import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 import type { RouterMode } from './router/mode-plan';
 import type { RouterDiff } from './router/reconcile';
+import type { RouterSetupInspection, RouterSetupResult } from './router/setup-plan';
 import type {
   RotationResult,
   RotationStatus,
@@ -108,6 +109,11 @@ export type {
 export type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 export type { ModeMismatch, RouterMode } from './router/mode-plan';
 export type { RouterDiff } from './router/reconcile';
+export type {
+  RouterSetupFailure,
+  RouterSetupInspection,
+  RouterSetupResult,
+} from './router/setup-plan';
 export type {
   MarkerState,
   MndpDevice,
@@ -430,6 +436,15 @@ export interface QcBridge {
     /** `null` = router, port komputer, atau Merk tak terbaca. */
     status(brandId: string, mode: RouterMode): Promise<RouterModeStatus | null>;
     apply(brandId: string, mode: RouterMode, ports: string[]): Promise<RouterModeResult>;
+  };
+  /**
+   * Jembatan v23: menyiapkan router jump dari keadaan pabrik. `password` = sandi label (boleh kosong), dipakai sekali per
+   * panggilan; `serial` = nomor seri yang sudah dikonfirmasi operator dari `inspect`.
+   */
+  routerSetup: {
+    inspect(password: string): Promise<RouterSetupInspection>;
+    enableAdvanced(password: string, serial: string): Promise<RouterSetupResult>;
+    run(password: string, serial: string): Promise<RouterSetupResult>;
   };
   /**
    * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
@@ -852,6 +867,8 @@ export const RouterFilePlanSchema = z.strictObject({
 const InterfaceNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,32}$/);
 const BrandIdSchema = z.string().min(1).max(BRAND_ID_MAX);
 const RouterModeSchema = z.enum(['single', 'multi']);
+const RouterPasswordSchema = z.string().max(128);
+const RouterSerialSchema = z.string().min(1).max(100);
 
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
@@ -911,6 +928,9 @@ export const BRIDGE_ARGS = {
     RouterModeSchema,
     z.array(InterfaceNameSchema).min(1).max(64),
   ]),
+  routerSetupInspect: z.tuple([RouterPasswordSchema]),
+  routerSetupEnableAdvanced: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
+  routerSetupRun: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),

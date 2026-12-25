@@ -111,6 +111,12 @@ const bridge: QcBridge = {
     status: (brandId, mode) => invoke(BRIDGE_CHANNELS.routerModeStatus, brandId, mode),
     apply: (brandId, mode, ports) => invoke(BRIDGE_CHANNELS.routerModeApply, brandId, mode, ports),
   },
+  routerSetup: {
+    inspect: (password) => invoke(BRIDGE_CHANNELS.routerSetupInspect, password),
+    enableAdvanced: (password, serial) =>
+      invoke(BRIDGE_CHANNELS.routerSetupEnableAdvanced, password, serial),
+    run: (password, serial) => invoke(BRIDGE_CHANNELS.routerSetupRun, password, serial),
+  },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
     reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),

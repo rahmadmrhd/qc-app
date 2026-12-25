@@ -18,7 +18,8 @@
  * untuk bundel yang diunduh selama inject); jembatan lama mengganti bundel sendiri, `UI_MIN_BRIDGE_VERSION` tidak naik.
  * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
  * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik. v22: berkas router `/temp`. v23: `routerMode`
- * (mode router Tunggal/Multi); di jembatan lama tak ada tombol Terapkan mode, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
+ * `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
 export const BRIDGE_VERSION = 23;
 export const MIN_BRIDGE_VERSION = 2;
@@ -110,6 +111,9 @@ export const BRIDGE_CHANNELS = {
   routerRotationStatus: 'qc:routerrotation:status',
   routerModeStatus: 'qc:routermode:status',
   routerModeApply: 'qc:routermode:apply',
+  routerSetupInspect: 'qc:routersetup:inspect',
+  routerSetupEnableAdvanced: 'qc:routersetup:enableAdvanced',
+  routerSetupRun: 'qc:routersetup:run',
 } as const satisfies Record<string, string>;
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */
@@ -247,5 +251,5 @@ export const ROUTER_BRAND_MOVE_BRIDGE_VERSION = 21;
 export const ROUTER_FILES_PROGRESS_EVENT = 'qc:routersync:files';
 /** Jembatan paling rendah yang mengirim berkas router (`routerSync.readDiff().files`, `onFileProgress`). */
 export const ROUTER_FILES_BRIDGE_VERSION = 22;
-/** Jembatan paling rendah yang punya `routerMode`. */
+/** Jembatan paling rendah yang punya `routerMode` dan `routerSetup`. */
 export const ROUTER_MODE_BRIDGE_VERSION = 23;
