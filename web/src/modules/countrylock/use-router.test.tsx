@@ -94,3 +94,19 @@ describe('useRouter', () => {
     expect(bridge.routerCheckManual.at(-1)).toBe(true);
   });
 });
+
+test('lostAt: terisi saat router yang tadinya terbaca hilang, dilepas saat kembali', async () => {
+  const bridge = createFakeBridge();
+  const { result } = renderHook(() => useRouter(bridge));
+  await waitFor(() => expect(result.current.status?.verdict.kind).toBe('ok'));
+  expect(result.current.lostAt).toBeNull();
+  act(() => bridge.emitRouter({ verdict: { kind: 'checking', message: '' } }));
+  expect(result.current.lostAt).toBeNull();
+  act(() => bridge.emitRouter({ verdict: { kind: 'not-found', message: 'x' } }));
+  const since = result.current.lostAt;
+  expect(since).toEqual(expect.any(Number));
+  act(() => bridge.emitRouter({ verdict: { kind: 'unavailable', message: 'x' } }));
+  expect(result.current.lostAt).toBe(since);
+  act(() => bridge.emitRouter({ verdict: { kind: 'ok', message: '' } }));
+  expect(result.current.lostAt).toBeNull();
+});

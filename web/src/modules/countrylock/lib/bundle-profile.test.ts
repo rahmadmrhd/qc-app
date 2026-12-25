@@ -1,7 +1,7 @@
 import type { ClProfile } from '@shared/countrylock-bundle';
 import { describe, expect, test } from 'vitest';
 import { createFakeBundle, FAKE_MIKROTIK_BRAND_ID, FAKE_UBIQUITI_BRAND_ID } from '../fake-bridge';
-import { driversOf, firmwaresOf, profileChoices, profileOf } from './bundle-profile';
+import { firmwaresOf, profileChoices, profileOf } from './bundle-profile';
 
 const bundle = createFakeBundle();
 const second = { ...(bundle.settings.profiles[0] as ClProfile), brandId: 'm2', username: 'op2' };
@@ -27,9 +27,7 @@ function bundleWith(pairs: [string, ClProfile['driver']][]) {
 }
 
 describe('bundle-profile', () => {
-  test('driversOf dan profileOf: tak pernah jatuh ke profil pertama', () => {
-    expect(driversOf(bundle)).toEqual(['mikrotik', 'ubiquiti']);
-    expect(driversOf(null)).toEqual([]);
+  test('profileOf: tak pernah jatuh ke profil pertama', () => {
     expect(profileOf(two, 'm2')?.username).toBe('op2');
     expect(profileOf(two, 'tak-dikenal')).toBeNull();
     expect(profileOf(two, null)).toBeNull();

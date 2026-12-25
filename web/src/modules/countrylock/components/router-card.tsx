@@ -1,6 +1,7 @@
 import type { MarkerState, RotationOutcome, RouterStatus } from '@countrylock/bridge-contract';
 import { Router } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { formatStamp } from '@/lib/format-stamp';
 import type { UseRouter } from '../use-router';
 import { StatusSection } from './status-section';
 
@@ -95,6 +96,11 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
   return (
     <StatusSection icon={<Router />} title="Router jump" tone={color} summary={message}>
       <div className="space-y-3">
+        {typeof router.lostAt === 'number' ? (
+          <p role="status" className="text-sm text-warning-text">
+            Terputus sejak {formatStamp(new Date(router.lostAt).toISOString())}
+          </p>
+        ) : null}
         {details !== null ? (
           <>
             <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">

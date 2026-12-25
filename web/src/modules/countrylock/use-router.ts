@@ -18,8 +18,18 @@ export function supportsRouter(bridge: QcBridge | null): bridge is QcBridge {
 export interface UseRouter {
   supported: boolean;
   status: RouterStatus | null;
+  /** Sejak kapan router yang tadinya terbaca berhenti menjawab (`Date.now()`); `null` = tidak terputus. */
+  lostAt?: number | null;
   check(): Promise<void>;
 }
+
+/** Router tidak menjawab di alamatnya; verdict lain berarti ada yang menjawab atau belum selesai diperiksa. */
+const LOST: ReadonlySet<string> = new Set([
+  'not-found',
+  'found-elsewhere',
+  'unavailable',
+  'waiting-network',
+]);
 
 /**
  * Memuat status, berlangganan perubahan, dan memeriksa ulang saat halaman dibuka dan saat jendela fokus. Pengumuman dari
@@ -31,9 +41,19 @@ export function useRouter(bridge: QcBridge): UseRouter {
   const freshRef = useRef(0);
   const aliveRef = useRef(true);
 
+  const [lostAt, setLostAt] = useState<number | null>(null);
+  const seenRef = useRef(false);
   const accept = useCallback((next: RouterStatus) => {
     freshRef.current += 1;
-    if (aliveRef.current) setStatus(next);
+    if (!aliveRef.current) return;
+    setStatus(next);
+    if (next.verdict.kind === 'ok') {
+      seenRef.current = true;
+      setLostAt(null);
+    } else if (seenRef.current && LOST.has(next.verdict.kind)) {
+      seenRef.current = false;
+      setLostAt(Date.now());
+    }
   }, []);
 
   useEffect(() => {
@@ -44,7 +64,7 @@ export function useRouter(bridge: QcBridge): UseRouter {
     bridge.router
       .status()
       .then((next) => {
-        if (aliveRef.current && freshRef.current === 0) setStatus(next);
+        if (freshRef.current === 0) accept(next);
       })
       .catch(() => undefined);
 
@@ -84,5 +104,5 @@ export function useRouter(bridge: QcBridge): UseRouter {
     }
   }, [bridge, supported, accept]);
 
-  return { supported, status, check };
+  return { supported, status, lostAt, check };
 }

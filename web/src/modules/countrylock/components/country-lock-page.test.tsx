@@ -1516,6 +1516,68 @@ describe('useCountryLock', () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(run).toHaveBeenCalledTimes(1);
   });
+
+  test('inject yang ditahan proses utama dicoba lagi Auto Inject sesudah jeda, tanpa mencatat draft', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const run = vi.fn(
+      async (_req: InjectRequest): Promise<InjectResult> =>
+        run.mock.calls.length === 1
+          ? { ok: false, stage: 'failed', message: 'Router tidak terbaca', held: true }
+          : { ok: true, stage: 'completed', message: 'Inject selesai' },
+    );
+    const bridge = createFakeBridge({ inject: { run } });
+    const { result } = renderHook(() => useLockWithDraft(bridge));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
+    act(() => result.current.actions.toggleAuto(true));
+
+    await waitFor(() => expect(result.current.heldCount).toBe(1));
+    expect(result.current.draft.rows).toHaveLength(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)));
+    await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Mode router di halaman', () => {
+  test('ganti ke Multi: layar berpindah, dialog terbuka, inject ditahan sampai mode diterapkan', async () => {
+    let applied = false;
+    const apply = vi.fn(async () => {
+      applied = true;
+      return { ok: true as const };
+    });
+    setup({
+      routerMode: {
+        status: async (_brandId, mode) => ({
+          mode,
+          bridge: 'BridgeAll',
+          mismatches: mode === 'multi' && !applied ? ['no-port'] : [],
+          ports: [{ name: 'ether2', running: true, active: applied }],
+          suggested: ['ether2'],
+          dhcp: null,
+          interrupted: false,
+        }),
+        apply,
+      },
+    });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Terapkan mode Multi di router' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    // Batal: mode layar tetap Multi, peringatannya menetap.
+    expect(screen.getByText('Konfigurasi batch')).toBeInTheDocument();
+    expect(screen.getByText('Inject ditahan sampai mode diterapkan.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Terapkan mode' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan' }));
+    await waitFor(() => expect(screen.queryByText(/Router belum dalam mode/)).toBeNull());
+    expect(apply).toHaveBeenCalledWith(expect.any(String), 'multi', ['ether2']);
+  });
 });
 
 describe('Country Lock dikunci selama bundel diunduh', () => {
