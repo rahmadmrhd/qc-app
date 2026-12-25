@@ -86,8 +86,8 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
       }
     },
 
-    async readInfo(ip, cred) {
-      const result = await readInfo('ubiquiti', {
+    async readInfo(ip, cred, brand) {
+      const result = await readInfo(brand, {
         host: ip,
         username: cred.username,
         password: cred.password,
@@ -107,7 +107,7 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
         {
           id: req.id,
           mode: 'multi',
-          brand: 'ubiquiti',
+          brand: req.brand,
           ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
           firmwareCode: req.firmwareCode,
           target: { ip: req.ip, username: req.cred.username, password: req.cred.password },

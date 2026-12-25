@@ -26,6 +26,7 @@ import {
   credentialById,
   nextCredentialId,
 } from '../credentials';
+import type { Brand } from '../script-template';
 import { normalizeMac } from './lease';
 import { type DeviceRecord, MSG_WAITING, reconcileLeases } from './registry';
 import { abortError, clampConcurrency, createScheduler, isAbortError } from './scheduler';
@@ -42,12 +43,20 @@ export interface MultiPorts {
   readInfo(
     ip: string,
     cred: Credential,
+    brand: Brand,
   ): Promise<
     | { ok: true; model: string; serial: string; country: string }
     | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
   >;
   inject(
-    req: { id: string; ip: string; cred: Credential; firmwareCode: string; brandId?: string },
+    req: {
+      id: string;
+      ip: string;
+      cred: Credential;
+      firmwareCode: string;
+      brandId?: string;
+      brand: Brand;
+    },
     signal: AbortSignal,
     onProgress: (message: string) => void,
   ): Promise<{ ok: boolean; stage: 'completed' | 'failed' | 'cancelled'; message: string }>;
@@ -66,6 +75,8 @@ export interface MultiStartConfig {
   firmwareCode: string;
   /** Identitas Merk (Data Item) yang dipakai batch ini; memilih profil bila ada lebih dari satu berdriver sama. */
   brandId?: string;
+  /** Cara membaca dan meng-inject perangkat batch ini, dari profil Merk-nya; bawaan Ubiquiti. */
+  brand?: Brand;
   concurrency: number;
   /**
    * Tipe batch boleh di-inject paralel (Data Item "Boleh inject paralel"). `false` = satu per satu apa pun `concurrency`.
@@ -516,7 +527,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     try {
       let res: InfoResult;
       try {
-        res = await raceAbort(ports.readInfo(ip, cred), signal);
+        res = await raceAbort(ports.readInfo(ip, cred, run?.cfg.brand ?? 'ubiquiti'), signal);
       } catch (e) {
         if (isAbortError(e)) throw e;
         res = { ok: false, error: 'UNAVAILABLE' };
@@ -1165,6 +1176,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
             cred,
             firmwareCode: r.cfg.firmwareCode,
             ...(r.cfg.brandId === undefined ? {} : { brandId: r.cfg.brandId }),
+            brand: r.cfg.brand ?? 'ubiquiti',
           },
           job.ctl.signal,
           (message) => {

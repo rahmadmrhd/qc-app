@@ -107,6 +107,10 @@ const bridge: QcBridge = {
       invoke(BRIDGE_CHANNELS.routerRotationMoveTo, fromBrandId, toBrandId, port, routerKey),
     status: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationStatus, brandId),
   },
+  routerMode: {
+    status: (brandId, mode) => invoke(BRIDGE_CHANNELS.routerModeStatus, brandId, mode),
+    apply: (brandId, mode, ports) => invoke(BRIDGE_CHANNELS.routerModeApply, brandId, mode, ports),
+  },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
     reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),

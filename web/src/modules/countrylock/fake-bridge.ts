@@ -34,6 +34,7 @@ export type FakeOverrides = {
   router?: Partial<QcBridge['router']>;
   routerSync?: Partial<QcBridge['routerSync']>;
   routerRotation?: Partial<QcBridge['routerRotation']>;
+  routerMode?: Partial<QcBridge['routerMode']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -520,6 +521,12 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         journal: null,
       }),
       ...overrides.routerRotation,
+    },
+    // Bawaan: router tak terbaca = tanpa peringatan mode dan tanpa penahan.
+    routerMode: {
+      status: async () => null,
+      apply: async () => ({ ok: true as const }),
+      ...overrides.routerMode,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.

@@ -44,7 +44,14 @@ export type {
   ModeStep,
   RouterMode,
 } from './mode-plan';
-export { devicePortsOf, modeGoalOf, modeMismatches, planMode } from './mode-plan';
+export {
+  devicePortsOf,
+  isDirectTarget,
+  modeGoalOf,
+  modeMismatches,
+  modeMismatchMessage,
+  planMode,
+} from './mode-plan';
 export type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
 export { diffRouter } from './reconcile';
 export type { RotationStep } from './rotation-plan';

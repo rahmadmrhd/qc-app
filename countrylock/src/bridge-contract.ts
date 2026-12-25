@@ -26,6 +26,7 @@ import type { AddResult, PendingEntry } from './pending';
 import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
 import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
+import type { RouterMode } from './router/mode-plan';
 import type { RouterDiff } from './router/reconcile';
 import type {
   RotationResult,
@@ -33,6 +34,8 @@ import type {
   RouterDiffOutcome,
   RouterInterface,
   RouterInventory,
+  RouterModeResult,
+  RouterModeStatus,
   RouterStatus,
 } from './router/types';
 import type { Brand } from './script-template';
@@ -103,6 +106,7 @@ export type {
   ApplyStep,
 } from './router/apply-plan';
 export type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
+export type { ModeMismatch, RouterMode } from './router/mode-plan';
 export type { RouterDiff } from './router/reconcile';
 export type {
   MarkerState,
@@ -114,6 +118,8 @@ export type {
   RouterFacts,
   RouterInterface,
   RouterInventory,
+  RouterModeResult,
+  RouterModeStatus,
   RouterProbeOutcome,
   RouterStatus,
   RouterVerdictKind,
@@ -176,6 +182,8 @@ export interface InjectResult {
    * diketahui sama sekali (tanpa `knownInfo` dan bacaan baru pun gagal).
    */
   info?: { model: string; serial: string; country: string };
+  /** Ditahan pemeriksaan router sebelum skrip dikirim: perangkat belum tersentuh, jadi boleh dicoba lagi. */
+  held?: true;
 }
 
 export interface InjectProgressDto {
@@ -250,7 +258,7 @@ export interface CatalogSnapshot {
 
 /**
  * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari profil Merk di bundel
- * aktif: driver selalu ubiquiti, `brandId` memilih Merknya, tanpa itu profil pertama), jadi sandi tak pernah lewat renderer.
+ * aktif: `brandId` memilih Merknya, tanpa itu profil Ubiquiti pertama; Merk bercara Mikrotik hanya untuk Tipe yang boleh paralel), jadi sandi tak pernah lewat renderer.
  * `parallel` juga tak ikut: proses utama mencari Tipe `target.itemId` di katalognya sendiri. `excludeIp` juga tak ikut:
  * proses utama mengisinya dari IP komputer di bundel (skema jembatan masih menerima dan mengabaikannya demi UI lama).
  */
@@ -415,6 +423,15 @@ export interface QcBridge {
     status(brandId: string): Promise<RotationStatus | null>;
   };
   /**
+   * Jembatan v23 (`ROUTER_MODE_BRIDGE_VERSION`): membawa router ke mode Tunggal atau Multi untuk satu Merk. Sasarannya
+   * dihitung proses utama dari bundel; renderer hanya memilih port.
+   */
+  routerMode: {
+    /** `null` = router, port komputer, atau Merk tak terbaca. */
+    status(brandId: string, mode: RouterMode): Promise<RouterModeStatus | null>;
+    apply(brandId: string, mode: RouterMode, ports: string[]): Promise<RouterModeResult>;
+  };
+  /**
    * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
    * sasaran (merk atau MAC) dan kotak letak; URL, IP, dan halamannya sendiri tidak pernah melewati jembatan. Status
    * hanya `DeviceWebStatus` (tanpa isi halaman).
@@ -505,7 +522,7 @@ export interface QcBridge {
     save(rows: readonly unknown[]): Promise<void>;
   };
   /**
-   * Jembatan v9 (`MULTI_BRIDGE_VERSION`): mode Multi-Device (Ubiquiti). Mesinnya hidup di proses utama; renderer hanya
+   * Jembatan v9 (`MULTI_BRIDGE_VERSION`): mode Multi-Device. Mesinnya hidup di proses utama; renderer hanya
    * mengirim perintah dan menampilkan snapshot (tanpa sandi). `mac` selalu `AA:BB:CC:DD:EE:FF`. Pada jembatan < v9 field
    * ini tidak ada (pemakai memeriksa `version`/`MULTI_BRIDGE_VERSION`).
    */
@@ -834,6 +851,7 @@ export const RouterFilePlanSchema = z.strictObject({
 // REST ke router), jadi ini pertahanan berlapis yang disengaja, bukan sumber ganda bagi satu aturan yang sama.
 const InterfaceNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,32}$/);
 const BrandIdSchema = z.string().min(1).max(BRAND_ID_MAX);
+const RouterModeSchema = z.enum(['single', 'multi']);
 
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
@@ -887,6 +905,12 @@ export const BRIDGE_ARGS = {
     z.string().min(1).max(300),
   ]),
   routerRotationStatus: z.tuple([BrandIdSchema]),
+  routerModeStatus: z.tuple([BrandIdSchema, RouterModeSchema]),
+  routerModeApply: z.tuple([
+    BrandIdSchema,
+    RouterModeSchema,
+    z.array(InterfaceNameSchema).min(1).max(64),
+  ]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),

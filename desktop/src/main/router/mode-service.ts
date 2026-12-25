@@ -7,9 +7,9 @@ import {
   type DhcpServerEntry,
   devicePortsOf,
   type ModeGoal,
-  type ModeMismatch,
   type ModeSnapshot,
   modeMismatches,
+  modeMismatchMessage,
   planMode,
   type RouterInterface,
   type RouterModeResult,
@@ -73,22 +73,14 @@ const MODE_KEY = 'mode:';
 
 export const PREFLIGHT_UNREADABLE =
   'Router jump tidak terbaca, jadi inject ditahan. Cek kabel dan daya router, lalu coba lagi.';
+export const PREFLIGHT_APPLY_HINT = 'Tekan "Terapkan mode" dulu.';
 export const PREFLIGHT_WRONG_PORT =
   'Alamat perangkat dijawab dari port router yang lain. Cabut perangkat lain yang beralamat sama, lalu coba lagi.';
 export const PREFLIGHT_DUPLICATE =
   'Ada dua perangkat beralamat sama di router. Pakai mode Tunggal untuk perangkat ini.';
 
-const MISMATCH_TEXT: Record<ModeMismatch, string> = {
-  'no-port': 'belum ada port perangkat yang aktif',
-  'many-ports': 'lebih dari satu port perangkat aktif',
-  dhcp: 'DHCP Server yang aktif tidak sesuai',
-};
-
-export function mismatchMessage(goal: ModeGoal, mismatches: readonly ModeMismatch[]): string {
-  const name = goal.mode === 'multi' ? 'Multi' : 'Tunggal';
-  const why = mismatches.map((key) => MISMATCH_TEXT[key]).join(', ');
-  return `Router belum dalam mode ${name}: ${why}. Tekan "Terapkan mode" dulu.`;
-}
+/** Pembacaan router dipakai bersama inject Multi yang mulai hampir bersamaan. */
+const SHARED_READ_MS = 2000;
 
 export function createModeService(deps: ModeServiceDeps): ModeService {
   async function readPortsAndDhcp(
@@ -195,6 +187,7 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     selected: readonly string[],
   ): Promise<RouterModeResult> {
     if (!deps.tryAcquire()) return { ok: false, outcome: 'busy' };
+    shared = null;
     try {
       const [snapshot, interfaces] = await Promise.all([
         readSnapshot(options),
@@ -262,26 +255,39 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     }
   }
 
+  const readForPreflight = (options: ProbeRouterOptions, mode: ModeGoal['mode']) =>
+    Promise.all([
+      readPortsAndDhcp(options),
+      deps.computerPort(options),
+      mode === 'multi' ? listObjects(options, PATH_NEIGHBORS) : null,
+    ]);
+  let shared: { host: string; at: number; read: ReturnType<typeof readForPreflight> } | null = null;
+
   async function preflight(
     options: ProbeRouterOptions,
     goal: ModeGoal,
     target: PreflightTarget | null,
   ): Promise<string | null> {
-    const [state, computerPort] = await Promise.all([
-      readPortsAndDhcp(options),
-      deps.computerPort(options),
-    ]);
+    let read: ReturnType<typeof readForPreflight>;
+    if (goal.mode === 'single') read = readForPreflight(options, 'single');
+    else if (shared?.host === options.host && Date.now() - shared.at < SHARED_READ_MS) {
+      read = shared.read;
+    } else {
+      read = readForPreflight(options, 'multi');
+      shared = { host: options.host, at: Date.now(), read };
+    }
+    const [state, computerPort, neighbors] = await read;
     if (state === null) return PREFLIGHT_UNREADABLE;
     // Port komputer tak dikenal (mis. pemeriksaan jaringan dipintas operator): port tak dapat dihitung, jadi tak ada
     // bukti salah yang boleh menahan inject.
     if (computerPort === null) return null;
     const snapshot = { ...state, computerPort };
     const mismatches = modeMismatches(goal, snapshot);
-    if (mismatches.length > 0) return mismatchMessage(goal, mismatches);
+    if (mismatches.length > 0)
+      return `${modeMismatchMessage(goal.mode, mismatches)} ${PREFLIGHT_APPLY_HINT}`;
     if (target === null) return null;
 
     if (goal.mode === 'multi') {
-      const neighbors = await listObjects(options, PATH_NEIGHBORS);
       const seen = new Map<string, string>();
       for (const { fields } of neighbors ?? []) {
         if (fields.address !== target.ip || typeof fields['mac-address'] !== 'string') continue;

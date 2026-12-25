@@ -265,6 +265,12 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     },
     currentRouterOptions: vi.fn(async () => null),
     currentBundleOptions: vi.fn(async () => null),
+    modeService: {
+      status: vi.fn(async () => null),
+      apply: vi.fn(async () => ({ ok: true as const })),
+    },
+    currentModeOptions: vi.fn(async () => null),
+    injectPreflight: vi.fn(async () => null),
     deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
@@ -3363,6 +3369,90 @@ describe('kanal network (jembatan v14)', () => {
     const result = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { ok: boolean };
     expect(result.ok).toBe(true);
     expect(deps.runInject).toHaveBeenCalledOnce();
+    store.close();
+  });
+});
+
+describe('mode router (jembatan v23)', () => {
+  const goal = {
+    mode: 'multi' as const,
+    bridge: 'BridgeAll',
+    dhcp: null,
+    managedDhcp: [],
+    profileBridges: ['BridgeAll'],
+  };
+  const ctx = { options: { host: 'h', username: 'u', password: 'p' }, routerKey: 'sn:1', goal };
+
+  test('sasaran dari proses utama; renderer hanya memilih Merk, mode, dan port', async () => {
+    const currentModeOptions = vi.fn(async () => ctx);
+    const { call, deps, store } = setup({ currentModeOptions });
+    await call(BRIDGE_CHANNELS.routerModeStatus, 'merk-1', 'multi');
+    expect(currentModeOptions).toHaveBeenCalledWith('merk-1', 'multi');
+    expect(deps.modeService.status).toHaveBeenCalledWith(ctx.options, 'sn:1', goal);
+    expect(await call(BRIDGE_CHANNELS.routerModeApply, 'merk-1', 'multi', ['ether1'])).toEqual({
+      ok: true,
+    });
+    expect(deps.modeService.apply).toHaveBeenCalledWith(ctx.options, 'sn:1', goal, ['ether1']);
+    for (const args of [
+      ['merk-1', 'lain', ['ether1']],
+      ['merk-1', 'multi', []],
+      ['merk-1', 'multi', ['ether1; /system reset']],
+    ]) {
+      await expect(call(BRIDGE_CHANNELS.routerModeApply, ...args)).rejects.toThrow();
+    }
+    expect(deps.modeService.apply).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('router tak terbaca: status null, terapkan unreachable', async () => {
+    const { call, store } = setup();
+    expect(await call(BRIDGE_CHANNELS.routerModeStatus, 'merk-1', 'single')).toBeNull();
+    expect(await call(BRIDGE_CHANNELS.routerModeApply, 'merk-1', 'single', ['ether1'])).toEqual({
+      ok: false,
+      outcome: 'unreachable',
+    });
+    store.close();
+  });
+
+  test('pemeriksaan sebelum inject menahan Tunggal tanpa mengirim skrip, dan menahan Mulai Multi', async () => {
+    const { call, deps, store } = setup({ injectPreflight: vi.fn(async () => 'Mode salah') });
+    expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: 'Mode salah',
+      held: true,
+    });
+    expect(deps.runInject).not.toHaveBeenCalled();
+    await expect(
+      call(BRIDGE_CHANNELS.multiStart, {
+        firmwareCode: 'WA',
+        brandId: 'merk-1',
+        concurrency: 4,
+        autoInject: false,
+        target: {
+          itemId: 'i',
+          itemLabel: 'T',
+          buId: 'b',
+          buLabel: 'B',
+          locationId: 'l',
+          locationLabel: 'L',
+        },
+      }),
+    ).rejects.toThrow('Mode salah');
+    expect(deps.multi.handle).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('dibatalkan selagi router dibaca: skrip tidak dikirim', async () => {
+    let answer = (_: string | null): void => undefined;
+    const { call, deps, store } = setup({
+      injectPreflight: vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve))),
+    });
+    const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+    await call(BRIDGE_CHANNELS.injectCancel, injectReq().id);
+    answer(null);
+    expect(await running).toMatchObject({ ok: false, stage: 'cancelled' });
+    expect(deps.runInject).not.toHaveBeenCalled();
     store.close();
   });
 });

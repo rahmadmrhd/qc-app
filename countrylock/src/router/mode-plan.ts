@@ -102,6 +102,33 @@ export function modeMismatches(goal: ModeGoal, snapshot: ModeSnapshot): ModeMism
   return found;
 }
 
+const MISMATCH_TEXT: Record<ModeMismatch, string> = {
+  'no-port': 'belum ada port perangkat yang aktif',
+  'many-ports': 'lebih dari satu port perangkat aktif',
+  dhcp: 'DHCP Server yang aktif tidak sesuai',
+};
+
+/** Satu teks untuk penahan inject di proses utama dan peringatan di layar. */
+export function modeMismatchMessage(mode: RouterMode, mismatches: readonly ModeMismatch[]): string {
+  const why = mismatches.map((key) => MISMATCH_TEXT[key]).join(', ');
+  return `Router belum dalam mode ${mode === 'multi' ? 'Multi' : 'Tunggal'}: ${why}.`;
+}
+
+/**
+ * Alamat itu milik perangkatnya sendiri: bukan alamat router dan bukan alamat yang diteruskan NAT router (di sana ARP
+ * dijawab router, jadi MAC-nya tak membuktikan port mana pun).
+ */
+export function isDirectTarget(
+  settings: Pick<ClSettings, 'router' | 'routerDesired' | 'profiles'>,
+  ip: string,
+): boolean {
+  return (
+    ip !== settings.router.ip &&
+    settings.routerDesired.addresses.every((entry) => entry.address.split('/')[0] !== ip) &&
+    settings.profiles.every((profile) => profile.nat.dstNat?.dstAddress.split('/')[0] !== ip)
+  );
+}
+
 /**
  * Langkah membawa router ke `goal` dengan `selected` sebagai port perangkatnya. `null` = pilihan port tidak sah
  * (kosong, lebih dari satu di mode Tunggal, port komputer, atau port milik bridge di luar bundel).

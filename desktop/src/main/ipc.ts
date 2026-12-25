@@ -33,6 +33,9 @@ import {
   type RouterInfoResult,
   type RouterInterface,
   type RouterInventory,
+  type RouterMode,
+  type RouterModeResult,
+  type RouterModeStatus,
   type RouterStatus,
   RouterSyncPlanSchema,
   type UpdateNowResult,
@@ -46,6 +49,7 @@ import type { AddResult, PendingEntry } from '@countrylock/pending';
 import {
   type BundleRouterFile,
   buildApplyPlan,
+  type ModeGoal,
   type RouterFilePlan,
   type RouterFileSyncResult,
 } from '@countrylock/router';
@@ -67,6 +71,8 @@ import type { NetworkService } from './network/service';
 // field `mode` dari bridge aktif yang dibaca `deps.routerSync.readBridgePortBridges` -- bukan I/O, jadi diimpor
 // langsung (beda dari `applyPlan`/`writeBackup` yang disuntik lewat `routerSync` karena menyentuh router/disk nyata).
 import { resolveActiveMode } from './router/apply-client';
+import type { InjectPreflightRequest } from './router/inject-preflight';
+import type { ModeService } from './router/mode-service';
 import type { Outcome, ProbeRouterOptions } from './router/rest-client';
 // `RotationService` (task 4): layanan rotasi interface Mode Tunggal, disuntik di sini SEPERTI `routerSync` (I/O
 // router nyata) -- `options`/`routerKey`/`bridgeName` semuanya parameter PER PANGGILAN (Catatan butir 2 task 6),
@@ -199,6 +205,18 @@ export interface IpcDeps {
    * `currentRouterOptions`/`currentBundleOptions` di bawah (kredensial router dapat berotasi kapan saja).
    */
   rotationService: RotationService;
+  /** Mode router Tunggal/Multi (jembatan v23). */
+  modeService: Pick<ModeService, 'status' | 'apply'>;
+  /** Opsi REST, identitas router, dan sasaran mode dari bundel aktif; `null` = tak ada atau router tak terbaca. */
+  currentModeOptions(
+    brandId: string,
+    mode: RouterMode,
+  ): Promise<{ options: ProbeRouterOptions; routerKey: string; goal: ModeGoal } | null>;
+  /**
+   * Alasan inject tidak boleh jalan menurut keadaan router saat ini, atau `null`. `ip` = `null` saat Mulai Multi
+   * (belum ada perangkat). Inject Multi per perangkat diperiksa `multi/host.ts` lewat fungsi yang sama.
+   */
+  injectPreflight(request: InjectPreflightRequest): Promise<string | null>;
   /**
    * Opsi REST router dari bundel Country Lock AKTIF, TANPA Merk (dipakai HANYA `routerRotationInterfaces`,
    * daftar interface fisik tak bergantung profil Merk). `null` = tak ada bundel aktif ATAU router tak
@@ -899,6 +917,22 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     },
   );
 
+  handle(
+    BRIDGE_CHANNELS.routerModeStatus,
+    async (_event, ...args): Promise<RouterModeStatus | null> => {
+      const [brandId, mode] = parseArgs(BRIDGE_ARGS.routerModeStatus, args);
+      const ctx = await deps.currentModeOptions(brandId, mode);
+      return ctx ? deps.modeService.status(ctx.options, ctx.routerKey, ctx.goal) : null;
+    },
+  );
+
+  handle(BRIDGE_CHANNELS.routerModeApply, async (_event, ...args): Promise<RouterModeResult> => {
+    const [brandId, mode, ports] = parseArgs(BRIDGE_ARGS.routerModeApply, args);
+    const ctx = await deps.currentModeOptions(brandId, mode);
+    if (!ctx) return { ok: false, outcome: 'unreachable' };
+    return deps.modeService.apply(ctx.options, ctx.routerKey, ctx.goal, ports);
+  });
+
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
   // kredensial, atau isi halaman yang dapat ikut terkirim walau host kelak menambah field.
   const webStatus = (status: DeviceWebStatus): DeviceWebStatus => ({
@@ -1162,6 +1196,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   for (const key of MULTI_CHANNEL_KEYS) {
     handle(BRIDGE_CHANNELS[key], async (_event, ...args) => {
       const parsed = parseArgs(BRIDGE_ARGS[key], args);
+      // Router dibaca SEBELUM penjaga di bawah, supaya penjaga itu dan `start` tetap satu langkah sinkron.
+      if (key === 'multiStart' && deps.network.heldReason() === null && !routerApplyInFlight) {
+        const { brandId } = (parsed as [{ brandId?: string }])[0];
+        const held = await deps.injectPreflight({ mode: 'multi', brandId, ip: null });
+        if (held !== null) throw new IpcError(held);
+      }
       // Memulai batch ditolak selama jaringan menahan (spek §5.5); Hentikan dan kanal lain tetap jalan.
       if (key === 'multiStart') {
         const networkHold = deps.network.heldReason();
@@ -1207,6 +1247,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     deps.onInjectStart?.();
     try {
       const { ip, username, password } = req.target;
+      const held = await deps.injectPreflight({
+        mode: 'single',
+        brandId: req.brandId,
+        driver: req.brand,
+        ip,
+      });
+      if (controller.signal.aborted) {
+        return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
+      }
+      if (held !== null) return { ok: false, stage: 'failed', message: held, held: true };
       const run = (cred: { username: string; password: string }): Promise<InjectResult> =>
         runner.run(
           {
