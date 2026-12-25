@@ -230,14 +230,14 @@ Pembaruan paksa dan layar penahan (fase 3 versi API, 2026-11-20; spek `2026-11-2
 
 ## L. Sinkron bundel Country Lock (fase 2 sudah dikodekan; BELUM diuji di perangkat nyata)
 
-Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.10 butir 4) SEBELUM rilis desktop fase 2 dipasang di komputer operator. Fase 1 (server, admin web, unggah biner, impor, unduhan publik) sudah ada di kode. Fase 2 (sinkron komputer) sudah ada di desktop; jaringan (fase 3) dan router jump (fase 5) belum dibangun. Jangan menandai hasil sebelum diuji di perangkat nyata.
+Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.10 butir 4) SEBELUM rilis desktop fase 2 dipasang di komputer operator. Fase 1 (server, admin web, unggah biner, impor, unduhan publik) sudah ada di kode. Fase 2 (sinkron komputer) sudah ada di desktop; jaringan (fase 3, bagian M) dan konfigurasi router jump (fase 5, bagian N dan T) juga sudah ada; pengiriman berkas router ke `/temp` belum dibangun. Jangan menandai hasil sebelum diuji di perangkat nyata.
 
 | # | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|
 | L1 | Di komputer tanpa folder paket, buka Country Lock dengan server terjangkau | Halaman tidak meminta folder atau `config.QC`; bundel terbaru terunduh dan `sha256` setiap berkas cocok | |
 | L2 | Matikan server, buka Country Lock lagi | Bundel lokal terakhir yang utuh dipakai; mode tunggal tetap bisa inject | |
 | L3 | Putuskan jaringan di tengah unduhan bundel | Bundel setengah jadi tidak aktif; bundel sebelumnya tetap dipakai | |
-| L4 | (Fase 5, belum dibangun) Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
+| L4 | (Kirim berkas `/temp`, router dari pabrik, dan ganti mode single/multi belum dibangun; konfigurasi router sudah) Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
 | L5 | Terbitkan bundel dengan IP komputer yang berbeda dari bundel sebelumnya | Peringatan keras tampil sebelum terbit berisi daftar akibatnya; setelah sinkron kartu jaringan di halaman Country Lock menyatakan alamat baru belum ada di adapter dan inject ditahan sampai "Perbaiki jaringan" dijalankan (bagian M) | |
 | L6 | `GET /api/desktop/countrylock/manifest` tanpa token, lalu dengan token salah 20 kali | Tanpa token atau token salah: 404 problem+json yang sama; setelah 20 kegagalan dari satu IP: 429 | |
 | L7 | `GET /api/desktop/countrylock/files/<sha256>` dengan header `Range` | Respons 206 dengan `Content-Range`; isi sesuai rentang; `sha256` berkas utuh cocok | |

@@ -580,9 +580,8 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         // hanya memverifikasi KONFIGURASI (bridge/address/pool/dhcp/nat) -- TIDAK memverifikasi isi berkas
         // `/temp` router sungguh SAMA dengan bundel (aplikasi belum punya mekanisme verifikasi berkas lewat
         // REST/SFTP). Celah ini SUDAH ADA sebelum perbaikan ini: jalur manual
-        // (`routerSyncBackupAndApply`/`ipc.ts`) juga tak pernah membandingkan berkas, hanya menulis penanda
-        // SETELAH SFTP melapor sukses tanpa verifikasi ulang byte-demi-byte. Lihat laporan putaran ini untuk
-        // rincian.
+        // (`routerSyncBackupAndApply`/`ipc.ts`) juga tak pernah membandingkan berkas. Aplikasi belum mengirim
+        // berkas router sama sekali: admin menyiapkannya manual (spek induk §5.8 butir 2 belum dibangun).
         const marker = markerState(result.facts.marker, bundle.routerHash);
         // Penting #2 (putaran 3): simpan hasil `backoffAllows` (objek, lihat dokumentasi `rotationGate` di atas
         // -- prinsip SAMA di sini, SELALU periksa `.allowed` secara eksplisit, JANGAN memakai objeknya langsung
