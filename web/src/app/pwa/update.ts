@@ -676,11 +676,20 @@ function purgeThenReload(win: Window, registration: ServiceWorkerRegistration) {
     cancelled = true;
     setPending(undefined);
   });
-  void purgeStaleShell(win, registration).then(() => {
+  void (async () => {
+    // Server tak menjawab (offline, 502 saat deploy): cangkang lama satu-satunya yang bisa dibuka, jangan dibuang.
+    const alive = await serverResponds(win);
+    if (cancelled) return;
+    // Selama menunggu, pengguna mungkin mulai mengisi formulir: jangan membuang apa pun.
+    if (abortAutoIfUnsafe()) {
+      setPending(undefined);
+      return;
+    }
+    if (alive) await purgeStaleShell(win, registration);
     if (cancelled) return;
     setPending(undefined);
     reloadPage(win);
-  });
+  })();
 }
 
 /** Melepas pendaftaran SW lama dan menghapus Cache Storage Workbox; galat apa pun diabaikan (muat ulang tetap jalan). */
@@ -688,8 +697,6 @@ async function purgeStaleShell(
   win: Window,
   registration: ServiceWorkerRegistration,
 ): Promise<void> {
-  // Server tak menjawab (offline, 502 saat deploy): cangkang lama satu-satunya yang bisa dibuka, jangan dibuang.
-  if (!(await serverResponds(win))) return;
   const work = (async () => {
     try {
       await registration.unregister();

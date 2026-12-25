@@ -1616,3 +1616,27 @@ test('pemasangan yang gagal sesaat lalu berhasil: versi baru kembali dipakai dia
   act(() => notifyNavigation());
   expect(s.reg.updateSW).toHaveBeenCalledWith(true);
 });
+
+test('halaman rusak: isian yang dibuat selama menunggu jawaban server membatalkan pemulihan otomatis tanpa membuang cache', async () => {
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+  const unregister = vi.fn().mockResolvedValue(true);
+  Object.assign(reg.registration, { unregister });
+  let answer: (value: { ok: boolean }) => void = () => undefined;
+  const ping = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+  Object.assign(view.win, { fetch: ping });
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  notifyChunkLoadFailure();
+  const hook = renderHook(() => usePwaUpdate());
+  act(() => notifyNavigation());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(ping).toHaveBeenCalledTimes(1);
+  const form = renderHook(() => useUnsavedChanges(true));
+  answer({ ok: true });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(unregister).not.toHaveBeenCalled();
+  expect(view.location.reload).not.toHaveBeenCalled();
+  expect(hook.result.current).toMatchObject({ pending: false, visible: true });
+  form.unmount();
+});
