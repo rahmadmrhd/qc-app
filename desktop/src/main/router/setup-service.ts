@@ -114,9 +114,10 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     const probe = atOwn.ok ? atOwn : atFactory;
     if (!probe.ok) return pickFailure([atOwn, atFactory]);
     if (!atOwn.ok && atOwn.outcome !== 'unreachable') return failure('address-in-use');
-    if (atOwn.ok && atFactory.ok && atOwn.facts.serialNumber !== atFactory.facts.serialNumber) {
-      return failure('address-in-use');
-    }
+    const conflict = atFactory.ok
+      ? atOwn.ok && atOwn.facts.serialNumber !== atFactory.facts.serialNumber
+      : atFactory.outcome !== 'unreachable';
+    if (conflict) return failure('address-in-use');
     const { facts } = probe;
     if (routerMajor(facts.version) !== 7) return failure('not-v7');
     const serial = facts.serialNumber;
@@ -135,7 +136,11 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
 
   async function inspect(goal: SetupGoal, password: string): Promise<RouterSetupInspection> {
     const found = await find(goal, password);
-    if (!found.ok) return found;
+    if (!found.ok) {
+      if (found.reason !== 'auth-failed') return found;
+      const finished = await probeRouter(optionsAt(goal.ip, goal.password));
+      return finished.ok ? failure('already-done') : found;
+    }
     const { facts, serial } = found;
     return {
       ok: true,

@@ -54,6 +54,8 @@ async function setup(
     /** Jumlah permintaan sesudah `lost` yang ikut tak terjawab. */
     silent?: number;
     acquired?: boolean;
+    /** Perangkat lain di alamat pabrik yang menolak sandi. */
+    stranger?: boolean;
   } = {},
 ) {
   const rest = await startFakeRouterRest(options.modes, options.data ?? factory());
@@ -71,6 +73,9 @@ async function setup(
     if (state.silent > 0) {
       state.silent -= 1;
       throw new Error('tak terjangkau');
+    }
+    if (options.stranger && url.hostname === '192.168.88.1') {
+      return new Response('{}', { status: 401 });
     }
     const owned = rest
       .records('/rest/ip/address')
@@ -182,6 +187,22 @@ describe('setup router dari pabrik', () => {
     // Verifikasi sandi yang sempat tak terjawab dicoba lagi sendiri.
     const { service } = await setup({ lost: 11, silent: 1 });
     expect(await service.run(goal, LABEL, SERIAL)).toEqual({ ok: true });
+  });
+
+  test('dibuka lagi sesudah selesai: dikenali dari sandi bundel, bukan disebut sandi salah', async () => {
+    const { service } = await setup();
+    expect(await service.run(goal, LABEL, SERIAL)).toEqual({ ok: true });
+    expect(await service.inspect(goal, LABEL)).toEqual({ ok: false, reason: 'already-done' });
+  });
+
+  test('perangkat lain di alamat pabrik: ditolak tanpa menulis', async () => {
+    const data = {
+      ...factory(),
+      addresses: [{ '.id': '*AB', address: goal.address, interface: 'bridge' }],
+    };
+    const { service, state } = await setup({ data, stranger: true });
+    expect(await service.run(goal, LABEL, SERIAL)).toEqual({ ok: false, reason: 'address-in-use' });
+    expect(state.writes).toBe(0);
   });
 
   test('ditolak sebelum menulis: router lain, bukan pabrik, sandi salah, device-mode, sibuk', async () => {

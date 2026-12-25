@@ -426,6 +426,8 @@ export function useCountryLock(
   const heldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Alasan tahan terakhir yang sudah diberitahukan; Auto Inject yang mencoba lagi tidak mengulang toast yang sama. */
   const heldNoticeRef = useRef<string | null>(null);
+  /** Toast proses yang ditunda sampai inject benar-benar berjalan (percobaan sesudah ditahan). */
+  const pendingToastRef = useRef<(() => void) | null>(null);
   /** Satu pembacaan `readInfo` dalam-jalan pada satu waktu (penjaga antara loop ping dan percobaan ulang kredensial). */
   const readingInfoRef = useRef(false);
   /** Salinan `readInfo` loop ping terbaru; dipanggil ulang effect percobaan ulang kredensial di luar loop. */
@@ -458,6 +460,9 @@ export function useCountryLock(
     () =>
       bridge.inject.onProgress((event) => {
         if (event.id !== injectIdRef.current) return;
+        // Pemeriksaan router selesai sebelum kemajuan pertama, jadi inject ini tidak ditahan.
+        pendingToastRef.current?.();
+        pendingToastRef.current = null;
         // Teks dari shell perangkat: dibersihkan lagi di sini dan hanya dirender sebagai teks.
         const line = safeLine(event.message, secretsRef.current);
         const target = injectDeviceRef.current;
@@ -938,14 +943,17 @@ export function useCountryLock(
     }));
     const about = [device.model, serial].filter((part) => part !== '').join(' · ');
     if (!start.autoInject) heldNoticeRef.current = null;
-    if (heldNoticeRef.current === null) {
+    const showLoading = () => {
+      heldNoticeRef.current = null;
       toast.loading('Proses inject', {
         id: INJECT_TOAST,
         description: about,
         duration: Number.POSITIVE_INFINITY,
         closeButton: true,
       });
-    }
+    };
+    pendingToastRef.current = heldNoticeRef.current === null ? null : showLoading;
+    if (pendingToastRef.current === null) showLoading();
     const reportDraft = (added: AddInjectedResult | null) => {
       if (added === 'added') {
         noteDevice(deviceRef(), 'Serial tercatat di draft');
@@ -1091,6 +1099,7 @@ export function useCountryLock(
     injectDeviceRef.current = null;
     setInjectDevice(null);
     const ended = { id: INJECT_TOAST, closeButton: true };
+    pendingToastRef.current = null;
     const heldNotice = result.held ? `${about}: ${message}` : null;
     const repeated = heldNotice !== null && heldNotice === heldNoticeRef.current;
     heldNoticeRef.current = heldNotice;

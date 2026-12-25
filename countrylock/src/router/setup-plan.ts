@@ -22,7 +22,7 @@ const lastOctet = (ip: string) => Number(ip.split('.')[3]);
 
 /**
  * `null` = bundel ini tak dapat dipakai menyiapkan router pabrik: alamat di luar segmen pabrik, akun bukan admin, komputer
- * di luar subnet router (akan terputus begitu alamat pabrik dibuang), atau bridge-nya bukan milik profil (portnya tak dapat
+ * tidak sesubnet dengan alamat pabrik atau alamat bundel (setup memakai keduanya), atau bridge-nya bukan milik profil (portnya tak dapat
  * dirapikan dialog mode).
  */
 export function setupGoalOf(settings: ClSettings): SetupGoal | null {
@@ -34,9 +34,10 @@ export function setupGoalOf(settings: ClSettings): SetupGoal | null {
   if (!own || !reachable || username !== FACTORY_USERNAME) return null;
   const { computerIp, prefixLength } = settings.network;
   const size = 2 ** (32 - prefixLength);
+  const block = (value: string) => Math.floor(lastOctet(value) / size);
   const sameSubnet =
     own.address === `${ip}/${prefixLength}` &&
-    Math.floor(lastOctet(ip) / size) === Math.floor(lastOctet(computerIp) / size);
+    [ip, FACTORY_IP].every((value) => block(value) === block(computerIp));
   const inProfile = settings.profiles.some(({ modes }) =>
     [modes.single, modes.multi].some((mode) => mode.interfaceBridge === own.bridge),
   );
@@ -135,7 +136,9 @@ export type RouterSetupFailure =
   | 'auth-failed'
   | 'not-v7'
   | 'not-factory'
-  /** Alamat router di bundel sudah dijawab perangkat lain. */
+  /** Setup sudah selesai sebelumnya: router menerima sandi bundel. */
+  | 'already-done'
+  /** Alamat router di bundel atau alamat pabrik dijawab perangkat lain. */
   | 'address-in-use'
   /** Router yang menjawab bukan yang tadi dikonfirmasi operator. */
   | 'other-router'

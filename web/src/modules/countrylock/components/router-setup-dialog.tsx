@@ -40,7 +40,9 @@ const FAILURE: Record<RouterSetupFailure, string> = {
   'not-factory':
     'Router yang menjawab tidak dalam keadaan pabrik, jadi tidak diubah. Cabut perangkat lain, atau reset router dulu.',
   'address-in-use':
-    'Alamat router di bundel sudah dipakai perangkat lain. Cabut perangkat itu, lalu coba lagi.',
+    'Ada perangkat lain yang memakai alamat router (alamat di bundel atau 192.168.88.1). Cabut perangkat itu, lalu coba lagi.',
+  'already-done':
+    'Router ini sudah memakai sandi bundel, jadi tidak perlu disiapkan lagi. Tutup dialog ini, lalu terapkan konfigurasi.',
   'other-router': 'Router yang menjawab sudah berganti. Periksa lagi dari awal.',
   'device-mode': 'Device-mode router belum advanced.',
   'device-mode-pending':

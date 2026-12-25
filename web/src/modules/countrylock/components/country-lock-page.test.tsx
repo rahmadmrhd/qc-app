@@ -1521,12 +1521,16 @@ describe('useCountryLock', () => {
   test('inject yang ditahan proses utama dicoba lagi Auto Inject sesudah jeda, tanpa mencatat draft', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const toastError = vi.spyOn(toast, 'error');
-    const run = vi.fn(
-      async (_req: InjectRequest): Promise<InjectResult> =>
-        run.mock.calls.length <= 2
-          ? { ok: false, stage: 'failed', message: 'Router tidak terbaca', held: true }
-          : { ok: true, stage: 'completed', message: 'Inject selesai' },
-    );
+    const toastLoading = vi.spyOn(toast, 'loading');
+    const loadings = () =>
+      toastLoading.mock.calls.filter(([title]) => title === 'Proses inject').length;
+    const run = vi.fn(async (req: InjectRequest): Promise<InjectResult> => {
+      if (run.mock.calls.length <= 2) {
+        return { ok: false, stage: 'failed', message: 'Router tidak terbaca', held: true };
+      }
+      bridge.emitProgress({ stage: 'connecting', message: 'Menghubungkan' }, req.id);
+      return { ok: true, stage: 'completed', message: 'Inject selesai' };
+    });
     const bridge = createFakeBridge({ inject: { run } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
@@ -1542,9 +1546,12 @@ describe('useCountryLock', () => {
     await waitFor(() => expect(result.current.heldCount).toBe(2));
     // Alasan yang sama tidak diumumkan ulang tiap percobaan.
     expect(toastError.mock.calls.filter(([title]) => title === 'Inject ditahan')).toHaveLength(1);
+    expect(loadings()).toBe(1);
     await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
     await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
     expect(run).toHaveBeenCalledTimes(3);
+    // Yang benar-benar berjalan tetap diumumkan.
+    expect(loadings()).toBe(2);
   });
 });
 

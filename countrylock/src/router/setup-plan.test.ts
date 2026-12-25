@@ -71,6 +71,10 @@ describe('setup router dari pabrik', () => {
     expect(setupGoalOf(settings({ prefix: 30 }))).toBeNull();
     expect(setupGoalOf(settings({ prefix: 25 }))?.address).toBe('192.168.88.2/25');
     expect(setupGoalOf(settings({ prefix: 25, computerIp: '192.168.88.200' }))).toBeNull();
+    // Sesubnet dengan router, tetapi tidak dengan alamat pabrik.
+    const far = settings({ ip: '192.168.88.130', prefix: 25, computerIp: '192.168.88.200' });
+    far.routerDesired.addresses = [{ address: '192.168.88.130/25', bridge: 'BridgeAll' }];
+    expect(setupGoalOf(far)).toBeNull();
     // Bridge di luar profil: portnya tak dapat dirapikan dialog mode.
     expect(setupGoalOf(settings({ bridge: 'Lain' }))).toBeNull();
   });
