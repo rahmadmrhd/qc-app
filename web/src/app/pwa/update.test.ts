@@ -1,5 +1,7 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { PwaDownloadChip } from '../shell/pwa-download-chip';
 import { beginBusy, resetBusyForTests } from './busy';
 import { raiseBuildChanged, raiseOutdatedLevel, resetOutdatedForTests } from './client-outdated';
 import { resetSafeReloadForTests, setMutationSource } from './safe-reload';
@@ -12,6 +14,7 @@ import {
   notifyNavigation,
   type RegisterSW,
   resetPwaUpdateForTests,
+  setDownloadHidden,
   startPwaUpdates,
   usePwaUpdate,
   usePwaUpdateSnapshotForTests,
@@ -1361,6 +1364,25 @@ function downloadSetup() {
     tick: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
   };
 }
+
+test('ikon header: lingkaran terisi menurut persen berkas yang tersimpan', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  act(() => notifyChunkLoadFailure());
+  await s.tick(0);
+  const { container } = render(createElement(PwaDownloadChip));
+  expect(container).toBeEmptyDOMElement();
+  act(() => setDownloadHidden(true));
+  s.cacheNext();
+  await s.tick(1_000);
+  expect(screen.getByRole('button', { name: /^Mengunduh versi baru 25%/ })).toBeInTheDocument();
+  expect(container.querySelector('circle[stroke-dasharray]')).toHaveAttribute(
+    'stroke-dasharray',
+    '25 100',
+  );
+});
 
 test('unduhan: persen mengikuti berkas yang tersimpan, lalu selesai saat SW menunggu', async () => {
   const s = downloadSetup();

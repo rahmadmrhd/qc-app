@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PwaDownloadChip } from '../shell/pwa-download-chip';
@@ -11,6 +11,7 @@ import {
   type RegisterSW,
   resetPwaUpdateForTests,
   startPwaUpdates,
+  usePwaUpdate,
 } from './update';
 import { PwaUpdateBanner } from './update-banner';
 
@@ -227,8 +228,9 @@ test('Sembunyikan selama unduhan: pindah ke ikon header, dapat dibuka lagi, dan 
   expect(chip()).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
   expect(screen.queryByTestId('pwa-update-banner')).not.toBeInTheDocument();
+  expect(chip()).toHaveFocus();
   await userEvent.click(chip() as HTMLElement);
-  expect(screen.getByTestId('pwa-update-banner')).toBeInTheDocument();
+  expect(screen.getByTestId('pwa-update-banner')).toHaveFocus();
   expect(chip()).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
   Object.assign(fake.registration, { waiting: installing.worker, installing: null });
@@ -236,4 +238,47 @@ test('Sembunyikan selama unduhan: pindah ke ikon header, dapat dibuka lagi, dan 
   expect(chip()).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Muat ulang' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Sembunyikan' })).not.toBeInTheDocument();
+});
+
+test('Sembunyikan saat muat ulang tertunda membatalkannya: isian yang dibuat sesudahnya tidak hilang', async () => {
+  const fake = startFake();
+  const installing = fakeWorker();
+  Object.assign(fake.registration, { waiting: null, installing: null });
+  // Pemeriksaan versi belum selesai saat Muat ulang ditekan; SW baru muncul sesudahnya.
+  let found: () => void = () => undefined;
+  fake.update.mockReturnValue(new Promise<void>((resolve) => (found = resolve)));
+  render(<PwaUpdateBanner />);
+  fake.breakPage();
+  await userEvent.click(screen.getByRole('button', { name: 'Muat ulang' }));
+  Object.assign(fake.registration, { installing: installing.worker });
+  await act(async () => found());
+  expect(screen.getByRole('button', { name: 'Memuat…' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
+  Object.assign(fake.registration, { waiting: installing.worker, installing: null });
+  act(() => installing.setState('installed'));
+  expect(fake.updateSW).not.toHaveBeenCalled();
+  expect(fake.reload).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Muat ulang' })).toBeInTheDocument();
+});
+
+test('spanduk tersembunyi tampil lagi bila unduhan gagal, ada unduhan versi lain, atau Muat ulang diminta dari spanduk lain', async () => {
+  const fake = startFake();
+  const first = fakeWorker();
+  Object.assign(fake.registration, { waiting: null, installing: first.worker });
+  render(<PwaUpdateBanner />);
+  fake.breakPage();
+  await act(async () => undefined);
+  const banner = () => screen.queryByTestId('pwa-update-banner');
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
+  expect(banner()).not.toBeInTheDocument();
+  act(() => first.setState('redundant'));
+  expect(banner()).toBeInTheDocument();
+  Object.assign(fake.registration, { installing: fakeWorker().worker });
+  await act(async () => notifyChunkLoadFailure());
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
+  expect(banner()).not.toBeInTheDocument();
+  const { result } = renderHook(() => usePwaUpdate());
+  act(() => result.current.reload());
+  expect(banner()).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Memuat…' })).toBeInTheDocument();
 });

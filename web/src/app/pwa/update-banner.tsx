@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { useHasUnsavedChanges } from './unsaved-changes';
 import { setDownloadHidden, usePwaUpdate } from './update';
@@ -41,7 +42,9 @@ export function PwaUpdateBanner() {
   const waiting = pending || downloading;
   return (
     <div
+      id="pwa-update-banner"
       role="status"
+      tabIndex={-1}
       data-testid="pwa-update-banner"
       className="fixed inset-x-3 bottom-[calc(0.75rem+var(--action-bar-h,0px)+var(--kb,0px))] z-50 mx-auto flex max-w-md flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-lg sm:flex-row sm:items-center sm:gap-3"
     >
@@ -65,7 +68,11 @@ export function PwaUpdateBanner() {
             color="primary"
             size="sm"
             className="flex-1"
-            onClick={() => setDownloadHidden(true)}
+            onClick={() => {
+              // Tombol ini hilang: fokus pindah ke ikon header, bukan jatuh ke <body>.
+              flushSync(() => setDownloadHidden(true));
+              document.getElementById('pwa-download-chip')?.focus();
+            }}
           >
             Sembunyikan
           </Button>

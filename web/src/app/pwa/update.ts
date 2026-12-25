@@ -35,6 +35,8 @@ const ACTIVATE_WAIT_MS = 10_000;
 // pembersihan (unregister + hapus cache) sebelum memuat ulang saja.
 const RECOVER_UPDATE_WAIT_MS = 8_000;
 const RECOVER_PURGE_WAIT_MS = 5_000;
+// Batas menunggu jawaban `/api/ping` sebelum pembersihan itu (di luar jatah waktunya).
+const RECOVER_PING_WAIT_MS = 10_000;
 // Pembatas lintas muat ulang: setelah muat ulang otomatis, tidak mengulang otomatis dalam jendela ini (cegah loop bila
 // SW baru tak kunjung mengambil alih); spanduk yang tampil.
 const AUTO_RELOAD_GUARD_KEY = 'qc-pwa-auto-reload';
@@ -107,9 +109,17 @@ function isDownloading(): boolean {
   return currentRegistration?.installing?.state === 'installing' && !currentRegistration.waiting;
 }
 
-/** Menyembunyikan (atau menampilkan lagi) spanduk selama unduhan ini; ia kembali sendiri setelah unduhan selesai. */
+/**
+ * Menyembunyikan (atau menampilkan lagi) spanduk selama unduhan ini; ia kembali sendiri setelah unduhan selesai.
+ * Menyembunyikan = lanjut bekerja, jadi klik "Muat ulang" yang masih menunggu dibatalkan (FR-P13); penantian otomatis
+ * tidak perlu, karena ia memeriksa keadaan aman sendiri.
+ */
 export function setDownloadHidden(hidden: boolean): void {
   hiddenWorker = hidden ? (currentRegistration?.installing ?? undefined) : undefined;
+  if (hidden && cancelPending && !autoInitiated) {
+    cancelPending();
+    stopWaiting();
+  }
   emit();
 }
 
@@ -678,9 +688,9 @@ async function purgeStaleShell(
   win: Window,
   registration: ServiceWorkerRegistration,
 ): Promise<void> {
+  // Server tak menjawab (offline, 502 saat deploy): cangkang lama satu-satunya yang bisa dibuka, jangan dibuang.
+  if (!(await serverResponds(win))) return;
   const work = (async () => {
-    // Server tak menjawab (offline, 502 saat deploy): cangkang lama satu-satunya yang bisa dibuka, jangan dibuang.
-    if (!(await serverResponds(win))) return;
     try {
       await registration.unregister();
     } catch {
@@ -706,7 +716,7 @@ async function serverResponds(win: Window): Promise<boolean> {
   try {
     const response = await win.fetch('/api/ping', {
       cache: 'no-store',
-      signal: AbortSignal.timeout(RECOVER_PURGE_WAIT_MS),
+      signal: AbortSignal.timeout(RECOVER_PING_WAIT_MS),
     });
     return response.ok;
   } catch {
@@ -754,9 +764,10 @@ function reload() {
 }
 
 function startReload(auto: boolean) {
+  // Klik pengguna (juga dari spanduk lain) memunculkan spanduk ini agar kemajuannya terlihat.
+  if (!auto) setDownloadHidden(false);
   // Sudah menunggu (installing/pengambilalihan): klik ulang tidak menumpuk penunggu.
   if (cancelPending) return;
-  // Klik pengguna (juga dari spanduk lain) memunculkan spanduk ini agar kemajuannya terlihat.
   if (!auto) autoAttempted = true;
   autoInitiated = auto;
   reloadRequested = true;

@@ -1,4 +1,5 @@
 import { ArrowDown } from 'lucide-react';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { setDownloadHidden, usePwaUpdate } from '../pwa/update';
 
@@ -11,11 +12,15 @@ export function PwaDownloadChip() {
   if (!hidden) return null;
   return (
     <Button
+      id="pwa-download-chip"
       variant="ghost"
       color="primary"
       size="icon"
       aria-label={`Mengunduh versi baru${percent === undefined ? '' : ` ${percent}%`}. Tampilkan rincian`}
-      onClick={() => setDownloadHidden(false)}
+      onClick={() => {
+        flushSync(() => setDownloadHidden(false));
+        document.getElementById('pwa-update-banner')?.focus();
+      }}
     >
       <span aria-hidden="true" className="relative grid size-7 place-items-center overflow-hidden">
         <svg
