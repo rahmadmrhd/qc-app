@@ -86,7 +86,7 @@ export interface RotationService {
  *  `'ib:a'`+`'b:c'`), saling menimpa kandidat/jurnal satu sama lain. `\u001f` tak mungkin muncul di identity
  *  RouterOS, serial number, atau nama bridge biasa; pola yang sama dipakai kursor gabungan `key`+`id` di server
  *  (lihat CLAUDE.md "kursor daftar item"). */
-function storeKey(routerKey: string, bridgeName: string): string {
+export function storeKey(routerKey: string, bridgeName: string): string {
   return `${routerKey}\u001f${bridgeName}`;
 }
 

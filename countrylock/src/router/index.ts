@@ -36,6 +36,15 @@ export type { MndpPacket } from './mndp';
 // dipakai ulang di sini oleh dialog "Terapkan konfigurasi router" untuk `ApplyFailure.routerDetail` (teks mentah
 // dari badan jawaban router), bukan ditulis ulang sebagai fungsi baru.
 export { groupMndpDevices, parseMndp, sanitizeMndpText } from './mndp';
+export type {
+  DhcpServerEntry,
+  ModeGoal,
+  ModeMismatch,
+  ModeSnapshot,
+  ModeStep,
+  RouterMode,
+} from './mode-plan';
+export { devicePortsOf, modeGoalOf, modeMismatches, planMode } from './mode-plan';
 export type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
 export { diffRouter } from './reconcile';
 export type { RotationStep } from './rotation-plan';

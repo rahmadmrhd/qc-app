@@ -76,6 +76,8 @@ export interface FakeRouterData {
   /** Isi awal koleksi `/rest/ip/arp` (bawaan `[]`); fase 6, dipakai `clearArp` -- larik -> dikloning, bukan
    *  larik -> diteruskan apa adanya. */
   arp?: unknown;
+  /** Isi awal koleksi `/rest/ip/neighbor` (bawaan `[]`). */
+  neighbors?: unknown;
   /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa
    *  adanya (lihat `cloneSeed`). */
   bridges?: unknown;
@@ -151,6 +153,7 @@ const COLLECTION_PATHS = [
   '/rest/ip/dhcp-server',
   '/rest/ip/firewall/nat',
   '/rest/ip/arp',
+  '/rest/ip/neighbor',
   '/rest/system/script',
 ] as const;
 
@@ -226,6 +229,7 @@ export function startFakeRouterRest(
     '/rest/ip/dhcp-server/network': cloneSeed(data.dhcpNetworks),
     '/rest/ip/firewall/nat': cloneSeed(data.nat),
     '/rest/ip/arp': cloneSeed(data.arp),
+    '/rest/ip/neighbor': cloneSeed(data.neighbors),
     '/rest/system/script': cloneSeed(data.scripts),
   };
 

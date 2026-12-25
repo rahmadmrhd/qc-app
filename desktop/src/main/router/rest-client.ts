@@ -57,6 +57,7 @@ export const PATH_INTERFACES = '/rest/interface';
 export const PATH_BRIDGE_PORTS = '/rest/interface/bridge/port';
 export const PATH_BRIDGE_HOST = '/rest/interface/bridge/host';
 export const PATH_ARP = '/rest/ip/arp';
+export const PATH_NEIGHBORS = '/rest/ip/neighbor';
 /** `contents` sengaja tak diminta: berkas teks akan membuat jawaban melewati batas badan. */
 export const PATH_FILES = '/rest/file?.proplist=name,size,type';
 /** Nama bridge/interface RouterOS aman untuk ditempel ke URL atau badan permintaan TULIS (`addBridgePort`) --
@@ -460,6 +461,40 @@ function writeSend(
     ctx.signal,
     body,
   );
+}
+
+/**
+ * Satu permintaan REST ke jalur tetap (boleh ber-`.id` yang sudah lolos `ROUTER_ID_PATTERN`). Tak pernah melempar;
+ * jawaban tulis yang memuat galat RouterOS = `bad-response`.
+ */
+export async function routerRequest(
+  options: ProbeRouterOptions,
+  path: string,
+  method: RouterWriteMethod = 'GET',
+  body?: Record<string, string>,
+): Promise<RouterRequestResult> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, path, method, body);
+    if (!result.ok || method === 'GET' || expectWriteOk(result)) return result;
+    return { ok: false, outcome: 'bad-response' };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Daftar objek ber-`.id` sah di satu koleksi; `null` = tak terbaca. */
+export async function listObjects(
+  options: ProbeRouterOptions,
+  path: string,
+): Promise<{ id: string; fields: Record<string, unknown> }[] | null> {
+  const result = await routerRequest(options, path);
+  if (!result.ok || !Array.isArray(result.json)) return null;
+  return result.json.flatMap((entry) => {
+    const id = isRecord(entry) ? validObjectId(entry) : null;
+    return id === null ? [] : [{ id, fields: entry as Record<string, unknown> }];
+  });
 }
 
 /** Satu entri `GET PATH_INTERFACES`, RouterOS -> `RouterInterface`. `bridge` SELALU `null` di sini (koleksi

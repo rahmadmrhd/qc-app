@@ -1,5 +1,7 @@
 // Tipe klien router hanya-baca (fase 5a). Hanya tipe, tanpa I/O.
 
+import type { ModeMismatch, RouterMode } from './mode-plan';
+
 /** Alasan gagal sebuah probe REST ke router. */
 export type RouterProbeOutcome =
   | 'unreachable'
@@ -215,6 +217,26 @@ export interface RotationJournal {
 export type RotationResult =
   | { ok: true; active: string }
   | { ok: false; outcome: 'busy' | 'unreachable' | 'verify-failed' };
+
+/** Keadaan router dibandingkan sasaran satu mode (Tunggal/Multi), untuk dialog dan peringatan di renderer. */
+export interface RouterModeStatus {
+  mode: RouterMode;
+  bridge: string;
+  /** Kosong = router sudah dalam mode ini. */
+  mismatches: ModeMismatch[];
+  /** Port ethernet yang boleh dipilih (tanpa port komputer dan port milik bridge di luar bundel). */
+  ports: { name: string; running: boolean; active: boolean }[];
+  /** Usulan centang awal dialog. */
+  suggested: string[];
+  /** DHCP Server yang akan menyala; `null` = DHCP tak berubah. */
+  dhcp: string | null;
+  /** Ganti ke mode ini pernah dimulai tetapi terputus. */
+  interrupted: boolean;
+}
+
+export type RouterModeResult =
+  | { ok: true }
+  | { ok: false; outcome: 'busy' | 'unreachable' | 'verify-failed' | 'invalid-ports' };
 
 /** Status rotasi lengkap untuk satu router+bridge, dikirim lewat jembatan (task 5) ke renderer. */
 export interface RotationStatus {
