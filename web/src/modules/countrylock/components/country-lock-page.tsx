@@ -75,6 +75,7 @@ import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
 import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
+import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
@@ -184,6 +185,7 @@ export function CountryLockPage({
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
   // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
   // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
@@ -853,6 +855,7 @@ export function CountryLockPage({
       <RouterCard
         router={router}
         onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
+        onSetup={supportsRouterSetup(bridge) ? () => setSetupOpen(true) : undefined}
       />
     ) : undefined;
   const statusBar = (
@@ -1010,6 +1013,21 @@ export function CountryLockPage({
       <BundleSyncDialog status={bundleStatus} network={network.status} quiet={modeLocked} />
 
       <RouterSyncDialog open={syncOpen} onOpenChange={setSyncOpen} bridge={bridge} />
+
+      {setupOpen ? (
+        <RouterSetupDialog
+          bridge={bridge}
+          onClose={() => {
+            setSetupOpen(false);
+            void router.check();
+          }}
+          onContinue={() => {
+            setSetupOpen(false);
+            void router.check();
+            setSyncOpen(true);
+          }}
+        />
+      ) : null}
 
       {routerMode.dialogOpen && routerModeStatus !== null ? (
         <RouterModeDialog

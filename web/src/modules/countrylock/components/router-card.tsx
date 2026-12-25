@@ -23,6 +23,9 @@ const COLOR_OF: Record<RouterStatus['verdict']['kind'], AlertColor> = {
   unavailable: 'warning',
 };
 
+/** Keadaan yang dapat berarti router masih dari pabrik: tak ada di alamat bundel, atau sandinya lain. */
+const SETUP_KINDS: ReadonlySet<string> = new Set(['not-found', 'found-elsewhere', 'auth-failed']);
+
 const UNKNOWN_MESSAGE =
   'Status router belum dikenali aplikasi. Tekan Periksa lagi, atau perbarui aplikasi.';
 
@@ -80,7 +83,16 @@ const ROTATION_COLOR: Partial<Record<RotationOutcome, string>> = {
  * Popover menutup, padahal proses utama tetap menulis ke router di baliknya. Pemanggil memiliki `open`/`onOpenChange`
  * dan merender `RouterSyncDialog` sebagai SAUDARA (bukan anak) Popover.
  */
-export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: () => void }) {
+export function RouterCard({
+  router,
+  onApply,
+  onSetup,
+}: {
+  router: UseRouter;
+  onApply?: () => void;
+  /** Membuka setup dari pabrik; dialognya milik pemanggil, sama dengan `onApply`. */
+  onSetup?: () => void;
+}) {
   const { status } = router;
   if (!router.supported || status === null || status.verdict.kind === 'no-bundle') return null;
 
@@ -188,6 +200,11 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
           {onApply && verdict.kind === 'ok' && !status.paused ? (
             <Button type="button" onClick={onApply}>
               Terapkan konfigurasi…
+            </Button>
+          ) : null}
+          {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
+            <Button type="button" variant="outline" color="primary" onClick={onSetup}>
+              Siapkan router dari pabrik…
             </Button>
           ) : null}
         </div>
