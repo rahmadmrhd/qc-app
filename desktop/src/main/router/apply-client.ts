@@ -571,17 +571,29 @@ export async function writeMarker(
   marker: { bundle: number; routerHash: string; mode: string },
   now: () => string,
 ): Promise<{ ok: true } | { ok: false; outcome: Outcome }> {
-  try {
-    const resolved = resolveCtx(options);
-    if (!resolved.ok) return resolved;
-    const ctx = resolved.ctx;
-    const source = JSON.stringify({
+  return writeScript(
+    options,
+    MARKER_SCRIPT_NAME,
+    JSON.stringify({
       v: 1 as const,
       bundle: marker.bundle,
       routerHash: marker.routerHash,
       mode: marker.mode,
       at: now(),
-    });
+    }),
+  );
+}
+
+/** Tulis `source` objek skrip `name` (dibuat bila belum ada). Aturan pencarian dan kegagalan: lihat `writeMarker`. */
+export async function writeScript(
+  options: ProbeRouterOptions,
+  name: string,
+  source: string,
+): Promise<{ ok: true } | { ok: false; outcome: Outcome }> {
+  try {
+    const resolved = resolveCtx(options);
+    if (!resolved.ok) return resolved;
+    const ctx = resolved.ctx;
 
     const list = await send(ctx, PATH_SCRIPT, 'GET');
     if (!list.ok) return list;
@@ -595,14 +607,14 @@ export async function writeMarker(
 
     let found: Record<string, unknown> | null = null;
     for (const entry of list.json) {
-      if (isRecord(entry) && entry.name === MARKER_SCRIPT_NAME) {
+      if (isRecord(entry) && entry.name === name) {
         found = entry;
         break;
       }
     }
 
     if (found === null) {
-      const write = await sendWrite(ctx, PATH_SCRIPT, 'PUT', { name: MARKER_SCRIPT_NAME, source });
+      const write = await sendWrite(ctx, PATH_SCRIPT, 'PUT', { name, source });
       return write.ok ? { ok: true } : { ok: false, outcome: write.outcome };
     }
 

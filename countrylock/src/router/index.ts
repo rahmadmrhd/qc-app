@@ -9,6 +9,26 @@ export type {
   BuildApplyPlanResult,
 } from './apply-plan';
 export { buildApplyPlan, POOL_NAME_MAX } from './apply-plan';
+export type {
+  BundleRouterFile,
+  RouterFilePlan,
+  RouterFileSyncFailure,
+  RouterFileSyncProgress,
+  RouterFileSyncResult,
+  RouterFilesRecord,
+} from './files';
+export {
+  FILES_RECORD_MAX,
+  FILES_SCRIPT_NAME,
+  parseFilesRecord,
+  peakExtraBytes,
+  pendingFilesRecord,
+  planRouterFiles,
+  ROUTER_FILES_DIR,
+  ROUTER_PART_SUFFIX,
+  routerSyncState,
+  serializeFilesRecord,
+} from './files';
 export { MARKER_SCRIPT_NAME, markerState, parseMarker } from './marker';
 export type { MndpPacket } from './mndp';
 // `sanitizeMndpText` bukan khusus MNDP secara fungsi (hanya namanya warisan dari modul asalnya): satu-satunya

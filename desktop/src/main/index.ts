@@ -21,6 +21,7 @@ import {
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
+  ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
@@ -85,6 +86,7 @@ import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
 import { attemptCredentialRotation } from './router/credential-rotation';
+import { syncRouterFiles } from './router/file-sync';
 import { listenMndp } from './router/mndp-listener';
 import { networkInputKey } from './router/network-key';
 import {
@@ -101,7 +103,7 @@ import { createRotationService } from './router/rotation-service';
 import { openRotationStore } from './router/rotation-store';
 import { writeRouterBackup } from './router/router-backup';
 import { createRouterCredentialStore } from './router/router-credential-store';
-import { readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
+import { bundleRouterFiles, readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
@@ -741,6 +743,7 @@ function runApp(): void {
               username: loaded.settings.router.username,
               password: loaded.settings.router.password,
               routerHash: loaded.manifest.routerHash,
+              files: bundleRouterFiles(loaded.manifest),
               number: loaded.number,
             }
           : null;
@@ -948,6 +951,16 @@ function runApp(): void {
       // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
       routerSync: {
         readAndDiff,
+        syncFiles: (options) =>
+          syncRouterFiles({
+            ...options,
+            readBlob: (sha256) => clStore.readBlob(sha256),
+            onProgress: (progress) => {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send(ROUTER_FILES_PROGRESS_EVENT, progress);
+              }
+            },
+          }),
         applyPlan,
         writeBackup: writeRouterBackup,
         // Langkah 4 (G1): mode-detection (`readBridgePortBridges`) dan penulisan penanda `qc-state`

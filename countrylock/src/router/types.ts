@@ -10,6 +10,14 @@ export type RouterProbeOutcome =
   /** Dibatalkan pemanggil (pemeriksaan diganti/dihentikan): bukan keadaan router, tak pernah tampil di UI. */
   | 'cancelled';
 
+/** Bahan pembanding berkas `/temp` (lihat `files.ts`). */
+export interface RouterFilesFacts {
+  /** `source` objek skrip `qc-files`; `null` = belum ada. */
+  record: string | null;
+  /** Nama menurut REST (mis. `temp/x.bin`); folder tanpa ukuran = `null`. */
+  listing: { name: string; size: number | null }[];
+}
+
 /** Fakta yang dibaca dari router lewat REST. */
 export interface RouterFacts {
   version: string;
@@ -22,6 +30,8 @@ export interface RouterFacts {
   deviceMode: Record<string, string> | null;
   /** `readable === false` = daftar skrip gagal dibaca; `readable` dengan `source === null` = objek qc-state tak ada. */
   marker: { readable: boolean; source: string | null };
+  /** Catatan berkas terkelola dan daftar berkas router; `null` = salah satunya gagal dibaca. */
+  files: RouterFilesFacts | null;
   /** Bridge yang punya DHCP Server tetapi semuanya nonaktif (perangkat tak mendapat IP); kosong bila tak terbaca. */
   idleDhcpBridges?: string[];
 }

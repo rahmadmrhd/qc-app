@@ -2,7 +2,7 @@
 // no-bundle, waiting-network, checking, searching, lalu hasil probe REST (dan pencarian MNDP bila REST tak terjangkau).
 // Penilai tidak menahan apa pun (inject tetap boleh); ia hanya melapor.
 
-import { markerState } from './marker';
+import { type BundleRouterFile, routerSyncState } from './files';
 import type {
   MarkerState,
   MndpDevice,
@@ -26,6 +26,8 @@ export interface JudgeRouterInput {
   searching: boolean;
   routerIp: string;
   bundleRouterHash: string;
+  /** Berkas router di bundel; ikut menentukan status sinkron. */
+  bundleRouterFiles: readonly BundleRouterFile[];
   probe: RouterProbe | null;
   search: MndpSearch | null;
 }
@@ -153,6 +155,9 @@ export function judgeRouter(input: JudgeRouterInput): RouterVerdictResult {
     );
   }
   return result('ok', 'Router terhubung', {
-    marker: markerState(facts.marker, input.bundleRouterHash),
+    marker: routerSyncState(facts, {
+      routerHash: input.bundleRouterHash,
+      files: input.bundleRouterFiles,
+    }),
   });
 }

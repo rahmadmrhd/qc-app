@@ -490,6 +490,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         diff: FAKE_ROUTER_DIFF,
         actual: FAKE_ROUTER_INVENTORY,
         blockedBySelfConnection: [],
+        files: { send: [], remove: [], clean: true },
       }),
       backupAndApply: async () => ({
         completed: [],
@@ -501,6 +502,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         backupPath: 'router-backups/fake-router/fake.json',
       }),
       onProgress: () => () => undefined,
+      onFileProgress: () => () => undefined,
       ...overrides.routerSync,
     },
     // Bawaan: router sudah di target yang diminta (tanpa drift, tanpa jurnal) -- cukup bagi pratinjau web untuk

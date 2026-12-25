@@ -25,6 +25,7 @@ import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from '.
 import type { AddResult, PendingEntry } from './pending';
 import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
 import { POOL_NAME_MAX } from './router/apply-plan';
+import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 import type { RouterDiff } from './router/reconcile';
 import type {
   RotationResult,
@@ -101,6 +102,7 @@ export type {
   ApplyPlanResult,
   ApplyStep,
 } from './router/apply-plan';
+export type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 export type { RouterDiff } from './router/reconcile';
 export type {
   MarkerState,
@@ -357,16 +359,30 @@ export interface QcBridge {
           diff: RouterDiff;
           actual: RouterInventory;
           blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+          /** Berkas `/temp` yang perlu dikirim atau dihapus (jembatan v22). */
+          files?: RouterFilePlan;
         }
       | { ok: false; outcome: RouterProbeOutcome }
     >;
-    backupAndApply(steps: ApplyStep[]): Promise<
+    /**
+     * `files` = rencana berkas yang disetujui operator, persis dari `readDiff` (jembatan v22). Berkas dikirim SEBELUM
+     * `steps`; bila gagal, `steps` tidak dijalankan. Tanpa `files`, berkas tak dikirim dan penanda tak ditulis selama
+     * berkasnya masih berbeda.
+     */
+    backupAndApply(
+      steps: ApplyStep[],
+      files?: RouterFilePlan,
+    ): Promise<
       ApplyPlanResult & {
+        /** Hasil kiriman berkas; tak ada = tak ada berkas yang perlu dikirim. */
+        files?: RouterFileSyncResult;
         /** Jalur lokal berkas cadangan JSON (Task 5) yang ditulis SEBELUM `steps` dijalankan. */
         backupPath: string;
       }
     >;
     onProgress(listener: (done: ApplyStep[], remaining: ApplyStep[]) => void): () => void;
+    /** Jembatan v22. */
+    onFileProgress(listener: (progress: RouterFileSyncProgress) => void): () => void;
   };
   /**
    * Jembatan v19 (`ROUTER_ROTATION_BRIDGE_VERSION`): pindah port aktif Mode Tunggal ke router jump tanpa
@@ -794,6 +810,23 @@ export const ApplyStepSchema = z.strictObject({
 
 export const RouterSyncPlanSchema = z.array(ApplyStepSchema).max(ROUTER_SYNC_PLAN_MAX);
 
+const RouterFileSizeSchema = z.number().int().nonnegative();
+/** Rencana berkas yang ditinjau; proses utama tetap mencocokkannya dengan hitungannya sendiri. */
+export const RouterFilePlanSchema = z.strictObject({
+  send: z
+    .array(
+      z.strictObject({
+        path: plain(256),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        size: RouterFileSizeSchema,
+        replaces: RouterFileSizeSchema.nullable(),
+      }),
+    )
+    .max(ROUTER_SYNC_PLAN_MAX),
+  remove: z.array(plain(256)).max(ROUTER_SYNC_PLAN_MAX),
+  clean: z.boolean(),
+});
+
 // Rotasi interface Mode Tunggal (jembatan v19). `InterfaceNameSchema` sengaja SATU SALINAN LITERAL dari
 // `SAFE_INTERFACE_NAME` di `desktop/src/main/router/rest-client.ts` -- berkas itu khusus proses utama (tak
 // dapat diimpor dari `countrylock/`), dan keduanya memvalidasi lapisan BERBEDA (jembatan IPC vs permintaan
@@ -837,7 +870,10 @@ export const BRIDGE_ARGS = {
   // niat manual (lihat dokumentasi `QcBridge.router.check` di atas). Objek ketat: tak ada field lain diterima.
   routerCheck: z.tuple([z.strictObject({ manual: z.boolean() }).optional()]),
   routerSyncReadDiff: z.tuple([]),
-  routerSyncBackupAndApply: z.tuple([RouterSyncPlanSchema]),
+  routerSyncBackupAndApply: z.union([
+    z.tuple([RouterSyncPlanSchema]),
+    z.tuple([RouterSyncPlanSchema, RouterFilePlanSchema]),
+  ]),
   routerRotationInterfaces: z.tuple([]), // tanpa brandId -- daftar interface tak bergantung Merk
   routerRotationCandidates: z.tuple([BrandIdSchema]),
   // 64 adalah pilihan implementer: router jump wajar punya puluhan port fisik maksimal, bukan ratusan.

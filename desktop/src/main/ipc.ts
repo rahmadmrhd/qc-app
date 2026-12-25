@@ -28,6 +28,7 @@ import {
   type RotationResult,
   type RotationStatus,
   type RouterDiff,
+  RouterFilePlanSchema,
   type RouterInfoResult,
   type RouterInterface,
   type RouterInventory,
@@ -42,7 +43,12 @@ import type { AddResult, PendingEntry } from '@countrylock/pending';
 // `buildApplyPlan` (Task 3): murni, tanpa I/O -- dipanggil di sini HANYA untuk menghitung `blockedBySelfConnection`
 // (`routerSyncReadDiff`) dan untuk menolak langkah yang tak cocok dengan rencana yang SEHARUSNYA (`routerSyncBackupAndApply`,
 // lihat komentar di sana); eksekusi REST nyatanya tetap `deps.routerSync.applyPlan` (Task 4, disuntik seperti I/O lain).
-import { buildApplyPlan } from '@countrylock/router';
+import {
+  type BundleRouterFile,
+  buildApplyPlan,
+  type RouterFilePlan,
+  type RouterFileSyncResult,
+} from '@countrylock/router';
 import type { Brand } from '@countrylock/script-template';
 import {
   BUNDLE_ERROR_MESSAGES,
@@ -145,9 +151,17 @@ export interface IpcDeps {
     readAndDiff(
       options: RouterSyncOptions,
     ): Promise<
-      | { ok: true; diff: RouterDiff; inventory: RouterInventory }
+      | { ok: true; diff: RouterDiff; files: RouterFilePlan; inventory: RouterInventory }
       | { ok: false; outcome: RouterProbeOutcome }
     >;
+    /** Mengirim berkas `/temp` yang disetujui operator (`file-sync.ts`); tak pernah melempar. */
+    syncFiles(options: {
+      host: string;
+      username: string;
+      password: string;
+      files: BundleRouterFile[];
+      approved: RouterFilePlan;
+    }): Promise<RouterFileSyncResult>;
     applyPlan(
       options: ProbeRouterOptions,
       plan: ApplyStep[],
@@ -576,6 +590,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   // diff/kredensial lama tak lagi berlaku untuk router yang sama).
   let lastRouterSync: {
     diff: RouterDiff;
+    /** Rencana berkas yang ditinjau dan berkas bundel asalnya. */
+    filePlan: RouterFilePlan;
+    files: BundleRouterFile[];
     inventory: RouterInventory;
     host: string;
     username: string;
@@ -603,6 +620,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           diff: RouterDiff;
           actual: RouterInventory;
           blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+          files: RouterFilePlan;
         }
       | { ok: false; outcome: RouterProbeOutcome }
     > => {
@@ -638,6 +656,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // respons `ok:true` ini, jadi cache tak boleh menyimpan seolah-olah ia menerimanya.
       lastRouterSync = {
         diff: result.diff,
+        filePlan: result.files,
+        files: options.files,
         inventory: result.inventory,
         host: options.host,
         username: options.username,
@@ -650,12 +670,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         diff: result.diff,
         actual: result.inventory,
         blockedBySelfConnection,
+        files: result.files,
       };
     },
   );
 
   handle(BRIDGE_CHANNELS.routerSyncBackupAndApply, async (_event, ...args) => {
-    const [steps] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
+    const [steps, approvedFiles] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
     // Sama seperti `routerSyncReadDiff`: menulis konfigurasi router sementara inject (tunggal atau Multi, termasuk
     // Multi yang RUNNING tetapi idle di antara perangkat) atau apply lain memakai jaringan router yang sama
     // berisiko, dan K1 (tanpa rollback otomatis) membuat kegagalan apply di tengah jalan memperparah itu.
@@ -704,6 +725,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
         throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
       }
+      if (
+        approvedFiles !== undefined &&
+        JSON.stringify(approvedFiles) !==
+          JSON.stringify(RouterFilePlanSchema.parse(cached.filePlan))
+      ) {
+        throw new IpcError('Rencana berkas router tidak cocok dengan yang ditinjau');
+      }
       const { path } = await deps.routerSync.writeBackup({
         userDataDir: deps.routerSync.userDataDir,
         routerIdentity: cached.routerHash,
@@ -712,6 +740,21 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         operator: deps.auth.status().email ?? '',
         at: new Date().toISOString(),
       });
+      // Berkas lebih dulu: perubahan alamat atau bridge sesudahnya dapat memutus SSH di tengah kiriman.
+      let files: RouterFileSyncResult | undefined;
+      if (approvedFiles !== undefined && !cached.filePlan.clean) {
+        files = await deps.routerSync.syncFiles({
+          host: cached.host,
+          username: cached.username,
+          password: cached.password,
+          files: cached.files,
+          approved: cached.filePlan,
+        });
+        if (!files.ok) {
+          return { completed: [], failedAt: null, remaining: steps, files, backupPath: path };
+        }
+      }
+      const filesSynced = cached.filePlan.clean || files?.ok === true;
       const result = await deps.routerSync.applyPlan(
         // Kredensial dari CACHE `readDiff` ini (bukan dibaca ulang dari `deps.bundles.peek()` saat ini), konsisten
         // dengan `host`/`routerHash` yang sudah dicache: penjaga nomor bundel di atas sudah membuat ini aman untuk
@@ -726,7 +769,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // lihat `applyPlan`) DAN tanpa langkah yang sengaja diblokir self-connection (K5c) yang berarti router belum
       // benar-benar sepenuhnya sinkron dengan `routerDesired` walau seluruh `steps` yang DIKIRIM sukses. Separuh
       // jadi atau ada yang diblokir = penanda TETAP seperti sebelumnya (tak disentuh sama sekali).
-      if (result.failedAt === null && expectedPlan.blockedBySelfConnection.length === 0) {
+      // Berkas `/temp` yang masih berbeda juga menahan penanda: `routerHash` mencakup berkas itu.
+      if (
+        filesSynced &&
+        result.failedAt === null &&
+        expectedPlan.blockedBySelfConnection.length === 0
+      ) {
         // Kegagalan APA PUN di sini (mode-detection maupun writeMarker sendiri, baik `ok:false` maupun melempar)
         // TIDAK PERNAH mengubah respons `routerSyncBackupAndApply` ke renderer -- apply itu sendiri SUDAH sukses;
         // penanda hanyalah pencatatan tambahan di router. Dicatat lewat `console.error` saja, tanpa `cached.password`
@@ -767,7 +815,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           );
         }
       }
-      return { ...result, backupPath: path };
+      return { ...result, ...(files ? { files } : {}), backupPath: path };
     } finally {
       // Penting #1 (putaran 3): `deps.onRouterApplyIdle?.()` kini dipanggil DI DALAM `releaseRouterWrite()`
       // sendiri (satu tempat dipakai kedua jalur) -- TIDAK dipanggil terpisah di sini lagi, supaya jalur manual

@@ -10,6 +10,7 @@
 import { isIpv4 } from '@countrylock/multi/lease';
 import {
   type BridgePortEntry,
+  FILES_SCRIPT_NAME,
   MARKER_SCRIPT_NAME,
   type RouterFacts,
   type RouterInterface,
@@ -56,6 +57,8 @@ export const PATH_INTERFACES = '/rest/interface';
 export const PATH_BRIDGE_PORTS = '/rest/interface/bridge/port';
 export const PATH_BRIDGE_HOST = '/rest/interface/bridge/host';
 export const PATH_ARP = '/rest/ip/arp';
+/** `contents` sengaja tak diminta: berkas teks akan membuat jawaban melewati batas badan. */
+export const PATH_FILES = '/rest/file?.proplist=name,size,type';
 /** Nama bridge/interface RouterOS aman untuk ditempel ke URL atau badan permintaan TULIS (`addBridgePort`) --
  *  huruf/angka/tanda hubung saja, maks. 32 karakter (RouterOS membatasi nama interface sampai sekitar itu).
  *  Nama yang tak lolos pola ini DITOLAK SEBELUM permintaan apa pun dikirim (gagal tertutup, sama dengan
@@ -290,11 +293,12 @@ function readDeviceMode(result: Fetched): Record<string, string> | null {
   return out;
 }
 
-function readMarker(result: Fetched): RouterFacts['marker'] {
+/** `source` objek skrip bernama `name`; `readable: false` = daftar atau isinya tak terbaca. */
+function readScriptSource(result: Fetched, name: string): RouterFacts['marker'] {
   if (!result.ok || !Array.isArray(result.json)) return { readable: false, source: null };
   // Daftar dibaca utuh lalu disaring di sini (bukan `?name=`): bentuk jawaban tak dipercaya.
   for (const entry of result.json) {
-    if (isRecord(entry) && entry.name === MARKER_SCRIPT_NAME) {
+    if (isRecord(entry) && entry.name === name) {
       const source = entry.source;
       return typeof source === 'string'
         ? { readable: true, source }
@@ -302,6 +306,19 @@ function readMarker(result: Fetched): RouterFacts['marker'] {
     }
   }
   return { readable: true, source: null };
+}
+
+/** Catatan `qc-files` dan daftar berkas router. Salah satunya gagal dibaca = `null`, bukan "berkas hilang". */
+function readFiles(script: Fetched, listing: Fetched): RouterFacts['files'] {
+  const record = readScriptSource(script, FILES_SCRIPT_NAME);
+  if (!record.readable || !listing.ok || !Array.isArray(listing.json)) return null;
+  const entries: { name: string; size: number | null }[] = [];
+  for (const entry of listing.json) {
+    if (!isRecord(entry) || typeof entry.name !== 'string') return null;
+    const size = entry.size === undefined ? Number.NaN : Number(entry.size);
+    entries.push({ name: entry.name, size: Number.isSafeInteger(size) ? size : null });
+  }
+  return { record: record.source, listing: entries };
 }
 
 /** Bridge yang semua DHCP Server-nya nonaktif. Status aktif tak direkonsiliasi (K5b), jadi hanya diperingatkan. */
@@ -346,12 +363,13 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
-    const [identity, deviceMode, script, routerboard, dhcpServers] = await Promise.all([
+    const [identity, deviceMode, script, routerboard, dhcpServers, files] = await Promise.all([
       get(PATH_IDENTITY),
       get(PATH_DEVICE_MODE),
       get(PATH_SCRIPT),
       get(PATH_ROUTERBOARD),
       get(PATH_DHCP_SERVERS),
+      get(PATH_FILES),
     ]);
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     return {
@@ -362,13 +380,31 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
         identity: readIdentity(identity),
         serialNumber: readSerialNumber(routerboard),
         deviceMode: readDeviceMode(deviceMode),
-        marker: readMarker(script),
+        marker: readScriptSource(script, MARKER_SCRIPT_NAME),
+        files: readFiles(script, files),
         idleDhcpBridges: readIdleDhcpBridges(dhcpServers),
       },
     };
   } catch {
     return { ok: false, outcome: 'unavailable' };
   }
+}
+
+/** Ruang bebas penyimpanan router dalam byte; `null` = tak terbaca. */
+export async function readFreeBytes(options: ProbeRouterOptions): Promise<number | null> {
+  const resolved = resolveWriteCtx(options);
+  if (!resolved.ok) return null;
+  const { base, authorization, fetchImpl, timeoutMs, signal } = resolved.ctx;
+  const result = await fetchRouterJson(
+    fetchImpl,
+    base,
+    PATH_RESOURCE,
+    authorization,
+    timeoutMs,
+    signal,
+  );
+  const free = result.ok ? Number(firstObject(result.json)?.['free-hdd-space'] ?? Number.NaN) : NaN;
+  return Number.isSafeInteger(free) && free >= 0 ? free : null;
 }
 
 // --- Fase 6 (rotasi interface Mode Tunggal): klien REST TULIS untuk interface dan bridge-port ---

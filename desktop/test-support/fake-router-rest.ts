@@ -90,6 +90,8 @@ export interface FakeRouterData {
   dhcpNetworks?: unknown;
   /** Isi awal koleksi `/rest/ip/firewall/nat` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   nat?: unknown;
+  /** Daftar `/rest/file` (dibaca tiap permintaan); bawaan `[]`. */
+  files?: () => unknown;
 }
 
 export interface FakeRouterRequest {
@@ -359,6 +361,7 @@ export function startFakeRouterRest(
     }
 
     const mode = handler(path) ?? 'ok';
+    if (path.startsWith('/rest/file?')) payloads[path] = data.files?.() ?? [];
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));

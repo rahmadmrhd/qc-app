@@ -18,10 +18,15 @@ import type {
   ApplyStep,
   DiffItemKind,
   RouterDiff,
+  RouterFilePlan,
+  RouterFileSyncFailure,
+  RouterFileSyncProgress,
+  RouterFileSyncResult,
   RouterInventory,
 } from '@countrylock/router';
 import { buildApplyPlan, sanitizeMndpText } from '@countrylock/router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatBytes } from '@/components/file-dialog/accept';
 import { BusyLabel } from '@/components/spinner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,6 +81,20 @@ const REASON_LABEL: Record<ApplyFailureReason, string> = {
   'pool-check-failed': 'Tidak dapat memastikan pool ini aman dihapus (jawaban router tak terbaca).',
   'pool-ranges-missing': 'Rentang pool tidak terhitung.',
   'pool-id-invalid': 'ID pool dari router tidak valid.',
+};
+
+/** Alasan kiriman berkas `/temp` berhenti. */
+const FILE_FAILURE_LABEL: Record<RouterFileSyncFailure, string> = {
+  drift: 'Berkas di router berubah sejak ditinjau. Coba lagi untuk meninjau ulang.',
+  'local-file':
+    'Berkas bundel di komputer ini hilang atau rusak. Sinkronkan bundel lagi, lalu coba lagi.',
+  'no-space': 'Ruang penyimpanan router tidak cukup.',
+  'too-many': 'Terlalu banyak berkas router untuk dicatat. Hubungi admin.',
+  login: 'Router menolak login SSH. Periksa username dan password router di bundel.',
+  unreachable: 'Router tidak terjangkau. Periksa kabel dan layanan SSH di router.',
+  record: 'Catatan atau daftar berkas di router tidak dapat dibaca atau ditulis.',
+  'size-mismatch': 'Ukuran berkas yang sampai di router tidak sama.',
+  transfer: 'Kiriman berkas terputus.',
 };
 
 /** Outcome yang AMBIGU soal keadaan router SUNGGUH (perbaikan final #5d): kegagalan JARINGAN (timeout, badan
@@ -211,7 +230,14 @@ function buildDisplayPlan(
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'error'; outcome: RouterProbeOutcome | 'exception'; message: string }
-  | { kind: 'loaded'; diff: RouterDiff; actual: RouterInventory; plan: DisplayPlan };
+  | {
+      kind: 'loaded';
+      diff: RouterDiff;
+      actual: RouterInventory;
+      plan: DisplayPlan;
+      /** `undefined` = desktop lama (jembatan < v22) yang belum mengirim berkas. */
+      files: RouterFilePlan | undefined;
+    };
 
 type RunResult = {
   completed: ApplyStep[];
@@ -220,12 +246,22 @@ type RunResult = {
   /** Rincian kegagalan `failedAt` (perbaikan final #1) -- `undefined` pada bentuk lama/tes lama atau bila
    *  `failedAt === null` (tak ada kegagalan untuk dijelaskan); lihat `failureDetailMessage`. */
   failure?: ApplyFailure;
+  files?: RouterFileSyncResult;
   backupPath: string;
 };
 
+const succeeded = (result: RunResult): boolean =>
+  result.failedAt === null && result.files?.ok !== false;
+
 type Phase =
   | { kind: 'tinjau' }
-  | { kind: 'berjalan'; steps: ApplyStep[]; done: ApplyStep[]; remaining: ApplyStep[] }
+  | {
+      kind: 'berjalan';
+      steps: ApplyStep[];
+      done: ApplyStep[];
+      remaining: ApplyStep[];
+      files: RouterFilePlan | undefined;
+    }
   | { kind: 'selesai'; result: RunResult | null; error: string | null };
 
 function StepRow({ step, note }: { step: ApplyStep; note?: string }) {
@@ -261,6 +297,47 @@ function StepList({
   );
 }
 
+/** Berkas `/temp` yang akan dikirim, ditimpa, atau dihapus. */
+function FilePlanSections({ plan }: { plan: RouterFilePlan }) {
+  const bytes = plan.send.reduce((total, file) => total + file.size, 0);
+  return (
+    <>
+      {plan.send.length > 0 ? (
+        <section aria-label="Berkas akan dikirim" className="space-y-1">
+          <h3 className="text-sm font-medium">
+            Berkas akan dikirim ({plan.send.length}, {formatBytes(bytes)})
+          </h3>
+          <ul className="divide-y rounded-md border text-sm">
+            {plan.send.map((file) => (
+              <li key={file.path} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="font-medium break-all">{file.path}</span>
+                <span className="text-xs text-muted-foreground">
+                  {formatBytes(file.size)}
+                  {file.replaces === null ? '' : ', menimpa yang ada di router'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {plan.remove.length > 0 ? (
+        <section aria-label="Berkas akan dihapus" className="space-y-1">
+          <h3 className="text-sm font-semibold text-destructive-text">
+            Berkas akan dihapus ({plan.remove.length})
+          </h3>
+          <ul className="divide-y divide-destructive-text/20 rounded-md border border-destructive-text/35 bg-destructive-text/10 text-sm">
+            {plan.remove.map((path) => (
+              <li key={path} className="px-3 py-2 font-medium break-all">
+                {path}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Dialog tiga fase untuk menerapkan selisih router jump. `bridge` dibutuhkan langsung (bukan `UseRouter`) karena
  * dialog ini memanggil `bridge.routerSync.*`, kanal terpisah dari `bridge.router.*` (status hanya-baca) yang
@@ -278,6 +355,7 @@ export function RouterSyncDialog({
   const supported = supportsRouterSync(bridge);
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
   const [phase, setPhase] = useState<Phase>({ kind: 'tinjau' });
+  const [fileProgress, setFileProgress] = useState<RouterFileSyncProgress | null>(null);
   const requestRef = useRef(0);
 
   const fetchDiff = useCallback(() => {
@@ -294,6 +372,7 @@ export function RouterSyncDialog({
             diff: res.diff,
             actual: res.actual,
             plan: buildDisplayPlan(res.diff, res.actual, res.blockedBySelfConnection),
+            files: res.files,
           });
         } else {
           setLoad({ kind: 'error', outcome: res.outcome, message: PROBE_MESSAGE[res.outcome] });
@@ -334,13 +413,19 @@ export function RouterSyncDialog({
     if (phase.kind !== 'berjalan') return;
     if (!supported) return;
     let alive = true;
-    const steps = phase.steps;
+    const { steps, files } = phase;
+    setFileProgress(null);
+    const stopFiles = files
+      ? bridge.routerSync.onFileProgress((progress) => {
+          if (alive) setFileProgress(progress);
+        })
+      : undefined;
     const stop = bridge.routerSync.onProgress((done, remaining) => {
       if (!alive) return;
-      setPhase({ kind: 'berjalan', steps, done, remaining });
+      setPhase({ kind: 'berjalan', steps, done, remaining, files });
     });
     bridge.routerSync
-      .backupAndApply(steps)
+      .backupAndApply(steps, files)
       .then((result) => {
         if (!alive) return;
         setPhase({ kind: 'selesai', result, error: null });
@@ -354,12 +439,14 @@ export function RouterSyncDialog({
     return () => {
       alive = false;
       stop();
+      stopFiles?.();
     };
   }, [phase.kind, berjalanSteps, bridge, supported]);
 
   const plan = load.kind === 'loaded' ? load.plan : null;
   const diff = load.kind === 'loaded' ? load.diff : null;
-  const canApply = plan !== null && plan.actionable.length > 0;
+  const files = load.kind === 'loaded' && load.files?.clean === false ? load.files : undefined;
+  const canApply = plan !== null && (plan.actionable.length > 0 || files !== undefined);
 
   function requestClose(next: boolean) {
     if (next) return;
@@ -376,7 +463,13 @@ export function RouterSyncDialog({
 
   function begin() {
     if (phase.kind !== 'tinjau' || plan === null || !canApply) return;
-    setPhase({ kind: 'berjalan', steps: plan.actionable, done: [], remaining: plan.actionable });
+    setPhase({
+      kind: 'berjalan',
+      steps: plan.actionable,
+      done: [],
+      remaining: plan.actionable,
+      files,
+    });
   }
 
   function finish() {
@@ -388,7 +481,7 @@ export function RouterSyncDialog({
     // setelah `applyPlan` sukses) -- tapi kartu router (`RouterCard`/`useRouter`) baru membacanya pada
     // pemeriksaan berkala berikutnya (<= 60 detik). Picu `router.check()` SEKARANG (fire-and-forget, galat
     // ditelan) supaya kartu langsung menunjukkan status terbaru begitu dialog menutup, bukan menunggu.
-    if (phase.kind === 'selesai' && phase.result !== null && phase.result.failedAt === null) {
+    if (phase.kind === 'selesai' && phase.result !== null && succeeded(phase.result)) {
       bridge.router.check().catch(() => undefined);
     }
     onOpenChange(false);
@@ -465,12 +558,15 @@ export function RouterSyncDialog({
 
             {load.kind === 'loaded' && diff && plan ? (
               <div className="space-y-3">
+                {files ? <FilePlanSections plan={files} /> : null}
+
                 {plan.actionable.length === 0 && plan.blocked.length === 0 ? (
                   <p role="status" className="text-sm text-muted-foreground">
                     {/* Perbaikan final #5a: sebut keenam jenis objek yang DILACAK, bukan klaim "seluruh router"
                         -- router bisa punya pengaturan lain yang di luar cakupan fitur ini. */}
                     Konfigurasi {ALL_TYPES_LABEL} di router sudah sesuai dengan server -- tidak ada
                     yang perlu diterapkan.
+                    {load.files?.clean ? ' Berkas router juga sudah sama.' : null}
                   </p>
                 ) : null}
 
@@ -569,7 +665,9 @@ export function RouterSyncDialog({
                 <Button onClick={fetchDiff}>Coba lagi</Button>
               ) : (
                 <Button disabled={!canApply} onClick={begin}>
-                  {`Terapkan (${plan?.actionable.length ?? 0} langkah)`}
+                  {files
+                    ? `Terapkan (${files.send.length + files.remove.length} berkas, ${plan?.actionable.length ?? 0} langkah)`
+                    : `Terapkan (${plan?.actionable.length ?? 0} langkah)`}
                 </Button>
               )}
             </DialogFooter>
@@ -582,12 +680,23 @@ export function RouterSyncDialog({
                 Jangan tutup aplikasi sampai selesai. Dialog tidak dapat ditutup selama berjalan.
               </DialogDescription>
             </DialogHeader>
-            <p role="status" className="text-sm font-medium">
-              <BusyLabel>
-                Menerapkan {Math.min(phase.done.length + 1, phase.steps.length)} dari{' '}
-                {phase.steps.length}
-              </BusyLabel>
-            </p>
+            {phase.files && phase.done.length === 0 ? (
+              <p role="status" className="text-sm font-medium break-words">
+                <BusyLabel>
+                  {fileProgress
+                    ? `Mengirim berkas ${fileProgress.index + 1} dari ${fileProgress.total}: ${fileProgress.path} (${formatBytes(fileProgress.sentBytes)} dari ${formatBytes(fileProgress.size)})`
+                    : 'Menyiapkan kiriman berkas'}
+                </BusyLabel>
+              </p>
+            ) : null}
+            {phase.steps.length > 0 ? (
+              <p role="status" className="text-sm font-medium">
+                <BusyLabel>
+                  Menerapkan {Math.min(phase.done.length + 1, phase.steps.length)} dari{' '}
+                  {phase.steps.length}
+                </BusyLabel>
+              </p>
+            ) : null}
             <ul
               aria-label="Status penerapan per langkah"
               className="divide-y rounded-md border text-sm"
@@ -596,7 +705,9 @@ export function RouterSyncDialog({
                 const status =
                   index < phase.done.length
                     ? 'Selesai'
-                    : index === phase.done.length && phase.remaining.length > 0
+                    : index === phase.done.length &&
+                        phase.remaining.length > 0 &&
+                        (phase.files === undefined || phase.done.length > 0)
                       ? 'Berjalan'
                       : 'Menunggu';
                 return (
@@ -637,6 +748,21 @@ export function RouterSyncDialog({
             ) : (
               <>
                 <ul aria-label="Hasil penerapan" className="space-y-1 text-sm">
+                  {phase.result?.files ? (
+                    <li>
+                      <strong>{phase.result.files.sent}</strong> berkas dikirim,{' '}
+                      <strong>{phase.result.files.removed}</strong> berkas dihapus
+                    </li>
+                  ) : null}
+                  {phase.result?.files?.ok === false ? (
+                    <li className="space-y-0.5 text-destructive-text">
+                      <p>
+                        Kiriman berkas gagal
+                        {phase.result.files.path ? `: ${phase.result.files.path}` : ''}
+                      </p>
+                      <p className="text-xs">{FILE_FAILURE_LABEL[phase.result.files.reason]}</p>
+                    </li>
+                  ) : null}
                   <li>
                     <strong>{phase.result?.completed.length ?? 0}</strong> diterapkan
                   </li>
@@ -669,7 +795,7 @@ export function RouterSyncDialog({
             <DialogFooter>
               {/* Perbaikan final #5b: "Coba lagi" HANYA saat fase Selesai menunjukkan kegagalan (gagal total,
                   `phase.error`, ATAU sebagian, `failedAt`) -- tak tampil saat seluruh rencana sukses. */}
-              {phase.error !== null || phase.result?.failedAt ? (
+              {phase.error !== null || (phase.result !== null && !succeeded(phase.result)) ? (
                 <Button variant="outline" color="primary" onClick={retryAfterFailure}>
                   Coba lagi
                 </Button>

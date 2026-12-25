@@ -19,7 +19,7 @@
  * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
  * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 21;
+export const BRIDGE_VERSION = 22;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -240,3 +240,7 @@ export const ROUTER_SYNC_BRIDGE_VERSION = 18;
 export const ROUTER_ROTATION_BRIDGE_VERSION = 19;
 /** Jembatan paling rendah yang punya `routerRotation.moveTo` (pindah port perangkat ke bridge Merk lain). */
 export const ROUTER_BRAND_MOVE_BRIDGE_VERSION = 21;
+/** Kemajuan kiriman berkas `/temp` (proses utama -> renderer); isinya `RouterFileSyncProgress`. */
+export const ROUTER_FILES_PROGRESS_EVENT = 'qc:routersync:files';
+/** Jembatan paling rendah yang mengirim berkas router (`routerSync.readDiff().files`, `onFileProgress`). */
+export const ROUTER_FILES_BRIDGE_VERSION = 22;

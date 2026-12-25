@@ -7,23 +7,40 @@
 // selesai -- probe yang juga gagal tak pernah diperiksa lebih lanjut.
 
 import {
+  type BundleRouterFile,
   diffRouter,
   type MarkerState,
-  markerState,
+  planRouterFiles,
   type RouterDiff,
+  type RouterFilePlan,
   type RouterInventory,
   type RouterProbeOutcome,
+  routerSyncState,
 } from '@countrylock/router';
-import type { ClProfile, ClRouterDesired, ClSettings } from '@shared/countrylock-bundle';
+import type {
+  ClManifest,
+  ClProfile,
+  ClRouterDesired,
+  ClSettings,
+} from '@shared/countrylock-bundle';
 import type { LoadedBundle } from '../bundle/bundle-session';
 import { readRouterInventory } from './inventory-client';
 import { type ProbeRouterOptions, probeRouter } from './rest-client';
 
 export interface RouterSyncOptions extends ProbeRouterOptions {
   routerHash: string;
+  /** Berkas router di bundel (tujuan `/temp`). */
+  files: BundleRouterFile[];
   routerDesired: ClRouterDesired;
   nat: ClProfile['nat'][];
   network: ClSettings['network'];
+}
+
+/** Berkas ber-peran `router` di manifest. */
+export function bundleRouterFiles(manifest: ClManifest): BundleRouterFile[] {
+  return manifest.files
+    .filter((file) => file.role === 'router')
+    .map(({ path, sha256, size }) => ({ path, sha256, size }));
 }
 
 /**
@@ -42,6 +59,7 @@ export function routerSyncOptionsFromBundle(
     username: loaded.settings.router.username,
     password: loaded.settings.router.password,
     routerHash: loaded.manifest.routerHash,
+    files: bundleRouterFiles(loaded.manifest),
     routerDesired: loaded.settings.routerDesired,
     nat: loaded.settings.profiles.map((profile) => profile.nat),
     network: loaded.settings.network,
@@ -53,10 +71,14 @@ export function routerSyncOptionsFromBundle(
  * Membaca inventaris dan memeriksa router secara paralel (opsi sama persis untuk keduanya), lalu menghitung selisih
  * dan status penanda. Tidak pernah melempar (kedua fungsi sumber tidak melempar).
  */
-export async function readAndDiff(
-  options: RouterSyncOptions,
-): Promise<
-  | { ok: true; diff: RouterDiff; marker: MarkerState; inventory: RouterInventory }
+export async function readAndDiff(options: RouterSyncOptions): Promise<
+  | {
+      ok: true;
+      diff: RouterDiff;
+      files: RouterFilePlan;
+      marker: MarkerState;
+      inventory: RouterInventory;
+    }
   | { ok: false; outcome: RouterProbeOutcome }
 > {
   const [inventory, probe] = await Promise.all([
@@ -65,10 +87,13 @@ export async function readAndDiff(
   ]);
   if (!inventory.ok) return { ok: false, outcome: inventory.outcome };
   if (!probe.ok) return { ok: false, outcome: probe.outcome };
-  const marker = markerState(probe.facts.marker, options.routerHash);
+  // Daftar berkas tak terbaca bukan berarti berkasnya hilang: jangan menawarkan kiriman dari dugaan.
+  if (probe.facts.files === null) return { ok: false, outcome: 'unavailable' };
+  const marker = routerSyncState(probe.facts, options);
+  const files = planRouterFiles(options.files, probe.facts.files);
   const diff = diffRouter(
     { routerDesired: options.routerDesired, nat: options.nat, network: options.network },
     inventory.inventory,
   );
-  return { ok: true, diff, marker, inventory: inventory.inventory };
+  return { ok: true, diff, files, marker, inventory: inventory.inventory };
 }
