@@ -9,8 +9,7 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-/** Berlangganan perubahan status "belum disimpan" (juga dipakai `safe-reload`). */
-export function subscribeUnsavedChanges(listener: () => void): () => void {
+function subscribeUnsavedChanges(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { ApiError } from '@/lib/api/api-error';
 import { STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { pickLink, pickSelect } from '@/test/link-field';
@@ -67,7 +68,9 @@ beforeEach(() => {
 test('tambah isian pilihan tunggal + opsi, pilih Tipe, simpan mengirim fields berurut dan itemIds', async () => {
   respond();
   const props = mount();
+  expect(hasUnsavedChanges()).toBe(false);
   await userEvent.type(screen.getByLabelText('Nama template'), 'Form Router');
+  expect(hasUnsavedChanges()).toBe(true);
   // Tipe dipilih di tab Umum (tab Tipe sudah dihapus).
   await pickLink(screen, 'Tipe yang memakai template ini', /PBE M5-400/);
   expect(screen.queryByRole('tab', { name: 'Tipe' })).toBeNull();
@@ -81,6 +84,7 @@ test('tambah isian pilihan tunggal + opsi, pilih Tipe, simpan mengirim fields be
   await userEvent.type(screen.getByLabelText('Label'), 'Seri');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('f-new'));
+  await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
   const call = apiMock.mock.calls.find(([id]) => id === 'qcForms.save');
   const input = call?.[1];
   expect(input.name).toBe('Form Router');
