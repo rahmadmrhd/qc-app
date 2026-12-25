@@ -38,6 +38,8 @@ const QUIET_WAIT_MS = 1_500;
 // Id build halaman yang dimuat ulang selagi SW barunya masih tertahan. Muat ulang itu melepas SW lama, tetapi isinya
 // masih versi lama: halaman berikutnya yang ber-id sama memuat ulang sekali lagi.
 const HELD_BUILD_KEY = 'qc-pwa-held-build';
+// Muat ulang kedua itu hanya selagi halaman baru dibuka; sesudahnya pengguna mungkin sudah bekerja (FR-P12).
+const HELD_RELOAD_WINDOW_MS = 15_000;
 // Pemulihan cangkang basi (halaman rusak, tak ada SW baru): batas menunggu hasil `registration.update()`, dan batas
 // pembersihan (unregister + hapus cache) sebelum memuat ulang saja.
 const RECOVER_UPDATE_WAIT_MS = 8_000;
@@ -72,6 +74,10 @@ let hiddenWorker: ServiceWorker | undefined;
 // Pembatal penunggu yang berjalan (SW baru masih dipasang, atau menunggu SW mengambil alih). Terisi = "pending":
 // tombol Muat ulang menampilkan umpan balik, klik ulang diabaikan, dan pembersih membatalkannya.
 let cancelPending: (() => void) | undefined;
+// Memulai ulang jeda `QUIET_WAIT_MS` yang sedang berjalan (pindah halaman lagi = permintaan baru lagi).
+let restartQuiet: (() => void) | undefined;
+// Batas waktu `finishHeldReload` pada halaman ini (epoch ms).
+let heldReloadUntil = 0;
 // Muat ulang OTOMATIS bila aman (keputusan pemilik 2026-11-13): hanya pada pemicu (pindah halaman, tab kembali
 // terlihat), satu percobaan per versi, lalu spanduk.
 // Halaman rusak (galat muat potongan): spanduk tampil walau aman.
@@ -215,13 +221,15 @@ function stopWaiting(): void {
   emit();
 }
 
-function reloadPage(win: Window) {
+function reloadPage(win: Window, held = false) {
   if (reloading) return;
   if (abortAutoIfUnsafe()) return;
   reloading = true;
+  if (held) markHeldBuild(win);
   win.location.reload();
   win.setTimeout(() => {
     reloading = false;
+    takeHeldBuild(win);
     stopWaiting();
   }, RELOAD_CANCELLED_MS);
 }
@@ -255,6 +263,7 @@ export function startPwaUpdates(options: {
   autoGuardUntil = readAutoReloadGuard(win);
   autoStuck = readAutoStuck(win);
   autoStorageUnavailable = !storageUsable(win);
+  heldReloadUntil = Date.now() + HELD_RELOAD_WINDOW_MS;
   reloadRequested = false;
   cancelPending = undefined;
   reloading = false;
@@ -504,7 +513,6 @@ function clientBuildId(): string {
 
 /** SW baru masih tertahan saat halaman ini dimuat ulang: catat versinya untuk `finishHeldReload`. */
 function markHeldBuild(win: Window): void {
-  if (!currentRegistration?.waiting) return;
   try {
     win.sessionStorage?.setItem(HELD_BUILD_KEY, clientBuildId());
   } catch {
@@ -512,19 +520,24 @@ function markHeldBuild(win: Window): void {
   }
 }
 
+/** Membaca catatan itu sekaligus menghapusnya. */
+function takeHeldBuild(win: Window): string | null {
+  try {
+    const held = win.sessionStorage?.getItem(HELD_BUILD_KEY) ?? null;
+    if (held) win.sessionStorage.removeItem(HELD_BUILD_KEY);
+    return held;
+  } catch {
+    return null;
+  }
+}
+
 /** Halaman ini hasil muat ulang yang masih membuka versi lama, dan SW barunya kini aktif: muat ulang sekali lagi. */
 function finishHeldReload(win: Window): void {
   // Muat ulang yang menulis catatan itu masih berjalan: halaman berikutnya yang membacanya.
-  if (reloading) return;
-  try {
-    const held = win.sessionStorage?.getItem(HELD_BUILD_KEY);
-    if (!held) return;
-    win.sessionStorage.removeItem(HELD_BUILD_KEY);
-    if (held !== clientBuildId() || !isSafeToReload()) return;
-  } catch {
-    return;
-  }
-  reloadPage(win);
+  if (reloading || takeHeldBuild(win) !== clientBuildId()) return;
+  if (Date.now() < heldReloadUntil && isSafeToReload()) reloadPage(win);
+  // Pengguna sudah mulai bekerja: pemicu aman berikutnya atau spanduk yang meneruskan.
+  else markNeedRefresh();
 }
 
 /** sessionStorage dapat ditulis dan dibaca (pembatas lintas muat ulang bergantung padanya). */
@@ -548,6 +561,7 @@ function storageUsable(win: Window): boolean {
  */
 function maybeAutoReload(): void {
   const win = currentWin;
+  restartQuiet?.();
   if (!win || !needRefresh || reloading || cancelPending) return;
   // Tanpa registrasi dikenal, "SKIP_WAITING" tak berarti (kecuali halaman rusak): jangan menebak.
   if (!currentRegistration && !urgent) return;
@@ -788,6 +802,7 @@ function activateWaiting(win: Window) {
   const cancel = () => {
     container?.removeEventListener?.('controllerchange', onControllerChange);
     if (timer !== undefined) win.clearTimeout(timer);
+    restartQuiet = undefined;
     setPending(undefined);
   };
   const onControllerChange = () => {
@@ -795,10 +810,11 @@ function activateWaiting(win: Window) {
     reloadPage(win);
   };
   const activate = () => {
+    restartQuiet = undefined;
     timer = win.setTimeout(() => {
       markAutoStuck(win);
-      markHeldBuild(win);
-      onControllerChange();
+      cancel();
+      reloadPage(win, Boolean(currentRegistration?.waiting));
     }, ACTIVATE_WAIT_MS);
     void updateSW?.(true);
     // Pustaka baru dapat mengirim SKIP_WAITING setelah `register()`-nya selesai; registrasi kita bisa sudah ada lebih dulu.
@@ -810,14 +826,19 @@ function activateWaiting(win: Window) {
     activate();
     return;
   }
-  timer = win.setTimeout(() => {
-    if (!isSafeToReload()) {
+  const waitQuiet = () => {
+    if (timer !== undefined) win.clearTimeout(timer);
+    timer = win.setTimeout(() => {
+      if (isSafeToReload()) {
+        activate();
+        return;
+      }
       cancel();
       abortAutoIfUnsafe();
-      return;
-    }
-    activate();
-  }, QUIET_WAIT_MS);
+    }, QUIET_WAIT_MS);
+  };
+  restartQuiet = waitQuiet;
+  waitQuiet();
 }
 
 /** Tombol Muat ulang (klik pengguna). */
@@ -938,6 +959,7 @@ export function resetPwaUpdateForTests(): void {
   downloadedFiles = 0;
   downloadPercent = undefined;
   hiddenWorker = undefined;
+  heldReloadUntil = 0;
   runCheck = () => undefined;
   for (const listener of listeners) listener();
 }

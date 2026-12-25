@@ -152,6 +152,7 @@ beforeEach(() => {
   resetOutdatedForTests();
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -1678,7 +1679,7 @@ test('klik Muat ulang tidak menunggu jeda', () => {
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
 });
 
-test('SW baru tertahan sampai batas waktu: halaman berikutnya yang masih versi lama memuat ulang tepat sekali lagi', () => {
+test('SW baru tertahan sampai batas waktu: halaman berikutnya yang masih versi lama memuat ulang tepat sekali lagi', async () => {
   vi.stubGlobal('__QC_BUILD_ID__', 'lama');
   const first = armed();
   act(() => first.hook.result.current.reload());
@@ -1713,7 +1714,76 @@ test('SW baru tertahan sampai batas waktu: halaman berikutnya yang masih versi l
     vi.advanceTimersByTime(6_000);
     view.fire('controllerchange');
     expect(view.location.reload, label).toHaveBeenCalledTimes(expected);
+    // Tidak aman saat itu: pemicu aman berikutnya yang memakai versi baru.
     end?.();
+    if (busy) {
+      await vi.advanceTimersByTimeAsync(0);
+      pindahHalaman();
+      expect(view.location.reload, label).toHaveBeenCalledTimes(1);
+    }
   }
-  vi.unstubAllGlobals();
+});
+
+test('SW tertahan pada jalur otomatis: catatan ditulis, dan halaman berikutnya tetap selesai walau ada penanda macet dan pembatas', () => {
+  vi.stubGlobal('__QC_BUILD_ID__', 'lama');
+  const first = armed();
+  pindahHalaman();
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(first.view.location.reload).toHaveBeenCalledTimes(1);
+  const stored = new Map(first.view.store);
+  expect([...stored.keys()].sort()).toEqual([
+    'qc-pwa-auto-reload',
+    'qc-pwa-auto-stuck',
+    'qc-pwa-held-build',
+  ]);
+  resetPwaUpdateForTests();
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow();
+  for (const [key, value] of stored) view.store.set(key, value);
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+  expect(view.store.has('qc-pwa-auto-stuck')).toBe(false);
+});
+
+test('muat ulang yang batal (tidak aman, atau ditolak di dialog peramban) tidak meninggalkan catatan: pergantian SW sesudahnya tidak memuat ulang sendiri', () => {
+  for (const mode of ['tidak aman', 'ditolak'] as const) {
+    resetPwaUpdateForTests();
+    const { view, hook } = armed();
+    if (mode === 'ditolak') act(() => hook.result.current.reload());
+    else pindahHalaman();
+    const end = mode === 'tidak aman' ? beginBusy() : undefined;
+    act(() => vi.advanceTimersByTime(10_000));
+    act(() => vi.advanceTimersByTime(5_000));
+    end?.();
+    const before = view.location.reload.mock.calls.length;
+    expect(before, mode).toBe(mode === 'ditolak' ? 1 : 0);
+    expect(view.store.has('qc-pwa-held-build'), mode).toBe(false);
+    act(() => view.fire('controllerchange'));
+    expect(view.location.reload, mode).toHaveBeenCalledTimes(before);
+  }
+});
+
+test('pergantian SW yang baru datang lama sesudah halaman dibuka tidak memuat ulang sendiri, menunggu pemicu', () => {
+  const reg = fakeRegister();
+  const view = fakeWindow();
+  vi.stubGlobal('__QC_BUILD_ID__', 'lama');
+  view.store.set('qc-pwa-held-build', 'lama');
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  vi.advanceTimersByTime(16_000);
+  view.fire('controllerchange');
+  expect(view.location.reload).not.toHaveBeenCalled();
+  expect(usePwaUpdateSnapshotForTests()).toBe(true);
+});
+
+test('pindah halaman lagi selama jeda memulai jeda dari awal', () => {
+  const { reg } = armed();
+  act(() => notifyNavigation());
+  act(() => vi.advanceTimersByTime(1_400));
+  act(() => notifyNavigation());
+  act(() => vi.advanceTimersByTime(1_400));
+  expect(reg.updateSW).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(100));
+  expect(reg.updateSW).toHaveBeenCalledTimes(1);
 });
