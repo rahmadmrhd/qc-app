@@ -97,6 +97,14 @@ function Dirty() {
   return null;
 }
 
+/** Pindah halaman lalu menunggu permintaannya reda (jeda sebelum SW baru diaktifkan). */
+function pindahHalaman() {
+  act(() => {
+    notifyNavigation();
+    vi.advanceTimersByTime(1_500);
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   resetPwaUpdateForTests();
@@ -125,7 +133,7 @@ test('versi baru siap tetapi belum aman: tanpa spanduk; muat ulang otomatis menu
   );
   fake.announce();
   expect(container).toBeEmptyDOMElement();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(fake.updateSW).not.toHaveBeenCalled();
 });
 
@@ -207,7 +215,7 @@ test('halaman rusak yang menunggu unduhan secara otomatis: bilah progres tampil'
   Object.assign(fake.registration, { waiting: null, installing: fakeWorker().worker });
   render(<PwaUpdateBanner />);
   fake.breakPage();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(screen.getByRole('button', { name: 'Memuat…' })).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByRole('progressbar', { name: 'Mengunduh versi baru' })).toBeInTheDocument();
   expect(screen.getByText(/dimuat ulang sendiri/)).toBeInTheDocument();

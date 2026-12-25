@@ -135,6 +135,14 @@ function fakeRegister(opts: { waiting?: boolean } = {}) {
   };
 }
 
+/** Pindah halaman lalu menunggu permintaannya reda (jeda sebelum SW baru diaktifkan). */
+function pindahHalaman() {
+  act(() => {
+    notifyNavigation();
+    vi.advanceTimersByTime(1_500);
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   resetPwaUpdateForTests();
@@ -257,7 +265,7 @@ test('pembersih melepas pendengar dan interval', () => {
   const view = fakeWindow();
   const stop = startPwaUpdates({ register: reg.register, win: view.win, intervalMs: 60_000 });
   reg.registerSw();
-  expect(view.listenerCount()).toBe(3);
+  expect(view.listenerCount()).toBe(4);
   expect(vi.getTimerCount()).toBe(1);
   stop();
   expect(view.listenerCount()).toBe(0);
@@ -732,7 +740,7 @@ test('R5/M-a: aman + berpindah halaman: SW diaktifkan lalu tepat satu muat ulang
   const { reg, view, hook } = armed();
   expect(hook.result.current.needRefresh).toBe(true);
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   expect(view.location.reload).not.toHaveBeenCalled();
   act(() => view.fire('controllerchange'));
@@ -743,8 +751,8 @@ test('R5/M-a: aman + berpindah halaman: SW diaktifkan lalu tepat satu muat ulang
 
 test('R5: berpindah lagi saat muat ulang sedang berjalan tidak menumpuk penunggu', () => {
   const { reg, view } = armed();
-  act(() => notifyNavigation());
-  act(() => notifyNavigation());
+  pindahHalaman();
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -757,6 +765,7 @@ test('R5: aman + tab kembali terlihat: muat ulang otomatis (halaman yang sama); 
   expect(reg.updateSW).not.toHaveBeenCalled();
   view.doc.visibilityState = 'visible';
   act(() => view.fire('visibilitychange'));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -766,7 +775,7 @@ test('R5: formulir belum disimpan: tidak memuat ulang pada pemicu apa pun, tanpa
   const dirty = renderHook(() => useUnsavedChanges(true));
   const { reg, view, hook } = armed();
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   view.doc.visibilityState = 'visible';
   act(() => view.fire('visibilitychange'));
   expect(reg.updateSW).not.toHaveBeenCalled();
@@ -781,13 +790,13 @@ test('R5: penulisan berjalan (registri sibuk atau mutasi): tidak memuat ulang, t
     vi.advanceTimersByTime(1_100);
   });
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
   end();
   // Mutasi react-query yang berjalan sama saja.
   let count = 1;
   setMutationSource({ isMutating: () => count });
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
   expect(view.location.reload).not.toHaveBeenCalled();
   count = 0;
@@ -799,7 +808,7 @@ test('R5: kotor lalu disimpan lalu berpindah halaman: muat ulang otomatis berlak
   act(() => dirty.unmount());
   expect(hook.result.current.visible).toBe(false);
   expect(reg.updateSW).not.toHaveBeenCalled();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -814,14 +823,14 @@ test('R5: galat muat potongan (rusak) tetap menampilkan spanduk walau aman', () 
 
 test('R5: satu percobaan otomatis per versi; setelah batas waktu (aman) memuat ulang sekali, tidak mengulang', () => {
   const { reg, view, hook } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   act(() => {
     vi.advanceTimersByTime(11_000);
   });
   expect(view.location.reload).toHaveBeenCalledTimes(1);
   expect(hook.result.current.pending).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   view.doc.visibilityState = 'visible';
   act(() => view.fire('visibilitychange'));
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
@@ -830,7 +839,7 @@ test('R5: satu percobaan otomatis per versi; setelah batas waktu (aman) memuat u
 
 test('I1: menjadi tidak aman selama menunggu pengambilalihan (controllerchange): tidak memuat ulang dan tanpa spanduk, lalu dicoba lagi pada pemicu aman berikutnya', async () => {
   const { reg, view, hook } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(hook.result.current.visible).toBe(false);
   const end = beginBusy();
   // SW baru sudah aktif: tidak ada lagi SW menunggu.
@@ -845,13 +854,13 @@ test('I1: menjadi tidak aman selama menunggu pengambilalihan (controllerchange):
   // Pemeriksaan pembaruan saat terdaftar selesai.
   await vi.advanceTimersByTimeAsync(0);
   // SW baru sudah aktif: pindah halaman berikutnya langsung memuat ulang.
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(view.location.reload).toHaveBeenCalledTimes(1);
 });
 
 test('I1: menjadi tidak aman selama menunggu (batas waktu): tidak memuat ulang dan spanduk tampil', () => {
   const { view, hook } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   const form = renderHook(() => useUnsavedChanges(true));
   act(() => {
     vi.advanceTimersByTime(11_000);
@@ -875,7 +884,7 @@ test('I1: jalur installing: menjadi tidak aman sebelum SW selesai dipasang atau 
     // Halaman rusak menyalakan status versi baru; pindah halaman (aman) memulai penantian pemasangan.
     notifyChunkLoadFailure();
     const hook = renderHook(() => usePwaUpdate());
-    act(() => notifyNavigation());
+    pindahHalaman();
     expect(hook.result.current.pending, mode).toBe(true);
     beginBusy();
     if (mode === 'installed') {
@@ -903,9 +912,10 @@ test('A1: jalur installing yang tetap aman: setelah installed SW diaktifkan dan 
   Object.assign(reg.registration, { installing: sw.worker });
   notifyChunkLoadFailure();
   const hook = renderHook(() => usePwaUpdate());
-  act(() => notifyNavigation());
+  pindahHalaman();
   Object.assign(reg.registration, { waiting: {}, installing: null });
   act(() => sw.setState('installed'));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -938,7 +948,7 @@ test('I1: klik Muat ulang oleh pengguna tidak diblokir oleh pemeriksaan aman (ke
 
 test('M-b: percobaan otomatis yang berakhir di batas waktu menyimpan penanda macet tanpa kedaluwarsa; muat halaman berikutnya hanya spanduk', () => {
   const first = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   act(() => {
     vi.advanceTimersByTime(11_000);
   });
@@ -954,7 +964,7 @@ test('M-b: percobaan otomatis yang berakhir di batas waktu menyimpan penanda mac
   reg.needRefresh();
   const hook = renderHook(() => usePwaUpdate());
   expect(hook.result.current.visible).toBe(true);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
 });
 
@@ -977,7 +987,7 @@ test('M-b: sessionStorage melempar atau tidak ada: TIDAK ada percobaan otomatis 
     reg.needRefresh();
     const hook = renderHook(() => usePwaUpdate());
     expect(hook.result.current.visible, storage).toBe(true);
-    act(() => notifyNavigation());
+    pindahHalaman();
     view.doc.visibilityState = 'visible';
     act(() => view.fire('visibilitychange'));
     expect(reg.updateSW, storage).not.toHaveBeenCalled();
@@ -993,13 +1003,13 @@ test('R5: pembatas lintas muat ulang (sessionStorage): setelah muat ulang otomat
   reg.needRefresh();
   const hook = renderHook(() => usePwaUpdate());
   expect(hook.result.current.visible).toBe(true);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
 });
 
 test('R5: percobaan otomatis mencatat waktu di sessionStorage', () => {
   const { view } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(Number(view.store.get('qc-pwa-auto-reload'))).toBeGreaterThan(0);
 });
 
@@ -1008,7 +1018,7 @@ test('R5: tanpa registrasi dan bukan galat muat potongan, tidak ada muat ulang o
   const view = fakeWindow();
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.needRefresh();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
   expect(view.location.reload).not.toHaveBeenCalled();
 });
@@ -1018,7 +1028,7 @@ test('R5: tanpa versi baru (needRefresh mati) berpindah halaman tidak memuat ula
   const view = fakeWindow();
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.registerSw();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
 });
 
@@ -1040,6 +1050,7 @@ test('R5: attachNavigationTrigger hanya meneruskan perpindahan path sungguhan (b
   act(() => handler({ fromLocation: {}, toLocation: { href: '/?q=1' }, pathChanged: false }));
   expect(reg.updateSW).not.toHaveBeenCalled();
   act(() => handler({ fromLocation: {}, toLocation: { href: '/item' }, pathChanged: true }));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
 });
 
@@ -1071,7 +1082,7 @@ test('A3: penulisan pembatas melempar di tengah sesi (probe lulus): tidak ada pe
   const hook = renderHook(() => usePwaUpdate());
   // Probe lulus saat start, jadi pada awalnya percobaan dianggap boleh (tampil menunggu pemicu)...
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   // ...tetapi menulis pembatas gagal: batalkan, tanpa SKIP_WAITING, dan spanduk tampil.
   expect(reg.updateSW).not.toHaveBeenCalled();
   expect(view.location.reload).not.toHaveBeenCalled();
@@ -1239,7 +1250,7 @@ test('pemulihan: klik berulang saat menunggu tidak menumpuk; pembersih membatalk
 
 test('pemulihan: pemicu otomatis yang menjadi tidak aman (formulir belum tersimpan) tidak membuang apa pun', async () => {
   const { view, hook, unregister } = brokenShell({ update: () => new Promise(() => undefined) });
-  act(() => notifyNavigation());
+  pindahHalaman();
   // Halaman rusak yang menunggu otomatis tidak diam-diam: spanduk tetap tampil.
   expect(hook.result.current).toMatchObject({ pending: true, visible: true });
   const form = renderHook(() => useUnsavedChanges(true));
@@ -1288,6 +1299,7 @@ test('426: bila aman, pemuatan ulang otomatis berjalan sekali (pembatas autoTrie
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.registerSw();
   act(() => raiseOutdatedLevel('outdated'));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => notifyClientOutdated());
@@ -1425,7 +1437,7 @@ test('unduhan: pindah halaman saat memeriksa atau mengunduh tidak memuat ulang d
   await s.tick(20_000);
   expect(s.view.location.reload).not.toHaveBeenCalled();
   s.finish();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(s.reg.updateSW).toHaveBeenCalledWith(true);
 });
 
@@ -1449,14 +1461,14 @@ test('unduhan: percobaan otomatis yang baru menemukan SW baru dikembalikan dan d
   s.reg.registerSw();
   raiseBuildChanged();
   await s.tick(0);
-  act(() => notifyNavigation());
+  pindahHalaman();
   s.install();
   await s.tick(0);
   expect(s.view.store.has('qc-pwa-auto-reload')).toBe(false);
   const postMessage = vi.fn();
   Object.assign(s.reg.registration, { installing: null, waiting: { postMessage } });
   act(() => s.sw.setState('installed'));
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(s.reg.updateSW).toHaveBeenCalledWith(true);
   expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
 });
@@ -1548,7 +1560,7 @@ test('SW baru yang selalu gagal dipasang: spanduk tampil, dan Muat ulang memulih
     const hook = renderHook(() => usePwaUpdate());
     await tick();
     fail();
-    act(() => notifyNavigation());
+    pindahHalaman();
     await tick();
     fail();
     expect(hook.result.current.visible).toBe(true);
@@ -1606,14 +1618,14 @@ test('pemasangan yang gagal sesaat lalu berhasil: versi baru kembali dipakai dia
   s.reg.update.mockImplementationOnce(async () => {
     Object.assign(s.reg.registration, { installing: retry.worker });
   });
-  act(() => notifyNavigation());
+  pindahHalaman();
   await s.tick(0);
   act(() => s.reg.fireUpdateFound());
   expect(hook.result.current.visible).toBe(true);
   Object.assign(s.reg.registration, { installing: null, waiting: {} });
   act(() => retry.setState('installed'));
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(s.reg.updateSW).toHaveBeenCalledWith(true);
 });
 
@@ -1629,7 +1641,7 @@ test('halaman rusak: isian yang dibuat selama menunggu jawaban server membatalka
   reg.registerSw();
   notifyChunkLoadFailure();
   const hook = renderHook(() => usePwaUpdate());
-  act(() => notifyNavigation());
+  pindahHalaman();
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(ping).toHaveBeenCalledTimes(1);
   const form = renderHook(() => useUnsavedChanges(true));
@@ -1639,4 +1651,69 @@ test('halaman rusak: isian yang dibuat selama menunggu jawaban server membatalka
   expect(view.location.reload).not.toHaveBeenCalled();
   expect(hook.result.current).toMatchObject({ pending: false, visible: true });
   form.unmount();
+});
+
+// ---- SW lama tertahan oleh permintaan di sela SKIP_WAITING (2026-12-25)
+
+test('muat ulang otomatis menunggu permintaan halaman tujuan reda; menjadi tidak aman selama jeda: batal dan dicoba lagi', () => {
+  const { reg, view, hook } = armed();
+  act(() => notifyNavigation());
+  act(() => vi.advanceTimersByTime(1_400));
+  expect(reg.updateSW).not.toHaveBeenCalled();
+  const end = beginBusy();
+  act(() => vi.advanceTimersByTime(200));
+  expect(reg.updateSW).not.toHaveBeenCalled();
+  expect(hook.result.current.pending).toBe(false);
+  expect(hook.result.current.visible).toBe(false);
+  end();
+  pindahHalaman();
+  expect(reg.updateSW).toHaveBeenCalledTimes(1);
+  act(() => view.fire('controllerchange'));
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+});
+
+test('klik Muat ulang tidak menunggu jeda', () => {
+  const { reg, hook } = armed();
+  act(() => hook.result.current.reload());
+  expect(reg.updateSW).toHaveBeenCalledTimes(1);
+});
+
+test('SW baru tertahan sampai batas waktu: halaman berikutnya yang masih versi lama memuat ulang tepat sekali lagi', () => {
+  vi.stubGlobal('__QC_BUILD_ID__', 'lama');
+  const first = armed();
+  act(() => first.hook.result.current.reload());
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(first.view.location.reload).toHaveBeenCalledTimes(1);
+  expect(first.view.store.get('qc-pwa-held-build')).toBe('lama');
+  // Pengambilalihan yang datang sebelum halaman lama pergi tidak menghabiskan catatannya.
+  act(() => first.view.fire('controllerchange'));
+  expect(first.view.store.get('qc-pwa-held-build')).toBe('lama');
+
+  for (const [build, waiting, busy, expected] of [
+    ['lama', false, false, 1],
+    ['lama', true, false, 1],
+    ['baru', false, false, 0],
+    ['lama', false, true, 0],
+  ] as const) {
+    const label = `${build} waiting=${waiting} busy=${busy}`;
+    resetPwaUpdateForTests();
+    vi.stubGlobal('__QC_BUILD_ID__', build);
+    const end = busy ? beginBusy() : undefined;
+    const reg = fakeRegister({ waiting });
+    const view = fakeWindow();
+    view.store.set('qc-pwa-held-build', 'lama');
+    startPwaUpdates({ register: reg.register, win: view.win });
+    reg.registerSw();
+    if (waiting) {
+      expect(view.location.reload, label).not.toHaveBeenCalled();
+      view.fire('controllerchange');
+    }
+    expect(view.location.reload, label).toHaveBeenCalledTimes(expected);
+    expect(view.store.has('qc-pwa-held-build'), label).toBe(false);
+    vi.advanceTimersByTime(6_000);
+    view.fire('controllerchange');
+    expect(view.location.reload, label).toHaveBeenCalledTimes(expected);
+    end?.();
+  }
+  vi.unstubAllGlobals();
 });

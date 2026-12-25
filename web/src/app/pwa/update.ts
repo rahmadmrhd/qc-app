@@ -31,6 +31,13 @@ const PROGRESS_POLL_MS = 1_000;
 const RELOAD_CANCELLED_MS = 5_000;
 // Batas menunggu SW yang sudah diminta aktif mengambil alih halaman (controllerchange) sebelum memuat ulang saja.
 const ACTIVATE_WAIT_MS = 10_000;
+// Chrome menahan SW lama tanpa batas bila ada permintaan masuk di sela SKIP_WAITING dan pergantian (terukur 2026-12-25);
+// pemicu otomatis (pindah halaman, tab terlihat) selalu disusul permintaan, jadi ditunggu reda dulu.
+// shortcut: jeda tetap, bukan deteksi permintaan; yang tetap bertabrakan diselesaikan `HELD_BUILD_KEY`.
+const QUIET_WAIT_MS = 1_500;
+// Id build halaman yang dimuat ulang selagi SW barunya masih tertahan. Muat ulang itu melepas SW lama, tetapi isinya
+// masih versi lama: halaman berikutnya yang ber-id sama memuat ulang sekali lagi.
+const HELD_BUILD_KEY = 'qc-pwa-held-build';
 // Pemulihan cangkang basi (halaman rusak, tak ada SW baru): batas menunggu hasil `registration.update()`, dan batas
 // pembersihan (unregister + hapus cache) sebelum memuat ulang saja.
 const RECOVER_UPDATE_WAIT_MS = 8_000;
@@ -367,6 +374,7 @@ export function startPwaUpdates(options: {
         clearAutoStuck(win);
         emit();
       }
+      if (!registered?.waiting && !registered?.installing) finishHeldReload(win);
       check();
     },
     onRegisterError: () => undefined,
@@ -394,6 +402,8 @@ export function startPwaUpdates(options: {
     event.preventDefault();
     check();
   };
+  const onControllerChange = () => finishHeldReload(win);
+  win.navigator.serviceWorker.addEventListener?.('controllerchange', onControllerChange);
   win.document.addEventListener('visibilitychange', onVisibility);
   win.addEventListener('focus', checkOnEvent);
   win.addEventListener('vite:preloadError', onPreloadError);
@@ -412,6 +422,7 @@ export function startPwaUpdates(options: {
   return () => {
     stopped = true;
     for (const dispose of [...disposers]) dispose();
+    win.navigator.serviceWorker.removeEventListener?.('controllerchange', onControllerChange);
     win.document.removeEventListener('visibilitychange', onVisibility);
     win.removeEventListener('focus', checkOnEvent);
     win.removeEventListener('vite:preloadError', onPreloadError);
@@ -485,6 +496,35 @@ function markAutoStuck(win: Window): void {
     // Penyimpanan rusak di tengah sesi: pembatas tak terjamin, tidak ada percobaan otomatis lagi.
     autoStorageUnavailable = true;
   }
+}
+
+function clientBuildId(): string {
+  return typeof __QC_BUILD_ID__ === 'undefined' ? 'dev' : __QC_BUILD_ID__;
+}
+
+/** SW baru masih tertahan saat halaman ini dimuat ulang: catat versinya untuk `finishHeldReload`. */
+function markHeldBuild(win: Window): void {
+  if (!currentRegistration?.waiting) return;
+  try {
+    win.sessionStorage?.setItem(HELD_BUILD_KEY, clientBuildId());
+  } catch {
+    // Tanpa penyimpanan: spanduk yang tampil.
+  }
+}
+
+/** Halaman ini hasil muat ulang yang masih membuka versi lama, dan SW barunya kini aktif: muat ulang sekali lagi. */
+function finishHeldReload(win: Window): void {
+  // Muat ulang yang menulis catatan itu masih berjalan: halaman berikutnya yang membacanya.
+  if (reloading) return;
+  try {
+    const held = win.sessionStorage?.getItem(HELD_BUILD_KEY);
+    if (!held) return;
+    win.sessionStorage.removeItem(HELD_BUILD_KEY);
+    if (held !== clientBuildId() || !isSafeToReload()) return;
+  } catch {
+    return;
+  }
+  reloadPage(win);
 }
 
 /** sessionStorage dapat ditulis dan dibaca (pembatas lintas muat ulang bergantung padanya). */
@@ -754,15 +794,30 @@ function activateWaiting(win: Window) {
     cancel();
     reloadPage(win);
   };
+  const activate = () => {
+    timer = win.setTimeout(() => {
+      markAutoStuck(win);
+      markHeldBuild(win);
+      onControllerChange();
+    }, ACTIVATE_WAIT_MS);
+    void updateSW?.(true);
+    // Pustaka baru dapat mengirim SKIP_WAITING setelah `register()`-nya selesai; registrasi kita bisa sudah ada lebih dulu.
+    currentRegistration?.waiting?.postMessage?.({ type: 'SKIP_WAITING' });
+  };
   container?.addEventListener?.('controllerchange', onControllerChange, { once: true });
-  timer = win.setTimeout(() => {
-    markAutoStuck(win);
-    onControllerChange();
-  }, ACTIVATE_WAIT_MS);
   setPending(cancel);
-  void updateSW?.(true);
-  // Pustaka baru dapat mengirim SKIP_WAITING setelah `register()`-nya selesai; registrasi kita bisa sudah ada lebih dulu.
-  currentRegistration?.waiting?.postMessage?.({ type: 'SKIP_WAITING' });
+  if (!autoInitiated) {
+    activate();
+    return;
+  }
+  timer = win.setTimeout(() => {
+    if (!isSafeToReload()) {
+      cancel();
+      abortAutoIfUnsafe();
+      return;
+    }
+    activate();
+  }, QUIET_WAIT_MS);
 }
 
 /** Tombol Muat ulang (klik pengguna). */
