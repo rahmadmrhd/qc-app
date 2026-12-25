@@ -22,7 +22,7 @@ export function PwaDownloadChip() {
         document.getElementById('pwa-update-banner')?.focus();
       }}
     >
-      <span aria-hidden="true" className="relative grid size-7 place-items-center overflow-hidden">
+      <span aria-hidden="true" className="relative grid size-7 place-items-center">
         <svg
           aria-hidden="true"
           viewBox="0 0 28 28"
@@ -40,7 +40,9 @@ export function PwaDownloadChip() {
             className="stroke-info-text transition-[stroke-dasharray] duration-500"
           />
         </svg>
-        <ArrowDown className="size-3.5 animate-download motion-reduce:animate-none" />
+        <span className="grid size-5 place-items-center overflow-hidden rounded-full">
+          <ArrowDown className="size-3.5 animate-download motion-reduce:animate-none" />
+        </span>
       </span>
     </Button>
   );
