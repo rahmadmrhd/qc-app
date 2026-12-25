@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { useHasUnsavedChanges } from './unsaved-changes';
-import { usePwaUpdate } from './update';
+import { setDownloadHidden, usePwaUpdate } from './update';
 
 /** `aria-live="off"`: persen yang berubah tiap detik tidak dibacakan terus oleh pembaca layar. */
 function DownloadBar({ percent }: { percent: number | undefined }) {
@@ -31,8 +31,8 @@ function DownloadBar({ percent }: { percent: number | undefined }) {
 }
 
 /**
- * Spanduk "Ada versi baru" (FR-P11-P13), hanya bila pembaruan tidak bisa selesai diam-diam. Tidak dapat ditutup, jadi
- * letaknya di atas bar aksi ponsel agar Simpan tetap terjangkau.
+ * Spanduk "Ada versi baru" (FR-P11-P13), hanya bila pembaruan tidak bisa selesai diam-diam. Letaknya di atas
+ * bar aksi ponsel agar Simpan tetap terjangkau. Hanya selama unduhan ia dapat disembunyikan (`PwaDownloadChip`).
  */
 export function PwaUpdateBanner() {
   const { visible, pending, downloading, percent, reload } = usePwaUpdate();
@@ -58,17 +58,30 @@ export function PwaUpdateBanner() {
         </p>
         {downloading && <DownloadBar percent={percent} />}
       </div>
-      <Button
-        size="sm"
-        onClick={() => {
-          if (!waiting) reload();
-        }}
-        aria-disabled={waiting}
-        aria-busy={waiting}
-        className="shrink-0 aria-disabled:opacity-50"
-      >
-        {pending ? 'Memuat…' : downloading ? 'Mengunduh…' : 'Muat ulang'}
-      </Button>
+      <div className="flex shrink-0 gap-2">
+        {downloading && (
+          <Button
+            variant="outline"
+            color="primary"
+            size="sm"
+            className="flex-1"
+            onClick={() => setDownloadHidden(true)}
+          >
+            Sembunyikan
+          </Button>
+        )}
+        <Button
+          size="sm"
+          onClick={() => {
+            if (!waiting) reload();
+          }}
+          aria-disabled={waiting}
+          aria-busy={waiting}
+          className="flex-1 aria-disabled:opacity-50"
+        >
+          {pending ? 'Memuat…' : downloading ? 'Mengunduh…' : 'Muat ulang'}
+        </Button>
+      </div>
     </div>
   );
 }

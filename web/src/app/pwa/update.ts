@@ -58,6 +58,8 @@ let installFailed = false;
 // Kemajuan unduhan SW yang sedang dipasang: jumlah berkas tersimpan dan persennya (undefined = belum/tidak terukur).
 let downloadedFiles = 0;
 let downloadPercent: number | undefined;
+// SW yang spanduk unduhannya disembunyikan pengguna; unduhan versi berikutnya punya SW lain sehingga tampil lagi.
+let hiddenWorker: ServiceWorker | undefined;
 // Pembatal penunggu yang berjalan (SW baru masih dipasang, atau menunggu SW mengambil alih). Terisi = "pending":
 // tombol Muat ulang menampilkan umpan balik, klik ulang diabaikan, dan pembersih membatalkannya.
 let cancelPending: (() => void) | undefined;
@@ -103,6 +105,12 @@ function markUrgent(): void {
 function isDownloading(): boolean {
   // `state` ikut diperiksa: saat pemasangan gagal, `redundant` diumumkan sebelum `installing` dikosongkan.
   return currentRegistration?.installing?.state === 'installing' && !currentRegistration.waiting;
+}
+
+/** Menyembunyikan (atau menampilkan lagi) spanduk selama unduhan ini; ia kembali sendiri setelah unduhan selesai. */
+export function setDownloadHidden(hidden: boolean): void {
+  hiddenWorker = hidden ? (currentRegistration?.installing ?? undefined) : undefined;
+  emit();
 }
 
 /** Percobaan otomatis untuk versi ini sudah dilakukan (atau diblokir pembatas lintas muat ulang). */
@@ -777,11 +785,12 @@ function startReload(auto: boolean) {
   reloadPage(win);
 }
 
-// Snapshot primitif (bit): 1 = ada pembaruan, 4 = muat ulang tertunda, 16 = halaman rusak (galat muat potongan), 32 = percobaan otomatis versi ini sudah dilakukan,
+// Snapshot primitif (bit): 1 = ada pembaruan, 2 = spanduk disembunyikan selama unduhan, 4 = muat ulang tertunda, 16 = halaman rusak (galat muat potongan), 32 = percobaan otomatis versi ini sudah dilakukan,
 // 64 = muat ulang yang tertunda dimulai otomatis, 128 = SW baru masih mengunduh, bit 8 ke atas = persen + 1 (0 = tak terukur).
 function snapshot(): number {
   return (
     (needRefresh ? 1 : 0) |
+    (isDownloading() && currentRegistration?.installing === hiddenWorker ? 2 : 0) |
     (cancelPending ? 4 : 0) |
     (urgent ? 16 : 0) |
     (autoTried() ? 32 : 0) |
@@ -801,6 +810,8 @@ export function usePwaUpdate(): {
    * baru diunduh diam-diam dan dipakai pada pemicu aman berikutnya (keputusan pemilik 2026-12-24).
    */
   visible: boolean;
+  /** Spanduk yang seharusnya tampil disembunyikan pengguna selama unduhan: kemajuannya ada di header. */
+  hidden: boolean;
   /** Muat ulang sedang menunggu (SW dipasang/mengambil alih): tombol memberi umpan balik dan klik ulang diabaikan. */
   pending: boolean;
   /** Versi baru masih diunduh: Muat ulang belum berguna. */
@@ -810,18 +821,19 @@ export function usePwaUpdate(): {
   reload: () => void;
 } {
   const value = useSyncExternalStore(subscribe, snapshot, () => 0);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const due =
+      (value & 1) !== 0 && ((value & 16) !== 0 || ((value & 32) !== 0 && (value & 64) === 0));
+    return {
       needRefresh: (value & 1) !== 0,
-      visible:
-        (value & 1) !== 0 && ((value & 16) !== 0 || ((value & 32) !== 0 && (value & 64) === 0)),
+      visible: due && (value & 2) === 0,
+      hidden: due && (value & 2) !== 0,
       pending: (value & 4) !== 0,
       downloading: (value & 128) !== 0,
       percent: value >> 8 ? (value >> 8) - 1 : undefined,
       reload,
-    }),
-    [value],
-  );
+    };
+  }, [value]);
 }
 
 /** Hanya untuk tes: membaca status tanpa memasang hook. */
@@ -852,6 +864,7 @@ export function resetPwaUpdateForTests(): void {
   installFailed = false;
   downloadedFiles = 0;
   downloadPercent = undefined;
+  hiddenWorker = undefined;
   runCheck = () => undefined;
   for (const listener of listeners) listener();
 }

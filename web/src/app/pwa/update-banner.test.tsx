@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { PwaDownloadChip } from '../shell/pwa-download-chip';
 import { resetBusyForTests } from './busy';
 import { resetSafeReloadForTests } from './safe-reload';
 import { resetUnsavedChangesForTests, useUnsavedChanges } from './unsaved-changes';
@@ -165,7 +166,7 @@ test('tata letak tetap di bawah dan muat di layar sempit', () => {
   fake.breakPage();
   const banner = screen.getByTestId('pwa-update-banner');
   expect(banner.className).toMatch(/\bfixed\b/);
-  // Di atas bar aksi ponsel (Simpan): spanduk ini tidak dapat ditutup.
+  // Di atas bar aksi ponsel (Simpan): spanduk siap pakai tidak dapat ditutup.
   expect(banner.className).toContain('--action-bar-h');
   expect(banner.className).toMatch(/\binset-x-\d/);
   expect(banner.className).toMatch(/\bmax-w-/);
@@ -209,4 +210,30 @@ test('halaman rusak yang menunggu unduhan secara otomatis: bilah progres tampil'
   expect(screen.getByRole('button', { name: 'Memuat…' })).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByRole('progressbar', { name: 'Mengunduh versi baru' })).toBeInTheDocument();
   expect(screen.getByText(/dimuat ulang sendiri/)).toBeInTheDocument();
+});
+
+test('Sembunyikan selama unduhan: pindah ke ikon header, dapat dibuka lagi, dan kembali sendiri setelah selesai', async () => {
+  const fake = startFake();
+  const installing = fakeWorker();
+  Object.assign(fake.registration, { waiting: null, installing: installing.worker });
+  render(
+    <>
+      <PwaDownloadChip />
+      <PwaUpdateBanner />
+    </>,
+  );
+  fake.breakPage();
+  const chip = () => screen.queryByRole('button', { name: /^Mengunduh versi baru/ });
+  expect(chip()).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
+  expect(screen.queryByTestId('pwa-update-banner')).not.toBeInTheDocument();
+  await userEvent.click(chip() as HTMLElement);
+  expect(screen.getByTestId('pwa-update-banner')).toBeInTheDocument();
+  expect(chip()).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan' }));
+  Object.assign(fake.registration, { waiting: installing.worker, installing: null });
+  act(() => installing.setState('installed'));
+  expect(chip()).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Muat ulang' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sembunyikan' })).not.toBeInTheDocument();
 });

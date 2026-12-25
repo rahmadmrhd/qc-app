@@ -245,6 +245,7 @@ Spek: `docs/superpowers/specs/2026-11-12-notifikasi-serah-terima-design.md` (mat
 | 182d | Versi baru siap, lalu buka dialog form apa pun, pindah ke tab lain, dan kembali | Halaman tidak dimuat ulang selama dialog terbuka; setelah dialog ditutup, versi baru dipakai pada pindah halaman berikutnya | PWA FR-P12, FR-P13 |
 | 182e | Buat pemasangan versi baru gagal (DevTools > Network: blokir satu berkas `/assets/`), pindah halaman dua kali, lalu tekan "Muat ulang" pada spanduk yang muncul | Spanduk muncul setelah pemasangan gagal; "Muat ulang" membersihkan berkas versi lama lalu membuka versi baru. Dengan server mati, aplikasi lama tetap bisa dibuka | PWA FR-P11 |
 | 182f | Saat peramban menampilkan "Tinggalkan situs?" setelah "Muat ulang" ditekan, pilih batal | Isian tetap utuh; sekitar 5 detik kemudian tombol "Muat ulang" berfungsi lagi | PWA FR-P11, FR-P13 |
+| 182g | Pada ponsel, selama spanduk 182c mengunduh, tekan "Sembunyikan", lalu tekan ikon kemajuan di header; sembunyikan lagi dan tunggu selesai | Spanduk hilang dan tombol + dapat ditekan; header menampilkan ikon dengan persen; menekannya memunculkan spanduk lagi; setelah unduhan selesai ikon hilang dan spanduk kembali dengan "Muat ulang" aktif | PWA FR-P11 |
 
 ## Panduan interaktif (2026-11-13)
 

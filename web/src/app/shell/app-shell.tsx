@@ -29,6 +29,7 @@ import { AppSidebar } from './app-sidebar';
 import { BundleSyncChip } from './bundle-sync-chip';
 import { HeaderSlotProviderIfMissing, HeaderSlotTarget } from './header-slot';
 import { OutboxChip } from './outbox-chip';
+import { PwaDownloadChip } from './pwa-download-chip';
 import { ServerStatusBanner } from './server-status-banner';
 import { readSidebarState, writeSidebarState } from './sidebar-state';
 import { UiUpdateBanner } from './ui-update-banner';
@@ -122,6 +123,7 @@ export function AppShell({ children }: { children?: ReactNode } = {}) {
                       {phone ? null : <OutboxChip />}
                       {/* Sinkron bundel Country Lock di background (desktop): tampil juga di ponsel, hanya ikon + persen. */}
                       <BundleSyncChip />
+                      <PwaDownloadChip />
                       <NotificationBell />
                       {phone ? null : <ThemeToggle />}
                       <UserMenu />
