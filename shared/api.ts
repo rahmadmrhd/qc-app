@@ -574,6 +574,11 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     query: { status: 'string', query: 'string', cursor: 'string', limit: 'number' },
   },
   'qcForms.get': { verb: 'GET', path: '/qc-forms/{id}', etag: 'updatedAt' },
+  'qcForms.versions': {
+    verb: 'GET',
+    path: '/qc-forms/{id}/versions',
+    query: { before: 'number' },
+  },
   'qcForms.save': {
     verb: 'PUT',
     path: '/qc-forms/{id}',

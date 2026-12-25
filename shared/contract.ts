@@ -609,6 +609,27 @@ export interface GetQcFormInput {
   id: string;
 }
 
+/** Satu versi isian Template Form QC (tak pernah berubah setelah terbit). */
+export interface QcFormVersionDto {
+  id: string;
+  version: number;
+  fields: QcFormField[];
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface ListQcFormVersionsInput {
+  id: string;
+  /** Hanya versi bernomor lebih kecil dari ini (halaman berikutnya). */
+  before?: number;
+}
+
+/** Terbaru di atas; `nextBefore` = nilai `before` halaman berikutnya, `null` bila habis. */
+export interface QcFormVersionListDto {
+  versions: QcFormVersionDto[];
+  nextBefore: number | null;
+}
+
 export interface SaveQcFormInput {
   /** Kosong = buat baru. */
   id?: string;
@@ -2561,6 +2582,7 @@ export interface ApiContract {
   'stickerGuides.thumbnail': { input: GetStickerGuideThumbInput; output: FileContentDto };
   'stickerGuides.usages': { input: ListGuideUsagesInput; output: GuideUsageDto[] };
   'qcForms.itemOptions': { input: ListQcFormItemOptionsInput; output: QcFormItemOptionsPageDto };
+  'qcForms.versions': { input: ListQcFormVersionsInput; output: QcFormVersionListDto };
   'qcForms.list': { input: ListQcFormsInput | null; output: QcFormListDto };
   'qcForms.get': { input: GetQcFormInput; output: QcFormDto };
   'qcForms.save': { input: SaveQcFormInput; output: QcFormDto };

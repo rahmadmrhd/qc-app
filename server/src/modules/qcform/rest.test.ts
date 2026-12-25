@@ -187,6 +187,34 @@ describe('qcForms.save: versi', () => {
   });
 });
 
+describe('qcForms.versions', () => {
+  test('terbaru di atas beserta isiannya; `before` melanjutkan; hanya versi form itu', async () => {
+    const v1 = await create();
+    const v2 = await update(v1, { fields: [field('k1'), field('k3')] });
+    await create({ name: 'Form lain', itemIds: [] });
+    const all = await call(VIEWER, 'qcForms.versions', { id: v1.id });
+    expect(all.data.nextBefore).toBeNull();
+    expect(all.data.versions.map((v: Json) => [v.id, v.version])).toEqual([
+      [v2.versionId, 2],
+      [v1.versionId, 1],
+    ]);
+    expect(all.data.versions[1].fields.map((f: Json) => f.key)).toEqual(['k1', 'k2']);
+    const older = await call(VIEWER, 'qcForms.versions', { id: v1.id, before: 2 });
+    expect(older.data.versions.map((v: Json) => v.version)).toEqual([1]);
+  });
+
+  test('tanpa izin qcform = FORBIDDEN; form tak dikenal = NOT_FOUND; before cacat = VALIDATION', async () => {
+    const form = await create();
+    expect((await call(NOPERMIT, 'qcForms.versions', { id: form.id })).error.code).toBe(
+      'FORBIDDEN',
+    );
+    expect((await call(VIEWER, 'qcForms.versions', { id: 'x' })).error.code).toBe('NOT_FOUND');
+    expect((await call(VIEWER, 'qcForms.versions', { id: form.id, before: 0 })).error.code).toBe(
+      'VALIDATION',
+    );
+  });
+});
+
 describe('qcForms.save: penautan Tipe', () => {
   test('Tipe milik form lain dipindahkan; form lama kehilangan Tipe itu', async () => {
     const first = await create({ name: 'Form A', itemIds: ['i1', 'i2'] });

@@ -2,6 +2,7 @@ import type { RouteTable } from '@server/core/router';
 import {
   getQcForm,
   listQcForms,
+  listQcFormVersions,
   queryQcFormItemOptions,
   removeQcForm,
   restoreQcForm,
@@ -12,6 +13,7 @@ import {
   validateGetQcForm,
   validateListQcFormItemOptions,
   validateListQcForms,
+  validateListQcFormVersions,
   validateSaveQcForm,
   validateSetQcFormStatus,
 } from './validate';
@@ -20,6 +22,7 @@ type QcFormMethod =
   | 'qcForms.itemOptions'
   | 'qcForms.list'
   | 'qcForms.get'
+  | 'qcForms.versions'
   | 'qcForms.save'
   | 'qcForms.setStatus'
   | 'qcForms.remove'
@@ -45,6 +48,11 @@ export function qcFormRoutes(): Pick<RouteTable, QcFormMethod> {
       permission: { module: 'qcform', level: 'view' },
       validate: validateGetQcForm,
       handler: (input, ctx) => getQcForm(ctx.env, input, ctx.user),
+    },
+    'qcForms.versions': {
+      permission: { module: 'qcform', level: 'view' },
+      validate: validateListQcFormVersions,
+      handler: (input, ctx) => listQcFormVersions(ctx.env, input, ctx.user),
     },
     'qcForms.save': {
       permission: { module: 'qcform', level: 'edit' },

@@ -329,6 +329,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'qcForms.itemOptions': { query: 'm5', ids: ['i1', 'i2'], cursor: 'k', limit: 10 },
   'qcForms.list': { status: 'deleted', query: 'sn', cursor: 'a', limit: 20 },
   'qcForms.get': { id: 'f1' },
+  'qcForms.versions': { id: 'f1', before: 3 },
   'qcForms.save': {
     id: 'f1',
     expectedUpdatedAt: '2026-01-01T00:00:00.000Z',

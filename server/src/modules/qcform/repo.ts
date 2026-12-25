@@ -98,6 +98,31 @@ export async function findQcFormVersion(
   return row ? toVersion(row) : null;
 }
 
+export interface QcFormVersionEntry extends QcFormVersionRecord {
+  createdAt: string;
+  createdBy: string;
+}
+
+/** Versi sebuah form, terbaru di atas (maks. `limit`), hanya yang bernomor di bawah `before` bila diisi. */
+export async function listQcFormVersionRows(
+  db: Db,
+  formId: string,
+  before: number | null,
+  limit: number,
+): Promise<QcFormVersionEntry[]> {
+  const rows = await db
+    .prepare(
+      `SELECT id, form_id, version, fields_json, created_at, created_by FROM qc_form_versions WHERE form_id = ?${before === null ? '' : ' AND version < ?'} ORDER BY version DESC LIMIT ?`,
+    )
+    .bind(formId, ...(before === null ? [] : [before]), limit)
+    .all<VersionRow & { created_at: string; created_by: string }>();
+  return rows.results.map((row) => ({
+    ...toVersion(row),
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+  }));
+}
+
 export function insertQcFormStmt(db: Db, form: QcFormRecord): DbStatement {
   return db
     .prepare(
