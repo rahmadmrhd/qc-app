@@ -10,17 +10,33 @@ import {
 
 const goal = { ip: '192.168.88.2', address: '192.168.88.2/24', bridge: 'BridgeAll', password: 'x' };
 
-const settings = (over: { ip?: string; username?: string; computerIp?: string } = {}) =>
+const settings = (
+  over: {
+    ip?: string;
+    username?: string;
+    computerIp?: string;
+    prefix?: number;
+    bridge?: string;
+  } = {},
+) =>
   ({
     router: { ip: over.ip ?? goal.ip, username: over.username ?? 'admin', password: 'x' },
     routerDesired: {
       addresses: [
-        { address: '192.168.88.2/24', bridge: 'BridgeAll' },
+        { address: `192.168.88.2/${over.prefix ?? 24}`, bridge: 'BridgeAll' },
         { address: '192.168.88.1/24', bridge: 'BridgeAll' },
         { address: '10.0.0.2/24', bridge: 'BridgeAll' },
       ],
     },
-    network: { computerIp: over.computerIp ?? '192.168.88.100', prefixLength: 24 },
+    network: { computerIp: over.computerIp ?? '192.168.88.100', prefixLength: over.prefix ?? 24 },
+    profiles: [
+      {
+        modes: {
+          single: { interfaceBridge: 'UBNTSingle' },
+          multi: { interfaceBridge: over.bridge ?? 'BridgeAll' },
+        },
+      },
+    ],
   }) as unknown as ClSettings;
 
 const row = (id: string, fields: Record<string, unknown>) => ({ id, fields });
@@ -51,6 +67,12 @@ describe('setup router dari pabrik', () => {
     expect(setupGoalOf(settings({ ip: '192.168.88.7' }))).toBeNull();
     expect(setupGoalOf(settings({ username: 'qc' }))).toBeNull();
     expect(setupGoalOf(settings({ computerIp: '10.0.0.5' }))).toBeNull();
+    // Komputer di luar subnet router akan terputus begitu alamat pabrik dibuang.
+    expect(setupGoalOf(settings({ prefix: 30 }))).toBeNull();
+    expect(setupGoalOf(settings({ prefix: 25 }))?.address).toBe('192.168.88.2/25');
+    expect(setupGoalOf(settings({ prefix: 25, computerIp: '192.168.88.200' }))).toBeNull();
+    // Bridge di luar profil: portnya tak dapat dirapikan dialog mode.
+    expect(setupGoalOf(settings({ bridge: 'Lain' }))).toBeNull();
   });
 
   test('hanya objek pabrik yang dibuang; drop lebih dulu; alamat pabrik terakhir', () => {

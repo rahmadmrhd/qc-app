@@ -49,15 +49,29 @@ async function setup(
     modes?: (path: string) => FakeMode | undefined;
     password?: string;
     cut?: number;
+    /** Permintaan tulis ke-n yang SAMPAI ke router, tetapi jawabannya hilang. */
+    lost?: number;
+    /** Jumlah permintaan sesudah `lost` yang ikut tak terjawab. */
+    silent?: number;
     acquired?: boolean;
   } = {},
 ) {
   const rest = await startFakeRouterRest(options.modes, options.data ?? factory());
   servers.push(rest);
-  const state = { password: options.password ?? LABEL, cut: options.cut ?? 0, writes: 0, now: 0 };
+  const state = {
+    password: options.password ?? LABEL,
+    cut: options.cut ?? 0,
+    writes: 0,
+    silent: 0,
+    now: 0,
+  };
   const hosts: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
+    if (state.silent > 0) {
+      state.silent -= 1;
+      throw new Error('tak terjangkau');
+    }
     const owned = rest
       .records('/rest/ip/address')
       .some((entry) => String(entry.address).split('/')[0] === url.hostname);
@@ -80,6 +94,10 @@ async function setup(
     if (method === 'PATCH' && url.pathname.startsWith('/rest/interface/bridge/')) {
       const { name } = JSON.parse(String(init?.body)) as { name: string };
       for (const entry of rest.records('/rest/ip/address')) entry.interface = name;
+    }
+    if (method !== 'GET' && state.writes === options.lost) {
+      state.silent = options.silent ?? 0;
+      throw new Error('jawaban hilang');
     }
     return answer;
   };
@@ -131,7 +149,7 @@ describe('setup router dari pabrik', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  test('putus di langkah mana pun: dijalankan ulang sampai selesai', async () => {
+  test('putus sebelum sampai ke router di langkah mana pun: dijalankan ulang sampai selesai', async () => {
     // 2 langkah alamat pabrik + 8 penghapusan + 1 sandi.
     for (let cut = 1; cut <= 11; cut += 1) {
       const { service, state, release, ids } = await setup({ cut });
@@ -146,6 +164,24 @@ describe('setup router dari pabrik', () => {
       expect(ids('/rest/ip/firewall/filter')).toEqual(['*A5']);
       expect(state.password).toBe(goal.password);
     }
+  });
+
+  test('jawaban hilang padahal router sudah berubah: ulangan tetap selesai', async () => {
+    for (let lost = 1; lost <= 11; lost += 1) {
+      const { service, state, ids } = await setup({ lost, silent: lost === 11 ? 3 : 0 });
+      expect(await service.run(goal, LABEL, SERIAL), `hilang ke-${lost}`).toEqual({
+        ok: false,
+        reason: lost === 11 ? 'password-unverified' : 'write-failed',
+      });
+      // Sandi ke-11 sudah berganti, jadi ulangan dengan sandi label harus mengenali setup yang selesai.
+      expect(state.password).toBe(lost === 11 ? goal.password : LABEL);
+      expect(await service.run(goal, LABEL, SERIAL), `ulang ke-${lost}`).toEqual({ ok: true });
+      expect(ids('/rest/ip/firewall/filter')).toEqual(['*A5']);
+      expect(state.password).toBe(goal.password);
+    }
+    // Verifikasi sandi yang sempat tak terjawab dicoba lagi sendiri.
+    const { service } = await setup({ lost: 11, silent: 1 });
+    expect(await service.run(goal, LABEL, SERIAL)).toEqual({ ok: true });
   });
 
   test('ditolak sebelum menulis: router lain, bukan pabrik, sandi salah, device-mode, sibuk', async () => {

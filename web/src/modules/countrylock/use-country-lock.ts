@@ -424,6 +424,8 @@ export function useCountryLock(
   /** Naik saat serial yang tertahan boleh dicoba Auto Inject lagi. */
   const [autoRetry, setAutoRetry] = useState(0);
   const heldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Alasan tahan terakhir yang sudah diberitahukan; Auto Inject yang mencoba lagi tidak mengulang toast yang sama. */
+  const heldNoticeRef = useRef<string | null>(null);
   /** Satu pembacaan `readInfo` dalam-jalan pada satu waktu (penjaga antara loop ping dan percobaan ulang kredensial). */
   const readingInfoRef = useRef(false);
   /** Salinan `readInfo` loop ping terbaru; dipanggil ulang effect percobaan ulang kredensial di luar loop. */
@@ -935,12 +937,15 @@ export function useCountryLock(
       log: [...record.log, logLine('Proses inject dimulai')],
     }));
     const about = [device.model, serial].filter((part) => part !== '').join(' · ');
-    toast.loading('Proses inject', {
-      id: INJECT_TOAST,
-      description: about,
-      duration: Number.POSITIVE_INFINITY,
-      closeButton: true,
-    });
+    if (!start.autoInject) heldNoticeRef.current = null;
+    if (heldNoticeRef.current === null) {
+      toast.loading('Proses inject', {
+        id: INJECT_TOAST,
+        description: about,
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+      });
+    }
     const reportDraft = (added: AddInjectedResult | null) => {
       if (added === 'added') {
         noteDevice(deviceRef(), 'Serial tercatat di draft');
@@ -1086,7 +1091,12 @@ export function useCountryLock(
     injectDeviceRef.current = null;
     setInjectDevice(null);
     const ended = { id: INJECT_TOAST, closeButton: true };
-    if (outcome === 'success') {
+    const heldNotice = result.held ? `${about}: ${message}` : null;
+    const repeated = heldNotice !== null && heldNotice === heldNoticeRef.current;
+    heldNoticeRef.current = heldNotice;
+    if (repeated) {
+      // Keadaannya tetap tampil di Hasil inject.
+    } else if (outcome === 'success') {
       toast.success(summary, { ...ended, description: about, duration: 5_000 });
     } else if (outcome === 'cancelled') {
       toast.warning(summary, { ...ended, description: about, duration: 5_000 });

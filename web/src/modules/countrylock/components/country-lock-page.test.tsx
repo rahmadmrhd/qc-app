@@ -8,6 +8,7 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { resetBusyForTests } from '@/app/pwa/busy';
 import { isSafeToReload } from '@/app/pwa/safe-reload';
@@ -1519,9 +1520,10 @@ describe('useCountryLock', () => {
 
   test('inject yang ditahan proses utama dicoba lagi Auto Inject sesudah jeda, tanpa mencatat draft', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    const toastError = vi.spyOn(toast, 'error');
     const run = vi.fn(
       async (_req: InjectRequest): Promise<InjectResult> =>
-        run.mock.calls.length === 1
+        run.mock.calls.length <= 2
           ? { ok: false, stage: 'failed', message: 'Router tidak terbaca', held: true }
           : { ok: true, stage: 'completed', message: 'Inject selesai' },
     );
@@ -1537,8 +1539,12 @@ describe('useCountryLock', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
     expect(run).toHaveBeenCalledTimes(1);
     await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)));
+    await waitFor(() => expect(result.current.heldCount).toBe(2));
+    // Alasan yang sama tidak diumumkan ulang tiap percobaan.
+    expect(toastError.mock.calls.filter(([title]) => title === 'Inject ditahan')).toHaveLength(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
     await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(3);
   });
 });
 

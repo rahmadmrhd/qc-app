@@ -55,6 +55,7 @@ const DEVICE_MODE_WAIT_MS = 5 * 60_000;
 const DEVICE_MODE_ATTEMPTS_MAX = 3;
 const MOVE_TRIES = 20;
 const MOVE_WAIT_MS = 1500;
+const VERIFY_TRIES = 3;
 
 export interface SetupServiceDeps {
   tryAcquire(): boolean;
@@ -113,6 +114,9 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     const probe = atOwn.ok ? atOwn : atFactory;
     if (!probe.ok) return pickFailure([atOwn, atFactory]);
     if (!atOwn.ok && atOwn.outcome !== 'unreachable') return failure('address-in-use');
+    if (atOwn.ok && atFactory.ok && atOwn.facts.serialNumber !== atFactory.facts.serialNumber) {
+      return failure('address-in-use');
+    }
     const { facts } = probe;
     if (routerMajor(facts.version) !== 7) return failure('not-v7');
     const serial = facts.serialNumber;
@@ -196,14 +200,24 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     if (!admin) return failure('write-failed');
     // Jawabannya tak dipakai: sandi bisa sudah berganti walau jawaban hilang, jadi hanya login baru yang membuktikan.
     await routerRequest(options, `${PATH_USER}/${admin.id}`, 'PATCH', { password: goal.password });
-    const check = await probeRouter({ ...options, password: goal.password });
-    return check.ok ? { ok: true } : failure('password-unverified');
+    for (let attempt = 0; attempt < VERIFY_TRIES; attempt += 1) {
+      const check = await probeRouter({ ...options, password: goal.password });
+      if (check.ok) return { ok: true };
+      if (check.outcome === 'auth-failed') break;
+      await wait(MOVE_WAIT_MS);
+    }
+    return failure('password-unverified');
   }
 
   const run: SetupService['run'] = (goal, password, serial) =>
     exclusive(async () => {
       if (!SAFE_INTERFACE_NAME.test(goal.bridge)) return failure('unsupported-bundle');
       const found = await find(goal, password, serial);
+      if (!found.ok && found.reason === 'auth-failed') {
+        // Sandi sudah terlanjur berganti pada percobaan sebelumnya yang jawabannya hilang.
+        const finished = await probeRouter(optionsAt(goal.ip, goal.password));
+        return finished.ok && finished.facts.serialNumber === serial ? { ok: true } : found;
+      }
       if (!found.ok) return found;
       if (setupDeviceModeOf(found.facts.deviceMode) !== 'ready') return failure('device-mode');
 

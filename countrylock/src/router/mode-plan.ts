@@ -166,7 +166,8 @@ export function planMode(
       });
     }
   }
-  // Tunggal: satu port perangkat di seluruh bridge bundel. Multi: cukup merapikan bridge-nya sendiri.
+  // Tunggal: satu port perangkat di seluruh bridge bundel (spek induk §5.7), supaya sisa port Multi tak ikut hidup.
+  // Multi: cukup merapikan bridge-nya sendiri.
   const cleared = goal.mode === 'single' ? goal.profileBridges : [goal.bridge];
   for (const port of snapshot.ports) {
     if (

@@ -18,7 +18,13 @@ export interface SetupGoal {
   password: string;
 }
 
-/** `null` = bundel ini tak dapat dipakai menyiapkan router pabrik (alamat di luar segmen pabrik, atau akun bukan admin). */
+const lastOctet = (ip: string) => Number(ip.split('.')[3]);
+
+/**
+ * `null` = bundel ini tak dapat dipakai menyiapkan router pabrik: alamat di luar segmen pabrik, akun bukan admin, komputer
+ * di luar subnet router (akan terputus begitu alamat pabrik dibuang), atau bridge-nya bukan milik profil (portnya tak dapat
+ * dirapikan dialog mode).
+ */
 export function setupGoalOf(settings: ClSettings): SetupGoal | null {
   const { ip, username, password } = settings.router;
   const own = settings.routerDesired.addresses.find((entry) => entry.address.split('/')[0] === ip);
@@ -26,6 +32,15 @@ export function setupGoalOf(settings: ClSettings): SetupGoal | null {
     (value) => value.startsWith(FACTORY_SEGMENT) && value !== FACTORY_IP,
   );
   if (!own || !reachable || username !== FACTORY_USERNAME) return null;
+  const { computerIp, prefixLength } = settings.network;
+  const size = 2 ** (32 - prefixLength);
+  const sameSubnet =
+    own.address === `${ip}/${prefixLength}` &&
+    Math.floor(lastOctet(ip) / size) === Math.floor(lastOctet(computerIp) / size);
+  const inProfile = settings.profiles.some(({ modes }) =>
+    [modes.single, modes.multi].some((mode) => mode.interfaceBridge === own.bridge),
+  );
+  if (!sameSubnet || !inProfile) return null;
   return { ip, address: own.address, bridge: own.bridge, password };
 }
 

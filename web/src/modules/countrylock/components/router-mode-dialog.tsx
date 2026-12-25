@@ -100,7 +100,7 @@ export function RouterModeDialog({
           <DialogTitle>Terapkan mode {name} di router</DialogTitle>
           <DialogDescription>
             {single
-              ? 'Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari bridge.'
+              ? 'Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari semua bridge milik bundel.'
               : `Centang semua port tempat perangkat terpasang. Port itu dimasukkan ke bridge ${status.bridge}.`}
           </DialogDescription>
         </DialogHeader>

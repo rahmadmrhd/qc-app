@@ -18,11 +18,11 @@ Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan implementer] = dapat diuba
 - Perbandingan hanya menghitung port di **bridge sasaran**. Port yang masih tertinggal di bridge Merk lain tidak dianggap salah, karena ganti Merk memindahkan port lewat jalurnya sendiri (K2, 2026-12-23).
 - **Penerapan** (`planMode`, murni), hanya menyentuh port yang bebas atau berada di bridge milik profil bundel; port komputer tidak pernah disentuh:
   1. port sasaran yang belum ada di bridge tujuan ditambahkan (yang masih di bridge lain dilepas dulu, satu per satu, dan dikembalikan bila gagal ditambah);
-  2. port perangkat lain di bridge tujuan dilepas (hanya mode Tunggal, atau port yang tidak dicentang di Multi);
+  2. port perangkat lain dilepas. Tunggal: dari **semua** bridge milik profil bundel, karena mode Tunggal berarti tepat satu port aktif selain port komputer (spek induk §5.7); tanpa ini port sisa Multi tetap hidup. Multi: hanya port tak dicentang di bridge tujuan;
   3. DHCP Server lain milik bundel di bridge itu dinonaktifkan, lalu yang dimaksud diaktifkan (dua server aktif di satu bridge ditolak RouterOS);
   4. ARP dinamis dibersihkan;
   5. dibaca ulang; hasil ditentukan pembacaan ini.
-- Pilihan port Multi disimpan per router dan bridge di tempat yang sama dengan kandidat rotasi. Router yang belum punya pilihan: semua port ethernet yang bebas atau di bridge profil, selain port komputer; ditampilkan sebagai centang di dialog dan dikonfirmasi operator.
+- Pilihan port Multi disimpan per router dan bridge di tempat yang sama dengan kandidat rotasi; Merk yang memakai bridge sama untuk Tunggal dan Multi (Mikrotik) sengaja berbagi satu pilihan (spek induk §5.7: satu daftar centang per router). Router yang belum punya pilihan: semua port ethernet yang bebas atau di bridge profil, selain port komputer; ditampilkan sebagai centang di dialog dan dikonfirmasi operator.
 - **UI**: mode layar SELALU langsung berpindah (panel kontrol adalah acuan, keputusan pemilik 2026-12-23), lalu keadaan router dibaca. Tidak cocok = dialog terbuka sendiri (port, perubahan DHCP). "Batal" = mode layar tetap yang baru, peringatan "Terapkan mode" menetap di panel kontrol, dan inject tertahan sampai diterapkan. Router tidak terbaca = tanpa dialog, dan inject tertahan pemeriksaan §2.
 - Penulisan memakai gerbang sibuk yang sama dengan rotasi dan sinkron (`canWriteRouter()`).
 
@@ -35,7 +35,7 @@ Dijalankan proses utama tepat sebelum skrip dikirim (Tunggal: tiap inject; Multi
 | Router terbaca | wajib | wajib |
 | Keadaan sesuai sasaran mode (§1) | tepat satu port, DHCP sesuai | minimal satu port, DHCP sesuai |
 | MAC alamat target | bila alamat target milik perangkat sendiri, bukan alamat router yang diteruskan lewat NAT (`isDirectTarget`, dihitung dari `routerDesired.addresses` dan NAT, bukan dari `connectVia`): MAC di tabel ARP Windows untuk alamat target tidak boleh terlihat router di port selain port aktif | tidak dipakai |
-| Alamat ganda | tidak perlu (satu port) | dua MAC berbeda ber-alamat target sama di `/ip/neighbor` = berhenti |
+| Alamat ganda | tidak perlu (satu port) | dua MAC berbeda ber-alamat target sama di **port berbeda** pada `/ip/neighbor` = berhenti (satu perangkat dapat muncul beberapa kali di portnya sendiri lewat CDP, LLDP, dan MNDP) |
 
 - Gagal = inject tidak dimulai, pesan menyebut sebabnya. MAC atau tabel yang tidak terbaca tidak menggagalkan; hanya bukti salah yang menahan [Pilihan implementer], karena perangkat diam dapat hilang dari tabel host. Port komputer yang tidak dikenal juga tidak menahan (mis. pemeriksaan jaringan dipintas operator).
 - Penanda dan berkas router sudah ditahan gerbang §5.8 (`routerSyncState`).
@@ -60,7 +60,8 @@ Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat
 - Tiap langkah aman diulang: bila terputus, "Siapkan" dijalankan lagi dan langkah yang sudah jadi dilewati (router dikenali di `192.168.88.1` atau di `router.ip`). Router di `router.ip` yang menerima sandi label dan hanya punya bridge bundel dianggap setup yang tinggal mengganti sandi.
 - Yang dihapus hanya daftar terbukti di RB850Gx2: aturan firewall filter dan NAT, DHCP client, dan DHCP network ber-comment `defconf`; DHCP Server bernama `defconf` dan pool `default-dhcp` (keduanya tanpa comment); alamat `192.168.88.1/24`. Sisa bawaan lain (interface list, DNS statis) dibiarkan.
 - **Keanggotaan port tidak diubah**: port pabrik tetap di bridge yang sudah berganti nama, dan dirapikan dialog mode (§1) yang menjaga port komputer.
-- Setup menolak bila akun router di bundel bukan `admin`, atau `router.ip` tidak ada di daftar alamat bundel.
+- Setup menolak bila akun router di bundel bukan `admin`; `router.ip` tidak ada di daftar alamat bundel; prefix-nya berbeda dari `network.prefixLength` atau tidak mencakup alamat komputer (komputer akan terputus begitu alamat pabrik dibuang); atau bridge-nya tidak dipakai profil mana pun (portnya tak dapat dirapikan dialog mode).
+- Bila sandi ternyata sudah berganti tetapi jawabannya hilang, "Siapkan router" yang diulang mengenali router dengan nomor seri yang sama di alamat bundel sebagai selesai.
 - **Batas**: alamat komputer di bundel harus satu segmen dengan `192.168.88.1`; selain itu setup menolak dengan penjelasan. Pindah segmen sementara (§5.10 butir 2) belum dibangun karena segmen bundel memang `192.168.88.0/24` [Pilihan implementer].
 - Reset ke pabrik tidak pernah dilakukan aplikasi.
 - Sandi label dikirim renderer ke proses utama sekali per tindakan; tidak disimpan, tidak masuk log, dan tidak pernah dikembalikan.

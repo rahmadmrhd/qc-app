@@ -786,6 +786,8 @@ const ROUTER_OS_FIELDS_MAX = 20;
 /** Maks. `ApplyStep` per rencana penerapan (router jump yang ditangani fitur ini hanya 6 jenis objek, biasanya puluhan
  *  entri; batas ini jauh di atas kebutuhan nyata). */
 const ROUTER_SYNC_PLAN_MAX = 500;
+/** Catatan berkas dibatasi 60.000 karakter (sekitar 750 berkas), masing-masing dapat meninggalkan `.qc-part`. */
+const ROUTER_FILE_PLAN_MAX = 2000;
 
 /** Field RouterOS apa adanya (nama field -> nilai mentah) untuk `ApplyStep.payload`/`expectedActual`/`pool.ranges`
  *  sub-struktur: dibatasi panjang dan jumlah entrinya, tanpa karakter kontrol pada nama maupun nilai. Nilai boleh
@@ -855,8 +857,8 @@ export const RouterFilePlanSchema = z.strictObject({
         replaces: RouterFileSizeSchema.nullable(),
       }),
     )
-    .max(ROUTER_SYNC_PLAN_MAX),
-  remove: z.array(plain(256)).max(ROUTER_SYNC_PLAN_MAX),
+    .max(ROUTER_FILE_PLAN_MAX),
+  remove: z.array(plain(256)).max(ROUTER_FILE_PLAN_MAX),
   clean: z.boolean(),
 });
 
