@@ -126,7 +126,7 @@ const qrFormShape = (titleRequired: boolean, nameRequired: boolean) => ({
   documentId: z.string(),
   subtitle: text(QR_LIMITS.subtitle, false),
   footer: text(QR_LIMITS.footer, false),
-  /** QR: logo terpilih dari pustaka. Default: logo awal pada QR baru. */
+  /** Logo yang ditampilkan: mengikuti Business Unit; server mengisinya sendiri saat simpan. */
   logoFileId: z.string(),
   layout: layoutSchema,
   style: styleSchema,
@@ -278,12 +278,9 @@ export interface PresetApplyParts {
   title: boolean;
   subtitle: boolean;
   footer: boolean;
-  logo: boolean;
 }
 
-export type PresetPatch = Partial<
-  Pick<QrFormInput, 'title' | 'subtitle' | 'footer' | 'logoFileId'>
-> &
+export type PresetPatch = Partial<Pick<QrFormInput, 'title' | 'subtitle' | 'footer'>> &
   Pick<QrFormInput, 'layout' | 'style'>;
 
 export function presetPatch(preset: QrPresetDto, parts: PresetApplyParts): PresetPatch {
@@ -292,7 +289,6 @@ export function presetPatch(preset: QrPresetDto, parts: PresetApplyParts): Prese
     ...(parts.title ? { title: values.title } : {}),
     ...(parts.subtitle ? { subtitle: values.subtitle } : {}),
     ...(parts.footer ? { footer: values.footer } : {}),
-    ...(parts.logo ? { logoFileId: values.logoFileId } : {}),
     layout: values.layout,
     style: values.style,
   };

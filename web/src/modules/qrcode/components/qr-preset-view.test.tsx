@@ -29,7 +29,7 @@ const preset = (overrides: Partial<QrPresetDto> = {}): QrPresetDto => ({
   ...overrides,
 });
 
-test('tab Detail meringkas logo awal, ukuran, luas logo, dan bingkai selain pratinjau', async () => {
+test('tab Detail meringkas logo, ukuran, luas logo, dan bingkai selain pratinjau', async () => {
   await renderInRouter(
     <QrPresetView
       preset={preset({ defaultLogoId: 'f1' })}
@@ -38,7 +38,7 @@ test('tab Detail meringkas logo awal, ukuran, luas logo, dan bingkai selain prat
       onBack={vi.fn()}
     />,
   );
-  expect(screen.getByText('Ada logo awal')).toBeInTheDocument();
+  expect(screen.getByText('Logo tersimpan (BU belum punya logo)')).toBeInTheDocument();
   expect(screen.getByText(`${DEFAULT_QR_LAYOUT.qrSize} mm`)).toBeInTheDocument();
   expect(
     screen.getByText(
@@ -64,5 +64,5 @@ test('bingkai berbentuk: jenis, garis, dan tebal disebut', async () => {
     />,
   );
   expect(screen.getByText('Siku di sudut, garis putus-putus, tebal 0.5 mm')).toBeInTheDocument();
-  expect(screen.getByText('Tanpa logo')).toBeInTheDocument();
+  expect(screen.getByText('Tanpa logo (BU belum punya logo)')).toBeInTheDocument();
 });

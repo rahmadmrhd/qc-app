@@ -4,7 +4,6 @@ const PART_LABEL: Record<QrDeviationPart, string> = {
   title: 'Title',
   subtitle: 'Subtitle',
   footer: 'Footer',
-  logo: 'Logo',
   layout: 'Ukuran',
   style: 'Gaya',
 };

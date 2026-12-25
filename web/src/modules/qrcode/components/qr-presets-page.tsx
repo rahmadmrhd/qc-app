@@ -32,7 +32,7 @@ export interface QrPresetsPageProps {
 /**
  * Tabel konfigurasi default QR (kit CRUD): [checkbox][Aksi][Nama → View][Business Unit → View BU][Nama Manual Book
  * di][Diperbarui]. Di ponsel menjadi kartu (nama = judul). Halaman (`routes/_app/qrcode/default/index.tsx`) memegang
- * filter, bar aksi massal, dialog kloning/hapus, dan pustaka logo.
+ * filter, bar aksi massal, dan dialog kloning/hapus.
  */
 export function QrPresetsPage({
   presets,
@@ -165,8 +165,6 @@ export function QrPresetsPage({
       rowKey={(preset) => preset.id}
       columns={columns}
       label="Daftar konfigurasi default QR"
-      // Pustaka logo ada di bawah tabel pada halaman yang sama: tanpa batas tinggi viewport agar tak ada gulir bersarang.
-      fit="content"
       rowTo={(preset) => ({ to: '/qrcode/default/$presetId', params: { presetId: preset.id } })}
       selectLabel={(preset) => preset.name}
       selection={selection}

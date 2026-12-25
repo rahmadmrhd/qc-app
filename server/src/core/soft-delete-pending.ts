@@ -194,9 +194,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/qrcode/items.ts#brands@4#a3f70747':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
-  'server/src/modules/qrcode/repo.ts#qr_designs@4#57e72dfd':
-    'Penjaga "logo masih dipakai": SENGAJA mencakup konfigurasi terhapus (pemilik terhapus tetap memakai logonya; memulihkannya tak boleh menimbulkan pemakaian ganda, soft delete 4.3).',
-  'server/src/modules/qrcode/repo.ts#qr_designs@5#45fa9093':
+  'server/src/modules/qrcode/repo.ts#qr_designs@4#45fa9093':
     'Penjaga "satu PDF untuk satu konfigurasi": SENGAJA mencakup konfigurasi terhapus (pemilik terhapus tetap memakai PDF-nya; memulihkannya tak boleh menimbulkan pemakaian ganda, soft delete 4.3).',
   'server/src/modules/jobs/sheets-export.ts#*dinamis@1#62151e07':
     'Ekspor Sheets: kueri tabel dinamis; `readExportPage` menyaring record terhapus untuk tabel ber-soft-delete (`liveWhere`), anak lewat induknya (`EXPORT_CHILD_PARENTS`), `files` menurut pemilik terhapus (`EXPORT_FILE_OWNERS`), dan `qr_documents` menurut konfigurasi QR pemiliknya.',
@@ -220,9 +218,9 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'loadAccessTables memuat SEMUA baris beserta deleted_at/deleted_by: keunikan email dan rujukan tersimpan perlu melihat yang terhapus; daftar, hitungan pemakaian, dan pilihan memilah lewat isLiveRecord.',
   'server/src/modules/access/repo.ts#locations@1#09251e36':
     'loadAccessTables memuat SEMUA baris beserta deleted_at/deleted_by: keunikan email dan rujukan tersimpan perlu melihat yang terhapus; daftar, hitungan pemakaian, dan pilihan memilah lewat isLiveRecord.',
-  'server/src/modules/access/repo.ts#business_units@1#9f4fcc3c':
+  'server/src/modules/access/repo.ts#business_units@1#c75d7d9e':
     'loadAccessTables memuat SEMUA baris beserta deleted_at/deleted_by: keunikan email dan rujukan tersimpan perlu melihat yang terhapus; daftar, hitungan pemakaian, dan pilihan memilah lewat isLiveRecord.',
-  'server/src/modules/access/repo.ts#business_units@2#9a67ecb7':
+  'server/src/modules/access/repo.ts#business_units@2#254adf81':
     'Ringkasan SEMUA BU termasuk yang terhapus (bertanda `deleted`): BU terhapus tetap memberi nama pada rujukan tersimpan dan tetap memberi hak (keputusan pemilik soft delete 9); pemakai sebagai pilihan/filter menyaring entri `deleted`.',
   'server/src/modules/brand/repo.ts#business_units@2#d9475f00':
     'Penampil rujukan: BU bawaan merk menampilkan kode BU walau BU terhapus; BU terhapus tetap memberi hak dan nama (soft delete 9). Penambahan BU bawaan baru dijaga activeBuGuardStmt dan listBuBriefs (BU terhapus dibaca nonaktif).',
@@ -298,7 +296,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penjaga versi Manual Book menurut id konfigurasi yang dikunci pemanggil (`MAX(version)` tak berubah); tak ada daftar lintas konfigurasi.',
   'server/src/modules/qrcode/repo.ts#qr_designs@3#fedda493':
     'Daftar SEMUA konfigurasi (hidup dan terhapus) untuk pembaca internal (pencabutan PDF yatim, simpan menurut id); daftar tampilan memakai `listQrDesigns` dengan penyaring keadaan.',
-  'server/src/modules/qrcode/repo.ts#qr_designs@6#ca4f8a7b':
+  'server/src/modules/qrcode/repo.ts#qr_designs@5#ca4f8a7b':
     'Baca konfigurasi menurut id (hidup atau terhapus); pemanggil menilai `deletedAt` (ekspor, hapus/pulihkan, pembaca berhak).',
   'server/src/modules/qrcode/repo.ts#qr_presets@3#ba8689c9':
     'Baca preset menurut id (hidup atau terhapus); pemanggil menilai `deletedAt` (perencana hapus/pulihkan, pembaca berhak).',

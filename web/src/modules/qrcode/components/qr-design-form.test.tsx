@@ -20,10 +20,25 @@ const ITEM_OPTIONS = [
   { id: 'i4', brand: 'Lama', model: 'L1', businessUnitIds: ['bu1'], manualBookName: 'Manual Lama' },
 ];
 
+const LOGO_BUS = [
+  { id: 'bu1', code: 'SPC', name: 'Spectrum', status: 'active', logoFileId: 'logo-spc' },
+  { id: 'bu2', code: 'NXT', name: 'Nexus', status: 'active' },
+];
+
+/** `businessUnits.options` menjawab `units`; `files.get` sebuah PNG; selebihnya pilihan item. */
+function mockApi(units: readonly object[] = []) {
+  apiMock.mockImplementation(async (id: string) => {
+    if (id === 'auth.me') return { permissions: {} };
+    if (id === 'businessUnits.options') return units;
+    if (id === 'files.get') return { id: 'x', mime: 'image/png', bytes: new Uint8Array() };
+    return { items: ITEM_OPTIONS, nextCursor: null };
+  });
+}
+
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   apiMock.mockReset();
-  apiMock.mockResolvedValue({ items: ITEM_OPTIONS, nextCursor: null });
+  mockApi();
 });
 
 const FORM_ID = 'qr-design-form';
@@ -269,11 +284,11 @@ const BUS = [
   { id: 'bu3', code: 'OLD', name: 'Lama', status: 'inactive' as const },
 ];
 
-test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama wajib; title boleh kosong; logo awal dari pustaka', async () => {
+test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama wajib; title boleh kosong; logo mengikuti BU', async () => {
+  mockApi(LOGO_BUS);
   const { onSubmit } = renderForm({
     mode: 'defaults',
     canExport: true,
-    logoLibrary: ['x'],
     businessUnits: BUS,
     defaultValues: toPresetFormValues(),
   });
@@ -281,8 +296,7 @@ test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama 
   expect(screen.queryByRole('button', { name: 'Simpan dan ekspor' })).toBeNull();
   expect(screen.queryByRole('tab', { name: /^Detail/ })).toBeNull();
   await openTab('Logo dan bingkai');
-  expect(screen.getByText('Logo awal')).toBeInTheDocument();
-  expect(screen.getByRole('radio', { name: 'Logo 1' })).toBeInTheDocument();
+  expect(screen.getByText(/QR dibuat tanpa logo/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan default' }));
   expect(await screen.findByText('Pilih Business Unit')).toBeInTheDocument();
   expect(screen.getByText('Pilih bagian label untuk nama Manual Book')).toBeInTheDocument();
@@ -292,13 +306,13 @@ test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama 
   await pickLink(screen, 'Business Unit', 'SPC - Spectrum');
   await pickSelect(screen, 'Penempatan nama Manual Book', 'Subtitle');
   await openTab('Logo dan bingkai');
-  await userEvent.click(screen.getByRole('radio', { name: 'Logo 1' }));
+  expect(await screen.findByText('SPC - Spectrum', { selector: 'p span' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan default' }));
   expect(onSubmit).toHaveBeenCalledTimes(1);
   expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
     name: 'Standar',
     title: '',
-    logoFileId: 'x',
+    logoFileId: 'logo-spc',
     buId: 'bu1',
     namePlacement: 'subtitle',
   });
@@ -640,11 +654,46 @@ test('peringatan untuk konfigurasi yang diekspor sebelum 4a (tanpa versi): tidak
   expect(dialog).not.toHaveTextContent(/usang/i);
 });
 
-test('mode QR: logo dipilih dari pustaka (tanpa unggah)', async () => {
-  renderForm({ logoLibrary: ['x'] });
+test('ubah: logo mengikuti BU konfigurasi default asal, tanpa pilihan logo', async () => {
+  mockApi(LOGO_BUS);
+  const { onSubmit } = renderForm({
+    updatePresets: [presetOf('p1', 'Standar', { buId: 'bu1' })],
+    edit: {
+      items: [{ id: 'i1', brand: 'PBE', model: 'M5-400' }],
+      hiddenItemCount: 0,
+      namePlacement: '',
+      presetId: 'p1',
+      exportedHash: null,
+      legacy: false,
+      stickerVersion: 0,
+    },
+    defaultValues: {
+      ...URL_DEFAULTS,
+      name: 'Panduan',
+      presetId: 'p1',
+      itemIds: ['i1'],
+      title: 'Panduan',
+      logoFileId: 'logo-lama',
+    },
+  });
   await openTab('Logo dan bingkai');
-  expect(screen.getByRole('radio', { name: 'Logo 1' })).toBeInTheDocument();
-  expect(screen.queryByLabelText(/Unggah logo/i)).toBeNull();
+  expect(await screen.findByText('SPC - Spectrum', { selector: 'p span' })).toBeInTheDocument();
+  expect(screen.queryByRole('radio', { name: /^Logo/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  expect(onSubmit.mock.calls[0]?.[0].logoFileId).toBe('logo-spc');
+});
+
+test('BU tanpa logo: logo tersimpan dipertahankan dan ada ajakan mengisi logo', async () => {
+  mockApi(LOGO_BUS);
+  renderForm({
+    mode: 'defaults',
+    businessUnits: BUS,
+    defaultValues: { ...toPresetFormValues(), buId: 'bu2', logoFileId: 'logo-lama' },
+  });
+  await openTab('Logo dan bingkai');
+  expect(await screen.findByText(/belum punya logo/)).toHaveTextContent(
+    'Logo tersimpan tetap dipakai.',
+  );
 });
 
 test('ubah/duplikat: "Perbarui sesuai konfigurasi default" menyalin ulang bagian terpilih; gaya, ukuran, bingkai selalu ikut', async () => {

@@ -16,8 +16,6 @@ export interface QrPresetFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** BU yang dapat dipilih sebagai pemilik preset baru (satu preset per BU: yang sudah punya preset tak ditawarkan). */
   businessUnits: readonly BusinessUnitOptionDto[];
-  /** Pustaka logo bersama untuk logo awal. */
-  logoLibrary: readonly string[];
   /** Dipanggil setelah preset tersimpan; dialog menutup sendiri. */
   onCreated: (preset: QrPresetDto) => void;
 }
@@ -32,7 +30,6 @@ export function QrPresetFormDialog({
   open,
   onOpenChange,
   businessUnits,
-  logoLibrary,
   onCreated,
 }: QrPresetFormDialogProps) {
   const save = useSaveQrPreset();
@@ -76,7 +73,6 @@ export function QrPresetFormDialog({
         onUiState={setUi}
         mode="defaults"
         defaultValues={toPresetFormValues()}
-        logoLibrary={logoLibrary}
         businessUnits={businessUnits}
         takenBuIds={new Set()}
         submitError={submitError}

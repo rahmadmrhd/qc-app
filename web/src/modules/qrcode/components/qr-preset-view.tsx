@@ -9,6 +9,7 @@ import { DeletedBanner } from '@/components/soft-delete/deleted-banner';
 import { Button } from '@/components/ui/button';
 import { ActivityLog } from '@/modules/activity/components/activity-log';
 import { useFileUrl } from '@/modules/files/queries';
+import { buLogoOf } from '../lib/preset-options';
 import { LabelPreview } from './label-preview';
 
 export const QR_PRESET_VIEW_TABS = ['detail', 'dipakai'] as const;
@@ -54,8 +55,8 @@ export interface QrPresetViewProps {
   onRestore?: () => void;
 }
 
-function PresetPreview({ preset }: { preset: QrPresetDto }) {
-  const { url } = useFileUrl(preset.defaultLogoId, 640);
+function PresetPreview({ preset, logoFileId }: { preset: QrPresetDto; logoFileId: string }) {
+  const { url } = useFileUrl(logoFileId, 640);
   return (
     <LabelPreview
       title={preset.title}
@@ -64,7 +65,7 @@ function PresetPreview({ preset }: { preset: QrPresetDto }) {
       link={PREVIEW_LINK}
       layout={preset.layout}
       style={preset.style}
-      logoUrl={preset.defaultLogoId !== '' ? url : null}
+      logoUrl={logoFileId !== '' ? url : null}
     />
   );
 }
@@ -99,6 +100,7 @@ export function QrPresetView({
   }
   const deleted = preset.deleted !== undefined;
   const unit = businessUnits.find((entry) => entry.id === preset.buId);
+  const buLogo = buLogoOf(businessUnits, preset.buId);
 
   const detail = (
     <div className="space-y-6">
@@ -134,8 +136,12 @@ export function QrPresetView({
             { label: 'Subtitle', value: preset.subtitle },
             { label: 'Footer', value: preset.footer },
             {
-              label: 'Logo awal',
-              value: preset.defaultLogoId === '' ? 'Tanpa logo' : 'Ada logo awal',
+              label: 'Logo',
+              value: buLogo
+                ? 'Mengikuti Business Unit'
+                : preset.defaultLogoId
+                  ? 'Logo tersimpan (BU belum punya logo)'
+                  : 'Tanpa logo (BU belum punya logo)',
             },
             { label: 'Ukuran QR', value: `${preset.layout.qrSize} mm` },
             {
@@ -148,7 +154,7 @@ export function QrPresetView({
         />
       </ViewSection>
       <ViewSection title="Pratinjau label">
-        <PresetPreview preset={preset} />
+        <PresetPreview preset={preset} logoFileId={buLogo || preset.defaultLogoId} />
       </ViewSection>
     </div>
   );

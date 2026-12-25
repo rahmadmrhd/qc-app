@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { uploadFile } from '@server/modules/files/service';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
+import { bytesOfBase64 } from '@server-test/bytes';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 
@@ -97,5 +99,67 @@ describe('business units', () => {
       403,
     );
     expect((await rest.get('/business-units/options', { email: null })).status).toBe(401);
+  });
+
+  const png = (by: string) =>
+    uploadFile(
+      env,
+      {
+        mime: 'image/png',
+        bytes: bytesOfBase64('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAU'),
+        width: 1,
+        height: 1,
+      },
+      { email: by },
+    );
+
+  test('logo: dipasang saat simpan, tak dikirim = tetap, kosong = dihapus; berkas tak dikenal atau milik orang lain ditolak', async () => {
+    const mine = await png('admin@gmail.com');
+    const created = await jsonOf(
+      await rest.post('/business-units', {
+        body: { code: 'ZZ', name: 'Zed', logoFileId: mine.id },
+      }),
+    );
+    expect(created.logoFileId).toBe(mine.id);
+    const owner = await env.DB.prepare('SELECT owner_type, owner_id FROM files WHERE id = ?')
+      .bind(mine.id)
+      .first();
+    expect(owner).toEqual({ owner_type: 'qrlogo', owner_id: 'shared' });
+    const url = `/business-units/${created.id as string}`;
+    const renamed = await rest.put(url, { body: { code: 'ZZ', name: 'Zed 2' } });
+    expect(await jsonOf(renamed)).toMatchObject({ logoFileId: mine.id });
+    const theirs = await png('acc@gmail.com');
+    for (const logoFileId of ['tidak-ada', theirs.id]) {
+      const bad = await rest.put(url, { body: { code: 'ZZ', name: 'Zed 3', logoFileId } });
+      expect(bad.status).toBe(422);
+    }
+    expect(await jsonOf(await rest.get(url))).toMatchObject({
+      name: 'Zed 2',
+      logoFileId: mine.id,
+    });
+    const removed = await rest.put(url, { body: { code: 'ZZ', name: 'Zed 2', logoFileId: '' } });
+    expect(await jsonOf(removed)).toMatchObject({ logoFileId: '' });
+  });
+
+  test('logo terbaca pemegang access view; tanpa izin ditolak', async () => {
+    const mine = await png('admin@gmail.com');
+    await rest.post('/business-units', { body: { code: 'ZZ', name: 'Zed', logoFileId: mine.id } });
+    expect((await rest.get(`/files/${mine.id}`, { email: 'acc@gmail.com' })).status).toBe(200);
+    expect((await rest.get(`/files/${mine.id}`, { email: 'plain@gmail.com' })).status).toBe(403);
+    // `access: view` hanya membuka logo dan unggahan sendiri, bukan berkas milik modul lain.
+    for (const ownerType of [
+      'item',
+      'sticker',
+      'stickerguide',
+      'serial',
+      'serialqc',
+      'postel',
+      '',
+    ]) {
+      await env.DB.prepare('UPDATE files SET owner_type = ?, owner_id = ? WHERE id = ?')
+        .bind(ownerType, 'x', mine.id)
+        .run();
+      expect((await rest.get(`/files/${mine.id}`, { email: 'acc@gmail.com' })).status).toBe(404);
+    }
   });
 });

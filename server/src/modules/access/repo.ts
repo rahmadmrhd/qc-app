@@ -69,6 +69,8 @@ export interface BusinessUnitRecord {
   code: string;
   name: string;
   status: BusinessUnitStatus;
+  /** Id berkas logo (`qrlogo/shared`); '' = tanpa logo. */
+  logoFileId: string;
   createdAt: string;
   updatedAt: string;
   updatedBy: string;
@@ -108,6 +110,7 @@ interface BusinessUnitRow {
   code: string;
   name: string;
   status: string;
+  logo_file_id: string;
   created_at: string;
   updated_at: string;
   updated_by: string;
@@ -206,6 +209,7 @@ function toLocation(row: LocationRow): LocationRecord {
 function toBusinessUnit(row: BusinessUnitRow): BusinessUnitRecord {
   return {
     id: row.id.trim(),
+    logoFileId: row.logo_file_id.trim(),
     code: row.code.trim().toUpperCase(),
     name: row.name.trim(),
     status: row.status.trim() === 'active' ? 'active' : 'inactive',
@@ -257,7 +261,7 @@ const ROLES_SQL =
 const LOCATIONS_SQL =
   'SELECT id, code, name, status, created_at, updated_at, updated_by, deleted_at, deleted_by FROM locations';
 const BUSINESS_UNITS_SQL =
-  'SELECT id, code, name, status, created_at, updated_at, updated_by, deleted_at, deleted_by FROM business_units';
+  'SELECT id, code, name, status, logo_file_id, created_at, updated_at, updated_by, deleted_at, deleted_by FROM business_units';
 
 const mapUsers = (rows: UserRow[]): UserRecord[] =>
   rows.map(toUser).filter((user) => user.id !== '' && user.email !== '');
@@ -314,12 +318,13 @@ export function createAccessTablesCache(env: Env): {
  */
 export async function listBusinessUnitBriefs(env: Env): Promise<BusinessUnitOptionDto[]> {
   const rows = await env.DB.prepare(
-    'SELECT id, code, name, status, deleted_at FROM business_units',
+    'SELECT id, code, name, status, logo_file_id, deleted_at FROM business_units',
   ).all<{
     id: string;
     code: string;
     name: string;
     status: string;
+    logo_file_id: string;
     deleted_at: string;
   }>();
   return rows.results
@@ -328,6 +333,7 @@ export async function listBusinessUnitBriefs(env: Env): Promise<BusinessUnitOpti
       code: row.code.trim().toUpperCase(),
       name: row.name.trim(),
       status: (row.status.trim() === 'active' ? 'active' : 'inactive') as BusinessUnitStatus,
+      ...(row.logo_file_id.trim() ? { logoFileId: row.logo_file_id.trim() } : {}),
       ...(row.deleted_at === '' ? {} : { deleted: true }),
     }))
     .filter((bu) => bu.id !== '' && bu.code !== '');
@@ -450,20 +456,31 @@ export function updateLocationStmt(db: Db, location: LocationRecord): DbStatemen
 export function insertBusinessUnitStmt(db: Db, bu: BusinessUnitRecord): DbStatement {
   return db
     .prepare(
-      'INSERT INTO business_units (id, code, name, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO business_units (id, code, name, status, logo_file_id, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .bind(bu.id, bu.code, bu.name, bu.status, bu.createdAt, bu.updatedAt, bu.updatedBy);
+    .bind(
+      bu.id,
+      bu.code,
+      bu.name,
+      bu.status,
+      bu.logoFileId,
+      bu.createdAt,
+      bu.updatedAt,
+      bu.updatedBy,
+    );
 }
 
 /**
- * Ganti nama dan setel status ditulis oleh pernyataan TERPISAH yang hanya menyentuh kolomnya sendiri: keduanya
+ * Ubah (nama, logo) dan setel status ditulis oleh pernyataan TERPISAH yang hanya menyentuh kolomnya sendiri: keduanya
  * membaca baris lebih dulu tanpa kunci, jadi menulis ulang kolom yang tidak diubahnya akan membatalkan perubahan
  * serentak (mis. ganti nama yang bersamaan dengan nonaktifkan mengaktifkan BU kembali).
  */
 export function renameBusinessUnitStmt(db: Db, bu: BusinessUnitRecord): DbStatement {
   return db
-    .prepare('UPDATE business_units SET name = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-    .bind(bu.name, bu.updatedAt, bu.updatedBy, bu.id);
+    .prepare(
+      'UPDATE business_units SET name = ?, logo_file_id = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+    )
+    .bind(bu.name, bu.logoFileId, bu.updatedAt, bu.updatedBy, bu.id);
 }
 
 export function setBusinessUnitStatusStmt(db: Db, bu: BusinessUnitRecord): DbStatement {

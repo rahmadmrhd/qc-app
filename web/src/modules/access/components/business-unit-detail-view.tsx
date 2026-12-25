@@ -6,6 +6,7 @@ import { DeletedBanner } from '@/components/soft-delete/deleted-banner';
 import { ActiveStatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { ActivityLog } from '@/modules/activity/components/activity-log';
+import { BuLogo } from './bu-logo';
 
 export interface BusinessUnitDetailViewProps {
   /** `undefined` = BU tidak ada (id salah, atau terhapus bagi yang tak boleh melihatnya). */
@@ -112,6 +113,19 @@ export function BusinessUnitDetailView({
                 <DeletedBadge />
               ) : (
                 <ActiveStatusBadge status={businessUnit.status} />
+              ),
+            },
+            {
+              label: 'Logo',
+              value: businessUnit.logoFileId ? (
+                <BuLogo
+                  id={businessUnit.logoFileId}
+                  alt={`Logo ${businessUnit.name}`}
+                  size={640}
+                  className="size-24"
+                />
+              ) : (
+                'Belum ada logo'
               ),
             },
             { label: 'Jumlah item', value: businessUnit.itemCount },

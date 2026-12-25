@@ -8,14 +8,9 @@ test('tanpa penyimpangan: tidak tampil apa pun', () => {
 });
 
 test('menyebut preset dan bagian yang menyimpang dengan label Indonesia; bukan peringatan yang memblokir', () => {
-  render(
-    <PresetDeviationBanner
-      presetName="Standar"
-      deviations={['footer', 'logo', 'layout', 'style']}
-    />,
-  );
+  render(<PresetDeviationBanner presetName="Standar" deviations={['footer', 'layout', 'style']} />);
   const note = screen.getByRole('status');
   expect(note).toHaveTextContent('Standar');
-  expect(note).toHaveTextContent('Footer, Logo, Ukuran, Gaya');
+  expect(note).toHaveTextContent('Footer, Ukuran, Gaya');
   expect(note).toHaveTextContent(/tetap dapat disimpan/i);
 });

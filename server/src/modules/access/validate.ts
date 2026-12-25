@@ -238,14 +238,19 @@ export function validateSaveBusinessUnit(raw: unknown): SaveBusinessUnitInput {
   const expectedUpdatedAt = reader.optionalId('expectedUpdatedAt');
   const code = reader.str('code', { required: true, max: 10 }).toUpperCase();
   const name = reader.str('name', { required: true, max: 100 });
+  // Tak dikirim = tak diubah; '' = hapus logo.
+  const logo =
+    reader.raw('logoFileId') === undefined
+      ? {}
+      : { logoFileId: reader.str('logoFileId', { max: 100 }) };
   // `toUpperCase()` dapat memanjangkan teks (mis. "ŉ" -> "ʼN"): panjang dan pola diperiksa SETELAH huruf besar.
   if (code !== '' && (code.length > 10 || !LOCATION_CODE_PATTERN.test(code))) {
     reader.fail('code', 'Hanya huruf, angka, dan tanda hubung');
   }
   reader.done();
   return id
-    ? { id, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}), code, name }
-    : { code, name };
+    ? { id, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}), code, name, ...logo }
+    : { code, name, ...logo };
 }
 
 export function validateSetBusinessUnitStatus(raw: unknown): SetBusinessUnitStatusInput {

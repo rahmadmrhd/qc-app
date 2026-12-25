@@ -93,7 +93,6 @@ function EditQrPresetPage() {
       title={`Ubah default: ${loaded.name}`}
       key={loadedAt}
       defaultValues={toPresetFormValues(loaded)}
-      logoLibrary={defaults.logoFileIds}
       businessUnits={businessUnits}
       takenBuIds={
         new Set(defaults.presets.filter((item) => item.id !== presetId).map((item) => item.buId))

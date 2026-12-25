@@ -85,7 +85,6 @@ import {
   insertQrDocumentStmt,
   insertQrPresetStmt,
   isDocumentUsedByOther,
-  isLogoInUse,
   listAllQrDesigns,
   listQrDesigns,
   listQrDocuments,
@@ -526,6 +525,17 @@ function assertPresetNameFree(
   }
 }
 
+/** Logo BU hidup; '' bila tanpa BU, BU sudah dihapus, atau belum punya logo. */
+async function buLogoId(env: Env, buId: string): Promise<string> {
+  if (buId === '') return '';
+  const row = await env.DB.prepare(
+    `SELECT logo_file_id FROM business_units WHERE ${liveWhere()} AND id = ?`,
+  )
+    .bind(buId)
+    .first<{ logo_file_id: string }>();
+  return row?.logo_file_id.trim() ?? '';
+}
+
 /** Membuat atau mengubah satu konfigurasi default (nilai awal QR baru). Hanya pengaturan: tanpa hasil ekspor. */
 export async function saveQrPreset(
   env: Env,
@@ -545,11 +555,8 @@ export async function saveQrPreset(
   if (!existing || existing.buId !== input.buId) {
     await assertPresetBu(env, input.buId, presets, existing?.id);
   }
-  const library = (await getQrDefaultsRecord(env))?.logoFileIds ?? [];
-  if (input.defaultLogoId !== '' && !library.includes(input.defaultLogoId)) {
-    const message = 'Logo awal harus bagian dari pustaka logo';
-    throw appError('VALIDATION', message, { defaultLogoId: message });
-  }
+  // Logo awal mengikuti BU preset; kiriman klien diabaikan. BU tanpa logo mempertahankan yang tersimpan.
+  const defaultLogoId = (await buLogoId(env, input.buId)) || (existing?.defaultLogoId ?? '');
   const now = nowIso(env);
   const next: NewQrPresetRecord = {
     id: existing?.id ?? newId(),
@@ -559,7 +566,7 @@ export async function saveQrPreset(
     footer: input.footer,
     layout: input.layout,
     style: input.style,
-    defaultLogoId: input.defaultLogoId,
+    defaultLogoId,
     buId: input.buId,
     namePlacement: input.namePlacement,
     createdAt: existing?.createdAt ?? now,
@@ -614,8 +621,8 @@ export async function saveQrPreset(
 }
 
 /**
- * Menyalin satu preset ke BU lain (spek 4a §3 butir 24): seluruh isi (gaya, tata letak, logo awal, penempatan nama)
- * dibawa, hanya BU dan nama yang diganti. BU tujuan harus aktif dan belum punya preset.
+ * Menyalin satu preset ke BU lain (spek 4a §3 butir 24): seluruh isi (gaya, tata letak, penempatan nama) dibawa, hanya BU
+ * dan nama yang diganti; logo awal mengikuti logo BU tujuan bila ada. BU tujuan harus aktif dan belum punya preset.
  */
 export async function cloneQrPreset(
   env: Env,
@@ -636,6 +643,7 @@ export async function cloneQrPreset(
     id: newId(),
     name: input.name,
     buId: input.buId,
+    defaultLogoId: (await buLogoId(env, input.buId)) || source.defaultLogoId,
     createdAt: now,
     createdBy: actor.email,
     updatedAt: now,
@@ -696,13 +704,15 @@ export async function saveQrLogoLibrary(
     before: { logoFileIds: before.join(',') },
     after: { logoFileIds: input.logoFileIds.join(',') },
   });
-  // Preset hidup DAN terhapus: preset terhapus tak boleh membawa logo basi saat dipulihkan.
+  // Preset hidup DAN terhapus: preset terhapus tak boleh membawa logo basi saat dipulihkan. Hanya logo yang benar-benar
+  // dikeluarkan sekarang: logo awal dari BU tak pernah ada di pustaka dan tak boleh ikut dikosongkan.
   const presetCleanup = [
     ...(await listQrPresets(env, 'live')),
     ...(await listQrPresets(env, 'deleted')),
   ]
     .filter(
-      (preset) => preset.defaultLogoId !== '' && !input.logoFileIds.includes(preset.defaultLogoId),
+      (preset) =>
+        before.includes(preset.defaultLogoId) && !input.logoFileIds.includes(preset.defaultLogoId),
     )
     .map((preset) => clearQrPresetLogoStmt(env.DB, preset.id, now, actor.email));
   if (existing) {
@@ -821,15 +831,6 @@ async function saveQrDesignNow(
       'Konfigurasi sudah diekspor: PDF hanya dapat diganti isinya (URL tetap), bukan diganti dokumen lain';
     throw appError('VALIDATION', message, { documentId: message });
   }
-  if (input.logoFileId !== '' && input.logoFileId !== (existing?.logoFileId ?? '')) {
-    const library = (await getQrDefaultsRecord(env))?.logoFileIds ?? [];
-    // Logo yang masih dipakai konfigurasi lain (mis. sumber duplikat berlogo lama) tetap boleh dirujuk.
-    const inUse = library.includes(input.logoFileId) || (await isLogoInUse(env, input.logoFileId));
-    if (!inUse) {
-      const message = 'Logo harus dipilih dari pustaka logo (diatur di Konfigurasi default)';
-      throw appError('VALIDATION', message, { logoFileId: message });
-    }
-  }
   const documents = await qrDocumentMap(env);
   if (input.linkSource === 'pdf' && !documents.has(input.documentId)) {
     const message = 'PDF tidak dikenal; unggah ulang';
@@ -851,12 +852,18 @@ async function saveQrDesignNow(
     code: 'VALIDATION' | 'CONFLICT' = 'VALIDATION',
   ) => appError(code, message, { [field]: message });
 
-  // Preset asal: dibutuhkan saat dibuat (penempatan nama disalin); saat mengubah hanya dicek bila berganti.
-  let preset: QrPresetRecord | undefined;
-  if (input.presetId !== '' && input.presetId !== existing?.presetId) {
-    preset = (await listQrPresets(env)).find((row) => row.id === input.presetId);
-    if (!preset) throw fieldFail('presetId', 'Konfigurasi default tidak ditemukan');
+  // Preset asal: penempatan nama disalin saat dibuat, dan BU-nya menentukan logo. Keberadaannya hanya dicek bila berganti.
+  const preset =
+    input.presetId === ''
+      ? undefined
+      : (await listQrPresets(env)).find((row) => row.id === input.presetId);
+  if (input.presetId !== '' && input.presetId !== existing?.presetId && !preset) {
+    throw fieldFail('presetId', 'Konfigurasi default tidak ditemukan');
   }
+  // Logo mengikuti BU preset (kiriman klien diabaikan); tanpa logo BU = logo tersimpan, atau logo preset pada desain baru.
+  const logoFileId =
+    (await buLogoId(env, preset?.buId ?? '')) ||
+    (existing ? existing.logoFileId : (preset?.defaultLogoId ?? ''));
   const namePlacement = existing ? existing.namePlacement : (preset?.namePlacement ?? '');
 
   // Item: hanya yang terlihat bagi penyimpan yang boleh dipilih/dilepas; yang tak terlihat tetap terpasang.
@@ -928,7 +935,7 @@ async function saveQrDesignNow(
     documentId: input.linkSource === 'pdf' ? input.documentId : '',
     subtitle: namePlacement === 'subtitle' ? input.name : input.subtitle,
     footer: namePlacement === 'footer' ? input.name : input.footer,
-    logoFileId: input.logoFileId,
+    logoFileId,
     layout: input.layout,
     style: input.style ?? existing?.style ?? DEFAULT_QR_STYLE,
     overflow: input.overflow ?? existing?.overflow ?? false,

@@ -26,29 +26,6 @@ vi.mock('@/lib/api', async () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
-// Pustaka logo sungguhan memuat berkas dan unggahan; di sini cukup kontrak `onBusyChange` yang menahan Simpan.
-vi.mock('@/modules/qrcode/components/logo-library-field', () => ({
-  LogoLibraryField: ({
-    onBusyChange,
-    onLibraryChange,
-  }: {
-    onBusyChange?: (busy: boolean) => void;
-    onLibraryChange: (ids: string[]) => void;
-  }) => (
-    <div>
-      <button type="button" onClick={() => onLibraryChange(['logo-baru'])}>
-        Ubah pustaka
-      </button>
-      <button type="button" onClick={() => onBusyChange?.(true)}>
-        Unggah berjalan
-      </button>
-      <button type="button" onClick={() => onBusyChange?.(false)}>
-        Unggah selesai
-      </button>
-    </div>
-  ),
-}));
-
 const preset = (id: string, patch: Partial<QrPresetDto> = {}): QrPresetDto => ({
   id,
   name: `Default ${id}`,
@@ -114,8 +91,6 @@ beforeEach(() => {
         return { items: (input.ids ?? []).map((presetId) => preset(presetId)) };
       case 'qrcodes.clonePreset':
         return preset('p3', { buId: 'bu3', name: 'Salinan' });
-      case 'qrcodes.saveLogoLibrary':
-        return { logoFileIds: ['logo-baru'], logoUpdatedAt: 'v2' };
       default:
         throw new Error(`api tak terduga: ${id}`);
     }
@@ -228,7 +203,7 @@ test('Hapus massal: konfirmasi menyebut pemakai, qrcodes.removePresetBatch, toas
   );
 });
 
-test('tampilan Terhapus: bar massal hanya Pulihkan (qrcodes.restorePresetBatch), tanpa pustaka logo', async () => {
+test('tampilan Terhapus: bar massal hanya Pulihkan (qrcodes.restorePresetBatch)', async () => {
   await mount({ path: '/_app/qrcode/default/?status=deleted' });
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Default p9' }));
   const bar = screen.getByRole('region', { name: 'Aksi massal' });
@@ -236,24 +211,6 @@ test('tampilan Terhapus: bar massal hanya Pulihkan (qrcodes.restorePresetBatch),
   await userEvent.click(within(bar).getByRole('button', { name: 'Pulihkan' }));
   await waitFor(() => expect(callsOf('qrcodes.restorePresetBatch')).toHaveLength(1));
   expect(callsOf('qrcodes.restorePresetBatch')[0]?.input).toEqual({ ids: ['p9'] });
-  expect(screen.queryByRole('heading', { name: 'Pustaka logo' })).toBeNull();
-});
-
-test('pustaka logo: unggahan berjalan menahan Simpan pustaka sampai selesai', async () => {
-  await mount();
-  await userEvent.click(await screen.findByRole('button', { name: 'Ubah pustaka' }));
-  const save = screen.getByRole('button', { name: 'Simpan pustaka logo' });
-  expect(save).toBeEnabled();
-  await userEvent.click(screen.getByRole('button', { name: 'Unggah berjalan' }));
-  expect(save).toBeDisabled();
-  await userEvent.click(screen.getByRole('button', { name: 'Unggah selesai' }));
-  expect(save).toBeEnabled();
-  await userEvent.click(save);
-  await waitFor(() => expect(callsOf('qrcodes.saveLogoLibrary')).toHaveLength(1));
-  expect(callsOf('qrcodes.saveLogoLibrary')[0]?.input).toEqual({
-    expectedUpdatedAt: 'v1',
-    logoFileIds: ['logo-baru'],
-  });
 });
 
 test('mengubah filter mengosongkan pilihan; pencarian memakai replace', async () => {
@@ -267,12 +224,11 @@ test('mengubah filter mengosongkan pilihan; pencarian memakai replace', async ()
   expect(router.history.length).toBe(before);
 });
 
-test('ponsel (360 px): kartu, Tambah default tetap terjangkau, pustaka logo tetap ada', async () => {
+test('ponsel (360 px): kartu, Tambah default tetap terjangkau', async () => {
   window.innerWidth = 360;
   media = mockMatchMedia(false);
   await mount();
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.getByRole('link', { name: 'Default p1' })).toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: /Tambah default/ }).length).toBeGreaterThan(0);
-  expect(screen.getByRole('button', { name: 'Simpan pustaka logo' })).toBeInTheDocument();
 });

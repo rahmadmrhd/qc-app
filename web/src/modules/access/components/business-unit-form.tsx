@@ -1,11 +1,12 @@
 import { useForm, useStore } from '@tanstack/react-form';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { FieldError } from '@/components/field-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { BusinessUnitFormInput, BusinessUnitFormOutput } from '../schemas';
 import { businessUnitFormSchema } from '../schemas';
+import { BuLogoField } from './bu-logo-field';
 
 export interface BusinessUnitFormProps {
   /** Id elemen `<form>`: tombol Simpan ada di luar form (footer dialog) dan memakai `form={formId}`. */
@@ -18,6 +19,8 @@ export interface BusinessUnitFormProps {
   onSubmit: (values: BusinessUnitFormOutput) => Promise<unknown>;
   /** Proses simpan berjalan atau tidak (untuk tombol Simpan di luar form). */
   onBusyChange?: (busy: boolean) => void;
+  /** Logo masih diunggah atau gagal (tombol Simpan ditahan). */
+  onUploadingChange?: (uploading: boolean) => void;
 }
 
 export function BusinessUnitForm({
@@ -28,7 +31,9 @@ export function BusinessUnitForm({
   fieldErrors,
   onSubmit,
   onBusyChange,
+  onUploadingChange,
 }: BusinessUnitFormProps) {
+  const [uploading, setUploading] = useState(false);
   const form = useForm({
     defaultValues,
     validators: { onSubmit: businessUnitFormSchema },
@@ -39,6 +44,7 @@ export function BusinessUnitForm({
   useUnsavedChanges(useStore(form.store, (state) => state.isDirty && !state.isSubmitSuccessful));
   const submitting = useStore(form.store, (state) => state.isSubmitting);
   useEffect(() => onBusyChange?.(submitting), [submitting, onBusyChange]);
+  useEffect(() => onUploadingChange?.(uploading), [uploading, onUploadingChange]);
 
   return (
     <form
@@ -49,7 +55,8 @@ export function BusinessUnitForm({
         event.preventDefault();
         // Form ini dipakai di dialog yang dibuka dari form lain (React meneruskan submit lewat portal): jangan menjalar.
         event.stopPropagation();
-        void form.handleSubmit();
+        // Enter di kolom isian tak boleh menyimpan selagi logo belum selesai diunggah.
+        if (!uploading) void form.handleSubmit();
       }}
     >
       <form.Field name="code">
@@ -90,6 +97,15 @@ export function BusinessUnitForm({
             />
             <FieldError errors={[...field.state.meta.errors, fieldErrors?.name]} />
           </div>
+        )}
+      </form.Field>
+      <form.Field name="logoFileId">
+        {(field) => (
+          <BuLogoField
+            value={field.state.value}
+            onChange={field.handleChange}
+            onBusyChange={setUploading}
+          />
         )}
       </form.Field>
       {submitError ? (

@@ -323,6 +323,8 @@ export interface BusinessUnitRefDto {
 /** Ringkasan BU untuk pemilih (Merk, form item): tanpa hitungan dan metadata. */
 export interface BusinessUnitOptionDto extends BusinessUnitRefDto {
   status: BusinessUnitStatus;
+  /** Id berkas logo BU; '' atau tak ada = tanpa logo. */
+  logoFileId?: string;
   /**
    * True bila BU sudah dihapus (soft delete). BU terhapus tetap dikembalikan agar rujukan tersimpan dapat menampilkan
    * namanya, tetapi pemilih dan filter harus menyaringnya (tidak ditawarkan untuk pilihan baru).
@@ -331,6 +333,8 @@ export interface BusinessUnitOptionDto extends BusinessUnitRefDto {
 }
 
 export interface BusinessUnitDto extends BusinessUnitOptionDto {
+  /** Id berkas logo; '' = tanpa logo. */
+  logoFileId: string;
   /** Jumlah baris `item_business_units` (item yang bertaut ke BU ini). */
   itemCount: number;
   /** Jumlah user yang `bu_assignments`-nya memuat BU ini secara eksplisit atau "Semua BU". */
@@ -362,6 +366,8 @@ export interface SaveBusinessUnitInput {
   /** Huruf besar/angka/tanda hubung, maks. 10; tidak dapat diubah setelah dibuat. */
   code: string;
   name: string;
+  /** Id berkas gambar logo; tak dikirim = tak diubah, '' = hapus logo. */
+  logoFileId?: string;
 }
 
 export interface SetBusinessUnitStatusInput {

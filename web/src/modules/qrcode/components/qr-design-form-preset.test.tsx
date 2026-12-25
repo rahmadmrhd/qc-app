@@ -66,7 +66,6 @@ function renderForm(props: Partial<QrDesignFormProps> = {}) {
         formId="qr-design-form"
         presets={[SPECTRUM]}
         canCreatePreset
-        logoLibrary={[]}
         defaultValues={{
           ...toQrFormDefaults(),
           linkSource: 'url',
@@ -162,7 +161,6 @@ test('presets dimuat ulang di latar (larik baru) tidak menimpa isian yang sudah 
         formId="qr-design-form"
         presets={presets}
         canCreatePreset
-        logoLibrary={[]}
         defaultValues={{ ...toQrFormDefaults(), linkSource: 'url', link: 'https://contoh.com' }}
         onSubmit={vi.fn()}
       />

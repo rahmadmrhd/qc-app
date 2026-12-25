@@ -14,6 +14,7 @@ const bu: BusinessUnitDto = {
   code: 'RTL',
   name: 'Retail',
   status: 'inactive',
+  logoFileId: '',
   itemCount: 7,
   userCount: 2,
   createdAt: '2026-11-08T01:00:00.000Z',

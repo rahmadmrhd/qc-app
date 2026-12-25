@@ -95,7 +95,7 @@ export const QRCODE_BUAT: GuideEntry = {
     {
       target: 'qr-label',
       buka: { tab: 'label' },
-      text: 'Isi label: Title, Subtitle, dan Footer, lengkap dengan ukuran huruf dan gaya teks; bagian yang terkunci otomatis mengikuti Nama Manual Book. Di bawahnya ada logo di tengah QR (dari pustaka logo bersama, maksimal 15% luas QR), bingkai (tanpa bingkai, siku di sudut, atau kotak penuh), dan ukuran serta jarak tiap bagian di label 3 × 3 cm.',
+      text: 'Isi label: Title, Subtitle, dan Footer, lengkap dengan ukuran huruf dan gaya teks; bagian yang terkunci otomatis mengikuti Nama Manual Book. Di bawahnya ada logo di tengah QR (mengikuti logo Business Unit, maksimal 15% luas QR), bingkai (tanpa bingkai, siku di sudut, atau kotak penuh), dan ukuran serta jarak tiap bagian di label 3 × 3 cm.',
       advance: 'next',
     },
     {

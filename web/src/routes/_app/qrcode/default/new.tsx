@@ -55,7 +55,6 @@ function NewQrPresetPage() {
       mode="defaults"
       title="Konfigurasi default baru"
       defaultValues={toPresetFormValues()}
-      logoLibrary={defaults.logoFileIds}
       businessUnits={businessUnits}
       takenBuIds={new Set(defaults.presets.map((preset) => preset.buId))}
       submitError={submitError}
