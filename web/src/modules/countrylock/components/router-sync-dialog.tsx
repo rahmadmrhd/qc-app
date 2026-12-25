@@ -10,7 +10,7 @@
 // Sandi router tidak pernah terlihat di sini (spek §5.4): `routerSync` hanya membawa diff/rencana/progres.
 
 import { ROUTER_SYNC_BRIDGE_VERSION } from '@countrylock/bridge-channels';
-import type { QcBridge, RouterProbeOutcome } from '@countrylock/bridge-contract';
+import type { QcBridge, RouterDiffOutcome, RouterProbeOutcome } from '@countrylock/bridge-contract';
 import type {
   ApplyFailure,
   ApplyFailureReason,
@@ -64,13 +64,15 @@ const TYPE_LABEL: Record<ApplyObjectType, string> = {
 const ALL_TYPES_LABEL = Object.values(TYPE_LABEL).join(', ');
 
 /** Pesan per hasil probe gagal; mengikuti gaya `router/verdict.ts` (bukan nilai baru, hanya disalin untuk konteks dialog ini). */
-const PROBE_MESSAGE: Record<RouterProbeOutcome, string> = {
+const PROBE_MESSAGE: Record<RouterDiffOutcome, string> = {
   unreachable: 'Router tidak terjangkau.',
   'auth-failed': 'Kredensial router ditolak atau tak punya izin. Lihat label pada perangkat.',
   'not-v7': 'RouterOS bukan v7.',
   'bad-response': 'Jawaban router tak dikenal (mungkin RouterOS 6 atau perangkat lain).',
   unavailable: 'Router tak dapat dibaca saat ini. Coba periksa lagi nanti.',
   cancelled: 'Pemeriksaan dibatalkan. Coba lagi.',
+  'files-unreadable':
+    'Router terbaca, tetapi daftar berkasnya tidak. Coba lagi; bila berulang, periksa penyimpanan router.',
 };
 
 /** Teks per `ApplyFailureReason` (perbaikan final #1) -- `changed-since-review` memakai TEKS SAMA PERSIS dengan
@@ -94,6 +96,8 @@ const FILE_FAILURE_LABEL: Record<RouterFileSyncFailure, string> = {
   unreachable: 'Router tidak terjangkau. Periksa kabel dan layanan SSH di router.',
   record: 'Catatan atau daftar berkas di router tidak dapat dibaca atau ditulis.',
   'size-mismatch': 'Ukuran berkas yang sampai di router tidak sama.',
+  'path-taken':
+    'Nama berkas atau foldernya sudah dipakai di router. Hapus atau ganti namanya di router, lalu coba lagi.',
   transfer: 'Kiriman berkas terputus.',
 };
 
@@ -229,7 +233,7 @@ function buildDisplayPlan(
 
 type LoadState =
   | { kind: 'loading' }
-  | { kind: 'error'; outcome: RouterProbeOutcome | 'exception'; message: string }
+  | { kind: 'error'; outcome: RouterDiffOutcome | 'exception'; message: string }
   | {
       kind: 'loaded';
       diff: RouterDiff;

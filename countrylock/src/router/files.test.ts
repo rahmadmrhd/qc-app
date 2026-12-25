@@ -97,6 +97,24 @@ test('catatan selama sinkron mengosongkan sha yang akan disentuh saja', () => {
   expect(parseFilesRecord(serializeFilesRecord(pending))).toEqual(new Map(pending));
 });
 
+test('sisa unggahan milik berkas terkelola yang keluar dari bundel ikut dihapus', () => {
+  const plan = planRouterFiles([], {
+    record: record({ baru: '' }),
+    listing: [
+      { name: 'temp/baru.qc-part', size: 3 },
+      { name: 'temp/orang.qc-part', size: 3 },
+    ],
+  });
+  expect(plan.remove).toEqual(['baru.qc-part']);
+});
+
+test('catatan selalu ASCII sehingga panjangnya sama dengan byte', () => {
+  const files = new Map([['é/データ.cfg', A]]);
+  const source = serializeFilesRecord(files);
+  expect(Buffer.byteLength(source)).toBe(source.length);
+  expect(parseFilesRecord(source)).toEqual(files);
+});
+
 test('ruang puncak menghitung berkas sementara di samping yang lama', () => {
   const file = (size: number, replaces: number | null) => ({
     path: 'p',

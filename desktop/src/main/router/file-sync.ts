@@ -139,6 +139,15 @@ export async function syncRouterFiles(
     if (Math.max(finalRecord.length, pending.length) > FILES_RECORD_MAX) {
       throw new SyncError('too-many');
     }
+    const prefix = `${ROUTER_FILES_DIR}/`;
+    const sizes = new Map(listing.map((entry) => [entry.name, entry.size]));
+    const isFolder = (path: string): boolean => sizes.get(prefix + path) === null;
+    const isFile = (path: string): boolean =>
+      typeof sizes.get(prefix + path) === 'number' && !plan.remove.includes(path);
+    const taken =
+      plan.remove.find(isFolder) ??
+      plan.send.find((file) => isFolder(file.path) || parentsOf(file.path).some(isFile))?.path;
+    if (taken !== undefined) throw new SyncError('path-taken', taken);
     // Isi diperiksa sebelum router disentuh: berkas lokal yang rusak tak boleh meninggalkan router separuh jadi.
     for (const file of plan.send) readVerified(options, file);
     const free = await readFreeBytes(options);
@@ -157,10 +166,12 @@ export async function syncRouterFiles(
       }
     };
 
-    const prefix = `${ROUTER_FILES_DIR}/`;
+    const wanted = new Set(options.files.map((file) => file.path));
     for (const entry of listing) {
       if (!entry.name.startsWith(prefix) || !entry.name.endsWith(ROUTER_PART_SUFFIX)) continue;
       const path = entry.name.slice(prefix.length);
+      // Berkas bundel yang memang bernama begitu bukan sisa unggahan; yang di `remove` dihapus di bawah.
+      if (wanted.has(path) || plan.remove.includes(path)) continue;
       await run(path, sftp.unlink(remote(path)));
     }
     for (const path of plan.remove) {
@@ -169,6 +180,7 @@ export async function syncRouterFiles(
     }
 
     const known = new Set(listing.map((entry) => entry.name));
+    for (const path of plan.remove) known.delete(prefix + path);
     if (!known.has(ROUTER_FILES_DIR)) await run('', sftp.mkdir(`/${ROUTER_FILES_DIR}`));
     for (const [index, file] of plan.send.entries()) {
       for (const folder of parentsOf(file.path)) {

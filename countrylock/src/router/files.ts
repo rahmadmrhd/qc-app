@@ -30,7 +30,7 @@ export type RouterFilesRecord = ReadonlyMap<string, string>;
 export interface RouterFilePlan {
   /** `replaces` = ukuran berkas yang akan ditimpa; `null` = belum ada di router. */
   send: { path: string; sha256: string; size: number; replaces: number | null }[];
-  /** Berkas terkelola yang tak lagi ada di bundel dan masih ada di router. */
+  /** Berkas terkelola yang tak lagi ada di bundel dan masih ada di router, termasuk sisa unggahannya yang putus. */
   remove: string[];
   /** Tak ada yang perlu dikirim atau dihapus. */
   clean: boolean;
@@ -46,6 +46,8 @@ export type RouterFileSyncFailure =
   | 'unreachable'
   | 'record'
   | 'size-mismatch'
+  /** Nama berkas dipakai folder di router, atau folder induknya dipakai berkas. */
+  | 'path-taken'
   | 'transfer';
 
 export type RouterFileSyncResult =
@@ -96,8 +98,12 @@ export function parseFilesRecord(source: string | null): RouterFilesRecord {
   return out;
 }
 
+/** Selalu ASCII (sisanya `\uXXXX`): panjangnya sama dengan jumlah byte, dan tak bergantung cara RouterOS menyimpan UTF-8. */
 export function serializeFilesRecord(record: RouterFilesRecord): string {
-  return JSON.stringify({ v: 1, files: Object.fromEntries(record) });
+  return JSON.stringify({ v: 1, files: Object.fromEntries(record) }).replace(
+    /[\u0080-\uffff]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 export function planRouterFiles(
@@ -119,9 +125,11 @@ export function planRouterFiles(
     });
   }
   const wanted = new Set(desired.map((file) => file.path));
-  const remove = [...record.keys()].filter(
-    (path) => !wanted.has(path) && onRouter(path) !== undefined,
-  );
+  const remove = [...record.keys()]
+    .filter((path) => !wanted.has(path))
+    .flatMap((path) => [path, `${path}${ROUTER_PART_SUFFIX}`])
+    .filter((path, i, all) => all.indexOf(path) === i)
+    .filter((path) => !wanted.has(path) && onRouter(path) !== undefined);
   return { send, remove, clean: send.length === 0 && remove.length === 0 };
 }
 

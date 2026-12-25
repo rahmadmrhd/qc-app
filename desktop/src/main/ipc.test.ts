@@ -2018,7 +2018,8 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
 
     test('tanpa persetujuan berkas (UI lama): berkas tak dikirim dan penanda tidak ditulis', async () => {
       const { call, store, routerSync } = await start();
-      await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, []);
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, []);
+      expect(result).toMatchObject({ files: { ok: false, reason: 'drift' } });
       expect(routerSync.syncFiles).not.toHaveBeenCalled();
       expect(routerSync.applyPlan).toHaveBeenCalledOnce();
       expect(routerSync.writeMarker).not.toHaveBeenCalled();

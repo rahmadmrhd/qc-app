@@ -315,7 +315,7 @@ function readFiles(script: Fetched, listing: Fetched): RouterFacts['files'] {
   if (!record.readable || !listing.ok || !Array.isArray(listing.json)) return null;
   const entries: { name: string; size: number | null }[] = [];
   for (const entry of listing.json) {
-    if (!isRecord(entry) || typeof entry.name !== 'string') return null;
+    if (!isRecord(entry) || typeof entry.name !== 'string') continue;
     const size = entry.size === undefined ? Number.NaN : Number(entry.size);
     entries.push({ name: entry.name, size: Number.isSafeInteger(size) ? size : null });
   }

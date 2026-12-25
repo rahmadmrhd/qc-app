@@ -12,9 +12,9 @@ import {
   type MarkerState,
   planRouterFiles,
   type RouterDiff,
+  type RouterDiffOutcome,
   type RouterFilePlan,
   type RouterInventory,
-  type RouterProbeOutcome,
   routerSyncState,
 } from '@countrylock/router';
 import type {
@@ -79,7 +79,7 @@ export async function readAndDiff(options: RouterSyncOptions): Promise<
       marker: MarkerState;
       inventory: RouterInventory;
     }
-  | { ok: false; outcome: RouterProbeOutcome }
+  | { ok: false; outcome: RouterDiffOutcome }
 > {
   const [inventory, probe] = await Promise.all([
     readRouterInventory(options),
@@ -88,7 +88,7 @@ export async function readAndDiff(options: RouterSyncOptions): Promise<
   if (!inventory.ok) return { ok: false, outcome: inventory.outcome };
   if (!probe.ok) return { ok: false, outcome: probe.outcome };
   // Daftar berkas tak terbaca bukan berarti berkasnya hilang: jangan menawarkan kiriman dari dugaan.
-  if (probe.facts.files === null) return { ok: false, outcome: 'unavailable' };
+  if (probe.facts.files === null) return { ok: false, outcome: 'files-unreadable' };
   const marker = routerSyncState(probe.facts, options);
   const files = planRouterFiles(options.files, probe.facts.files);
   const diff = diffRouter(

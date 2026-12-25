@@ -124,6 +124,26 @@ test('inventaris sukses, probe gagal (resource 500) -> ok:false dari probe', asy
   expect(result).toEqual({ ok: false, outcome: 'unavailable' });
 });
 
+test('daftar berkas tak terbaca -> alasan khusus, bukan router tak terbaca', async () => {
+  const server = await startFakeRouterRest((path) =>
+    path.startsWith('/rest/file') ? 'error' : undefined,
+  );
+  servers.push(server);
+  const result = await readAndDiff({
+    host: '127.0.0.1',
+    port: server.port,
+    username: 'admin',
+    password: 'x',
+    timeoutMs: 2000,
+    routerHash: 'a'.repeat(64),
+    files: [],
+    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
+    nat: [],
+    network: { computerIp: '10.0.0.5', prefixLength: 24 },
+  });
+  expect(result).toEqual({ ok: false, outcome: 'files-unreadable' });
+});
+
 // Global Constraints: bila KEDUANYA gagal, outcome INVENTARIS yang menang (tie-break; inventaris adalah kebutuhan
 // utama operasi ini). `outcome`-nya dibuat BERBEDA antar sisi (`not-v7` vs `unavailable`) agar tes ini benar-benar
 // membedakan mana yang menang, bukan sekadar kebetulan sama.

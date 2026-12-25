@@ -30,9 +30,9 @@ import type { RouterDiff } from './router/reconcile';
 import type {
   RotationResult,
   RotationStatus,
+  RouterDiffOutcome,
   RouterInterface,
   RouterInventory,
-  RouterProbeOutcome,
   RouterStatus,
 } from './router/types';
 import type { Brand } from './script-template';
@@ -110,6 +110,7 @@ export type {
   RotationOutcome,
   RotationResult,
   RotationStatus,
+  RouterDiffOutcome,
   RouterFacts,
   RouterInterface,
   RouterInventory,
@@ -362,7 +363,7 @@ export interface QcBridge {
           /** Berkas `/temp` yang perlu dikirim atau dihapus (jembatan v22). */
           files?: RouterFilePlan;
         }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: false; outcome: RouterDiffOutcome }
     >;
     /**
      * `files` = rencana berkas yang disetujui operator, persis dari `readDiff` (jembatan v22). Berkas dikirim SEBELUM

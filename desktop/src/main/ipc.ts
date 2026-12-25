@@ -28,11 +28,11 @@ import {
   type RotationResult,
   type RotationStatus,
   type RouterDiff,
+  type RouterDiffOutcome,
   RouterFilePlanSchema,
   type RouterInfoResult,
   type RouterInterface,
   type RouterInventory,
-  type RouterProbeOutcome,
   type RouterStatus,
   RouterSyncPlanSchema,
   type UpdateNowResult,
@@ -152,7 +152,7 @@ export interface IpcDeps {
       options: RouterSyncOptions,
     ): Promise<
       | { ok: true; diff: RouterDiff; files: RouterFilePlan; inventory: RouterInventory }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: false; outcome: RouterDiffOutcome }
     >;
     /** Mengirim berkas `/temp` yang disetujui operator (`file-sync.ts`); tak pernah melempar. */
     syncFiles(options: {
@@ -622,7 +622,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
           files: RouterFilePlan;
         }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: false; outcome: RouterDiffOutcome }
     > => {
       parseArgs(BRIDGE_ARGS.routerSyncReadDiff, args);
       // Menulis/membaca konfigurasi router bersamaan dengan inject (tunggal atau Multi, termasuk sesi Multi yang
@@ -753,6 +753,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         if (!files.ok) {
           return { completed: [], failedAt: null, remaining: steps, files, backupPath: path };
         }
+      }
+      // Rencana berkas tidak ikut disetujui (UI lama): jawab apa adanya, jangan tampak seolah berkasnya terkirim.
+      if (approvedFiles === undefined && !cached.filePlan.clean) {
+        files = { ok: false, sent: 0, removed: 0, reason: 'drift', path: null };
       }
       const filesSynced = cached.filePlan.clean || files?.ok === true;
       const result = await deps.routerSync.applyPlan(

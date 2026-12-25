@@ -12,6 +12,12 @@ export type RouterProbeOutcome =
   /** Dibatalkan pemanggil (pemeriksaan diganti/dihentikan): bukan keadaan router, tak pernah tampil di UI. */
   | 'cancelled';
 
+/** Alasan selisih router tak dapat dihitung. */
+export type RouterDiffOutcome =
+  | RouterProbeOutcome
+  /** Router terbaca, tetapi daftar berkas atau catatan `qc-files` tidak. */
+  | 'files-unreadable';
+
 /** Bahan pembanding berkas `/temp` (lihat `files.ts`). */
 export interface RouterFilesFacts {
   /** `source` objek skrip `qc-files`; `null` = belum ada. */

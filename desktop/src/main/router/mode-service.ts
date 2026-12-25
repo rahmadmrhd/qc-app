@@ -234,8 +234,8 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
                         disabled: step.disabled ? 'true' : 'false',
                       })
                     ).ok
-                  : // Hanya cache: pembacaan ulang di bawah yang menentukan hasil.
-                    (await clearArp(options), true);
+                  : // Hanya cache: gagal pun tak apa, pembacaan ulang di bawah yang menentukan hasil.
+                    await clearArp(options).then(() => true);
         if (!done) return { ok: false, outcome: 'unreachable' };
       }
 

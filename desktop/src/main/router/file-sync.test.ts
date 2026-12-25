@@ -185,6 +185,39 @@ describe('syncRouterFiles', () => {
     }
   });
 
+  test('berkas bundel yang bernama .qc-part tidak dianggap sisa unggahan', async () => {
+    const t = await setup({
+      onRouter: { 'x.qc-part': 'isi' },
+      record: { 'x.qc-part': blob('isi').sha256 },
+    });
+    expect(await t.run({ 'x.qc-part': 'isi', b: 'b' })).toEqual({ ok: true, sent: 1, removed: 0 });
+    expect(t.content()).toEqual({ '/temp/x.qc-part': 'isi', '/temp/b': 'b' });
+  });
+
+  test('nama dipakai folder, atau folder induk dipakai berkas: alasan khusus, router tidak disentuh', async () => {
+    const folder = await setup({ onRouter: { 'a/orang.txt': 'milik' } });
+    const files = [file('a', 'x')];
+    const approved = planRouterFiles(files, {
+      record: null,
+      listing: [{ name: 'temp/a', size: null }],
+    });
+    expect(await folder.run({ a: 'x' }, { approved })).toMatchObject({
+      ok: false,
+      reason: 'path-taken',
+      path: 'a',
+    });
+    const induk = await setup({ onRouter: { a: 'milik' } });
+    expect(await induk.run({ 'a/b': 'x' })).toMatchObject({ ok: false, reason: 'path-taken' });
+    expect(folder.record()).toBeNull();
+    expect(induk.content()).toEqual({ '/temp/a': 'milik' });
+  });
+
+  test('berkas terkelola yang dihapus boleh digantikan folder bernama sama', async () => {
+    const t = await setup({ onRouter: { a: 'lama' }, record: { a: blob('lama').sha256 } });
+    expect(await t.run({ 'a/b': 'baru' })).toEqual({ ok: true, sent: 1, removed: 1 });
+    expect(t.content()).toEqual({ '/temp/a/b': 'baru' });
+  });
+
   test('SSH menolak sandi walau REST menerimanya: "login", catatan tak berubah', async () => {
     const t = await setup({ sshPassword: 'sandi-lain' });
     const result = await t.run({ a: 'x' });
