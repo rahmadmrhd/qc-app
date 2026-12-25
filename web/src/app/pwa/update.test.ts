@@ -29,6 +29,8 @@ function fakeWindow(
     cacheNames?: string[];
     /** `caches.delete` melempar (mis. peramban memblokir). */
     cacheDeleteThrows?: boolean;
+    /** Server menjawab `/api/ping` dengan galat (mis. 502 saat deploy). */
+    serverDown?: boolean;
   } = {},
 ) {
   const listeners = new Map<string, Set<(event?: unknown) => void>>();
@@ -72,6 +74,7 @@ function fakeWindow(
   });
   const win = {
     navigator: nav,
+    fetch: async () => ({ ok: !options.serverDown }),
     ...(cacheNames ? { caches: { keys: async () => [...cacheNames], delete: cacheDelete } } : {}),
     ...(options.storage === 'none' ? {} : { sessionStorage }),
     document: doc,
@@ -1500,11 +1503,11 @@ test('unduhan: Muat ulang dari spanduk lain saat SW sedang dipasang memunculkan 
   expect(hook.result.current).toMatchObject({ pending: true, downloading: true, visible: true });
 });
 
-test('SW baru yang selalu gagal dipasang: spanduk tampil, dan Muat ulang memulihkan cangkang (kecuali offline)', async () => {
-  for (const onLine of [true, false]) {
+test('SW baru yang selalu gagal dipasang: spanduk tampil, dan Muat ulang memulihkan cangkang (kecuali server tak menjawab)', async () => {
+  for (const serverDown of [false, true]) {
     resetPwaUpdateForTests();
     const reg = fakeRegister({ waiting: false });
-    const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+    const view = fakeWindow({ cacheNames: ['workbox-precache-v2'], serverDown });
     const unregister = vi.fn().mockResolvedValue(true);
     Object.assign(reg.registration, { unregister });
     let sw = fakeWorker();
@@ -1530,10 +1533,9 @@ test('SW baru yang selalu gagal dipasang: spanduk tampil, dan Muat ulang memulih
     expect(view.location.reload).not.toHaveBeenCalled();
     act(() => hook.result.current.reload());
     await tick();
-    view.nav.onLine = onLine;
     fail();
     await tick();
-    expect(unregister).toHaveBeenCalledTimes(onLine ? 1 : 0);
+    expect(unregister).toHaveBeenCalledTimes(serverDown ? 0 : 1);
     expect(view.location.reload).toHaveBeenCalledTimes(1);
   }
 });
@@ -1559,10 +1561,36 @@ test('isian yang sudah ada sebelum Muat ulang ditekan tidak membatalkan penantia
   notifyChunkLoadFailure();
   const hook = s.hook();
   await s.tick(0);
-  beginBusy();
+  const form = renderHook(() => useUnsavedChanges(true));
   act(() => hook.result.current.reload());
   s.cacheNext();
   await s.tick(16_000);
   s.finish();
   expect(s.reg.updateSW).toHaveBeenCalledTimes(1);
+  form.unmount();
+});
+
+test('pemasangan yang gagal sesaat lalu berhasil: versi baru kembali dipakai diam-diam', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  act(() => s.sw.setState('redundant'));
+  Object.assign(s.reg.registration, { installing: null });
+  const retry = fakeWorker();
+  s.reg.update.mockImplementationOnce(async () => {
+    Object.assign(s.reg.registration, { installing: retry.worker });
+  });
+  act(() => notifyNavigation());
+  await s.tick(0);
+  act(() => s.reg.fireUpdateFound());
+  expect(hook.result.current.visible).toBe(true);
+  Object.assign(s.reg.registration, { installing: null, waiting: {} });
+  act(() => retry.setState('installed'));
+  expect(hook.result.current.visible).toBe(false);
+  act(() => notifyNavigation());
+  expect(s.reg.updateSW).toHaveBeenCalledWith(true);
 });

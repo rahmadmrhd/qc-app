@@ -7,6 +7,7 @@ import {
 } from './client-outdated';
 import { countCached, loadPrecacheKeys } from './download-progress';
 import { isSafeToReload } from './safe-reload';
+import { hasUnsavedChanges } from './unsaved-changes';
 
 /** Bentuk `registerSW` dari `virtual:pwa-register` yang dipakai di sini (disuntik agar mudah dites). */
 export type RegisterSW = (options: {
@@ -249,6 +250,8 @@ export function startPwaUpdates(options: {
     watchedInstalling = installing;
     const onChange = () => {
       if (installing.state === 'installed') announceWaiting();
+      // Kegagalan sebelumnya hanya sesaat: versi ini boleh dipakai diam-diam lagi.
+      if (installing.state === 'installed' && installFailed && !cancelPending) returnAutoAttempt();
       installFailed = installing.state === 'redundant';
       if (installing.state !== 'installing') dispose();
       emit();
@@ -538,7 +541,7 @@ export function attachNavigationTrigger(router: NavigationSource): () => void {
 function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
   let timer: ReturnType<Window['setTimeout']> | undefined;
   let extended = false;
-  const safeAtStart = isSafeToReload();
+  const dirtyAtStart = hasUnsavedChanges();
   let seenFiles = downloadedFiles;
   const cancel = () => {
     worker.removeEventListener('statechange', onChange);
@@ -549,7 +552,7 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
     cancel();
     if (abortAutoIfUnsafe()) return;
     // Penantian panjang: pengguna mungkin sudah mengisi sesuatu sejak menekan tombol (FR-P13).
-    if (extended && safeAtStart && !isSafeToReload()) stopWaiting();
+    if (extended && !dirtyAtStart && !isSafeToReload()) stopWaiting();
     else done();
   };
   const onTimeout = () => {
@@ -667,9 +670,9 @@ async function purgeStaleShell(
   win: Window,
   registration: ServiceWorkerRegistration,
 ): Promise<void> {
-  // Tanpa jaringan cangkang lama satu-satunya yang bisa dibuka: jangan dibuang.
-  if (isOffline()) return;
   const work = (async () => {
+    // Server tak menjawab (offline, 502 saat deploy): cangkang lama satu-satunya yang bisa dibuka, jangan dibuang.
+    if (!(await serverResponds(win))) return;
     try {
       await registration.unregister();
     } catch {
@@ -689,6 +692,18 @@ async function purgeStaleShell(
     work,
     new Promise<void>((resolve) => win.setTimeout(resolve, RECOVER_PURGE_WAIT_MS)),
   ]);
+}
+
+async function serverResponds(win: Window): Promise<boolean> {
+  try {
+    const response = await win.fetch('/api/ping', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(RECOVER_PURGE_WAIT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 /** Cache milik Workbox di aplikasi ini: pra-cache (`workbox-precache*`) dan aset lazy (`qc-assets`, `pwa-config.ts`). */

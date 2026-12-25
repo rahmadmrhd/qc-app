@@ -119,7 +119,8 @@ export function ImportPage({ onCancel }: ImportPageProps) {
   const [prefix, setPrefix] = useState('');
   const networkCheck = validateNetwork({ computerIp, prefix });
   useUnsavedChanges(
-    report === null &&
+    // Impor yang gagal di tengah mengisi laporan sebagian: pilihannya masih dibutuhkan untuk melanjutkan.
+    (report === null || failure !== null) &&
       (configText !== null || groups.length > 0 || computerIp !== '' || prefix !== ''),
   );
 
