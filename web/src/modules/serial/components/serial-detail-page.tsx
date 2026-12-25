@@ -257,7 +257,11 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
       <ViewSection title="Ringkasan">
         <Summary serial={serial} events={events} />
       </ViewSection>
-      <QcResultSection serial={serial} regenerate={qcActions.regenerate} />
+      <QcResultSection
+        serial={serial}
+        regenerate={qcActions.regenerate}
+        actions={qcActions.items}
+      />
       <ArrivalSection arrival={serial.arrival} serialItemId={serial.itemId} />
     </div>
   );

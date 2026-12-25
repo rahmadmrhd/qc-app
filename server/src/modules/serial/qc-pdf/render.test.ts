@@ -40,7 +40,6 @@ const ROUTER_ANSWERS: QcAnswers = {
 function base(over: Partial<QcPdfInput> = {}): QcPdfInput {
   return {
     formName: 'QC Router',
-    version: 3,
     fields: ROUTER_FIELDS,
     answers: ROUTER_ANSWERS,
     verdict: 'pass',
@@ -50,7 +49,6 @@ function base(over: Partial<QcPdfInput> = {}): QcPdfInput {
     buLabel: 'BU Jakarta',
     locationLabel: 'Gudang Utama',
     testDate: '2026-12-18',
-    actor: 'Budi',
     publicUrl: 'https://qc.rhd.my.id/s/abc123',
     photos: [],
     ...over,
@@ -130,7 +128,6 @@ describe('renderQcPdf', () => {
         fields,
         answers: { x: weird },
         formName: weird,
-        actor: weird,
         serials: [weird],
         verdict: 'fail',
         failNote: weird,
@@ -230,12 +227,36 @@ describe('renderQcPdf', () => {
     expect(joined).toContain(bigDigits);
   });
 
-  test('judul panjang dipotong dengan "..." dan "versi N" selalu tampil', async () => {
-    const longName = `Form Inspeksi Panjang ${'ABCDEFGH '.repeat(22)}Ujung`;
-    const bytes = await renderQcPdf(base({ formName: longName, version: 7 }));
-    const text = await extractPdfText(bytes);
+  test('judul panjang dipotong dengan "..."', async () => {
+    const longName = `Form ${'inspeksi lengkap '.repeat(40)}`;
+    const text = await extractPdfText(await renderQcPdf(base({ formName: longName })));
     expect(text).toContain('...');
-    expect(text).toContain('versi 7');
+    expect(text).not.toContain(longName.trim());
+  });
+
+  test('kop: dengan dan tanpa logo; logo rusak tetap jadi; tanpa nama pemeriksa dan versi', async () => {
+    const plain = await renderQcPdf(base());
+    const withLogo = await renderQcPdf(
+      base({ logo: { bytes: await tinyPng(), mime: 'image/png' } }),
+    );
+    const broken = await renderQcPdf(
+      base({ logo: { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' } }),
+    );
+    expect(withLogo.length).toBeGreaterThan(plain.length);
+    for (const bytes of [plain, withLogo, broken]) {
+      const text = await extractPdfText(bytes);
+      expect(text).toContain('QC Router');
+      expect(text).not.toMatch(/Diperiksa oleh|versi/);
+    }
+  });
+
+  test('teks panjang Markdown dicetak sebagai teks polos', async () => {
+    const text = await extractPdfText(
+      await renderQcPdf(base({ answers: { note: '**Tebal** dan\n\n- butir satu' } })),
+    );
+    expect(text).toContain('Tebal dan');
+    expect(text).toContain('butir satu');
+    expect(text).not.toContain('**');
   });
 
   test('failNote panjang tidak dipotong diam-diam dan mengalir ke halaman berikutnya', async () => {

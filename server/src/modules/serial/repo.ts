@@ -3,7 +3,7 @@ import type { DbStatement, Preparer } from '@server/core/db';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { canWriteBu, writableBuIds } from './access';
-import { needsProofSql, needsQcFormSql, whRecordedSql } from './wh-flags';
+import { latestQcPdfSql, needsProofSql, needsQcFormSql, whRecordedSql } from './wh-flags';
 
 export interface NewSerial {
   id: string;
@@ -264,6 +264,8 @@ export interface SerialRow {
   needs_proof?: number | string;
   /** 1 bila "Butuh form QC" (lihat `needsQcFormSql`). Hanya diisi kueri daftar (`SERIAL_LIST_COLUMNS`). */
   needs_qc_form?: number | string;
+  /** `<id>|<pdf_state>|<0/1 berkas ada>` hasil Form QC terbaru (`latestQcPdfSql`); hanya kueri daftar. */
+  qc_pdf?: string | null;
   created_at: string;
   created_by: string;
   updated_at: string;
@@ -276,7 +278,7 @@ export interface SerialRow {
 const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, COALESCE(NULLIF(r.number, ''), c.number) AS open_case_number, c.report_id AS open_report_id, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
 
 /** Kolom khusus daftar: penanda Keluar Gudang (subkueri berat) tidak ikut pembacaan tunggal/aksi. */
-const SERIAL_LIST_COLUMNS = `${SERIAL_COLUMNS}, ${whRecordedSql('s')} AS wh_recorded, ${needsProofSql('s')} AS needs_proof, ${needsQcFormSql('s')} AS needs_qc_form`;
+const SERIAL_LIST_COLUMNS = `${SERIAL_COLUMNS}, ${whRecordedSql('s')} AS wh_recorded, ${needsProofSql('s')} AS needs_proof, ${needsQcFormSql('s')} AS needs_qc_form, ${latestQcPdfSql('s')} AS qc_pdf`;
 
 const SERIAL_FROM =
   'FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN locations lf ON lf.id = s.transit_from_location_id LEFT JOIN locations lt ON lt.id = s.transit_to_location_id LEFT JOIN serial_cases c ON c.id = s.open_case_id LEFT JOIN serial_reports r ON r.id = c.report_id';

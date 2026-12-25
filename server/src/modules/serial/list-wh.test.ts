@@ -161,6 +161,20 @@ describe('filter whRecorded dan needsProof pada serials.list', () => {
     expect(rechecked.data.results[0].result).toBe('rechecked');
     expect(names(await list({ needsQcForm: true }))).toEqual([]);
 
+    // `qcPdf` = PDF hasil TERBARU: dibuat -> siap; serial tanpa hasil tidak membawanya.
+    const pdfOf = async (serial: string) =>
+      ((await list({})).data.items as Json[]).find((s) => s.serial === serial)?.qcPdf;
+    expect(await pdfOf('WH-PLAIN-1')).toBeUndefined();
+    expect(await pdfOf('WH-FORM-1')).toEqual({
+      id: expect.any(String),
+      state: 'pending',
+      available: false,
+    });
+    await env.DB.prepare(
+      "UPDATE serial_qc_results SET pdf_state = 'ready', pdf_file_id = 'f-pdf'",
+    ).run();
+    expect(await pdfOf('WH-FORM-1')).toMatchObject({ state: 'ready', available: true });
+
     // Bila hasil QC terhapus lunak -> needsQcForm kembali true; bila form dinonaktifkan/dihapus -> false.
     await env.DB.prepare(
       "UPDATE serial_qc_results SET deleted_at = '2026-11-12T02:00:00.000Z'",

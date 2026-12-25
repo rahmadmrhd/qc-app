@@ -3207,6 +3207,8 @@ export interface SerialSummaryDto {
   needsProof?: boolean;
   /** Hanya pada daftar: serial hidup dibuat dari Keluar Gudang, Item berform QC hidup aktif, dan belum punya hasil Form QC ("Butuh form QC"). */
   needsQcForm?: boolean;
+  /** PDF hasil Form QC TERBARU (hanya `serials.list`); tiada bila belum ada hasil. `available` = berkasnya dapat diunduh. */
+  qcPdf?: { id: string; state: 'pending' | 'ready' | 'failed'; available: boolean };
 }
 /** Laporan rusak (`serial_cases`): satu episode kegagalan. */
 export interface SerialCaseDto {

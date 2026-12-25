@@ -1,8 +1,10 @@
 import type { Env } from '@server/core/env';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
+import { liveWhere } from '@server/core/soft-delete';
 import { readPlaced } from '@server/modules/files/placement';
 import { type FileRecord, findActiveFile } from '@server/modules/files/repo';
 import { ensureNamedFolder } from '@server/modules/files/service';
+import { isImageMime } from '@shared/files';
 
 /**
  * Penyimpanan PDF hasil Form QC (Drive, atau disk lokal bila `FILES_STORAGE_DEFAULT=local`); folder Drive: subfolder `qc-forms` di bawah `GOOGLE_ROOT_FOLDER_ID` (subfolder langsung dari
@@ -62,6 +64,40 @@ export async function readProofFileBytes(
   const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
   const bytes = await readPlaced(env, record, folderId);
   return bytes ? { mime: record.mime, bytes } : null;
+}
+
+/** Sisi terpanjang logo BU di kop PDF (piksel). */
+const PDF_LOGO_MAX_SIDE = 800;
+
+/**
+ * Logo BU untuk kop PDF, selalu PNG (transparansi utuh). `null` bila BU tanpa logo, berkasnya hilang, atau tak terbaca:
+ * PDF tetap jadi tanpa logo. Gangguan penyimpanan dilempar supaya langkah job diulang.
+ */
+export async function loadBuLogoForPdf(
+  env: Env,
+  buId: string,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' } | null> {
+  const row = await env.DB.prepare(`SELECT logo_file_id FROM business_units WHERE id = ? AND ${liveWhere()}`)
+    .bind(buId)
+    .first<{ logo_file_id: string }>();
+  const fileId = row?.logo_file_id.trim() ?? '';
+  if (fileId === '') return null;
+  const record = await findActiveFile(env, fileId);
+  if (!record || !isImageMime(record.mime)) return null;
+  const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
+  const bytes = await readPlaced(env, record, folderId);
+  if (!bytes) return null;
+  try {
+    const meta = await new Bun.Image(bytes).metadata();
+    const scale = Math.min(1, PDF_LOGO_MAX_SIDE / Math.max(meta.width, meta.height));
+    const image = new Bun.Image(bytes).resize(
+      Math.max(1, Math.round(meta.width * scale)),
+      Math.max(1, Math.round(meta.height * scale)),
+    );
+    return { bytes: await image.png().bytes(), mime: 'image/png' };
+  } catch {
+    return null;
+  }
 }
 
 /**

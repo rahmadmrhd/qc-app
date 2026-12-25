@@ -852,6 +852,26 @@ test('canManage dari server menentukan Hapus (serial yang pernah di BU lain tak 
   await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serials.removeBatch', { ids: ['s1'] }));
 });
 
+test('badge PDF per keadaan; pembaca pun dapat memilih baris ber-PDF lalu Cetak/Unduh massal', async () => {
+  const rows = [
+    row({ qcPdf: { id: 'r1', state: 'ready', available: true } }),
+    row({ id: 's2', serial: 'XYZ789', qcPdf: { id: 'r2', state: 'pending', available: false } }),
+    row({ id: 's3', serial: 'QRS456', qcPdf: { id: 'r3', state: 'failed', available: false } }),
+  ];
+  apiMock.mockImplementation(async (id: string) =>
+    id === 'serials.list' ? { items: rows, nextCursor: null } : { items: [], nextCursor: null },
+  );
+  await renderPage();
+  expect(await screen.findByText('PDF siap')).toBeInTheDocument();
+  expect(screen.getByText('PDF dibuat…')).toBeInTheDocument();
+  expect(screen.getByText('PDF gagal')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('checkbox', { name: /ABC123/ }));
+  expect(screen.queryByRole('checkbox', { name: /XYZ789/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Cetak PDF' }));
+  await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serialQcResults.pdf', { id: 'r1' }));
+});
+
 test('tidak ada ubah massal: bar aksi memuat Tempel stiker dan Hapus saja', async () => {
   me = manageMe();
   await renderPage();

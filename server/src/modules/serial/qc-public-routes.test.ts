@@ -173,7 +173,6 @@ describe('GET /api/public/qc-results/:token', () => {
     const text = await response.text();
     const body = JSON.parse(text) as Json;
     expect(Object.keys(body).sort()).toEqual([
-      'actorName',
       'answers',
       'buLabel',
       'fields',
@@ -186,19 +185,16 @@ describe('GET /api/public/qc-results/:token', () => {
       'serials',
       'testDate',
       'verdict',
-      'version',
     ]);
     expect(body).toMatchObject({
       resultId: result.id,
       formName: 'Form QC1',
-      version: 1,
       verdict: 'pass',
       serials: ['QC1'],
       itemLabel: 'Merk Alfa',
       buLabel: 'A - A',
       locationLabel: 'Surabaya',
       testDate: '2026-11-01',
-      actorName: 'Wati Pencatat',
       answers: { a: 'baik' },
       photos: [],
       pdfAvailable: false,

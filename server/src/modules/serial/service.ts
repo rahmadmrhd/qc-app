@@ -1200,10 +1200,24 @@ export async function listSerials(
       whRecorded: Number(row.wh_recorded) === 1,
       needsProof: Number(row.needs_proof) === 1,
       needsQcForm: Number(row.needs_qc_form) === 1,
+      ...qcPdfOf(row.qc_pdf),
       canManage:
         mayManage && canManageSerial(user, involved.get(row.id.trim()) ?? [row.bu_id.trim()]),
     })),
     nextCursor: rows.length > limit && last ? encodeSerialCursor(last) : null,
+  };
+}
+
+/** Membaca `latestQcPdfSql` menjadi `SerialSummaryDto.qcPdf`. */
+function qcPdfOf(value: string | null | undefined): Pick<SerialSummaryDto, 'qcPdf'> {
+  const [id, state, attached] = (value ?? '').split('|').map((part) => part.trim());
+  if (!id) return {};
+  return {
+    qcPdf: {
+      id,
+      state: state === 'ready' || state === 'failed' ? state : 'pending',
+      available: attached === '1',
+    },
   };
 }
 
