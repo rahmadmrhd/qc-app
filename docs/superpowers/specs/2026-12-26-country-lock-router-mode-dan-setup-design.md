@@ -14,7 +14,8 @@ Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan implementer] = dapat diuba
 | Multi | `modes.multi.interfaceBridge` Merk | semua port yang dicentang | `all` bila bundel punya di bridge itu, selain itu tidak diatur |
 
 - "Tidak diatur" = bundel tidak mendefinisikan server jenis itu di bridge tersebut; aplikasi tidak menyentuh dan tidak menuntut apa pun. DHCP Server di router yang tidak dikenal bundel juga tidak disentuh.
-- **Keadaan dibaca dari router setiap kali**, dibandingkan dengan sasaran: `match` atau daftar perbedaan. Tidak ada jurnal di komputer untuk ganti mode [Pilihan implementer]: tabel rekonsiliasi §5.7 terpenuhi karena "sama dengan asal", "setengah jadi", dan "menyimpang" semuanya tampil sebagai "router belum dalam mode ini" dengan satu tindakan yang sama, yaitu Terapkan sesudah operator memilih port.
+- **Keadaan dibaca dari router setiap kali**, dibandingkan dengan sasaran: `match` atau daftar perbedaan. Tabel rekonsiliasi §5.7 terpenuhi karena "sama dengan asal", "setengah jadi", dan "menyimpang" semuanya tampil sebagai "router belum dalam mode ini" dengan satu tindakan yang sama, yaitu Terapkan sesudah operator memilih port. Jurnal niat di komputer hanya dipakai untuk memberi tahu bahwa perubahan sebelumnya terputus; ia tidak pernah menentukan keadaan [Pilihan implementer].
+- Perbandingan hanya menghitung port di **bridge sasaran**. Port yang masih tertinggal di bridge Merk lain tidak dianggap salah, karena ganti Merk memindahkan port lewat jalurnya sendiri (K2, 2026-12-23).
 - **Penerapan** (`planMode`, murni), hanya menyentuh port yang bebas atau berada di bridge milik profil bundel; port komputer tidak pernah disentuh:
   1. port sasaran yang belum ada di bridge tujuan ditambahkan (yang masih di bridge lain dilepas dulu, satu per satu, dan dikembalikan bila gagal ditambah);
   2. port perangkat lain di bridge tujuan dilepas (hanya mode Tunggal, atau port yang tidak dicentang di Multi);
@@ -22,7 +23,7 @@ Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan implementer] = dapat diuba
   4. ARP dinamis dibersihkan;
   5. dibaca ulang; hasil ditentukan pembacaan ini.
 - Pilihan port Multi disimpan per router dan bridge di tempat yang sama dengan kandidat rotasi. Router yang belum punya pilihan: semua port ethernet yang bebas atau di bridge profil, selain port komputer; ditampilkan sebagai centang di dialog dan dikonfirmasi operator.
-- **UI**: pindah mode membaca keadaan router. Cocok = langsung pindah. Tidak cocok = satu dialog (port, perubahan DHCP), "Terapkan" lalu mode berpindah; "Batal" = tetap di mode lama. Router tidak terbaca = mode layar tetap berpindah (panel kontrol adalah acuan, keputusan pemilik 2026-12-23), dan inject tertahan pemeriksaan §2.
+- **UI**: mode layar SELALU langsung berpindah (panel kontrol adalah acuan, keputusan pemilik 2026-12-23), lalu keadaan router dibaca. Tidak cocok = dialog terbuka sendiri (port, perubahan DHCP). "Batal" = mode layar tetap yang baru, peringatan "Terapkan mode" menetap di panel kontrol, dan inject tertahan sampai diterapkan. Router tidak terbaca = tanpa dialog, dan inject tertahan pemeriksaan §2.
 - Penulisan memakai gerbang sibuk yang sama dengan rotasi dan sinkron (`canWriteRouter()`).
 
 ## 2. Pemeriksaan sebelum inject
@@ -33,31 +34,33 @@ Dijalankan proses utama tepat sebelum skrip dikirim (Tunggal: tiap inject; Multi
 |---|---|---|
 | Router terbaca | wajib | wajib |
 | Keadaan sesuai sasaran mode (§1) | tepat satu port, DHCP sesuai | minimal satu port, DHCP sesuai |
-| MAC alamat target | bila `connectVia: Server` (perangkat dijangkau langsung): MAC di tabel ARP Windows untuk alamat target tidak boleh terlihat router di port selain port aktif | tidak dipakai |
+| MAC alamat target | bila alamat target milik perangkat sendiri, bukan alamat router yang diteruskan lewat NAT (`isDirectTarget`, dihitung dari `routerDesired.addresses` dan NAT, bukan dari `connectVia`): MAC di tabel ARP Windows untuk alamat target tidak boleh terlihat router di port selain port aktif | tidak dipakai |
 | Alamat ganda | tidak perlu (satu port) | dua MAC berbeda ber-alamat target sama di `/ip/neighbor` = berhenti |
 
-- Gagal = inject tidak dimulai, pesan menyebut sebabnya. MAC atau tabel yang tidak terbaca tidak menggagalkan; hanya bukti salah yang menahan [Pilihan implementer], karena perangkat diam dapat hilang dari tabel host.
+- Gagal = inject tidak dimulai, pesan menyebut sebabnya. MAC atau tabel yang tidak terbaca tidak menggagalkan; hanya bukti salah yang menahan [Pilihan implementer], karena perangkat diam dapat hilang dari tabel host. Port komputer yang tidak dikenal juga tidak menahan (mis. pemeriksaan jaringan dipintas operator).
 - Penanda dan berkas router sudah ditahan gerbang §5.8 (`routerSyncState`).
-- Auto Inject: kegagalan pemeriksaan tidak menghabiskan percobaan serial itu selamanya; dicoba lagi saat router terbaca sesuai.
-- Kartu Router: bila router yang tadinya terbaca menjadi tidak terjangkau, tampil "Terputus sejak HH:MM".
+- Auto Inject mode Tunggal: inject yang ditahan pemeriksaan tidak menghabiskan percobaan serial itu; dicoba lagi sesudah 10 detik. Di Multi, perangkat yang tertahan karena router tidak terbaca di tengah batch menunggu Retry operator.
+- Kartu Router: bila router yang tadinya terbaca menjadi tidak terjangkau, tampil "Terputus sejak" beserta tanggal dan jam.
 
 ## 3. Mikrotik di Multi (kelas wireless-only)
 
 - Boleh hanya bila Tipe dicentang "Boleh inject paralel" (§9 butir 13, 17 spek induk); proses utama menolak selain itu. Mikrotik multi-port pabrik (alamat statis `192.168.88.1`) tetap hanya mode Tunggal.
-- Mesin Multi memakai cara inject dari profil Merk batch (`driver`), bukan lagi selalu Ubiquiti.
+- Mesin Multi memakai cara inject dari profil Merk batch (`driver`), bukan lagi selalu Ubiquiti. Pilihan Merk bercara Mikrotik di layar Multi hanya menampilkan Tipe yang boleh paralel, dan hanya di desktop berjembatan v23.
 
 ## 4. Setup router dari pabrik
 
-Dibuka dari kartu Router saat router bundel tidak ditemukan atau menolak sandi ("Siapkan router dari pabrik").
+Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat lain, atau menolak sandi ("Siapkan router dari pabrik…").
 
 1. **Panduan**: kabel komputer di port selain `ether1` (port itu ditutup firewall pabrik) [Pemilik]; cabut semua perangkat target, karena Mikrotik target juga beralamat `192.168.88.1`; isian sandi label, kosong bila label tidak memuatnya [Pemilik].
-2. **Periksa** (hanya baca) `192.168.88.1` sebagai `admin` + sandi itu. Diterima hanya bila RouterOS 7 dan memuat ciri pabrik: bridge `bridge` ber-comment `defconf` dan alamat `192.168.88.1/24` di bridge itu. Tampil model, nomor seri, versi; operator mengonfirmasi inilah router jump-nya.
-3. **Device-mode** wajib `advanced` (`enterprise` untuk versi sebelum 7.17) [Pemilik]. Bila belum: aplikasi mengirim permintaan SEKALI atas persetujuan operator, memandu menekan tombol reset/mode sebentar atau mencabut-pasang daya dalam 5 menit, lalu memeriksa berkala sampai router hidup lagi dengan mode itu. Tidak pernah diulang sendiri (RouterOS hanya menerima tiga permintaan tanpa konfirmasi).
+2. **Periksa** (hanya baca) `192.168.88.1` sebagai `admin` + sandi itu. Diterima hanya bila RouterOS 7, melaporkan nomor seri, dan memuat ciri pabrik: **satu-satunya** bridge bernama `bridge` ber-comment `defconf`, dengan alamat `192.168.88.1/24` di bridge itu. Router yang sudah punya bridge lain ditolak, supaya router kantor yang masih memakai sebagian setelan pabrik tidak ikut dibersihkan. `router.ip` diperiksa bersamaan: bila sudah dijawab perangkat lain, setup berhenti. Tampil model, nomor seri, versi; operator mengonfirmasi inilah router jump-nya.
+3. **Device-mode** wajib `advanced` (`enterprise` untuk versi sebelum 7.17) [Pemilik]. Bila belum: aplikasi mengirim permintaan SEKALI atas persetujuan operator, memandu menekan tombol reset/mode sebentar atau mencabut-pasang daya dalam 5 menit, lalu memeriksa berkala sampai router hidup lagi dengan mode itu. Tidak pernah diulang sendiri: RouterOS hanya menerima tiga permintaan tanpa konfirmasi, dan permintaan kedua selagi yang pertama menunggu justru membatalkannya, jadi aplikasi menolak mengirim lagi selama 5 menit. Dikirim sebagai job lewat `POST /rest/execute`, karena perintahnya menunggu lebih lama dari batas 60 detik REST; jawaban yang hilang dihitung terkirim. Menurut dokumentasi MikroTik; **belum terbukti di router nyata**.
 4. **Terapkan** menurut urutan yang terbukti (§5.11 induk): bridge `bridge` diganti nama menjadi bridge yang memuat `router.ip` di bundel; alamat `router.ip` ditambah; sambung ke sana dengan percobaan berkala dan nomor seri harus sama; aturan firewall, NAT, DHCP client/server/network, dan pool bawaan pabrik dihapus; `192.168.88.1` dihapus; sandi diganti ke sandi bundel **paling akhir** dan diverifikasi.
 5. Router lalu terbaca di alamat bundel, dan dialog sinkron biasa (§5.8) mengirim berkas, konfigurasi, dan penanda. Setup tidak menulis penanda sendiri.
 
-- Tiap langkah aman diulang: bila terputus, "Siapkan" dijalankan lagi dan langkah yang sudah jadi dilewati (router dikenali di `192.168.88.1` atau di `router.ip` dengan sisa ciri pabrik).
-- Hanya objek ber-comment `defconf` (dan pool `default-dhcp`) yang dihapus.
+- Tiap langkah aman diulang: bila terputus, "Siapkan" dijalankan lagi dan langkah yang sudah jadi dilewati (router dikenali di `192.168.88.1` atau di `router.ip`). Router di `router.ip` yang menerima sandi label dan hanya punya bridge bundel dianggap setup yang tinggal mengganti sandi.
+- Yang dihapus hanya daftar terbukti di RB850Gx2: aturan firewall filter dan NAT, DHCP client, dan DHCP network ber-comment `defconf`; DHCP Server bernama `defconf` dan pool `default-dhcp` (keduanya tanpa comment); alamat `192.168.88.1/24`. Sisa bawaan lain (interface list, DNS statis) dibiarkan.
+- **Keanggotaan port tidak diubah**: port pabrik tetap di bridge yang sudah berganti nama, dan dirapikan dialog mode (§1) yang menjaga port komputer.
+- Setup menolak bila akun router di bundel bukan `admin`, atau `router.ip` tidak ada di daftar alamat bundel.
 - **Batas**: alamat komputer di bundel harus satu segmen dengan `192.168.88.1`; selain itu setup menolak dengan penjelasan. Pindah segmen sementara (§5.10 butir 2) belum dibangun karena segmen bundel memang `192.168.88.0/24` [Pilihan implementer].
 - Reset ke pabrik tidak pernah dilakukan aplikasi.
 - Sandi label dikirim renderer ke proses utama sekali per tindakan; tidak disimpan, tidak masuk log, dan tidak pernah dikembalikan.

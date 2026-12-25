@@ -451,6 +451,27 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon logo QC dengan bilah jendela biru bertiga titik di atasnya; PWA berikon logo QC yang sama tanpa bilah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
+## V. Mode router, pemeriksaan sebelum inject, dan setup dari pabrik (fase 6; 2026-12-26; BELUM diuji lewat aplikasi)
+
+V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| V1 | Pindah dari Tunggal ke Multi saat router masih dalam keadaan Tunggal | Layar langsung Multi; dialog port terbuka; Mulai tertahan sampai diterapkan | |
+| V2 | Terapkan mode Multi dengan dua port | Kedua port masuk bridge Multi, DHCP Server "All" aktif, port komputer tidak berubah | |
+| V3 | Kembali ke Tunggal, pilih satu port | Hanya port itu tersisa di bridge; DHCP Server Mikrotik aktif bila bundel mengaturnya | |
+| V4 | Tekan Batal pada dialog V1 | Layar tetap Multi, peringatan "Terapkan mode" menetap, inject tertahan | |
+| V5 | Cabut kabel router di tengah Terapkan mode, lalu pasang lagi | Peringatan menyebut perubahan terputus; Terapkan ulang berhasil | |
+| V6 | Ubah port lewat Winbox sesudah mode diterapkan, lalu tekan Inject | Inject ditahan dengan alasannya; perangkat tidak tersentuh | |
+| V7 | Mode Tunggal, dua perangkat beralamat sama di dua port | Inject ditahan dengan pesan mencabut perangkat lain | |
+| V8 | Batch Multi untuk Mikrotik wireless-only yang boleh paralel | Beberapa perangkat di-inject bersamaan dan hasilnya benar | |
+| V9 | Matikan router sesudah sempat terbaca | Kartu menampilkan "Terputus sejak" beserta tanggal dan jam | |
+| V10 | Router pabrik, kabel di ether5, buka "Siapkan router dari pabrik…", isi sandi label | Nomor seri, board, versi, dan device-mode sama dengan label dan router | |
+| V11 | Router ber-device-mode selain advanced: minta, lalu tekan tombol router | Router menyala ulang, dialog mengenali advanced sendiri, dan tombol Siapkan router muncul | |
+| V12 | Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; berkas, konfigurasi, dan penanda terkirim | |
+| V13 | Ulangi V12, cabut kabel di tengah jalan, pasang lagi, lalu Siapkan router lagi | Dilanjutkan sampai selesai tanpa reset | |
+| V14 | Buka setup dengan router yang sudah dipakai (bukan pabrik) di 192.168.88.1 | Ditolak dan tidak ada yang berubah | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 
