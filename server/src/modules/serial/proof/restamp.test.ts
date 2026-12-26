@@ -112,6 +112,7 @@ describe('serialProofs.restamp', () => {
     await env.DB.prepare("UPDATE serials SET location_id = 'loc-jkt' WHERE id = ?")
       .bind(serialId)
       .run();
+    await env.DB.prepare("UPDATE business_units SET code = 'BARU' WHERE id = 'bu-a'").run();
     const oldSnapshot = JSON.parse(before[0]?.snapshotJson ?? '{}');
 
     const out = await call(ADMIN, 'serialProofs.restamp', { id: serialId });
@@ -133,9 +134,9 @@ describe('serialProofs.restamp', () => {
       expect(snapshot).toMatchObject({
         serial: 'SN1',
         model: 'Tipe Benar',
-        // BU dan lokasi tetap seperti saat foto diambil.
-        buCode: oldSnapshot.buCode,
-        locationName: oldSnapshot.locationName,
+        buCode: 'BARU',
+        locationName: 'Jakarta',
+        savedAt: oldSnapshot.savedAt,
       });
       // Footer lama dipotong, bukan ditumpuk: tinggi = foto asli + satu footer.
       expect(proof?.height).toBe(48 + snapshot.footer);

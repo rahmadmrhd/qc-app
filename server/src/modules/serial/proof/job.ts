@@ -171,7 +171,7 @@ async function publicUrlOf(env: Env, proof: ProofRow): Promise<string | null> {
 }
 
 /**
- * Bahan cap ulang. Nomor, merk, dan tipe menurut Serial Number SAAT INI; BU dan lokasi tetap seperti saat foto diambil
+ * Bahan cap ulang. Nomor, merk, tipe, BU, dan lokasi menurut Serial Number SAAT INI; hanya waktu Simpan yang tetap
  * (keputusan pemilik 2026-12-26). Sumbernya selalu versi PERTAMA foto, jadi mutu tidak turun berulang. `null` bila
  * serialnya terhapus atau cap terpasang sudah sama.
  */
@@ -188,6 +188,8 @@ async function restampSource(
     serial: [serial.serial, serial.serial2].filter((value) => value !== '').join(' / '),
     brand: serial.brand_name ?? '',
     model: (serial.model ?? '').trim(),
+    buCode: serial.bu_code,
+    locationName: serial.location_name ?? '',
   };
   if (
     old.footer !== undefined &&
