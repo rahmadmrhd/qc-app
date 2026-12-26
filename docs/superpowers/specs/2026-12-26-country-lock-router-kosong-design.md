@@ -36,7 +36,9 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 - MAC-Telnet: login EC-SRP5 benar dan salah, menyetel IP, memuat cadangan. Server mengirim `END_AUTH` **sebelum** menolak sandi salah; penolakan datang sebagai teks `Login failed` lalu paket END. Sesudah login ada pertanyaan lisensi dan permintaan ganti sandi yang harus dilewati.
 - SSH menjawab di link-local.
 
-**[Belum diuji]**: membuat bridge lalu memasukkan port komputer di tengah sesi; script sebagai job yang tetap selesai saat sesi pembawanya terputus; model dan versi RouterOS lain; aplikasi terpasang dengan Windows Firewall-nya; router kosong bersandi label.
+**Gerbang dengan kode aplikasi (2026-12-26, router sama, di-reset kosong dua kali) [Terbukti]**: baca fakta lewat MAC-Telnet lalu kirim script §5.4 lewat MAC-Telnet (`/execute`), dan diulang lewat REST IPv6 (`POST /rest/execute`): keduanya memasukkan `ether1`-`ether5` ke bridge (port komputer terakhir) dan router menjawab di `router.ip` dengan nomor seri sama. Sesudah port masuk bridge, TLV 16 menjadi `bridge/port` dan TLV IPv4 muncul.
+
+**[Belum diuji]**: model dan versi RouterOS lain; aplikasi terpasang dengan Windows Firewall-nya; router kosong bersandi label.
 
 ## 4. Pendekatan
 
