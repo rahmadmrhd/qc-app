@@ -130,6 +130,7 @@ export function QcScanDialog({
           <ScanStep
             pair={isPair}
             itemId={qc.itemId}
+            rejectRecorded={info.rejectRecorded}
             isKnownRef={isKnownRef}
             onScanned={onScanned}
             onCancel={onClose}

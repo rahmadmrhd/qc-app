@@ -505,6 +505,17 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serials.serviceLocations': { verb: 'GET', path: '/serials/service-locations' },
   'serials.lookup': { verb: 'GET', path: '/serials/lookup', query: { serial: 'string' } },
   'serials.lookupMany': { verb: 'POST', path: '/serials/lookup-many', status: 200 },
+  'serials.fetchSheet': {
+    verb: 'POST',
+    path: '/serials/import-sheet',
+    binary: 'response',
+    download: {
+      bytesField: 'bytes',
+      mimeField: 'mime',
+      filenameField: 'filename',
+      cache: 'revalidate',
+    },
+  },
   'serials.reportNew': { verb: 'POST', path: '/serials/report', status: 200 },
   'serials.saveBatch': { verb: 'POST', path: '/serials/batch', status: 200 },
   'serials.list': {

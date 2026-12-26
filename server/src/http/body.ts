@@ -34,7 +34,7 @@ export const MAX_REQUEST_BODY_BYTES = MAX_BINARY_ROUTE_BYTES + BINARY_BODY_OVERH
  * sisa badan tidak pernah dimuat ke memori. Badan kosong menghasilkan `Uint8Array` kosong.
  */
 export async function readBytesLimited(
-  request: Request,
+  request: Pick<Request, 'headers' | 'body'>,
   maxBytes: number,
 ): Promise<Uint8Array | undefined> {
   const declared = Number(request.headers.get('content-length') ?? '0');

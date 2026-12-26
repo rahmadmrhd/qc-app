@@ -5,6 +5,7 @@ import { getSerialSettings, saveSerialSettings } from './alert';
 import { getSerialCase, listSerialCases } from './case-list';
 import { queryCreatorOptions } from './creator-options';
 import { serialHistory } from './history';
+import { fetchSheet, validateFetchSheet } from './import-sheet';
 import { getProof, removeProof, replaceProof, retryProof, uploadProof } from './proof/service';
 import {
   validateGetSerialProof,
@@ -83,6 +84,7 @@ type SerialMethod =
   | 'serials.serviceLocations'
   | 'serials.lookup'
   | 'serials.lookupMany'
+  | 'serials.fetchSheet'
   | 'serials.reportNew'
   | 'serials.saveBatch'
   | 'serials.get'
@@ -186,6 +188,12 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       permission: { module: 'serial', level: 'edit' },
       validate: validateSerialLookupMany,
       handler: (input, ctx) => lookupSerialsMany(ctx.env, ctx.user, input),
+    },
+    // Impor draft Catat dari Google Spreadsheet publik; server tak memakai kredensial apa pun.
+    'serials.fetchSheet': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateFetchSheet,
+      handler: (input, ctx) => fetchSheet(ctx.env, ctx.user, input),
     },
     'serials.reportNew': {
       permission: { module: 'serial', level: 'edit' },

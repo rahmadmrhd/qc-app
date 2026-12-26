@@ -278,6 +278,12 @@ export const SERIAL_PER_UNIT_MAX = 2;
 /** Cara scan mengisi slot: `pairwise` = A1, B1, A2, B2; `columns` = semua SN 1 lalu semua SN 2. */
 export type SerialPairMode = 'pairwise' | 'columns';
 
+/** Mode Catat Serial: `new` menolak serial yang sudah tercatat, `recheck` menjadikannya cek ulang. */
+export type SerialRecordMode = 'new' | 'recheck';
+/** Penolakan server pada mode `new`; web memakai teks yang sama untuk membuang tanda basi saat mode diganti. */
+export const SERIAL_ALREADY_RECORDED_MESSAGE =
+  'Serial Number sudah tercatat. Pakai mode Cek Ulang bila ingin mengeceknya lagi.';
+
 /** Satu unit hasil pemecahan tempelan; `explicit` = berasal dari baris dua sel (unit lengkap sekali masuk). */
 export interface PairUnit {
   serial: string;

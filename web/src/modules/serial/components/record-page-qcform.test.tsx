@@ -150,13 +150,18 @@ afterEach(() => {
   apiMock.mockReset();
 });
 
-function renderPage() {
+function renderPage(mode: 'new' | 'recheck' = 'new') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RecordPage />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; bawaan form tetap Catat Baru.
+  if (mode === 'recheck') {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 const scanField = () => screen.getByLabelText('Scan atau tempel serial (satu per baris)');
@@ -470,7 +475,7 @@ test('W1: baris Cek ulang (existing) ber-verdict Tidak lolos ikut dialog laporan
     return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 
-  renderPage();
+  renderPage('recheck');
   await pickFormDefaults();
   await typeSerial('EX1');
   await completeForm('Tidak lolos', 'Wi-Fi mati saat cek ulang');
@@ -701,7 +706,7 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
     ]),
   );
 
-  renderPage();
+  renderPage('recheck');
   await screen.findByText('Cek ulang');
 
   // Buka Detail baris: BU terkunci di BU saat ini (BU1 - Alfa), tidak menawarkan pindah BU saat Tidak lolos.
@@ -990,7 +995,7 @@ test('F6: cek ulang Tidak lolos pada BU yang tak bisa ditulis ditandai per baris
     ]),
   );
 
-  renderPage();
+  renderPage('recheck');
   // Pesan jelas langsung tampil di baris EX-BU-A sebelum Simpan.
   expect(
     await screen.findByText(
@@ -1126,4 +1131,42 @@ test('Tipe tanpa form: Tidak lolos per baris menuntut catatan dan masuk laporan 
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0]?.rows).toHaveLength(1);
   expect(saved[0]?.rows[0]).toMatchObject({ serial: 'N1' });
+});
+
+test('Catat Baru: serial yang sudah tercatat tidak membuka dialog Form QC dan tidak masuk draft', async () => {
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({
+        found: [
+          {
+            serial: 'S9',
+            id: 'sid-S9',
+            itemId: 'i7',
+            itemLabel: 'Zyra Berform',
+            buId: 'b1',
+            buCode: 'BU1',
+            status: 'good',
+            hasOpenCase: false,
+            proofRequired: false,
+            proofMin: 1,
+            recheckBuIds: ['b1'],
+            qcForm: FORM,
+          },
+        ],
+      });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s9');
+  await waitFor(() =>
+    expect(toastMock.error).toHaveBeenCalledWith(
+      expect.stringContaining('sudah tercatat'),
+      expect.anything(),
+    ),
+  );
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
 });

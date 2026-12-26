@@ -6,11 +6,12 @@ import {
   proofMinimumOf,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  type SerialRecordMode,
   serialsOf,
 } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ScanBarcode } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { OwnerUploads } from '@/components/file-dialog/use-background-uploads';
 import { FormPage } from '@/components/page/form-page';
@@ -39,8 +40,10 @@ import {
   applyLookupCounted,
   applyResults,
   type BulkPatch,
+  clearRecordedOutcome,
   type Defaults,
   type DraftControl,
+  defaultDifferences,
   existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
@@ -48,6 +51,7 @@ import {
   isExistingBlocked,
   lookupKeyOf,
   missingDefaults,
+  modeProblem,
   pairSlotTarget,
   proofIdsOf,
   removeRows,
@@ -60,7 +64,14 @@ import {
   toBatches,
   toRowInput,
 } from '../lib/draft';
-import { clearDraft, loadDraft, resumeDraftWrites, saveDraft } from '../lib/draft-store';
+import {
+  clearDraft,
+  loadDraft,
+  loadDraftMode,
+  resumeDraftWrites,
+  saveDraft,
+  saveDraftMode,
+} from '../lib/draft-store';
 import {
   isQueryableItemId,
   isReferenceError,
@@ -103,6 +114,7 @@ import type { StrictScan } from './camera-scan-button';
 import { ConfirmClearDraftDialog } from './confirm-clear-draft-dialog';
 import { ConfirmRemoveDialog } from './confirm-remove-dialog';
 import { ImportExportBar } from './import-export-bar';
+import { ImportSheetDialog } from './import-sheet-dialog';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
 import { QcFormDialog } from './qc-form-dialog';
 import { QcReportDialog } from './qc-report-dialog';
@@ -161,6 +173,8 @@ export interface RecordPageProps {
   draft?: DraftControl;
   /** Sembunyikan judul "Catat Serial Number" (pemanggil sudah punya judul halaman). */
   hideTitle?: boolean;
+  /** Langsung membuka dialog impor Excel / Sheets saat halaman dibuka (`/serial/new?import=1`). */
+  openImport?: boolean;
   /**
    * Halaman penuh di dalam `FormPage` (rute `/serial/new`; keputusan pemilik 2026-11-21): judul, Batal, dan Simpan berada
    * di bar judul yang menempel (desktop); di ponsel bar bawah `FormPage` memuat Batal, Simpan, kamera, dan Impor/Ekspor.
@@ -289,6 +303,26 @@ function describeAdd(
 const ADD_TOAST_ID = 'serial-add';
 /** Toast progres simpan Catat Serial (loading -> sukses memakai id sama). */
 const SAVE_TOAST_ID = 'serial-save';
+/** Toast serial yang ditolak karena sudah tercatat (mode Catat Baru). */
+const RECORDED_TOAST_ID = 'serial-recorded';
+const RECORDED_HINT = 'Pakai mode Cek Ulang untuk mengecek ulang.';
+
+const recordedNote = (count: number) =>
+  `${count} serial sudah tercatat: ganti ke mode Cek Ulang atau hapus barisnya.`;
+
+const RECORD_MODES: { value: SerialRecordMode; label: string; description: string }[] = [
+  {
+    value: 'new',
+    label: 'Catat Baru',
+    description: 'Hanya serial yang belum pernah dicatat. Serial yang sudah ada ditolak.',
+  },
+  {
+    value: 'recheck',
+    label: 'Cek Ulang',
+    description:
+      'Serial yang sudah tercatat boleh dicatat lagi sebagai pengecekan ulang. Serial baru tetap bisa dicatat.',
+  },
+];
 
 /** Halaman Catat Serial: bawaan rombongan, masukan pindai/tempel, tabel sementara, simpan per 200 baris. */
 export function RecordPage(props: RecordPageProps) {
@@ -308,6 +342,7 @@ function RecordPageInner({
   handleRef,
   draft,
   hideTitle,
+  openImport = false,
   frame,
   initialEditId,
   onInitialEditDone,
@@ -355,6 +390,21 @@ function RecordPageInner({
         reportClientIdsRef.current.delete(key);
       }
     }
+  }, []);
+
+  // Mode Catat: bawaan Catat Baru; draf web yang dipulihkan membawa modenya.
+  const [mode, setMode] = useState<SerialRecordMode>(() =>
+    !draft && rows.length > 0 ? loadDraftMode(ownerKey) : 'new',
+  );
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // Baris yang baru ditambahkan di sesi ini dan belum dijawab `lookupMany`: di Catat Baru, yang ternyata sudah tercatat
+  // dibuang (tidak pernah jadi bagian draft). Baris lain (draf lama, serial diganti, Country Lock) hanya ditandai.
+  const freshRef = useRef(new Set<string>());
+  const dropRecordedRef = useRef<(recorded: readonly StagingRow[]) => void>(() => undefined);
+  const trackFresh = useCallback((before: readonly StagingRow[], next: readonly StagingRow[]) => {
+    const known = new Set(before.map((row) => row.clientId));
+    for (const row of next) if (!known.has(row.clientId)) freshRef.current.add(row.clientId);
   }, []);
 
   // Unggah latar foto bukti: dipegang halaman (bukan baris/sel) dan dikunci ke `clientId` baris, sehingga beralih
@@ -459,9 +509,13 @@ function RecordPageInner({
         for (const key of lookedUpRef.current) {
           if (!present.has(key)) lookedUpRef.current.delete(key);
         }
+        // Catat Baru: baris yang mungkin sudah tersimpan oleh kiriman kita sendiri tidak ditanyakan (dikirim ulang apa adanya).
+        const sentByUs = (row: StagingRow) => modeRef.current === 'new' && row.attempted === true;
+        const recorded: StagingRow[] = [];
         const pendingRows = all
           ? rowsRef.current.filter(
               (row) =>
+                !sentByUs(row) &&
                 !excludeClientIds?.has(row.clientId) &&
                 serialsOf(row).length > 0 &&
                 !(
@@ -470,7 +524,10 @@ function RecordPageInner({
                   serialsOf(row).every((number) => covered.has(number))
                 ),
             )
-          : rowsToLookup(rowsRef.current, lookedUpRef.current);
+          : rowsToLookup(
+              rowsRef.current.filter((row) => !sentByUs(row)),
+              lookedUpRef.current,
+            );
         const pending = [...new Set(pendingRows.flatMap((row) => serialsOf(row)))];
         askingRef.current = new Set(pending);
         const answered = new Set<string>();
@@ -490,6 +547,22 @@ function RecordPageInner({
             const outcome = applyLookupCounted(before, chunk, data.found);
             changed += outcome.changed;
             if (outcome.rows !== before) setAllRows(outcome.rows);
+            for (const row of pendingRows) {
+              const numbers = serialsOf(row);
+              if (!numbers.every((number) => answered.has(number))) continue;
+              // Ditemukan saat Simpan (`all`) = hanya ditandai; pengguna yang memutuskan.
+              if (!freshRef.current.delete(row.clientId) || all || modeRef.current !== 'new') {
+                continue;
+              }
+              const current = outcome.rows.find((entry) => entry.clientId === row.clientId);
+              if (
+                current?.existing &&
+                current.source !== 'countrylock' &&
+                current.proofPhotos.length === 0
+              ) {
+                recorded.push(current);
+              }
+            }
           } catch (caught) {
             for (const row of pendingRows) {
               if (serialsOf(row).some((number) => chunk.has(number))) {
@@ -502,6 +575,7 @@ function RecordPageInner({
           }
         }
         askingRef.current = new Set();
+        if (recorded.length > 0 && mountedRef.current) dropRecordedRef.current(recorded);
         return { failure, changed };
       });
       lookupChainRef.current = task;
@@ -511,6 +585,7 @@ function RecordPageInner({
   );
   // Berubah hanya bila ada baris baru atau serial yang diganti (bukan tiap suntingan lain); itu yang memicu pencarian.
   const serialsKey = useMemo(() => rows.map(lookupKeyOf).join('|'), [rows]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ganti mode menanyakan ulang baris.
   useEffect(() => {
     if (serialsKey === '') {
       lookedUpRef.current.clear();
@@ -518,7 +593,7 @@ function RecordPageInner({
     }
     const timer = setTimeout(() => void runLookup(false), LOOKUP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [serialsKey, runLookup]);
+  }, [serialsKey, mode, runLookup]);
 
   // Definisi Form QC terbaru per `itemId`: `itemQcForms` (dari `serials.itemOptions`) selalu menang bila ada;
   // `lookupQcForms` (dari `serials.lookupMany`) dipakai sebagai cadangan bagi item nonaktif / di luar BU pengguna.
@@ -572,6 +647,7 @@ function RecordPageInner({
         label: entry.label,
         buOptions: entry.buOptions,
         proofMin: proofMinimumOf(entry),
+        ...(entry.serialCount === 2 ? { serialCount: 2 as const } : {}),
         ...(entry.qcForm ? { qcForm: entry.qcForm } : {}),
       }));
     },
@@ -637,7 +713,9 @@ function RecordPageInner({
   const [bulkOpen, setBulkOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(openImport);
   const desktop = useIsDesktop();
+  const modeName = useId();
 
   // Halaman dibuka: penulisan draf diizinkan lagi (dihentikan oleh `clearAllDrafts` saat keluar).
   useEffect(() => {
@@ -646,12 +724,17 @@ function RecordPageInner({
   // Draf otomatis (ditunda); saat halaman ditutup, isi terakhir langsung disimpan (kecuali sesudah keluar).
   useEffect(() => {
     if (draftRef.current) return;
-    const timer = setTimeout(() => setDraftFailed(!saveDraft(ownerKey, rows)), AUTOSAVE_DELAY_MS);
+    const timer = setTimeout(() => {
+      setDraftFailed(!saveDraft(ownerKey, rows));
+      saveDraftMode(ownerKey, rows.length > 0 ? mode : 'new');
+    }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [ownerKey, rows]);
+  }, [ownerKey, rows, mode]);
   useEffect(
     () => () => {
-      if (!draftRef.current) saveDraft(ownerKey, rowsRef.current);
+      if (draftRef.current) return;
+      saveDraft(ownerKey, rowsRef.current);
+      saveDraftMode(ownerKey, rowsRef.current.length > 0 ? modeRef.current : 'new');
     },
     [ownerKey],
   );
@@ -789,6 +872,21 @@ function RecordPageInner({
     announceAdd(described);
   }
 
+  // Catat Baru, sebelum dialog scan wajib foto/Form QC: pengguna tidak boleh mengisi lalu barisnya hilang.
+  const rejectRecorded = useCallback(
+    async (numbers: readonly string[]) => {
+      try {
+        const data = await queryClient.fetchQuery(serialLookupManyQueryOptions([...numbers]));
+        return data.found.length === 0
+          ? null
+          : `Serial ${numbers.join(' / ')} sudah tercatat, tidak ditambahkan. ${RECORDED_HINT}`;
+      } catch {
+        return null;
+      }
+    },
+    [queryClient],
+  );
+
   // Item wajib foto: scan satu serial per kali lewat dialog dua langkah; baris masuk draft setelah Simpan di dialog.
   const addStrictRowRef = useRef<(result: StrictScanResult) => void>(() => undefined);
   const confirmStrict = useCallback(
@@ -815,6 +913,7 @@ function RecordPageInner({
               note: note.trim(),
               proofMin: item.proofMin,
               ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
+              ...(mode === 'new' ? { rejectRecorded } : {}),
               stamp: {
                 itemLabel: item.itemLabel,
                 buLabel: item.buLabel,
@@ -860,6 +959,8 @@ function RecordPageInner({
       sample,
       note,
       me.name,
+      mode,
+      rejectRecorded,
       isKnownSerial,
       confirmStrict,
       draftCapacity,
@@ -933,6 +1034,7 @@ function RecordPageInner({
       nowIso,
     );
     const described = describeAdd(report);
+    trackFresh(rowsRef.current, next);
     setAllRows(next);
     announceAdd(described);
     setSummary(null);
@@ -988,9 +1090,10 @@ function RecordPageInner({
         return 'Serial sudah ada di tabel';
       }
       dropAmbiguousFor(new Set([clientId]));
+      freshRef.current.delete(clientId);
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
-        const { existing: _old, ...rest } = clearOutcome(row);
+        const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
         return {
           ...rest,
@@ -1011,8 +1114,9 @@ function RecordPageInner({
         rowsRef.current.some((row) => row.clientId !== clientId && serialsOf(row).includes(number));
       if (taken(next.serial) || taken(next.serial2)) return 'Serial sudah ada di tabel';
       dropAmbiguousFor(new Set([clientId]));
+      freshRef.current.delete(clientId);
       patchRow(clientId, (row) => {
-        const { existing: _old, ...rest } = clearOutcome(row);
+        const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // SN 1 baris hasil inject Country Lock terkunci (perangkat sudah ter-inject): hanya SN 2 yang boleh berubah.
         const serial = row.source === 'countrylock' ? row.serial : next.serial;
         return { ...rest, serial, serial2: next.serial2 };
@@ -1033,6 +1137,23 @@ function RecordPageInner({
     [setAllRows, cancelRowUploads, dropAmbiguousFor],
   );
   const removeOne = useCallback((clientId: string) => dropRows(new Set([clientId])), [dropRows]);
+  dropRecordedRef.current = (recorded) => {
+    dropRows(new Set(recorded.map((row) => row.clientId)));
+    const [first] = recorded;
+    const others = recorded.length > 1 ? ` dan ${recorded.length - 1} lainnya` : '';
+    toast.error(
+      `Serial ${first?.serial ?? ''}${others} sudah tercatat, tidak ditambahkan. ${RECORDED_HINT}`,
+      { id: RECORDED_TOAST_ID, duration: 10_000 },
+    );
+  };
+  function changeMode(next: SerialRecordMode) {
+    modeRef.current = next;
+    setMode(next);
+    lookedUpRef.current.clear();
+    freshRef.current.clear();
+    setAllRows(clearRecordedOutcome(rowsRef.current));
+    setNotice(null);
+  }
   // Baris Tipe berform yang belum mengisi form atau perlu isi ulang langsung membuka `QcFormDialog` (bila tidak ada
   // rujukan bermasalah atau blokir status serial); sesudahnya membuka `RowEditDialog` biasa.
   const openDetail = useCallback(
@@ -1048,7 +1169,8 @@ function RecordPageInner({
         def !== undefined &&
         (row.qcForm === undefined || row.needsFormRefill === true) &&
         (row.unresolved?.length ?? 0) === 0 &&
-        existingProblem(row) === null
+        existingProblem(row) === null &&
+        modeProblem(row, modeRef.current) === null
       ) {
         setQcRowId(clientId);
         return;
@@ -1160,6 +1282,7 @@ function RecordPageInner({
         qcFormRequired: _oldReq,
         verdict: _oldVerdict,
         failNote: _oldFailNote,
+        attempted: _sent,
         ...cleared
       } = clearOutcome(row);
       // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
@@ -1250,18 +1373,19 @@ function RecordPageInner({
           additions.push(row);
         }
       }
+      trackFresh(latest, additions);
       setAllRows([...latest, ...additions]);
-      // Serial yang sudah tercatat diperiksa sekarang: barisnya menjadi Cek ulang atau ditandai bermasalah.
+      // Serial yang sudah tercatat diperiksa sekarang: Catat Baru menolaknya, Cek Ulang menjadikannya baris cek ulang.
       await runLookup();
       const addedIds = new Set(additions.map((row) => row.clientId));
-      const recheck = rowsRef.current.filter(
-        (row) => addedIds.has(row.clientId) && row.existing !== undefined,
-      );
-      const parts = [
-        `${fileName}: ${additions.length} baris baru`,
-        `${skipped} dilewati (sudah ada)`,
-      ];
-      if (recheck.length > 0) parts.push(`${recheck.length} baris jadi Cek ulang`);
+      const kept = rowsRef.current.filter((row) => addedIds.has(row.clientId));
+      const rejected = additions.length - kept.length;
+      const recheck = kept.filter((row) => row.existing !== undefined);
+      const parts = [`${fileName}: ${kept.length} baris baru`, `${skipped} dilewati (sudah ada)`];
+      if (rejected > 0) parts.push(`${rejected} ditolak karena sudah tercatat`);
+      const held = kept.filter((row) => modeProblem(row, modeRef.current) !== null).length;
+      if (held > 0) parts.push(recordedNote(held));
+      else if (recheck.length > 0) parts.push(`${recheck.length} baris jadi Cek ulang`);
       const stuck = recheck.filter(isExistingBlocked).length;
       if (stuck > 0) parts.push(`${stuck} tidak bisa dicek ulang (laporan aktif atau rusak)`);
       if (result.problems.length > 0) {
@@ -1287,6 +1411,8 @@ function RecordPageInner({
       if (truncated) parts.push(`batas ${SERIAL_LIMITS.tableRows} baris draft tercapai`);
       if (result.warning) parts.push(result.warning);
       const warn =
+        rejected > 0 ||
+        held > 0 ||
         stuck > 0 ||
         result.problems.length > 0 ||
         verified.unresolved > 0 ||
@@ -1508,6 +1634,13 @@ function RecordPageInner({
     if (outcome.changed > 0) {
       // Status serial berubah pada saat Simpan: jangan langsung mengirim; pengguna meninjau baris yang berubah (lencana
       // Cek ulang atau pesan bermasalah di kolom Hasil, stiker, dan BU) lalu menekan Simpan lagi.
+      const held = rowsRef.current.filter(
+        (row) => modeProblem(row, modeRef.current) !== null,
+      ).length;
+      if (held > 0) {
+        setNotice({ tone: 'error', text: recordedNote(held) });
+        return false;
+      }
       setNotice({
         tone: 'warn',
         text: `${outcome.changed} baris berubah karena ada serial yang kini sudah tercatat atau statusnya berubah (jadi Cek ulang atau bermasalah). Periksa baris itu (stiker dan BU), lalu tekan Simpan lagi.`,
@@ -1685,6 +1818,11 @@ function RecordPageInner({
         return false;
       }
     }
+    const held = eligible.filter((row) => modeProblem(row, modeRef.current) !== null).length;
+    if (held > 0) {
+      setNotice({ tone: 'error', text: recordedNote(held) });
+      return false;
+    }
     const blocked = eligible.filter(
       (row) =>
         (row.unresolved?.length ?? 0) > 0 ||
@@ -1845,7 +1983,10 @@ function RecordPageInner({
           step += 1;
           setSaveProgress({ done: sentRows, total: totalRows, batch: step, batches: totalSteps });
           try {
-            const output = await saveBatch.mutateAsync({ rows: batch.map(toRowInput) });
+            const output = await saveBatch.mutateAsync({
+              rows: batch.map(toRowInput),
+              mode: modeRef.current,
+            });
             sentRows += batch.length;
             for (const result of output.results) {
               if (result.result === 'created') tally.created++;
@@ -1859,9 +2000,20 @@ function RecordPageInner({
             const remaining = new Set(
               batches.slice(index).flatMap((rest) => rest.map((row) => row.clientId)),
             );
+            // Hanya potongan yang sedang dikirim yang mungkin sudah tersimpan di server.
+            const inFlight = new Set(
+              isAmbiguousReportError(error) ? batch.map((row) => row.clientId) : [],
+            );
             setAllRows(
               rowsRef.current.map((row) =>
-                remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
+                remaining.has(row.clientId)
+                  ? {
+                      ...row,
+                      result: 'error',
+                      message,
+                      ...(inFlight.has(row.clientId) ? { attempted: true as const } : {}),
+                    }
+                  : row,
               ),
             );
             tally.failed += remaining.size;
@@ -1884,6 +2036,7 @@ function RecordPageInner({
     rows,
     disabled: saving || importing,
     onImported: (result: QcsnImport, name: string) => void handleImported(result, name),
+    onImportSheet: () => setSheetOpen(true),
     onImportFailed: (message: string) =>
       setNotice({ tone: 'error', text: `Impor gagal: ${message}` }),
     onExported: ({ exported, skipped }: { exported: number; skipped: number }) =>
@@ -1942,12 +2095,29 @@ function RecordPageInner({
     const map = new Map<string, string>();
     for (const row of rows) {
       const problem =
+        modeProblem(row, mode) ??
         existingFailReportProblem(row, me) ??
         firstArrivalMessage(arrivalMessageOf, [row.serial, row.serial2 ?? ''], row.itemId);
       if (problem !== null) map.set(row.clientId, problem);
     }
     return map;
-  }, [rows, me, arrivalMessageOf]);
+  }, [rows, me, arrivalMessageOf, mode]);
+  const differences = useMemo(() => {
+    const current = {
+      itemId: item.itemId,
+      buId: item.buId,
+      locationId: location.id,
+      testDate,
+      sample,
+    };
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      const names = defaultDifferences(row, current);
+      if (names.length > 0) map.set(row.clientId, names.join(', '));
+    }
+    return map;
+  }, [rows, item.itemId, item.buId, location.id, testDate, sample]);
+  const heldCount = rows.filter((row) => modeProblem(row, mode) !== null).length;
   const arrivalBlockedCount = rows.filter(
     (row) =>
       row.itemId !== '' &&
@@ -2023,7 +2193,11 @@ function RecordPageInner({
     </p>
   ) : null;
   const blockedNote =
-    blockedCount > 0 && formBlockedText === null ? (
+    heldCount > 0 ? (
+      <p role="status" className="text-xs text-warning-text">
+        {recordedNote(heldCount)}
+      </p>
+    ) : blockedCount > 0 && formBlockedText === null ? (
       <p className="text-xs text-muted-foreground">
         {blockedCount} baris perlu dilengkapi atau diperbaiki.
       </p>
@@ -2045,6 +2219,32 @@ function RecordPageInner({
         <p className="text-xs text-muted-foreground">
           Dipakai untuk serial yang ditambahkan setelah ini; baris yang sudah ada tidak berubah.
         </p>
+        <fieldset disabled={saving}>
+          <legend className="mb-1.5 text-sm font-medium">Mode catat</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {RECORD_MODES.map((option) => (
+              <label
+                key={option.value}
+                className={cn(
+                  'flex cursor-pointer items-start gap-2 rounded-md border p-3',
+                  mode === option.value && 'border-primary bg-primary/5',
+                )}
+              >
+                <input
+                  type="radio"
+                  name={modeName}
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  checked={mode === option.value}
+                  onChange={() => changeMode(option.value)}
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-sm font-medium">{option.label}</span>
+                  <span className="block text-xs text-muted-foreground">{option.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="space-y-1.5">
             <SerialLocationField
@@ -2273,6 +2473,7 @@ function RecordPageInner({
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
             failReportProblems={failReportProblems}
+            differences={differences}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -2291,6 +2492,7 @@ function RecordPageInner({
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
             failReportProblems={failReportProblems}
+            differences={differences}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -2328,7 +2530,8 @@ function RecordPageInner({
               rows.length === 0 ||
               uploadsBlocked ||
               incompletePairs > 0 ||
-              formBlockedCount > 0
+              formBlockedCount > 0 ||
+              heldCount > 0
             }
             onClick={() => void handleSave()}
           >
@@ -2344,11 +2547,7 @@ function RecordPageInner({
               {formBlockedText}
             </span>
           ) : null}
-          {blockedCount > 0 && formBlockedText === null ? (
-            <span className="text-xs text-muted-foreground">
-              {blockedCount} baris perlu dilengkapi atau diperbaiki.
-            </span>
-          ) : null}
+          {blockedNote}
           {rows.length > 0 ? (
             <Button
               type="button"
@@ -2380,7 +2579,8 @@ function RecordPageInner({
                     rows.length === 0 ||
                     uploadsBlocked ||
                     incompletePairs > 0 ||
-                    formBlockedCount > 0
+                    formBlockedCount > 0 ||
+                    heldCount > 0
                   }
                   onClick={() => void handleSave()}
                 >
@@ -2510,6 +2710,13 @@ function RecordPageInner({
         onContinue={() => answerRescan(true)}
         onCancel={() => answerRescan(false)}
       />
+      <ImportSheetDialog
+        open={sheetOpen && !saving}
+        onOpenChange={setSheetOpen}
+        defaults={defaults()}
+        capacity={SERIAL_LIMITS.tableRows - rows.length}
+        onImport={(result, name) => void handleImported(result, name)}
+      />
       <ConfirmClearDraftDialog
         open={clearOpen && rows.length > 0 && !saving}
         count={rows.length}
@@ -2559,7 +2766,8 @@ function RecordPageInner({
         uploadsBlocked ||
         incompletePairs > 0 ||
         arrivalBlockedCount > 0 ||
-        formBlockedCount > 0
+        formBlockedCount > 0 ||
+        heldCount > 0
       }
       saveTour="serial-save"
       extra={desktop ? undefined : mobileExtra}

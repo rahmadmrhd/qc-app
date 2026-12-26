@@ -64,6 +64,8 @@ export interface StagingTableProps {
   qcFormByItem?: ReadonlyMap<string, SerialItemQcFormDto>;
   /** Pesan per `clientId` bagi baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif (tidak menahan baris lain). */
   failReportProblems?: ReadonlyMap<string, string>;
+  /** Per `clientId`: nama field baris yang berbeda dari isian Default saat ini (teks gabungan). */
+  differences?: ReadonlyMap<string, string>;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -212,10 +214,13 @@ function SerialCell({ clientId, serial, onCommitSerial, disabled, locked }: Seri
 export function RowBadges({
   row,
   defaultStickers,
+  difference,
 }: {
   row: StagingRow;
   /** Daftar stiker bawaan baris ini (hanya dipakai saat pilihan stiker belum diubah). */
   defaultStickers?: readonly StagingSticker[] | undefined;
+  /** Field yang berbeda dari isian Default (mis. "Item, Lokasi"). */
+  difference?: string | undefined;
 }) {
   const stickerList = row.stickers ?? defaultStickers;
   const noSticker = row.stickers !== null && row.stickers.length === 0;
@@ -229,12 +234,24 @@ export function RowBadges({
   // Catatan berbentuk Markdown: tabel dan kartu hanya menampilkan ringkasan teks polosnya.
   const note = noteSummary(row.note);
   const existing = row.existing;
-  if (!existing && !row.sample && !noSticker && stickerChips.length === 0 && note === '') {
+  if (
+    !existing &&
+    !difference &&
+    !row.sample &&
+    !noSticker &&
+    stickerChips.length === 0 &&
+    note === ''
+  ) {
     return null;
   }
   const moving = existing && row.buId !== '' && row.buId !== existing.buId;
   return (
     <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
+      {difference ? (
+        <Badge variant="soft" color="warning" className="h-auto whitespace-normal">
+          Beda dari default: {difference}
+        </Badge>
+      ) : null}
       {existing ? (
         <span
           className="rounded-full border border-primary/50 bg-primary/10 px-1.5 py-px font-medium text-foreground"
@@ -274,7 +291,13 @@ export function RowBadges({
 interface RowViewProps
   extends Omit<
     StagingTableProps,
-    'rows' | 'onSelectAll' | 'onSelectMany' | 'disabled' | 'actorName' | 'uploadEntries'
+    | 'rows'
+    | 'onSelectAll'
+    | 'onSelectMany'
+    | 'disabled'
+    | 'actorName'
+    | 'uploadEntries'
+    | 'differences'
   > {
   checkboxProps: (id: string) => {
     onClick: (event: MouseEvent<HTMLElement>) => void;
@@ -294,6 +317,7 @@ interface RowViewProps
   formRequired: boolean;
   /** Pesan baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif. */
   failReportProblem: string | null;
+  difference: string | undefined;
   /** Unggahan baris ini saja (identitas tetap bila tak berubah, agar `memo` tidak menggambar ulang baris lain). */
   uploads: readonly UploadEntry[];
 }
@@ -320,6 +344,7 @@ const RowView = memo(function RowView({
   showQc,
   formRequired,
   failReportProblem,
+  difference,
 }: RowViewProps) {
   const status = rowStatus(row, { formRequired, failReportProblem });
   const clientId = row.clientId;
@@ -432,7 +457,11 @@ const RowView = memo(function RowView({
           {row.itemLabel || '—'}
         </span>
         {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-        <RowBadges row={row} defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)} />
+        <RowBadges
+          row={row}
+          defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
+          difference={difference}
+        />
       </td>
       {showQc ? (
         <td className="max-w-56 px-2 py-1.5">
@@ -538,6 +567,7 @@ export function StagingTable({
   defaultStickers,
   qcFormByItem,
   failReportProblems,
+  differences,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
   const showQc = useMemo(
@@ -631,6 +661,7 @@ export function StagingTable({
               showQc={showQc}
               formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
               failReportProblem={failReportProblems?.get(row.clientId) ?? null}
+              difference={differences?.get(row.clientId)}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}

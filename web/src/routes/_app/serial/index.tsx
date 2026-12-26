@@ -28,6 +28,11 @@ function SerialListRoute() {
         void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })
       }
       onReport={(ids) => stack.push({ to: '/serial/report', search: { ids } })}
+      onImport={
+        canRecordSerials(me)
+          ? () => stack.push({ to: '/serial/new', search: { import: 1 } })
+          : undefined
+      }
       onNew={canRecordSerials(me) ? () => stack.push({ to: '/serial/new' }) : undefined}
     />
   );

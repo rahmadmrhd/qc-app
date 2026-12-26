@@ -1,6 +1,6 @@
 import type { MeDto, SerialExistingDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectLinkValue, linkOptionNames, pickLink } from '@/test/link-field';
@@ -148,11 +148,16 @@ afterEach(() => {
 
 function renderPage(props: { onAllSaved?: (created: number) => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RecordPage {...props} />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 async function pickDefaults() {
@@ -351,6 +356,8 @@ test('Ubah baris dibuka sebelum pencarian selesai: setelah baris menjadi Cek ula
 
 test('Simpan menanyakan ulang SEMUA baris: serial yang kini sudah tercatat menghentikan Simpan, lalu Simpan lagi mengirim stiker kosong', async () => {
   renderPage();
+  // Serial baru tercatat SESUDAH form dibuka: alur cek ulang hanya ada di mode Cek Ulang.
+  fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
   await pickDefaults();
   await paste('NEW002');
   await rowOf('NEW002');

@@ -61,6 +61,7 @@ import type {
   SerialEventType,
   SerialInject,
   SerialProofState,
+  SerialRecordMode,
   SerialReportEventType,
   SerialStatus,
   ServiceBatchStage,
@@ -2737,6 +2738,7 @@ export interface ApiContract {
   'serials.serviceLocations': { input: null; output: SerialLocationOptionsDto };
   'serials.lookup': { input: SerialLookupInput; output: SerialLookupOutput };
   'serials.lookupMany': { input: SerialLookupManyInput; output: SerialLookupManyOutput };
+  'serials.fetchSheet': { input: FetchSheetInput; output: FetchSheetResult };
   'serials.reportNew': { input: SerialReportNewInput; output: SerialDto };
   'serials.saveBatch': { input: SaveSerialBatchInput; output: SaveSerialBatchOutput };
   'serials.get': { input: GetSerialInput; output: GetSerialOutput };
@@ -3341,6 +3343,11 @@ export type SerialRowResult = {
 };
 export interface SaveSerialBatchInput {
   rows: SerialRowInput[];
+  /**
+   * Mode Catat. `new`: serial yang sudah tercatat dijawab `duplicate` (kiriman ulang ber-`clientId` sama tetap sukses);
+   * `recheck` atau tidak dikirim: serial yang sudah ada menjadi cek ulang (perilaku klien lama).
+   */
+  mode?: SerialRecordMode;
 }
 export interface SaveSerialBatchOutput {
   results: SerialRowResult[];
@@ -3605,6 +3612,16 @@ export interface SerialLookupOutput {
    * menampilkan peringatan). `null` = tidak ada serial, atau serial ada dan dapat ditulis (ada di `matches`).
    */
   elsewhere: { buCode: string } | null;
+}
+/** Impor draft Catat: spreadsheet publik ("siapa saja yang punya link") diambil server sebagai .xlsx. */
+export interface FetchSheetInput {
+  url: string;
+}
+export interface FetchSheetResult {
+  bytes: Uint8Array;
+  mime: string;
+  /** Judul spreadsheet dari Google (dipakai menebak bulan dan tahun). */
+  filename: string;
 }
 /** Draft Catat: serial yang sudah ada dicari sekaligus (maks. `SERIAL_LIMITS.batchRows`). */
 export interface SerialLookupManyInput {
@@ -4008,6 +4025,8 @@ export interface SerialItemOptionDto {
   id: string;
   /** "Merk Model". */
   label: string;
+  /** Tipe tanpa merk; dipakai mencocokkan kolom Tipe pada impor Excel. */
+  model?: string;
   buIds: string[];
   buOptions: { id: string; code: string; name?: string }[];
   /** Item wajib foto bukti pada Catat Serial (spek 2026-11-18); `proofMin` selalu 1 bila tidak wajib. */

@@ -548,6 +548,9 @@ const WORST: Inputs = {
     expectedUpdatedAt: STAMP,
     handoverIds: longList(WAREHOUSE_LIMITS.handoverLinksMax, (index) => `${UUID}-${index}`),
   },
+  'serials.fetchSheet': {
+    url: `https://docs.google.com/spreadsheets/d/${'a'.repeat(100)}/edit?${'q'.repeat(300)}`,
+  },
   'serials.reportNew': {
     serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
     itemId: UUID,

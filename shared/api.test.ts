@@ -541,6 +541,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'serials.removeBatch': { ids: ['s1', 's2'] },
   'serials.restore': { id: 's1' },
   'serials.restoreBatch': { ids: ['s1', 's2'] },
+  'serials.fetchSheet': { url: 'https://docs.google.com/spreadsheets/d/abc/edit#gid=0' },
   'serials.reportNew': {
     serial: 'SN-1',
     itemId: 'i1',

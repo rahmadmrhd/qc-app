@@ -148,11 +148,16 @@ afterEach(() => {
 
 function renderPage(props: { onAllSaved?: (created: number) => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RecordPage {...props} />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 async function pickDefaults() {

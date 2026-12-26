@@ -1,6 +1,6 @@
 import type { MeDto, SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -132,11 +132,16 @@ afterEach(() => {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RecordPage />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 function renderControlled(initialRows: StagingRow[]) {
@@ -145,11 +150,16 @@ function renderControlled(initialRows: StagingRow[]) {
     const [rows, setRows] = useState(initialRows);
     return <RecordPage draft={{ rows, replace: setRows }} />;
   }
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <Host />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 async function clickSave(pattern: RegExp) {

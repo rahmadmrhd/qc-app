@@ -775,3 +775,14 @@ test('langkah 1: serial salah tipe menurut Barang Masuk langsung ditolak (toast,
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
   expect(ctx.onConfirm).not.toHaveBeenCalled();
 });
+
+test('langkah 1 (Catat Baru): serial yang sudah tercatat tidak diteruskan ke langkah 2', async () => {
+  const rejectRecorded = vi.fn(async () => 'Serial ABC123 sudah tercatat');
+  const ctx = setup({ info: { ...INFO, rejectRecorded } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['ABC123'];
+  await waitFor(() => expect(rejectRecorded).toHaveBeenCalledWith(['ABC123']));
+  await waitFor(() => expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument());
+  expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
+  expect(ctx.onConfirm).not.toHaveBeenCalled();
+});

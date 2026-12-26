@@ -88,6 +88,7 @@ describe('serials.itemOptions', () => {
     expect(data.items[0]).toEqual({
       id: 'i-a1',
       label: 'Merk Alfa',
+      model: 'Alfa',
       buIds: ['bu-a'],
       buOptions: [{ id: 'bu-a', code: 'A', name: 'A' }],
       proofRequired: false,
@@ -158,6 +159,7 @@ describe('serials.itemOptions', () => {
     expect(exact.items[0]).toEqual({
       id: 'i-a1',
       label: 'Merk Alfa',
+      model: 'Alfa',
       buIds: ['bu-a'],
       buOptions: [{ id: 'bu-a', code: 'A', name: 'A' }],
       proofRequired: false,

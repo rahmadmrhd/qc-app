@@ -14,6 +14,9 @@ import {
 export const Route = createFileRoute('/_app/serial/new')({
   staticData: { crumb: 'Tambah', pageWidth: 'full', locationAware: true },
   beforeLoad: ({ context }) => requirePermission(context.queryClient, 'serial', 'edit'),
+  // `?import=1` (tombol Impor di daftar) langsung membuka dialog impor.
+  validateSearch: (search: Record<string, unknown>): { import?: 1 } =>
+    search.import === 1 || search.import === '1' ? { import: 1 } : {},
   component: NewSerialRoute,
 });
 
@@ -26,6 +29,7 @@ function NewSerialRoute() {
   const page = useRef<RecordPageHandle | null>(null);
   const [saving, setSaving] = useState(false);
   const stack = useStackNavigation();
+  const openImport = Route.useSearch().import === 1;
   // Draft biasa: konfirmasi bawaan peramban seperti semula. Draft berfoto bukti ditangani penjaga kedua (dialog).
   useBlocker({
     shouldBlockFn: leaveBlocker(
@@ -74,6 +78,7 @@ function NewSerialRoute() {
           onCancel: () => stack.pop({ to: '/serial' }),
         }}
         handleRef={page}
+        openImport={openImport}
         onDirtyChange={(value) => {
           dirty.current = value;
         }}
