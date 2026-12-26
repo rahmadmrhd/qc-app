@@ -17,7 +17,12 @@ import {
   type FakeOverrides,
 } from './fake-bridge';
 import { countryLabel } from './lib/device-records';
-import { blockerOf, type UseCountryLock, useCountryLock } from './use-country-lock';
+import {
+  blockerOf,
+  ROTATION_DRIFT_BLOCK,
+  type UseCountryLock,
+  useCountryLock,
+} from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
 import { useDraftRows } from './use-draft-rows';
 
@@ -766,6 +771,24 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     await waitFor(() => expect(switchCalls).toEqual(['ether3']), { timeout: 8000 });
     await waitFor(() => expect(result.current.lock.completedInterfaces.has('ether2')).toBe(true));
   }, 15_000);
+});
+
+test('beberapa port aktif menahan inject di Tunggal, tetapi wajar di Multi', async () => {
+  const bridge = createFakeBridge({
+    routerRotation: {
+      status: async () => ({ activePort: 'ether2', switching: false, drift: 'half', journal: null }),
+    },
+  });
+  const { result, rerender } = renderHook(
+    ({ mode }: { mode: 'single' | 'multi' }) =>
+      useCountryLock(bridge, useDraftRows(bridge), null, null, mode),
+    { initialProps: { mode: 'single' } },
+  );
+  await waitFor(() => expect(result.current.bundle).not.toBeNull());
+  act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+  await waitFor(() => expect(result.current.injectBlocker).toBe(ROTATION_DRIFT_BLOCK));
+  rerender({ mode: 'multi' });
+  expect(result.current.injectBlocker).toBeNull();
 });
 
 describe('Task 8: rotasi otomatis pasca-inject sukses (G6, fase 6 potongan)', () => {

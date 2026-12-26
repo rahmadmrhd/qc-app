@@ -381,7 +381,8 @@ export function useCountryLock(
     bundleStatus,
     networkStatus,
     routerStatus,
-    routerRotation.status?.drift ?? null,
+    // Drift = lebih dari satu port aktif, yang di Multi memang keadaan yang benar.
+    mode === 'single' ? (routerRotation.status?.drift ?? null) : null,
     modeBlocker,
   );
   const injectBlockerRef = useRef<string | null>(injectBlocker);
