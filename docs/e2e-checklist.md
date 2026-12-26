@@ -597,3 +597,7 @@ Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
 | PB20 | Isi logo pada BU | Logo tampil di View BU |
 | PB21 | Buat QR Manual Book dengan preset BU berlogo | Logo BU tercetak; tidak ada pemilih logo |
 | PB22 | Preset BU tanpa logo pada QR lama berlogo | Logo lama tetap; ekspor tidak membuat versi baru |
+| PB23 | Sesudah migrasi, buka BU yang preset QR-nya berlogo | Logo BU sudah terisi; konfigurasi QR tetap "sudah terbaru" tanpa disimpan ulang |
+| PB24 | Catat serial berform dengan foto, buka fotonya lalu cetak PDF | Cap tanpa nama, terbaca di kertas, QR membuka halaman publik hasil QC |
+| PB25 | Ubah Tipe serial lewat Ubah data, lalu "Perbarui cap foto" (akun manage) | Foto lama tetap tampil sampai cap baru siap; cap dan PDF memuat Tipe baru |
+| PB26 | "Perbarui cap foto" pada foto lama (dicap sebelum 2026-12-26) | Cap lama terpotong rapi, tidak bertumpuk, isi foto utuh |

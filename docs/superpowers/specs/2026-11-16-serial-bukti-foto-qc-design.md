@@ -12,7 +12,7 @@ Keadaan sekarang: gambar hanya dapat disisipkan di catatan Markdown (maks. 10 pe
 ## 2. Tujuan, bukan tujuan, anti-tujuan
 Tujuan:
 - Lampiran foto **opsional**, lebih dari satu per entri, pada dua momen: **Tambah Serial Number** (per baris draft) dan **Cek ulang** (dialog update).
-- Tiap foto bercap permanen (gambar) dengan SN, tipe, merk, BU, lokasi, waktu simpan (server), dan nama pelaku.
+- Tiap foto bercap permanen (gambar) dengan SN, tipe, merk, BU, lokasi, dan waktu simpan (server), tanpa nama pelaku, serta QR ke halaman publik hasil QC (diubah 2026-12-26, §5.3a).
 - Entri yang punya foto diberi badge **"Bukti foto QC"** (daftar, detail, kartu riwayat).
 - Unggah lewat dialog Foto bukti tanpa tab Pustaka: Telusuri, kamera di dalam dialog (sejak 2026-11-18, layar penuh dengan pratinjau cap), dan di ponsel tombol **aplikasi kamera bawaan** sebagai cadangan (lihat §5.1; diubah 2026-11-18).
 - Pembersihan rutin untuk foto draft yang tidak jadi disimpan.
@@ -27,7 +27,7 @@ Anti-tujuan (dianggap gagal walau fungsinya jalan): cap yang berisi data yang bu
 3. Jam pada cap dari **jam server** saja (opsi A; bukan metadata berkas).
 4. Cap digambar **di server**, pada saat Simpan (data cap dibekukan saat Simpan).
 5. Foto disimpan **sementara di server**, lalu diproses antrean **per gambar** (gambar cap sampai unggah ke Drive).
-6. Font **bitmap** (tanpa dependensi baru).
+6. Font **bitmap** (tanpa dependensi baru). (Diubah 2026-12-26: glyph Poppins yang sudah jadi, tetap tanpa dependensi baru; §5.3a.)
 7. Foto yang diunggah tetapi tak jadi disimpan dibersihkan lewat penjadwal rutin.
 8. File dialog fitur ini **tanpa pustaka**; foto bukti tidak boleh tampil di pustaka gambar stiker (pustaka itu dipakai bersama lampiran penempelan stiker).
 9. **Kamera (diubah 2026-11-16, lalu DIBALIK 2026-11-18, keputusan pemilik produk):** versi 2026-11-16 (kamera di dalam aplikasi dihapus, hanya kamera bawaan di ponsel, desktop hanya Telusuri) tidak berlaku lagi. Yang berlaku: kamera di dalam dialog Foto bukti di semua perangkat yang punya kamera, Telusuri, dan kamera bawaan di ponsel sebagai cadangan (butir 62 dan 65 spek induk Serial Number; §5.1).
@@ -54,25 +54,36 @@ Anti-tujuan (dianggap gagal walau fungsinya jalan): cap yang berisi data yang bu
 - Hak baca: pembaca serial atau `serialservice` pada BU serial itu (seperti gambar pesan serial). Foto draft hanya terbaca pengunggahnya.
 
 ### 5.3 Cap
-Footer **ditambahkan di bawah foto** (tinggi gambar bertambah; isi foto tidak tertutup), latar hitam, huruf putih, empat baris:
+Footer **ditambahkan di bawah foto** (tinggi gambar bertambah; isi foto tidak tertutup), latar hitam, huruf putih, empat isian (tiap isian dilipat paling banyak dua baris):
 ```
 SN: ABC123
 Cisco C9200
 BU1 · Surabaya
-Disimpan 16 Nov 2026 14:32 WIB · Budi (QC)
+Disimpan 16 Nov 2026 14:32 WIB (QC)
 ```
-Baris 3 memakai **lokasi serial sesudah kejadian**: pada Tambah = lokasi baris; pada Cek ulang = lokasi tempat cek ulang dilakukan (dari custody `transit`, itu lokasi tujuan pengiriman karena cek ulang sekaligus menerima unit di QC). Baris 2 = merk lalu tipe item; baris 4 = waktu Simpan menurut server (WIB) dan nama pelaku dengan label tim. Ukuran huruf berskala menurut lebar gambar (terbaca di 640 px sampai 4000 px sisi terpanjang, batas di §5.5); baris terlalu panjang dipotong dengan "…". Glyph: ASCII cetak; huruf Latin bersandi (é, ü, …) dilipat ke huruf dasarnya; karakter lain tampil "?". Batasan yang diterima (§11 A5, disetujui 2026-11-16): huruf dengan kait atau coret (ø, ß, đ) tidak terlipat dan tampil "?". Hasil disimpan sebagai WebP (kualitas tetap), tanpa metadata.
+Baris 3 memakai **lokasi serial sesudah kejadian**: pada Tambah = lokasi baris; pada Cek ulang = lokasi tempat cek ulang dilakukan (dari custody `transit`, itu lokasi tujuan pengiriman karena cek ulang sekaligus menerima unit di QC). Baris 2 = merk lalu tipe item; baris 4 = waktu Simpan menurut server (WIB) dengan label tim, TANPA nama pelaku. Ukuran huruf berskala menurut lebar gambar (terbaca di 640 px sampai 4000 px sisi terpanjang, batas di §5.5); baris terlalu panjang dipotong dengan "…". Glyph: ASCII cetak; huruf Latin bersandi (é, ü, …) dilipat ke huruf dasarnya; karakter lain tampil "?". Batasan yang diterima (§11 A5, disetujui 2026-11-16): huruf dengan kait atau coret (ø, ß, đ) tidak terlipat dan tampil "?". Hasil disimpan sebagai WebP (kualitas tetap), tanpa metadata.
 
-**Pratinjau cap di kamera (2026-11-18, spek induk butir 65):** saat kamera foto aktif, overlay empat baris dengan bentuk yang sama tampil di bawah area kamera: `SN: <serial>`, merk dan tipe, `BU · Lokasi` (tanpa lokasi bila kosong), dan `Disimpan saat Simpan · <pelaku> (<tim>)`. Overlay hanya tampilan: tidak masuk berkas foto, bisa disembunyikan, dan data pratinjau diambil saat dialog dibuka. Baris waktu tidak berisi jam, karena jam server baru diketahui saat Simpan; cap resmi tetap digambar server dengan jam server dan data yang dibekukan saat Simpan. Pada Cek ulang tanpa lokasi yang dipilih, pratinjau tidak ditampilkan.
+**Pratinjau cap di kamera (2026-11-18, spek induk butir 65):** saat kamera foto aktif, overlay empat baris dengan bentuk yang sama tampil di bawah area kamera: `SN: <serial>`, merk dan tipe, `BU · Lokasi` (tanpa lokasi bila kosong), dan `Disimpan saat Simpan (<tim>)`. Overlay hanya tampilan: tidak masuk berkas foto, bisa disembunyikan, dan data pratinjau diambil saat dialog dibuka. Baris waktu tidak berisi jam, karena jam server baru diketahui saat Simpan; cap resmi tetap digambar server dengan jam server dan data yang dibekukan saat Simpan. Pada Cek ulang tanpa lokasi yang dipilih, pratinjau tidak ditampilkan.
+
+### 5.3a Cap untuk dicetak dan "Perbarui cap foto" (keputusan pemilik produk 2026-12-26)
+Alasan: nama pemeriksa adalah data internal, cap lama terlalu kecil saat dicetak, dan salah tipe saat entry meninggalkan cap yang salah.
+- **Tanpa nama**: nama pelaku dan nama pengunggah ulang tidak digambar lagi (tetap tersimpan di `snapshot_json` sebagai catatan internal).
+- **QR**: di kanan footer, menuju halaman publik `/hasil-qc/<token>` hasil Form QC kejadian foto itu, atau hasil terbaru serialnya. Serial tanpa hasil Form QC, atau yang tautannya dicabut, tidak punya halaman publik, jadi capnya tanpa QR. Token dibaca saat cap digambar.
+- **Font**: Poppins Medium (sama dengan label QR Manual Book) menggantikan font bitmap 5 x 9. Glyph dirender sekali oleh `scripts/make-stamp-font.ts` menjadi `font-atlas.json`, karena `sharp` diam-diam memakai font sistem bila berkas font gagal dibaca dan image server tidak punya font.
+- **Ukuran**: skala `floor(min(lebar, 1600) / 200)`; huruf kapital sekitar 42 px pada foto 1600 px, 1,5 kali cap lama; QR 24% lebar foto. Batas kanvas naik menjadi 6,3 juta piksel (§5.5).
+- **Perbarui cap foto** (`serialProofs.restamp`, `POST /serials/{id}/proofs/restamp`; aksi di detail Serial Number): semua foto `done` serial itu dicap ulang menurut SN, merk, tipe, BU, dan lokasi serial SAAT INI; waktu Simpan tetap. Butuh `serial: manage` pada BU saat ini, sama dengan "Buat ulang PDF". Diaudit `serial.proof_restamp`.
+- Berkas asli tanpa cap tidak disimpan, jadi sumbernya foto bercap yang footernya dipotong: tinggi footer dicatat di `snapshot_json.footer`, dan foto sebelum 2026-12-26 memakai rumus lama (`legacyFooterHeight`).
+- Foto lama tetap terpasang sampai penggantinya siap (CAS atas `file_id`); gagal = foto lama utuh dan alasannya tampil di galeri. PDF hasil QC kejadian itu dibangun ulang otomatis.
+- Foto lama TIDAK dicap ulang otomatis: cap lama (dengan nama) bertahan sampai "Perbarui cap foto" ditekan.
 
 ### 5.4 Gagal dan coba lagi
 Foto yang gagal diproses (berkas rusak, Drive tak terjangkau berulang) berstatus `failed` dengan alasan singkat. Pelaku yang menyimpan (atau `serial: manage`) dapat "Coba lagi" selama berkas sementaranya masih ada; foto yang tak mungkin pulih (sumber rusak) boleh dibuang agar tak mengganggu. Coba lagi tidak ditawarkan untuk gagal karena ukuran (`canRetry` false; hanya Buang). Foto `failed` yang lewat 14 hari sejak gagal dibuang otomatis oleh penjadwal (`SERIAL_PROOF_LIMITS.failedRetentionDays`, audit sistem `serial.proof_retention`). Buang (`serial.proof_remove`) dan unggah ulang (`serial.proof_reupload`, rancangan tambahan) dicatat di riwayat audit; Coba lagi tidak diaudit. Keputusan pemilik 2026-11-16 (spek induk butir 60b).
 
 ### 5.5 Batas ukuran gambar (ditambahkan 2026-11-16, keputusan pemilik butir 60a dan 60e)
-Server tidak mengubah ukuran foto sebelum cap (tanpa resize); batas ditegakkan lewat penolakan. Satu fungsi `proofSizeError(width, height, lineCount)` di `server/src/modules/serial/proof/stamp.ts` dipakai saat unggah, di `stampPhoto` (sebelum alokasi), di job (dari ukuran yang tercatat, sebelum berkas dibaca), dan untuk keputusan Coba lagi:
+Server tidak mengubah ukuran foto sebelum cap (tanpa resize); batas ditegakkan lewat penolakan. Satu fungsi `proofSizeError(width, height)` di `server/src/modules/serial/proof/stamp.ts` dipakai saat unggah, di `stampPhoto` (sebelum alokasi), di job (dari ukuran yang tercatat, sebelum berkas dibaca), dan untuk keputusan Coba lagi:
 - sisi terpanjang <= 4000 px (`PROOF_MAX_SIDE`);
 - luas gambar <= 4,2 juta piksel (`PROOF_MAX_PIXELS`);
-- luas kanvas hasil (lebar x (tinggi + footer)) <= 5,25 juta piksel (`PROOF_MAX_CANVAS_PIXELS`).
+- luas kanvas hasil (lebar x (tinggi + footer terbesar, `maxFooterHeight`)) <= 6,3 juta piksel (`PROOF_MAX_CANVAS_PIXELS`; 5,25 juta sebelum 2026-12-26).
 Akibatnya foto 4000 x 4000 (16 MP) ditolak saat unggah dengan `VALIDATION` "Dimensi gambar terlalu besar". Angka ini menjaga puncak memori cap di bawah batas container 256 MB (temuan review akhir K1 dan I1).
 
 ## 6. Arsitektur
@@ -90,7 +101,7 @@ Tabel `serial_proof_photos`: `id`, `serial_id` (kosong selama draft), `event_id`
 ### 6.3 Antrean dan job
 Setelah commit, satu job `serial_proof` per foto dipasang (`enqueueJob`, seperti `serial_alert`; `input` = id foto). Runner (satu job pada satu waktu, lease) menjalankan langkah: (1) baca berkas sementara, gambar cap, simpan hasil bercap di berkas sementara; (2) unggah ke Drive (pembuatan berkas tidak diulang otomatis oleh lapisan permintaan: bila langkah diulang, cek dulu lewat `listFolder` nama `proof-<id>`); (3) satu `batch()`: sisipkan baris `files` (`serialproof`), foto `done`, lalu hapus berkas sementara. Galat sementara diulang (batas percobaan seperti job lain), selebihnya `failed`. **Diubah 2026-11-16 (keputusan pemilik butir 60d):** job dipasang ATOMIK dalam `batch()` Simpan, sehingga penyapu penaut-ulang tidak dibuat. Hitungan percobaan cap disimpan permanen di `serial_proof_photos.attempts` (naik sebelum cap; lewat dari `PROOF_MAX_STAMP_ATTEMPTS` = 3 maka `failed`); Coba lagi mereset hitungan ini (lihat §11 B7).
 
-Menggambar: `Bun.Image` ke PNG, inflate dengan `node:zlib`, buka filter baris PNG (kelima jenis), tambah footer (gambar teks dari tabel font bitmap tertanam), kompres ulang PNG, lalu `Bun.Image` ke WebP. Fungsi murni dan dapat dites tanpa basis data. Tanpa dependensi baru.
+Menggambar: `Bun.Image` ke PNG, inflate dengan `node:zlib`, buka filter baris PNG (kelima jenis), tambah footer (gambar teks dari gambar glyph (`font-atlas.json`) tertanam), kompres ulang PNG, lalu `Bun.Image` ke WebP. Fungsi murni dan dapat dites tanpa basis data. Tanpa dependensi baru.
 
 ### 6.4 Pembersihan
 Penjadwal jam-an (yang sudah ada) menghapus foto `draft` berumur > 7 hari (berkas sementara dan baris; tanpa panggilan Drive). Simpan yang merujuk foto yang sudah disapu: `VALIDATION` yang jelas ("Foto sudah kedaluwarsa, unggah ulang"). Foto `queued`/`processing` tidak pernah disapu. Menutup tugas "pembersihan unggahan yatim" untuk jalur ini (keputusan BU 18 hanya mencatatnya belum ada). **Ditambahkan 2026-11-16 (keputusan pemilik butir 60e):** penyapu berkas sementara yatim (jam-an; berkas parsial > 1 jam, berkas nama staged > 24 jam yang tidak dirujuk baris mana pun) dan pembuangan foto `failed` > 14 hari (butir 60b).
@@ -123,7 +134,7 @@ A5. **DISETUJUI 2026-11-16 (pemilik produk), penyimpangan kecil tanpa dampak per
 ### 11.2 Catatan terbuka
 B1. **DITUTUP 2026-11-16 (keputusan pemilik butir 60e).** Tombol Coba lagi dan Buang tidak lagi menebak pelaku dari nama: `canManage` dan `canRetry` ada di `SerialProofPhotoDto` dan dihitung server (`proof/access.ts`; `canManage` juga mensyaratkan `serial: edit` saat ini). Usul `byMe` tidak dibuat. Kondisi sebelumnya: tombol bisa tampak bagi pengguna yang namanya sama; server tetap menolak.
 B2. **Pengembalian ke image sebelum fitur ini.** Migrasi `0019` hanya menambah tabel (aman bagi image lama), tetapi image lama tidak punya handler untuk job `serial_proof`. Migrasi `0020` menambah dua kolom ber-default (aman). Setelah foto pertama tersimpan, jangan kembali ke image lama; perbaiki ke depan. Rincian rollback notifikasi di `docs/ci-cd.md`.
-B3. **Tata letak cap pada foto kecil.** Skala huruf `round(lebar/400)` membuat baris 4 (nama pelaku) terpotong pada foto 640 px (sekitar 52 karakter). Tata letak diserahkan ke pembangun (§9); bila pemilik ingin skala lebih kecil, ubah di `stamp.ts`.
+B3. (DITUTUP 2026-12-26, §5.3a: nama pelaku dihapus dan baris dilipat.) **Tata letak cap pada foto kecil.** Skala huruf `round(lebar/400)` membuat baris 4 (nama pelaku) terpotong pada foto 640 px (sekitar 52 karakter). Tata letak diserahkan ke pembangun (§9); bila pemilik ingin skala lebih kecil, ubah di `stamp.ts`.
 B4. **DITUTUP 2026-11-16 (keputusan pemilik butir 60e).** Berkas hasil yatim (proses mati di antara pembuatan berkas bercap dan pencatatan state job) dibuang penyapu yatim jam-an (§6.4): ambang 1 jam untuk berkas parsial dan 24 jam untuk berkas staged. Pemantauan volume tetap disarankan.
 B5. **DITUTUP 2026-11-16 (keputusan pemilik butir 60e).** Satu job menggambar satu foto pada satu waktu. Batas dimensi §5.5 menggantikan angka lama 16 MP (4000 x 4000 kini ditolak saat unggah). Puncak RSS tambahan terukur di putaran perbaikan D2: sekitar 78 MB untuk 2048 x 2048; kasus terburuk yang masih lolos batas (4000 x 830) sekitar 91 MB.
 B6. **Sisa uji pemilik (tidak dapat dilakukan agen):** kamera ponsel nyata (termasuk kamera di dalam `FileDialog` dan pratinjau cap, sejak 2026-11-18; unggah latar dan progres, sejak 2026-11-20), unggah nyata ke Drive, tampilan cap di perangkat, volume `qc-proofs` dan kuota disk di VPS, serta jatuhnya sapuan draft 7 hari.

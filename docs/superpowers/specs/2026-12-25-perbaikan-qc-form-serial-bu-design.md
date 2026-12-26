@@ -36,8 +36,11 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
 7. (rancangan) Aksi massal menghasilkan SATU PDF gabungan yang dirangkai di peramban; PDF yang gagal diambil dilewati dan
    disebutkan. Tersedia juga bagi pembaca (`serial: view`). Paling banyak 50 PDF sekaligus
    karena semuanya ditahan di memori peramban; peramban yang tak dapat mencetak langsung mengunduh berkasnya.
-8. Diketahui: PDF yang dibuat sebelum perubahan ini tetap memuat nama pemeriksa dan versi sampai dibuat ulang. Cap pada
-   gambar foto bukti juga memuat nama penyimpan karena tertanam di gambar; belum diubah.
+8. Diketahui: PDF yang dibuat sebelum perubahan ini tetap memuat nama pemeriksa dan versi sampai dibuat ulang.
+9. (2026-12-26, keputusan pemilik produk) Cap foto bukti juga tanpa nama, lebih besar agar terbaca saat dicetak, dan
+   memuat QR ke halaman publik hasil QC. Aksi "Perbarui cap foto" mencap ulang foto menurut data serial saat ini, mis.
+   sesudah salah tipe diperbaiki. Rinciannya di spek bukti foto 2026-11-16 §5.3a.
+10. (2026-12-26, ditegaskan pemilik produk) Versi form tidak tampil di PDF dan halaman publik; di dalam aplikasi tetap.
 
 ## 4. Business Unit dan QR Manual Book
 
@@ -46,6 +49,10 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
    `qrcodes.saveLogoLibrary` berstatus deprecated.
 3. (rancangan) Server mengisi logo saat konfigurasi disimpan. Mengganti logo BU tidak otomatis melahirkan versi Manual
    Book baru. BU tanpa logo = logo yang tersimpan dipertahankan.
+4. (2026-12-26, keputusan pemilik produk) Logo dari pustaka lama dipindah otomatis ke BU, sekali, lewat migrasi
+   `20261226090000_bu_logo_dari_pustaka.sql`: logo awal preset QR milik BU itu, atau (preset tanpa logo) logo konfigurasinya
+   bila semuanya memakai satu logo yang sama. Berkasnya sama persis, jadi konfigurasi tidak perlu disimpan atau diekspor
+   ulang. BU yang sudah berlogo tidak disentuh.
 
 ## 5. Item
 

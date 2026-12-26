@@ -7,3 +7,6 @@ change(qrcode): logo QR Manual Book diambil dari Business Unit, bukan pustaka lo
 feat(item): instruksi stiker tanpa foto dan cubit untuk memperbesar foto instruksi
 feat(dashboard): grup Barang Masuk dan tombol Masuk di halaman publik
 change(web): toast di tengah atas, dialog Tentang aplikasi, dan konfirmasi saat keluar
+feat(serial): cap foto bukti lebih besar, berfont Poppins, tanpa nama, dan ber-QR ke halaman publik hasil QC
+feat(serial): perbarui cap foto bukti menurut data Serial Number terbaru
+change(access): logo Business Unit terisi otomatis dari pustaka logo QR
