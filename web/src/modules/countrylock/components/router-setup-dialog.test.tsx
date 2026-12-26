@@ -108,7 +108,7 @@ test('panduan router kosong hanya di jembatan yang mengenalnya', () => {
 test('jembatan lama: judul dan panduan lama', () => {
   const bridge = { ...createFakeBridge(), version: 23 };
   render(<RouterSetupDialog bridge={bridge} onClose={() => {}} onContinue={() => {}} />);
-  expect(screen.getByText('Siapkan router dari pabrik')).toBeInTheDocument();
+  expect(screen.getByText('Siapkan router baru')).toBeInTheDocument();
   expect(screen.queryByText(/Router tanpa konfigurasi/)).toBeNull();
 });
 

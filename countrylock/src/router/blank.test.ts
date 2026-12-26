@@ -154,6 +154,18 @@ describe('blankFactsCommand dan parseBlankFacts', () => {
     });
   });
 
+  test('karakter tersembunyi tidak dibersihkan diam-diam, jadi router ditolak', () => {
+    const dirty =
+      'QC|7.22.2|RB|S\u200b1|advanced|0|1|0|0|0|0|0|0|0|0|0|0|0|0|1|Bridge\u200bAll|||ad\u202emin|END';
+    const parsed = parseBlankFacts(dirty);
+    expect(parsed).toMatchObject({
+      serial: 'S\u200b1',
+      bridgeName: 'Bridge\u200bAll',
+      userName: 'ad\u202emin',
+    });
+    expect(parsed && isBlank(parsed, goal)).toBe(false);
+  });
+
   test('gema, terpotong, bukan angka, atau bidang kurang/lebih = null', () => {
     for (const bad of [
       `> ${line}`,

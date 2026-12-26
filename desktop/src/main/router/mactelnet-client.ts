@@ -33,7 +33,12 @@ export interface MacTelnetRequest {
 
 export type MacTelnetResult =
   | { ok: true; output: string }
-  | { ok: false; outcome: 'unreachable' | 'auth-failed' | 'bad-response' };
+  | {
+      ok: false;
+      outcome: 'unreachable' | 'auth-failed' | 'bad-response';
+      /** Potongan terakhir perintah sudah dikirim, jadi router mungkin menjalankannya walau ACK-nya tak sampai. */
+      sent?: true;
+    };
 
 type Failure = Extract<MacTelnetResult, { ok: false }>['outcome'];
 
@@ -97,6 +102,7 @@ export function runMacTelnet(request: MacTelnetRequest): Promise<MacTelnetResult
     let licenseAnswered = false;
     let passwordAnswered = false;
     let commandQueued = false;
+    let commandSent = false;
     let commandAcked = false;
     let screen: Buffer = Buffer.alloc(0);
 
@@ -125,7 +131,8 @@ export function runMacTelnet(request: MacTelnetRequest): Promise<MacTelnetResult
         close();
       }
     };
-    const fail = (outcome: Failure) => finish({ ok: false, outcome });
+    const fail = (outcome: Failure) =>
+      finish({ ok: false, outcome, ...(commandSent ? { sent: true } : {}) });
     const succeed = () => finish({ ok: true, output: clean(screen) });
 
     const deadline = setTimeout(() => {
@@ -154,6 +161,7 @@ export function runMacTelnet(request: MacTelnetRequest): Promise<MacTelnetResult
         end: sent + next.payload.length,
       };
       sent = inflight.end;
+      if (next.lastOfCommand) commandSent = true;
       transmit(0);
     };
 

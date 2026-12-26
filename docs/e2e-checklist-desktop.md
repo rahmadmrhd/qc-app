@@ -466,7 +466,7 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | V7 | Mode Tunggal, dua perangkat beralamat sama di dua port | Inject ditahan dengan pesan mencabut perangkat lain | |
 | V8 | Batch Multi untuk Mikrotik wireless-only yang boleh paralel | Beberapa perangkat di-inject bersamaan dan hasilnya benar | |
 | V9 | Matikan router sesudah sempat terbaca | Kartu menampilkan "Terputus sejak" beserta tanggal dan jam | LOLOS 2026-12-26 |
-| V10 | Router pabrik, kabel di ether5, buka "Siapkan router dari pabrik…", isi sandi label | Nomor seri, board, versi, dan device-mode sama dengan label dan router | LOLOS 2026-12-26 dengan sandi label tiruan; sandi salah ditolak |
+| V10 | Router pabrik, kabel di ether5, buka "Siapkan router baru…", isi sandi label | Nomor seri, board, versi, dan device-mode sama dengan label dan router | LOLOS 2026-12-26 dengan sandi label tiruan; sandi salah ditolak |
 | V11 | Router ber-device-mode selain advanced: minta dari dialog setup, cabut daya, pasang lagi setelah 3-5 detik | Dialog mengenali advanced sendiri, dan tombol Siapkan router muncul | LOLOS 2026-12-26 (mode `home`) |
 | V12 | Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; berkas, konfigurasi, dan penanda terkirim | LOLOS 2026-12-26 (setup 55 detik, Terapkan 10-13 detik) |
 | V13 | Ulangi V12, cabut kabel di tengah jalan, pasang lagi, lalu Siapkan router lagi | Dilanjutkan sampai selesai tanpa reset | LOLOS 2026-12-26 dengan aplikasi dimatikan di tengah jalan; cabut kabel belum dicoba |

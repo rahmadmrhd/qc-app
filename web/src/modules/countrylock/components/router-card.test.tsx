@@ -289,7 +289,7 @@ describe('RouterCard: tombol Terapkan konfigurasi (langkah 3)', () => {
 
   test('setup dari pabrik hanya ditawarkan saat router tak ada di alamatnya atau sandinya lain', () => {
     const onSetup = vi.fn();
-    const name = 'Siapkan router dari pabrik…';
+    const name = 'Siapkan router baru…';
     for (const kind of ['not-found', 'found-elsewhere', 'auth-failed'] as const) {
       const { unmount } = render(<RouterCard router={router(statusOf(kind))} onSetup={onSetup} />);
       expect(screen.getByRole('button', { name })).toBeInTheDocument();

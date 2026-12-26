@@ -50,7 +50,7 @@ Dijalankan proses utama tepat sebelum skrip dikirim (Tunggal: tiap inject; Multi
 
 ## 4. Setup router dari pabrik
 
-Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat lain, atau menolak sandi ("Siapkan router dari pabrik…"). Sejak 2026-12-26 dialog yang sama juga menyiapkan router **tanpa konfigurasi** (spek `2026-12-26-country-lock-router-kosong-design.md`); butir di bawah mengatur jalur pabrik.
+Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat lain, atau menolak sandi ("Siapkan router baru…"). Sejak 2026-12-26 dialog yang sama juga menyiapkan router **tanpa konfigurasi** (spek `2026-12-26-country-lock-router-kosong-design.md`); butir di bawah mengatur jalur pabrik.
 
 1. **Panduan**: kabel komputer di port selain `ether1` (port itu ditutup firewall pabrik; router tanpa konfigurasi boleh di port mana pun) [Pemilik]; cabut semua perangkat target, karena Mikrotik target juga beralamat `192.168.88.1`; isian sandi label, kosong bila label tidak memuatnya [Pemilik].
 2. **Periksa** (hanya baca) `192.168.88.1` sebagai `admin` + sandi itu. Diterima hanya bila RouterOS 7, melaporkan nomor seri, dan memuat ciri pabrik: **satu-satunya** bridge bernama `bridge` ber-comment `defconf`, dengan alamat `192.168.88.1/24` di bridge itu. Router yang sudah punya bridge lain ditolak, supaya router kantor yang masih memakai sebagian setelan pabrik tidak ikut dibersihkan. `router.ip` diperiksa bersamaan: bila salah satu dari dua alamat itu dijawab perangkat lain, setup berhenti. Komputer harus sesubnet dengan kedua alamat itu. Tampil model, nomor seri, versi; operator mengonfirmasi inilah router jump-nya.

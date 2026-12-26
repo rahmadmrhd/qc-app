@@ -28,6 +28,8 @@ export interface FakeMacTelnetOptions {
   /** Tiap datagram server dikirim dua kali. */
   duplicate?: boolean;
   silentAfterLogin?: boolean;
+  /** Masukan terminal diterima tanpa ACK, seperti ACK yang tak pernah sampai. */
+  deafToInput?: boolean;
   /** Kirim kedua jawaban mengulang awalnya di penghitung lama, seperti data ulang gabungan. */
   overlap?: boolean;
   /** Menimpa kunci publik server (mis. titik di luar kurva). */
@@ -242,6 +244,7 @@ export async function startFakeMacTelnet(
       reset();
     } else if (counter <= received) {
       const payload = new Uint8Array(message.subarray(22));
+      if (options.deafToInput && splitPayload(payload).text.length > 0) return;
       transmit(PacketType.Ack, counter + payload.length);
       if (counter < received) return;
       received += payload.length;

@@ -37,7 +37,7 @@ import {
 export interface BlankSetupDeps {
   /** Adapter Ethernet QC yang tersambung; `null` = belum siap. */
   adapter(): { mac: string; index: number; ip: string } | null;
-  discover(bindAddress: string, routerIp: string): Promise<BlankCandidate[]>;
+  discover(bindAddress: string, routerIp: string): Promise<BlankCandidate[] | null>;
   macTelnet: typeof runMacTelnet;
 }
 
@@ -49,8 +49,8 @@ export interface BlankRouter {
   version: string;
   serial: string;
   deviceMode: Record<string, string> | null;
-  /** Menjalankan perintah sebagai job di router; `false` = pasti tidak diterima (jawaban hilang dihitung terkirim). */
-  execute(script: string): Promise<boolean>;
+  /** Menjalankan perintah sebagai job di router; `null` = terkirim (jawaban hilang juga), selain itu pasti tak jalan. */
+  execute(script: string): Promise<RouterSetupFailure | null>;
 }
 
 type Failure = { ok: false; reason: RouterSetupFailure };
@@ -58,7 +58,7 @@ const failure = (reason: RouterSetupFailure): Failure => ({ ok: false, reason })
 
 export async function restExecute(options: ProbeRouterOptions, script: string): Promise<boolean> {
   const sent = await routerRequest(options, '/rest/execute', 'POST', { script });
-  return sent.ok || sent.outcome !== 'bad-response';
+  return sent.ok || (sent.outcome !== 'bad-response' && sent.outcome !== 'auth-failed');
 }
 
 /** Padanan REST dari perintah `find` di `blankFactsCommand`. */
@@ -150,7 +150,10 @@ export async function findBlankRouter(
 ): Promise<{ ok: true; blank: BlankRouter } | Failure> {
   const adapter = deps.adapter();
   if (!adapter) return failure('no-adapter');
-  const [candidate, ...others] = await deps.discover(adapter.ip, goal.ip);
+  const found = await deps.discover(adapter.ip, goal.ip);
+  // Soket penemuan tak dapat dibuka: bukan router yang diam.
+  if (found === null) return failure('no-adapter');
+  const [candidate, ...others] = found;
   if (!candidate) return failure('unreachable');
   if (others.length > 0) return failure('many-blank');
   const { port, ipv6, mac } = candidate;
@@ -189,8 +192,18 @@ export async function findBlankRouter(
   if (confirmedSerial !== undefined && facts.serial !== confirmedSerial) {
     return failure('other-router');
   }
-  // Nomor seri ditampilkan dan dibandingkan apa adanya, jadi yang memuat karakter tersembunyi ditolak, bukan dibersihkan.
-  if (sanitizeMndpText(facts.serial) !== facts.serial || !isBlank(facts, goal)) {
+  // Teks router ditampilkan dan dibandingkan apa adanya, jadi yang memuat karakter tersembunyi ditolak, bukan dibersihkan.
+  const texts = [
+    facts.version,
+    facts.board,
+    facts.serial,
+    ...Object.values(facts.deviceMode ?? {}),
+    facts.bridgeName ?? '',
+    facts.address?.address ?? '',
+    facts.address?.interface ?? '',
+    facts.userName ?? '',
+  ];
+  if (texts.some((value) => sanitizeMndpText(value) !== value) || !isBlank(facts, goal)) {
     return failure('not-blank');
   }
 
@@ -199,14 +212,17 @@ export async function findBlankRouter(
     blank: {
       via,
       port,
-      board: sanitizeMndpText(facts.board),
-      version: sanitizeMndpText(facts.version),
+      board: facts.board,
+      version: facts.version,
       serial: facts.serial,
       deviceMode: facts.deviceMode,
       execute: async (script) => {
-        if (via === 'ipv6' && rest) return restExecute(rest, script);
+        if (via === 'ipv6' && rest) {
+          return (await restExecute(rest, script)) ? null : 'write-failed';
+        }
         const sent = await macTelnet(terminalExecute(script));
-        return sent.ok || sent.outcome !== 'auth-failed';
+        if (sent.ok || sent.sent) return null;
+        return sent.outcome === 'auth-failed' ? 'write-failed' : 'mactelnet-failed';
       },
     },
   };

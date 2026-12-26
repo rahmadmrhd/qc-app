@@ -127,7 +127,7 @@ const DISCOVER_SECONDS = 6;
 
 /**
  * Jalur setup router kosong: meminta penemuan lewat adapter `bindAddress` lalu mendengar. Beda dari `listenMndp`, paket
- * tanpa IPv4 (dikirim dari `0.0.0.0`) diterima.
+ * tanpa IPv4 (dikirim dari `0.0.0.0`) diterima. `null` = soket tak dapat dibuka.
  */
 export async function discoverBlank(options: {
   bindAddress: string;
@@ -137,9 +137,9 @@ export async function discoverBlank(options: {
   signal?: AbortSignal;
   /** Bawaan siaran ke `port`; hanya diubah oleh tes supaya tak menyentuh jaringan nyata. */
   target?: { address: string; port: number };
-}): Promise<BlankCandidate[]> {
+}): Promise<BlankCandidate[] | null> {
   const { bindAddress, routerIp, port = DEFAULT_PORT, signal } = options;
-  const { packets } = await collect({
+  const { listening, packets } = await collect({
     seconds: options.seconds ?? DISCOVER_SECONDS,
     port,
     signal,
@@ -147,5 +147,5 @@ export async function discoverBlank(options: {
     request: options.target ?? { address: '255.255.255.255', port },
     accept: (packet, sender) => packet.ipv4 === undefined || packet.ipv4 === sender,
   });
-  return blankCandidates(packets, routerIp);
+  return listening ? blankCandidates(packets, routerIp) : null;
 }

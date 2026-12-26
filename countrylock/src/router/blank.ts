@@ -1,7 +1,6 @@
 // Router jump kosong (spek `2026-12-26-country-lock-router-kosong-design.md` §5.3-§5.4): syarat, script pemberi akses, dan
 // pembacaan lewat terminal. Murni, tanpa I/O.
 
-import { sanitizeMndpText } from './mndp';
 import { FACTORY_USERNAME, type SetupGoal } from './setup-plan';
 import { routerMajor } from './version';
 
@@ -130,14 +129,14 @@ export function blankFactsCommand(): string {
   ].join('; ')}}`;
 }
 
-/** `null` = tak ada baris hasil yang utuh. */
+/** `null` = tak ada baris hasil yang utuh. Bidang dibiarkan mentah, supaya yang aneh tertolak oleh pemeriksa. */
 export function parseBlankFacts(output: string): BlankFacts | null {
   const prefix = PREFIX.join('');
   const line = output
     .split(/[\r\n]+/)
     .find((entry) => entry.startsWith(prefix) && entry.endsWith(SUFFIX));
   if (!line) return null;
-  const fields = line.slice(prefix.length, -SUFFIX.length).split('|').map(sanitizeMndpText);
+  const fields = line.slice(prefix.length, -SUFFIX.length).split('|');
   if (fields.length !== OBJECTS.length + 9) return null;
   const [version = '', board = '', serial = '', mode, tries] = fields;
   const numbers = fields.slice(5, 5 + OBJECTS.length);

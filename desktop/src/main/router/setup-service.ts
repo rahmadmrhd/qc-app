@@ -202,10 +202,10 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     }
   }
 
-  /** Satu penjaga untuk semua pengantar; `send` menjawab `false` hanya bila perintahnya pasti tak diterima. */
+  /** Satu penjaga untuk semua pengantar; `send` menjawab alasan hanya bila perintahnya pasti tak diterima. */
   async function sendAdvanced(
     { serial, version, deviceMode }: Pick<BlankRouter, 'serial' | 'version' | 'deviceMode'>,
-    send: (command: string) => Promise<boolean>,
+    send: BlankRouter['execute'],
   ): Promise<RouterSetupResult> {
     if (setupDeviceModeOf(deviceMode) === 'ready') return { ok: true };
     if (requested?.serial === serial && now() - requested.at < DEVICE_MODE_WAIT_MS) {
@@ -217,11 +217,10 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     // Dicatat sebelum dikirim: jawaban yang hilang tetap dihitung terkirim, karena permintaan kedua membatalkan yang
     // pertama. Dijalankan sebagai job, sebab perintahnya menunggu konfirmasi lebih lama dari batas 60 detik REST.
     requested = { serial, at: now() };
-    if (await send(`/system/device-mode/update mode=${fullDeviceModeName(version)}`)) {
-      return { ok: true };
-    }
+    const rejected = await send(`/system/device-mode/update mode=${fullDeviceModeName(version)}`);
+    if (rejected === null) return { ok: true };
     requested = null;
-    return failure('write-failed');
+    return failure(rejected);
   }
 
   const advancedAt = (options: ProbeRouterOptions, facts: RouterFacts) =>
@@ -231,7 +230,7 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
         version: facts.version,
         deviceMode: facts.deviceMode,
       },
-      (command) => restExecute(options, command),
+      async (command) => ((await restExecute(options, command)) ? null : 'write-failed'),
     );
 
   const enableAdvanced: SetupService['enableAdvanced'] = (goal, password, serial) =>
@@ -296,7 +295,8 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     if (setupDeviceModeOf(router.deviceMode) !== 'ready') return failure('device-mode');
     const script = blankSetupScript(goal, router.port);
     if (script === null) return failure('unsupported-bundle');
-    if (!(await router.execute(script))) return failure('write-failed');
+    const rejected = await router.execute(script);
+    if (rejected !== null) return failure(rejected);
     // Jawaban kiriman tak dibuktikan di sini: buktinya router menjawab di alamat bundel dengan nomor seri yang sama.
     const own = optionsAt(goal.ip, password);
     return (await moveTo(own, router.serial)) ?? changePassword(goal, own);

@@ -80,8 +80,13 @@ describe('runMacTelnet', () => {
         timeoutMs: 5000,
       },
     );
-    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    expect(result).toEqual({ ok: false, outcome: 'bad-response', sent: true });
     expect(server.commands).toHaveLength(1);
+  });
+
+  test('perintah terkirim tanpa ACK = sent; macet sebelum prompt tidak', async () => {
+    const { result } = await run({ deafToInput: true }, { timeoutMs: 5000 });
+    expect(result).toEqual({ ok: false, outcome: 'unreachable', sent: true });
   });
 
   test('perintah panjang dipecah di bawah MTU dan sampai utuh sekali', async () => {
@@ -167,7 +172,7 @@ describe('runMacTelnet', () => {
         },
       },
     );
-    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    expect(result).toEqual({ ok: false, outcome: 'bad-response', sent: true });
   });
 
   test('alamat adapter tak dapat diikat = unreachable, soket ditutup', async () => {

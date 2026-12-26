@@ -67,7 +67,7 @@ Sandi = sandi label, atau kosong.
 
 ### 5.3 Syarat "kosong" (ketat) [Pilihan perancang; melonggarkan syarat "satu bridge pabrik", perlu persetujuan pemilik]
 Dibaca dari router sebelum menulis apa pun. Semua harus benar:
-- RouterOS 7 dan nomor seri terbaca (nomor seri berkarakter tersembunyi ditolak, karena ditampilkan dan dibandingkan apa adanya);
+- RouterOS 7 dan nomor seri terbaca (bidang teks apa pun dari router yang memuat karakter tersembunyi ditolak, karena ditampilkan dan dibandingkan apa adanya);
 - tidak ada: bridge, VLAN, alamat IPv4, route statis, DHCP Server, DHCP client, DHCP network, IP pool, aturan firewall filter, NAT, PPP secret, script, scheduler;
 - hanya satu user, `admin`.
 
@@ -87,7 +87,7 @@ Isi script, dibentuk proses utama dari bundel:
 2. pasang alamat `router.ip` di bridge itu;
 3. masukkan semua port ethernet ke bridge, **port komputer paling akhir** (nama port dari MNDP).
 
-Tiap langkah "tambah bila belum ada", jadi script aman dijalankan ulang; kegagalan satu port selain port komputer tidak menghentikan langkah berikutnya. Dijalankan sekali sebagai job di router (`POST /rest/execute`, atau `/execute` lewat MAC-Telnet) supaya selesai walau sesi pembawanya terputus. Jawaban yang hilang bukan kegagalan: buktinya adalah router menjawab di `router.ip` dengan nomor seri yang sama. Hanya penolakan yang pasti (REST menolak perintahnya, atau MAC-Telnet menolak sandi) = gagal menulis. Sesudah router menjawab, sandi diganti **paling akhir** dan diverifikasi; bila tidak pernah menjawab, hasilnya "belum menjawab di alamat baru" dan sandi tidak diganti.
+Tiap langkah "tambah bila belum ada", jadi script aman dijalankan ulang; kegagalan satu port selain port komputer tidak menghentikan langkah berikutnya. Dijalankan sekali sebagai job di router (`POST /rest/execute`, atau `/execute` lewat MAC-Telnet) supaya selesai walau sesi pembawanya terputus. Jawaban yang hilang bukan kegagalan: buktinya adalah router menjawab di `router.ip` dengan nomor seri yang sama. Hanya penolakan yang pasti (REST menolak perintahnya, termasuk 401, atau MAC-Telnet menolak sandi) = gagal menulis. Di MAC-Telnet, perintah yang belum pernah terkirim (mis. macet sebelum prompt) bukan jawaban hilang: hasilnya "tidak menjawab MAC-Telnet", dan permintaan device-mode tidak dicatat. Sesudah router menjawab, sandi diganti **paling akhir** dan diverifikasi; bila tidak pernah menjawab, hasilnya "belum menjawab di alamat baru" dan sandi tidak diganti.
 
 Nama bridge dan port harus lolos `SAFE_INTERFACE_NAME`, dan `router.ip` harus IPv4, sebelum masuk script.
 
@@ -112,9 +112,9 @@ Format kawat (fakta protokol):
 **Lisensi (wajib)**: implementasi EC-SRP5 ditulis dari [MarginResearch/mikrotik_authentication](https://github.com/MarginResearch/mikrotik_authentication) (Apache-2.0) dengan atribusi. Dilarang menyalin dari `haakonnessjoen/MAC-Telnet` (GPL) atau dari skrip uji 2026-12-26 (ditulis sesudah membaca kode GPL itu).
 
 ### 5.7 Jembatan dan layar
-- `routerSetup.inspect` menambah jenis hasil (`factory` atau `blank`), jalur yang dipakai (`ipv6` atau `mactelnet`), dan port komputer. `BRIDGE_VERSION` 24 (`ROUTER_BLANK_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tidak naik, di jembatan lama judul dan panduan dialog tidak berubah.
-- Di jembatan 24 judul dialog "Siapkan router baru" dan panduannya menyebut router tanpa konfigurasi boleh di port mana pun. Tombol pembuka di kartu Router tetap "Siapkan router dari pabrik…".
-- Alasan gagal baru: router tidak kosong; lebih dari satu router kosong; adapter Ethernet belum siap; router terlihat tetapi tidak menjawab MAC-Telnet.
+- `routerSetup.inspect` menambah jenis hasil (`factory` atau `blank`), jalur yang dipakai (`ipv6` atau `mactelnet`), dan port komputer. `BRIDGE_VERSION` 24 (`ROUTER_BLANK_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tidak naik, di jembatan lama panduan dialog tidak berubah.
+- Judul dialog "Siapkan router baru" dan tombol pembukanya di kartu Router "Siapkan router baru…", di semua versi jembatan. Di jembatan 24 panduannya menyebut router tanpa konfigurasi boleh di port mana pun.
+- Alasan gagal baru: router tidak kosong; lebih dari satu router kosong; adapter Ethernet belum siap; router terlihat tetapi tidak menjawab MAC-Telnet. Soket penemuan yang tak dapat dibuka memakai alasan "adapter Ethernet belum siap", bukan "tidak menjawab".
 
 ### 5.8 Batasan
 - Adapter yang hanya beralamat cadangan (mis. `169.254.x`): pemeriksaan dan script tetap jalan, tetapi `router.ip` tidak terjangkau sehingga setup berakhir "belum menjawab di alamat baru". Sesudah jaringan komputer dibereskan, "Siapkan" dijalankan lagi dan dilanjutkan.
@@ -124,6 +124,7 @@ Format kawat (fakta protokol):
 
 ## 6. Keamanan
 - MNDP tanpa otentikasi dan bisa dipalsukan. EC-SRP5 tidak mengirim sandi; REST lewat link-local mengirim sandi label dalam HTTP Basic, sama seperti jalur sekarang di IPv4. Penahannya: hanya satu router kosong, satu segmen kabel, dan konfirmasi nomor seri sebelum menulis. Sandi bundel baru dikirim sesudah router dikenali di `router.ip`.
+- Sesi MAC-Telnet sesudah login **tidak terenkripsi**: pihak di segmen yang sama dapat menyisipkan baris fakta palsu. Server palsu yang menerima login juga dapat menebak sandi label secara offline dari bukti EC-SRP5. Keduanya diterima sebagai risiko satu segmen kabel.
 - Sandi label tetap tidak disimpan, dicatat, atau dikembalikan.
 - Teks dari router dibersihkan seperti teks MNDP sebelum ditampilkan.
 - Perhitungan `BigInt` tidak berwaktu tetap; diterima karena hanya di jaringan lokal [Pilihan perancang].

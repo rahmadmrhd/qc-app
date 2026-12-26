@@ -6,6 +6,7 @@ import {
   type FakeRouterRest,
   startFakeRouterRest,
 } from '../../../test-support/fake-router-rest';
+import { restExecute } from './blank-setup';
 import { parseIpv6Url } from './link-local-fetch';
 import type { MacTelnetRequest, MacTelnetResult } from './mactelnet-client';
 import { createSetupService } from './setup-service';
@@ -154,7 +155,9 @@ async function setup(options: Options = {}) {
     if (request.password !== state.password) return { ok: false, outcome: 'auth-failed' };
     if (request.command.startsWith('/execute')) {
       apply(request.command);
-      return options.lost ? { ok: false, outcome: 'unreachable' } : { ok: true, output: '' };
+      return options.lost
+        ? { ok: false, outcome: 'unreachable', sent: true }
+        : { ok: true, output: '' };
     }
     const output = facts();
     return request.expect?.(output) ? { ok: true, output } : { ok: false, outcome: 'bad-response' };
@@ -259,6 +262,60 @@ describe('setup router kosong: kapan dicoba', () => {
       expect(h.macTelnet).not.toHaveBeenCalled();
       expect(h.writes()).toBe(0);
     }
+  });
+});
+
+describe('setup router kosong: kiriman tak sampai', () => {
+  test('MAC-Telnet macet sebelum perintah terkirim = gagal, device-mode tak dicatat', async () => {
+    const data = { ...blankData(), deviceMode: { mode: 'home' } };
+    const h = await setup({ noRest: true, data });
+    const read = h.macTelnet.getMockImplementation();
+    h.macTelnet.mockImplementation(async (request) =>
+      request.command.startsWith('/execute') || !read
+        ? { ok: false, outcome: 'unreachable' }
+        : read(request),
+    );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      expect(await h.service.enableAdvanced(goal, LABEL, SERIAL)).toEqual(
+        failed('mactelnet-failed'),
+      );
+    }
+    const ready = await setup({ noRest: true });
+    const facts = ready.macTelnet.getMockImplementation();
+    ready.macTelnet.mockImplementation(async (request) =>
+      request.command.startsWith('/execute') || !facts
+        ? { ok: false, outcome: 'bad-response' }
+        : facts(request),
+    );
+    expect(await ready.service.run(goal, LABEL, SERIAL)).toEqual(failed('mactelnet-failed'));
+  });
+
+  test('REST 401 saat mengirim perintah = pasti ditolak', async () => {
+    const fetchImpl = async () => new Response('{}', { status: 401 });
+    expect(
+      await restExecute({ host: goal.ip, username: 'admin', password: LABEL, fetchImpl }, ':put 1'),
+    ).toBe(false);
+  });
+
+  test('satu bidang berkarakter tersembunyi dari MAC-Telnet = not-blank, tanpa tulisan', async () => {
+    for (const [seri, board] of [
+      [`${SERIAL}\u200b`, 'RB850Gx2'],
+      [SERIAL, 'RB850\u202eGx2'],
+    ]) {
+      const h = await setup({ noRest: true });
+      h.macTelnet.mockResolvedValue({
+        ok: true,
+        output: `QC|7.22|${board}|${seri}|advanced|0|0|0|0|0|0|0|0|0|0|0|0|0|0|1||||admin|END`,
+      });
+      expect(await h.service.inspect(goal, LABEL)).toEqual(failed('not-blank'));
+      expect(h.writes()).toBe(0);
+    }
+  });
+
+  test('soket penemuan tak dapat dibuka = no-adapter, bukan router diam', async () => {
+    const h = await setup();
+    h.discover.mockResolvedValue(null as never);
+    expect(await h.service.inspect(goal, LABEL)).toEqual(failed('no-adapter'));
   });
 });
 

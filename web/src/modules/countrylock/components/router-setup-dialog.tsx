@@ -35,10 +35,10 @@ export const CONFIRM_MS = 5 * 60_000;
 export const FAILURE: Record<RouterSetupFailure, string> = {
   'no-bundle': 'Belum ada bundel aktif. Sinkronkan bundel dulu.',
   'unsupported-bundle':
-    'Pengaturan bundel ini tidak bisa dipakai untuk router pabrik. Alamat router dan komputer harus di 192.168.88.x (selain .1) dan akunnya admin.',
+    'Pengaturan bundel ini tidak bisa dipakai untuk menyiapkan router. Akunnya harus admin, komputer sesubnet dengan alamat router, dan bridge-nya ada di profil. Untuk router pabrik, alamatnya juga harus 192.168.88.x (selain .1).',
   busy: 'Router sedang dipakai proses lain. Coba lagi setelah selesai.',
   unreachable:
-    'Router tidak menjawab. Pastikan router menyala dan kabel komputer tidak di port ether1.',
+    'Router tidak menjawab. Pastikan router menyala dan kabel tersambung. Pada router pabrik, jangan pakai port ether1.',
   'auth-failed': 'Sandi ditolak router. Cek lagi sandi di label.',
   'not-v7': 'Perangkat yang menjawab bukan RouterOS 7. Perbarui RouterOS dulu.',
   'not-factory':
@@ -158,9 +158,7 @@ export function RouterSetupDialog({
     <Dialog open onOpenChange={(open) => (open || busy ? null : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {blankAware ? 'Siapkan router baru' : 'Siapkan router dari pabrik'}
-          </DialogTitle>
+          <DialogTitle>Siapkan router baru</DialogTitle>
           <DialogDescription>
             Untuk router MikroTik baru atau yang baru di-reset. Aplikasi tidak pernah me-reset
             router.

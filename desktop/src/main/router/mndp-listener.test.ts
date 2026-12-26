@@ -287,14 +287,14 @@ describe('discoverBlank', () => {
       target: { address: LOOPBACK, port: router.address().port },
     });
     expect(requests).toEqual([Buffer.alloc(4)]);
-    expect(found.map((candidate) => [candidate.key, candidate.port])).toEqual([
+    expect(found?.map((candidate) => [candidate.key, candidate.port])).toEqual([
       ['ID-1', 'ether2'],
       ['ID-2', 'ether2'],
     ]);
     expect(await portIsFree(port)).toBe(true);
   });
 
-  test('alamat tak tersedia = kosong', async () => {
+  test('soket tak dapat dibuka = null, bukan daftar kosong', async () => {
     const found = await discoverBlank({
       bindAddress: '203.0.113.9',
       routerIp: '10.0.0.1',
@@ -302,6 +302,6 @@ describe('discoverBlank', () => {
       port: await freePort(),
       target: { address: LOOPBACK, port: 9 },
     });
-    expect(found).toEqual([]);
+    expect(found).toBeNull();
   });
 });
