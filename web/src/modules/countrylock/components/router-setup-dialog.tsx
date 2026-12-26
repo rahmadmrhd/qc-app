@@ -61,7 +61,7 @@ export const FAILURE: Record<RouterSetupFailure, string> = {
   'password-unverified':
     'Konfigurasi selesai, tetapi sandi baru belum terbukti berlaku. Tekan Siapkan router lagi.',
   'not-blank': 'Router ini sudah punya konfigurasi, jadi tidak diubah. Reset router dulu.',
-  'many-blank': 'Ada lebih dari satu router kosong. Sisakan satu.',
+  'many-blank': 'Ada lebih dari satu router kosong. Sisakan satu, dan cabut kabel router yang lain (termasuk kabel kedua).',
   'no-adapter': 'Adapter Ethernet belum siap. Bereskan kartu Jaringan dulu.',
   'mactelnet-failed':
     'Router terlihat tetapi tidak menjawab MAC-Telnet. Cek kabel, lalu coba lagi.',

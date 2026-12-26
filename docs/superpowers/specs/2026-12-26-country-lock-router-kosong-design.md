@@ -54,11 +54,12 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 - Pengurai MNDP membaca TLV 15 (IPv6). Paket tanpa IPv4 (dari sumber `0.0.0.0`) diterima **di jalur setup**; paket ber-IPv4 yang berbeda dari alamat pengirimnya tetap dibuang. Kartu Router dan penilaiannya tidak berubah.
 - Saat dialog setup memeriksa, aplikasi mengirim satu permintaan penemuan lewat adapter Ethernet QC dan mendengar 6 detik [Pilihan perancang; fase 5a hanya mendengar, ini pengecualian di jalur setup].
 - Hanya `platform` MikroTik tanpa IPv4, atau ber-IPv4 persis `router.ip` (setengah jadi, §5.3) [Pilihan perancang, 2026-12-26]. Dihitung per `softwareId`, bukan per paket atau MAC. **Lebih dari satu router kosong terdengar = berhenti** dan minta operator menyisakan satu.
+- Satu `softwareId` yang membawa **dua IPv6 link-local berbeda** dihitung lebih dari satu router: berhenti tanpa mengirim sandi [Pemilik, 2026-12-27]. Alasan: `softwareId` di MNDP dapat ditiru perangkat lain di segmen yang sama, yang lalu menerima sandi label di IPv6-nya sendiri sebelum operator mengonfirmasi nomor seri. Paket tanpa IPv6 tetap digabung. Risiko yang diketahui: router asli yang mengumumkan dua interface ke segmen itu ikut ditolak; cabut kabel selain kabel komputer.
 - Port komputer (dari MNDP) tidak ada, atau namanya tidak aman disisipkan ke script = ditolak sebagai tidak kosong, sebelum sandi dikirim.
 
 ### 5.2 Urutan pemeriksaan di `inspect`
 1. Jalur yang ada: alamat bundel, dan `192.168.88.1` bila bundel berada di segmen pabrik. Bila menjawab, perilaku lama tidak berubah.
-2. Bundel di luar segmen pabrik: sandi label **tidak pernah** dikirim ke `192.168.88.1`. Bila alamat bundel diam, alamat pabrik hanya diketuk dengan sandi kosong (baca saja); jawaban apa pun, termasuk penolakan sandi, = ditolak karena bundel tidak cocok untuk router pabrik [Pilihan pelaksana, 2026-12-26].
+2. Bundel di luar segmen pabrik: sandi label **tidak pernah** dikirim ke `192.168.88.1`. Bila alamat bundel diam, alamat pabrik hanya diketuk dengan sandi kosong (baca saja); jawaban apa pun, termasuk penolakan sandi, = ditolak karena bundel tidak cocok untuk router pabrik [Pilihan pelaksana, 2026-12-26; disetujui pemilik 2026-12-27].
 3. Cari router kosong (§5.1) hanya bila alamat yang diperiksa **sama-sama tidak menjawab**. Sandi ditolak, alamat dipakai perangkat lain, atau jawaban yang tidak bisa dibaca tidak membuka jalur ini.
 4. Ada alamat IPv6 dan REST menjawab: pakai REST. Sandi ditolak REST = berhenti, tanpa mencoba MAC-Telnet.
 5. Tanpa IPv6, atau REST tidak terjangkau: pakai MAC-Telnet.
@@ -125,6 +126,7 @@ Format kawat (fakta protokol):
 ## 6. Keamanan
 - MNDP tanpa otentikasi dan bisa dipalsukan. EC-SRP5 tidak mengirim sandi; REST lewat link-local mengirim sandi label dalam HTTP Basic, sama seperti jalur sekarang di IPv4. Penahannya: hanya satu router kosong, satu segmen kabel, dan konfirmasi nomor seri sebelum menulis. Sandi bundel baru dikirim sesudah router dikenali di `router.ip`.
 - Sesi MAC-Telnet sesudah login **tidak terenkripsi**: pihak di segmen yang sama dapat menyisipkan baris fakta palsu. Server palsu yang menerima login juga dapat menebak sandi label secara offline dari bukti EC-SRP5. Keduanya diterima sebagai risiko satu segmen kabel.
+- Peniruan `softwareId` ditahan dengan menolak dua IPv6 berbeda (§5.1) [Pemilik, 2026-12-27]. Yang tidak tertutup: bila router asli tidak mengumumkan IPv6, peniru yang menambahkan IPv6-nya tetap tergabung dan dapat menerima sandi label; sama halnya peniru yang hanya terdengar sendirian.
 - Sandi label tetap tidak disimpan, dicatat, atau dikembalikan.
 - Teks dari router dibersihkan seperti teks MNDP sebelum ditampilkan.
 - Perhitungan `BigInt` tidak berwaktu tetap; diterima karena hanya di jaringan lokal [Pilihan perancang].

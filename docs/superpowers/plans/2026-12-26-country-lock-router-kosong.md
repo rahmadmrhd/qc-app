@@ -23,7 +23,7 @@
 
 ## Review Focus
 
-1. Satu router kosong terdengar beberapa kali atau dari beberapa MAC: harus dihitung satu router (Task 1).
+1. Satu router kosong terdengar beberapa kali atau dari beberapa MAC: harus dihitung satu router, kecuali IPv6 link-local-nya berbeda (keputusan pemilik 2026-12-27, spek §5.1) (Task 1).
 2. Router setengah jadi yang sudah punya `router.ip`: harus tetap ditemukan dan dilanjutkan, bukan "tak terjangkau" (Task 1, Task 7).
 3. Sandi label bersimbol atau non-ASCII: login MAC-Telnet harus tetap benar (Task 2).
 4. Adapter Ethernet belum terpilih atau tanpa IPv4: alasan jelas, bukan crash atau kirim ke jaringan lain (Task 7).
@@ -68,7 +68,7 @@ export function terminalExecute(script: string): string   // `/execute script="�
 `blankCandidates`:
 - paket `platform: 'MikroTik'` tanpa `ipv4` masuk; `port` = TLV 16; platform lain tidak.
 - paket dengan `ipv4 === routerIp` masuk (setengah jadi); `ipv4` lain tidak.
-- dua paket ber-`softwareId` sama dengan MAC berbeda = satu kandidat. Tanpa `softwareId`, kunci = MAC.
+- dua paket ber-`softwareId` sama dengan MAC berbeda = satu kandidat, kecuali dua IPv6 berbeda (keputusan 2026-12-27). Tanpa `softwareId`, kunci = MAC.
 
 `setupGoalOf`:
 - bundel `10.0.0.2/24` dengan komputer `10.0.0.1` sekarang sah, `factoryEligible: false`.
@@ -291,7 +291,7 @@ export interface SetupServiceDeps {
 - [ ] **Step 1: Tulis tes dialog**
   - jembatan >= 24: panduan menyebut "Router tanpa konfigurasi boleh di port mana pun"; < 24 teks lama.
   - hasil `kind: 'blank'` menampilkan "Jalur" (`IPv6` atau `MAC-Telnet`) dan "Port komputer"; teks tindakan: "Router diberi bridge dan alamat bundel, lalu sandi admin diganti dengan sandi bundel."
-  - empat alasan baru tampil: `not-blank` "Router ini sudah punya konfigurasi, jadi tidak diubah. Reset router dulu."; `many-blank` "Ada lebih dari satu router kosong. Sisakan satu."; `no-adapter` "Adapter Ethernet belum siap. Bereskan kartu Jaringan dulu."; `mactelnet-failed` "Router terlihat tetapi tidak menjawab MAC-Telnet. Cek kabel, lalu coba lagi."
+  - empat alasan baru tampil: `not-blank` "Router ini sudah punya konfigurasi, jadi tidak diubah. Reset router dulu."; `many-blank` "Ada lebih dari satu router kosong. Sisakan satu, dan cabut kabel router yang lain (termasuk kabel kedua)."; `no-adapter` "Adapter Ethernet belum siap. Bereskan kartu Jaringan dulu."; `mactelnet-failed` "Router terlihat tetapi tidak menjawab MAC-Telnet. Cek kabel, lalu coba lagi."
 - [ ] **Step 2: `bun run --cwd web test router-setup-dialog`** — FAIL
 - [ ] **Step 3: Implementasi**; judul dialog menjadi "Siapkan router baru" untuk jembatan >= 24.
 - [ ] **Step 4: `bun run check`** — PASS

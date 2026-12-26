@@ -485,6 +485,7 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | W4 | Router tanpa IP tetapi sudah punya konfigurasi lain (mis. satu aturan NAT) | Ditolak "sudah punya konfigurasi"; tidak ada yang berubah | |
 | W5 | Putuskan sambungan sesudah bridge atau alamat dibuat, lalu Siapkan lagi | Dilanjutkan sampai selesai tanpa reset | |
 | W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
+| W7 | Router kosong dengan dua kabel ke jaringan komputer (dua port mengumumkan IPv6 berbeda, mis. lewat switch) | Ditolak "lebih dari satu router kosong"; sandi tidak dikirim. Cabut kabel lain, lalu berhasil | |
 
 ## Pengisian hasil
 

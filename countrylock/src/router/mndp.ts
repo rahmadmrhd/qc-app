@@ -179,7 +179,9 @@ export interface BlankCandidate {
 
 /**
  * Perangkat MikroTik yang mungkin kosong: tanpa IPv4, atau hanya ber-`routerIp` (setup setengah jadi). Satu paket ber-IPv4
- * lain mengeluarkan perangkatnya. Satu perangkat per `softwareId`, cadangan MAC.
+ * lain mengeluarkan perangkatnya. Satu perangkat per `softwareId`, cadangan MAC. Dua IPv6 berbeda pada satu kunci dihitung
+ * dua perangkat (`softwareId` dapat ditiru, dan sandi label dikirim ke IPv6 itu). `ipv6` sudah baku dari `parseMndp`
+ * (huruf kecil, ringkas, tanpa zone), jadi teksnya dapat dibandingkan langsung.
  */
 export function blankCandidates(packets: MndpPacket[], routerIp: string): BlankCandidate[] {
   const found = new Map<string, BlankCandidate>();
@@ -191,10 +193,13 @@ export function blankCandidates(packets: MndpPacket[], routerIp: string): BlankC
       configured.add(key);
       continue;
     }
-    const seen = found.get(key);
+    let id = key;
+    const first = found.get(key)?.ipv6;
+    if (first && packet.ipv6 && packet.ipv6 !== first) id = `${key} ${packet.ipv6}`;
+    const seen = found.get(id);
     // MAC, port, dan IPv6 milik satu interface, jadi diganti utuh.
     if (seen && (seen.ipv6 !== null || packet.ipv6 === undefined)) continue;
-    found.set(key, {
+    found.set(id, {
       key,
       mac: packet.mac,
       board: packet.board ?? '',

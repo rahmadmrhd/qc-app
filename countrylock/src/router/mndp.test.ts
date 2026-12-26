@@ -277,12 +277,30 @@ describe('blankCandidates', () => {
     expect(blankCandidates([blank(), blank({ ipv4: '10.0.0.9' })], '10.0.0.2')).toEqual([]);
   });
 
+  test('satu softwareId dengan dua IPv6 berbeda = lebih dari satu router', () => {
+    const real = blank({ ipv6: 'fe80::1' });
+    const fake = blank({ ipv6: 'fe80::bad', mac: '02:00:00:00:00:09' });
+    for (const packets of [
+      [real, fake],
+      [fake, blank(), real, fake],
+    ]) {
+      expect(
+        blankCandidates(packets, '10.0.0.2')
+          .map((c) => c.ipv6)
+          .sort(),
+      ).toEqual(['fe80::1', 'fe80::bad']);
+    }
+    expect(blankCandidates([real, fake, blank({ ipv4: '10.0.0.9' })], '10.0.0.2')).toEqual([]);
+  });
+
   test('satu softwareId = satu kandidat; tanpa softwareId kunci = MAC; IPv6 diisi dari paket mana pun', () => {
     const second = blank({ mac: '02:00:00:00:00:02', ipv6: 'fe80::2', interfaceName: 'ether4' });
     expect(blankCandidates([blank(), second], '10.0.0.2')).toMatchObject([
       { mac: '02:00:00:00:00:02', ipv6: 'fe80::2', port: 'ether4' },
     ]);
     const plain = blank({ softwareId: undefined });
+    // IPv6 sama ditulis berulang (juga dari MAC lain) tetap satu; paket tanpa IPv6 tetap digabung.
+    expect(blankCandidates([second, blank(), second], '10.0.0.2')).toHaveLength(1);
     const other = blank({ softwareId: undefined, mac: '02:00:00:00:00:02' });
     expect(blankCandidates([plain, plain, other], '10.0.0.2').map((c) => c.key)).toEqual([
       '02:00:00:00:00:01',
