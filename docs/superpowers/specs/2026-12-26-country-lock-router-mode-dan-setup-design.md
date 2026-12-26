@@ -50,9 +50,9 @@ Dijalankan proses utama tepat sebelum skrip dikirim (Tunggal: tiap inject; Multi
 
 ## 4. Setup router dari pabrik
 
-Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat lain, atau menolak sandi ("Siapkan router dari pabrik…").
+Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat lain, atau menolak sandi ("Siapkan router dari pabrik…"). Sejak 2026-12-26 dialog yang sama juga menyiapkan router **tanpa konfigurasi** (spek `2026-12-26-country-lock-router-kosong-design.md`); butir di bawah mengatur jalur pabrik.
 
-1. **Panduan**: kabel komputer di port selain `ether1` (port itu ditutup firewall pabrik) [Pemilik]; cabut semua perangkat target, karena Mikrotik target juga beralamat `192.168.88.1`; isian sandi label, kosong bila label tidak memuatnya [Pemilik].
+1. **Panduan**: kabel komputer di port selain `ether1` (port itu ditutup firewall pabrik; router tanpa konfigurasi boleh di port mana pun) [Pemilik]; cabut semua perangkat target, karena Mikrotik target juga beralamat `192.168.88.1`; isian sandi label, kosong bila label tidak memuatnya [Pemilik].
 2. **Periksa** (hanya baca) `192.168.88.1` sebagai `admin` + sandi itu. Diterima hanya bila RouterOS 7, melaporkan nomor seri, dan memuat ciri pabrik: **satu-satunya** bridge bernama `bridge` ber-comment `defconf`, dengan alamat `192.168.88.1/24` di bridge itu. Router yang sudah punya bridge lain ditolak, supaya router kantor yang masih memakai sebagian setelan pabrik tidak ikut dibersihkan. `router.ip` diperiksa bersamaan: bila salah satu dari dua alamat itu dijawab perangkat lain, setup berhenti. Komputer harus sesubnet dengan kedua alamat itu. Tampil model, nomor seri, versi; operator mengonfirmasi inilah router jump-nya.
 3. **Device-mode** wajib `advanced` (`enterprise` untuk versi sebelum 7.17) [Pemilik]. Bila belum: aplikasi mengirim permintaan SEKALI atas persetujuan operator, memandu mencabut daya router lalu memasangnya lagi setelah 3-5 detik, dalam batas 5 menit, lalu memeriksa berkala sampai router hidup lagi dengan mode itu. Tidak pernah diulang sendiri: RouterOS hanya menerima tiga permintaan tanpa konfirmasi, dan permintaan kedua selagi yang pertama menunggu justru membatalkannya, jadi aplikasi menolak mengirim lagi selama 5 menit. Dikirim sebagai job lewat `POST /rest/execute`, karena perintahnya menunggu lebih lama dari batas 60 detik REST; jawaban yang hilang dihitung terkirim. Terbukti di router nyata 2026-12-26 (§6).
 4. **Terapkan** menurut urutan yang terbukti (§5.11 induk): bridge `bridge` diganti nama menjadi bridge yang memuat `router.ip` di bundel; alamat `router.ip` ditambah; sambung ke sana dengan percobaan berkala dan nomor seri harus sama; aturan firewall, NAT, DHCP client/server/network, dan pool bawaan pabrik dihapus; `192.168.88.1` dihapus; sandi diganti ke sandi bundel **paling akhir** dan diverifikasi.
@@ -65,13 +65,13 @@ Dibuka dari kartu Router saat router bundel tidak ditemukan, terdengar di alamat
 - **Keanggotaan port tidak diubah**: port pabrik tetap di bridge yang sudah berganti nama, dan dirapikan dialog mode (§1) yang menjaga port komputer.
 - Setup menolak bila akun router di bundel bukan `admin`; `router.ip` tidak ada di daftar alamat bundel; prefix-nya berbeda dari `network.prefixLength` atau tidak mencakup alamat komputer (komputer akan terputus begitu alamat pabrik dibuang); atau bridge-nya tidak dipakai profil mana pun (portnya tak dapat dirapikan dialog mode).
 - Bila sandi ternyata sudah berganti tetapi jawabannya hilang, "Siapkan router" yang diulang mengenali router dengan nomor seri yang sama di alamat bundel sebagai selesai. Dialog yang dibuka ulang sesudah setup selesai menjelaskan bahwa router sudah memakai sandi bundel, bukan bahwa sandinya salah.
-- **Batas**: alamat komputer di bundel harus satu segmen dengan `192.168.88.1`; selain itu setup menolak dengan penjelasan. Pindah segmen sementara (§5.10 butir 2) belum dibangun karena segmen bundel memang `192.168.88.0/24` [Pilihan implementer].
+- **Batas jalur pabrik**: alamat komputer di bundel harus satu segmen dengan `192.168.88.1`; selain itu router pabrik ditolak dengan penjelasan dan sandi label tidak pernah dikirim ke alamat pabrik (router tanpa konfigurasi tetap bisa disiapkan). Pindah segmen sementara (§5.10 butir 2) belum dibangun karena segmen bundel memang `192.168.88.0/24` [Pilihan implementer].
 - Reset ke pabrik tidak pernah dilakukan aplikasi.
 - Sandi label dikirim renderer ke proses utama sekali per tindakan; tidak disimpan, tidak masuk log, dan tidak pernah dikembalikan.
 
 ## 5. Jembatan
 
-v23 (`ROUTER_MODE_BRIDGE_VERSION`): `bridge.routerMode.status|apply` dan `bridge.routerSetup.inspect|enableAdvanced|run|deviceMode|requestAdvanced` (dua terakhir untuk kartu Router, tanpa argumen). `UI_MIN_BRIDGE_VERSION` tetap 12; jembatan lama = tanpa dialog mode dan tanpa tombol setup.
+v23 (`ROUTER_MODE_BRIDGE_VERSION`): `bridge.routerMode.status|apply` dan `bridge.routerSetup.inspect|enableAdvanced|run|deviceMode|requestAdvanced` (dua terakhir untuk kartu Router, tanpa argumen). `UI_MIN_BRIDGE_VERSION` tetap 12; jembatan lama = tanpa dialog mode dan tanpa tombol setup. v24 (`ROUTER_BLANK_BRIDGE_VERSION`, 2026-12-26): `routerSetup.inspect` juga mengenali router tanpa konfigurasi.
 
 ## 6. Pengujian
 

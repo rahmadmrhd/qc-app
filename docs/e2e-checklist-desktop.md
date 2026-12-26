@@ -473,6 +473,19 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | V14 | Buka setup dengan router yang sudah dipakai (bukan pabrik) di 192.168.88.1 | Ditolak dan tidak ada yang berubah | LOLOS 2026-12-26 dengan router terpakai di alamat bundel; varian di `192.168.88.1` belum dicoba |
 | V15 | Router terpakai ber-device-mode home: tekan "Minta device-mode advanced" di kartu Router, tutup dan buka lagi kartunya, cabut daya, pasang lagi | Panduan cabut daya tetap tampil; kartu menjadi normal sendiri sesudah router menyala | LOLOS 2026-12-26 |
 
+## W. Setup router tanpa konfigurasi (2026-12-26; spek `2026-12-26-country-lock-router-kosong-design.md`)
+
+**Uji lewat aplikasi terpasang belum dilakukan.** Yang sudah diuji di router nyata hanya pembacaan dan script lewat kedua jalur (spek §3), bukan lewat aplikasi terpasang dengan Windows Firewall-nya. Cadangkan konfigurasi router dulu; reset dengan `no-defaults=yes`.
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| W1 | Router kosong, IPv6 aktif, kabel di port mana pun: buka setup, isi sandi, Periksa | Jalur "IPv6", port komputer benar; Windows Firewall tidak menghalangi penemuan | |
+| W2 | Lanjutkan W1: Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; semua port ethernet di bridge | |
+| W3 | Router kosong dengan `disable-ipv6=yes`: Periksa, lalu Siapkan | Jalur "MAC-Telnet"; hasil sama dengan W2; Windows Firewall tidak menghalangi | |
+| W4 | Router tanpa IP tetapi sudah punya konfigurasi lain (mis. satu aturan NAT) | Ditolak "sudah punya konfigurasi"; tidak ada yang berubah | |
+| W5 | Putuskan sambungan sesudah bridge atau alamat dibuat, lalu Siapkan lagi | Dilanjutkan sampai selesai tanpa reset | |
+| W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 

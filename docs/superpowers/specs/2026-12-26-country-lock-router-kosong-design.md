@@ -4,7 +4,7 @@ Tanggal: 2026-12-26. Turunan `2026-11-28-country-lock-sync-bundel-design.md` §5
 
 Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan perancang] = dapat diubah pemilik. [Terbukti] = diuji di router nyata. [Belum diuji] = harus dibuktikan sebelum dibangun.
 
-**Status: disetujui pemilik 2026-12-26.** Rencana: `docs/superpowers/plans/2026-12-26-country-lock-router-kosong.md`.
+**Status: disetujui pemilik 2026-12-26, dibangun 2026-12-26; uji lewat aplikasi terpasang belum dilakukan.** Rencana: `docs/superpowers/plans/2026-12-26-country-lock-router-kosong.md`.
 
 ## 1. Maksud
 
@@ -51,21 +51,23 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 ## 5. Rancangan
 
 ### 5.1 Menemukan router kosong
-- Pengurai MNDP membaca TLV 15 (IPv6). Paket tanpa IPv4 dari sumber `0.0.0.0` tidak lagi dibuang **di jalur setup**; kartu Router dan penilaiannya tidak berubah.
-- Saat dialog setup memeriksa, aplikasi mengirim satu permintaan penemuan lewat adapter Ethernet QC dan mendengar beberapa detik [Pilihan perancang; fase 5a hanya mendengar, ini pengecualian di jalur setup].
+- Pengurai MNDP membaca TLV 15 (IPv6). Paket tanpa IPv4 (dari sumber `0.0.0.0`) diterima **di jalur setup**; paket ber-IPv4 yang berbeda dari alamat pengirimnya tetap dibuang. Kartu Router dan penilaiannya tidak berubah.
+- Saat dialog setup memeriksa, aplikasi mengirim satu permintaan penemuan lewat adapter Ethernet QC dan mendengar 6 detik [Pilihan perancang; fase 5a hanya mendengar, ini pengecualian di jalur setup].
 - Hanya `platform` MikroTik tanpa IPv4, atau ber-IPv4 persis `router.ip` (setengah jadi, §5.3) [Pilihan perancang, 2026-12-26]. Dihitung per `softwareId`, bukan per paket atau MAC. **Lebih dari satu router kosong terdengar = berhenti** dan minta operator menyisakan satu.
+- Port komputer (dari MNDP) tidak ada, atau namanya tidak aman disisipkan ke script = ditolak sebagai tidak kosong, sebelum sandi dikirim.
 
 ### 5.2 Urutan pemeriksaan di `inspect`
-1. Jalur pabrik yang ada (`192.168.88.1` atau alamat bundel). Bila menjawab, perilaku lama tidak berubah.
-2. Bila tak terjangkau: cari router kosong (§5.1).
-3. Ada alamat IPv6 dan REST menjawab: pakai REST.
-4. Selain itu: pakai MAC-Telnet.
+1. Jalur yang ada: alamat bundel, dan `192.168.88.1` bila bundel berada di segmen pabrik. Bila menjawab, perilaku lama tidak berubah.
+2. Bundel di luar segmen pabrik: sandi label **tidak pernah** dikirim ke `192.168.88.1`. Bila alamat bundel diam, alamat pabrik hanya diketuk dengan sandi kosong (baca saja); jawaban apa pun, termasuk penolakan sandi, = ditolak karena bundel tidak cocok untuk router pabrik [Pilihan pelaksana, 2026-12-26].
+3. Cari router kosong (§5.1) hanya bila alamat yang diperiksa **sama-sama tidak menjawab**. Sandi ditolak, alamat dipakai perangkat lain, atau jawaban yang tidak bisa dibaca tidak membuka jalur ini.
+4. Ada alamat IPv6 dan REST menjawab: pakai REST. Sandi ditolak REST = berhenti, tanpa mencoba MAC-Telnet.
+5. Tanpa IPv6, atau REST tidak terjangkau: pakai MAC-Telnet.
 
 Sandi = sandi label, atau kosong.
 
 ### 5.3 Syarat "kosong" (ketat) [Pilihan perancang; melonggarkan syarat "satu bridge pabrik", perlu persetujuan pemilik]
 Dibaca dari router sebelum menulis apa pun. Semua harus benar:
-- RouterOS 7 dan nomor seri terbaca;
+- RouterOS 7 dan nomor seri terbaca (nomor seri berkarakter tersembunyi ditolak, karena ditampilkan dan dibandingkan apa adanya);
 - tidak ada: bridge, VLAN, alamat IPv4, route statis, DHCP Server, DHCP client, DHCP network, IP pool, aturan firewall filter, NAT, PPP secret, script, scheduler;
 - hanya satu user, `admin`.
 
@@ -73,7 +75,9 @@ Satu saja tidak terpenuhi = ditolak ("router ini sudah punya konfigurasi"). Oper
 
 **Sisa setup sendiri diterima** (supaya setengah jadi bisa dilanjutkan tanpa reset): satu-satunya bridge bernama bridge bundel, alamat (bila ada) hanya `router.ip` di bridge itu, selain itu tetap kosong.
 
-**Cara membaca lewat MAC-Telnet**: satu baris perintah yang dibentuk proses utama mencetak satu baris berawalan tetap (`QC|`), berisi nomor seri, model, versi, device-mode, dan jumlah tiap objek di atas. Hanya baris itu yang diurai; baris lain diabaikan; baris tak ada atau tak lengkap = gagal. Lewat REST, pembacaan yang sama memakai pembaca yang ada.
+**Objek dinamis tidak dihitung.**
+
+**Cara membaca lewat MAC-Telnet**: satu baris perintah yang dibentuk proses utama mencetak satu baris berawalan tetap (`QC|`), berisi nomor seri, model, versi, device-mode, dan jumlah tiap objek di atas. Hanya baris itu yang diurai; baris lain diabaikan; baris tak ada atau tak lengkap = gagal. Lewat REST, daftar tiap objek dibaca bersamaan (14 `GET`); panjang daftar mentah yang dihitung (entri ber-`.id` aneh tetap terhitung), dan satu daftar tidak terbaca = router tidak terjangkau, tanpa pindah ke MAC-Telnet.
 
 **Device-mode** diperiksa di langkah yang sama, dan aturan lama tetap: tidak ada konfigurasi yang ditulis sebelum `advanced`. Tombol permintaan device-mode mengirim perintahnya lewat pengantar yang sama (REST `/execute` atau satu baris MAC-Telnet).
 
@@ -83,7 +87,7 @@ Isi script, dibentuk proses utama dari bundel:
 2. pasang alamat `router.ip` di bridge itu;
 3. masukkan semua port ethernet ke bridge, **port komputer paling akhir** (nama port dari MNDP).
 
-Tiap langkah "tambah bila belum ada", jadi script aman dijalankan ulang; kegagalan satu port selain port komputer tidak menghentikan langkah berikutnya. Dijalankan sebagai job di router (`POST /rest/execute`, atau `/execute` lewat MAC-Telnet) supaya selesai walau sesi pembawanya terputus. Jawaban yang hilang bukan kegagalan: buktinya adalah router menjawab di `router.ip` dengan nomor seri yang sama. Sesudah itu jalur IPv4 yang ada melanjutkan; sandi diganti **paling akhir** dan diverifikasi.
+Tiap langkah "tambah bila belum ada", jadi script aman dijalankan ulang; kegagalan satu port selain port komputer tidak menghentikan langkah berikutnya. Dijalankan sekali sebagai job di router (`POST /rest/execute`, atau `/execute` lewat MAC-Telnet) supaya selesai walau sesi pembawanya terputus. Jawaban yang hilang bukan kegagalan: buktinya adalah router menjawab di `router.ip` dengan nomor seri yang sama. Hanya penolakan yang pasti (REST menolak perintahnya, atau MAC-Telnet menolak sandi) = gagal menulis. Sesudah router menjawab, sandi diganti **paling akhir** dan diverifikasi; bila tidak pernah menjawab, hasilnya "belum menjawab di alamat baru" dan sandi tidak diganti.
 
 Nama bridge dan port harus lolos `SAFE_INTERFACE_NAME`, dan `router.ip` harus IPv4, sebelum masuk script.
 
@@ -108,9 +112,15 @@ Format kawat (fakta protokol):
 **Lisensi (wajib)**: implementasi EC-SRP5 ditulis dari [MarginResearch/mikrotik_authentication](https://github.com/MarginResearch/mikrotik_authentication) (Apache-2.0) dengan atribusi. Dilarang menyalin dari `haakonnessjoen/MAC-Telnet` (GPL) atau dari skrip uji 2026-12-26 (ditulis sesudah membaca kode GPL itu).
 
 ### 5.7 Jembatan dan layar
-- `routerSetup.inspect` menambah jenis hasil (`factory` atau `blank`), jalur yang dipakai (`ipv6` atau `mactelnet`), dan port komputer. `BRIDGE_VERSION` 24; di jembatan lama dialog tidak berubah.
-- Panduan dialog: router kosong boleh disambung di port mana pun; cabut perangkat target.
-- Alasan gagal baru: router tidak kosong, lebih dari satu router kosong, MAC-Telnet tidak menjawab.
+- `routerSetup.inspect` menambah jenis hasil (`factory` atau `blank`), jalur yang dipakai (`ipv6` atau `mactelnet`), dan port komputer. `BRIDGE_VERSION` 24 (`ROUTER_BLANK_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tidak naik, di jembatan lama judul dan panduan dialog tidak berubah.
+- Di jembatan 24 judul dialog "Siapkan router baru" dan panduannya menyebut router tanpa konfigurasi boleh di port mana pun. Tombol pembuka di kartu Router tetap "Siapkan router dari pabrik…".
+- Alasan gagal baru: router tidak kosong; lebih dari satu router kosong; adapter Ethernet belum siap; router terlihat tetapi tidak menjawab MAC-Telnet.
+
+### 5.8 Batasan
+- Adapter yang hanya beralamat cadangan (mis. `169.254.x`): pemeriksaan dan script tetap jalan, tetapi `router.ip` tidak terjangkau sehingga setup berakhir "belum menjawab di alamat baru". Sesudah jaringan komputer dibereskan, "Siapkan" dijalankan lagi dan dilanjutkan.
+- Soket penemuan (adapter, port 5678) bisa hidup bersamaan dengan pendengar MNDP kartu Router (port 5678 di semua alamat). Pembagian paketnya di Windows **[Belum diuji]**.
+- Di bundel luar segmen pabrik, perangkat lain di `192.168.88.1` (mis. terjangkau lewat Wi-Fi) ikut menahan jalur kosong.
+- Baca lewat REST (14 `GET` bersamaan, batas 4 detik tiap permintaan) **[Belum diuji]** di router nyata lewat aplikasi.
 
 ## 6. Keamanan
 - MNDP tanpa otentikasi dan bisa dipalsukan. EC-SRP5 tidak mengirim sandi; REST lewat link-local mengirim sandi label dalam HTTP Basic, sama seperti jalur sekarang di IPv4. Penahannya: hanya satu router kosong, satu segmen kabel, dan konfirmasi nomor seri sebelum menulis. Sandi bundel baru dikirim sesudah router dikenali di `router.ip`.
@@ -128,7 +138,7 @@ Bila uji butir 2 gagal pada salah satu pengantar, berhenti dan tanyakan pemilik 
 
 - Murni: pengurai MNDP (TLV 15, tanpa IPv4), format paket, EC-SRP5 dengan vektor dari implementasi rujukan, syarat kosong, pembentuk script.
 - Pelaksana: router REST palsu dan server MAC-Telnet palsu (sandi salah sesudah `END_AUTH`, paket hilang, putus di tengah, sandi tidak bocor).
-- Perangkat nyata: kedua baris tabel §3 lewat aplikasi, masuk `docs/e2e-checklist-desktop.md`.
+- Perangkat nyata: kedua baris tabel §3 lewat aplikasi terpasang, masuk `docs/e2e-checklist-desktop.md` bagian W. **Belum dilakukan.**
 
 ## 8. Diserahkan ke pelaksana
 Nama berkas dan fungsi, teks layar, angka batas waktu, dan bentuk server palsu.
