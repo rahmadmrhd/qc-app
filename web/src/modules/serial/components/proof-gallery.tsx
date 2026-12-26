@@ -96,14 +96,18 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
               >
                 <img
                   // Hasil bercap memakai id yang sama dengan foto asli: ganti kunci saat status berubah agar dimuat ulang.
-                  key={`${photo.id}-${photo.state}`}
-                  src={proofThumbUrl(photo.id, 'thumb')}
+                  // `#size` membedakan URL agar cap yang diperbarui tidak memakai gambar lama dari memori peramban.
+                  key={`${photo.id}-${photo.state}-${photo.size}`}
+                  src={`${proofThumbUrl(photo.id, 'thumb')}#${photo.size}`}
                   alt={`Foto bukti ${index + 1}`}
                   loading="lazy"
                   className="aspect-square size-28 object-cover"
                 />
               </button>
               {pending ? <p className="text-xs text-muted-foreground">Menunggu cap</p> : null}
+              {photo.state === 'done' && photo.error ? (
+                <p className="text-xs text-destructive-text">Cap gagal diperbarui: {photo.error}</p>
+              ) : null}
               {failed ? (
                 <div className="space-y-1">
                   <p className="flex items-center gap-1 text-xs font-medium text-destructive-text">
@@ -189,7 +193,7 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
           {open ? (
             <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-md bg-muted">
               <img
-                src={proofThumbUrl(open.photo.id)}
+                src={`${proofThumbUrl(open.photo.id)}#${open.photo.size}`}
                 alt={`Foto bukti ${open.index + 1} ukuran besar`}
                 className="max-h-[70dvh] max-w-full object-contain"
               />

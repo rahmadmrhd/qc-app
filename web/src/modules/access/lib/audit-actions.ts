@@ -90,6 +90,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'serial.service_locations': 'Lokasi tim servis diubah',
   'serial.proof_remove': 'Foto bukti Serial Number dihapus',
   'serial.proof_reupload': 'Foto bukti Serial Number diunggah ulang',
+  'serial.proof_restamp': 'Cap foto bukti Serial Number diperbarui',
   'serial.proof_retention': 'Foto bukti gagal dibuang otomatis',
   'files.sweep_unattached': 'Unggahan yatim dibuang otomatis',
   'serial.qc_pdf_regenerate': 'Membuat ulang PDF hasil QC',

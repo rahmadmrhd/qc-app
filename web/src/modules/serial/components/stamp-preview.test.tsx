@@ -9,7 +9,6 @@ const INPUT: StampPreviewInput = {
   itemLabel: 'Cisco C9200',
   buLabel: 'BU1',
   locationLabel: 'Surabaya',
-  actorName: 'Budi',
   actorTeam: 'QC',
 };
 
@@ -19,7 +18,7 @@ test('proofCameraStamp: renderNote menampilkan empat baris cap dan keterangan se
   expect(note).toHaveTextContent('SN: ABC123');
   expect(note).toHaveTextContent('Cisco C9200');
   expect(note).toHaveTextContent('BU1 · Surabaya');
-  expect(note).toHaveTextContent('Disimpan saat Simpan · Budi (QC)');
+  expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
   expect(note).toHaveTextContent('cap resmi ditambahkan server saat Simpan');
 });
 

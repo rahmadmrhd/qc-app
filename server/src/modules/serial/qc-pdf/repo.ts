@@ -113,6 +113,24 @@ export async function findQcResultIdByEvent(
   return row ? row.id.trim() : null;
 }
 
+/**
+ * Token publik untuk QR pada cap foto: hasil Form QC kejadian foto itu, atau hasil terbaru serialnya; hanya yang tautannya
+ * belum dicabut. `null` bila serial (hidup) tak punya hasil semacam itu.
+ */
+export async function findPublicTokenForStamp(
+  db: Db,
+  serialId: string,
+  eventId: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT r.public_token FROM serial_qc_results r JOIN serials s ON s.id = r.serial_id AND ${liveWhere('s')} WHERE r.serial_id = ? AND r.revoked_at = '' AND ${liveWhere('r')} ORDER BY (r.event_id = ?) DESC, r.created_at DESC, r.id DESC LIMIT 1`,
+    )
+    .bind(serialId, eventId)
+    .first<{ public_token: string }>();
+  return row ? row.public_token.trim() : null;
+}
+
 /** Foto bukti entri hasil (urut unggah). `pending` = belum `done` dan belum `failed` (masih dikerjakan job foto). */
 export interface QcResultPhoto {
   proofId: string;

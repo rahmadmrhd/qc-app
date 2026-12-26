@@ -643,6 +643,15 @@ export function useRemoveProof() {
   });
 }
 
+/** "Perbarui cap foto": semua foto bukti serial dicap ulang menurut data serial saat ini (`serial: manage`). */
+export function useRestampProofs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api('serialProofs.restamp', { id }),
+    onSuccess: () => refreshProofViews(queryClient),
+  });
+}
+
 const REPLACE_PROOF_KEY = ['serial', 'proof', 'replace'] as const;
 
 /** Id foto gagal yang sedang diganti (mutasi `replace` berjalan, dari komponen mana pun): tombol foto itu dikunci. */

@@ -2847,6 +2847,7 @@ export interface ApiContract {
   'serialProofs.remove': { input: RemoveSerialProofInput; output: { id: string } };
   'serialProofs.retry': { input: RetrySerialProofInput; output: SerialProofPhotoDto };
   'serialProofs.replace': { input: ReplaceSerialProofInput; output: SerialProofPhotoDto };
+  'serialProofs.restamp': { input: RestampSerialProofsInput; output: RestampSerialProofsResult };
   'serialQcResults.get': { input: GetSerialQcResultInput; output: SerialQcResultDto };
   'serialQcResults.pdf': { input: GetSerialQcResultInput; output: SerialQcResultPdfDto };
   'serialQcResults.regenerate': { input: GetSerialQcResultInput; output: SerialQcResultDto };
@@ -3128,7 +3129,7 @@ export interface SerialProofPhotoDto {
   height: number;
   /** Nama unduhan yang disarankan. */
   filename: string;
-  /** Alasan singkat bila `failed`; selain itu `null`. */
+  /** Alasan singkat bila `failed`, atau bila cap foto `done` gagal diperbarui (foto lama tetap berlaku); selain itu `null`. */
   error: string | null;
   /**
    * Pemanggil boleh Coba lagi/Buang foto ini: memegang `serial: edit` SAAT INI (izin rute) DAN (pelaku yang menyimpannya,
@@ -3173,6 +3174,14 @@ export interface RetrySerialProofInput {
 export interface ReplaceSerialProofInput {
   photoId: string;
   newPhotoId: string;
+}
+/** Perbarui cap semua foto bukti satu Serial Number (`id`) menurut datanya saat ini. */
+export interface RestampSerialProofsInput {
+  id: string;
+}
+export interface RestampSerialProofsResult {
+  /** Banyak foto yang masuk antrean; 0 = semuanya masih diproses dari permintaan sebelumnya. */
+  count: number;
 }
 export interface SerialSummaryDto {
   id: string;

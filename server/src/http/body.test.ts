@@ -704,6 +704,7 @@ const WORST: Inputs = {
   'qrcodes.cloneFromDrive': { source: text(2000), replaceDocumentId: UUID },
   'serialProofs.retry': { id: UUID },
   'serialProofs.replace': { photoId: UUID, newPhotoId: UUID },
+  'serialProofs.restamp': { id: UUID },
   'notifications.markRead': { id: UUID },
   'notifications.markAllRead': {},
   'desktop.handoff': {},

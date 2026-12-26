@@ -20,10 +20,15 @@ import { CUSTODY_LABEL, formatDay, serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import { ProofReplaceProvider } from '../lib/proof-replace-context';
 import { hasPendingProof, PROOF_POLL_MS } from '../lib/proof-state';
-import { mergeQcActions, useQcResultActions } from '../lib/use-qc-result-actions';
+import { mergeQcActions, qcResultAccess, useQcResultActions } from '../lib/use-qc-result-actions';
 import { useSerialActions } from '../lib/use-serial-actions';
 import { useSerialLocations } from '../lib/use-serial-locations';
-import { serialDetailQueryOptions, useRemoveSerials, useRestoreSerials } from '../queries';
+import {
+  serialDetailQueryOptions,
+  useRemoveSerials,
+  useRestampProofs,
+  useRestoreSerials,
+} from '../queries';
 import { ArrivalSection } from './arrival-section';
 import { CustodyPanel } from './custody-panel';
 import { EditSerialDialog } from './edit-serial-dialog';
@@ -187,6 +192,11 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
     onEdit: () => setEditing(true),
   });
   const qcActions = useQcResultActions({ me, serial, result: serial?.qcResult });
+  const restamp = useRestampProofs();
+  const canRestamp =
+    serial !== undefined &&
+    serial.deleted === undefined &&
+    qcResultAccess(me, serial).canRegenerate;
   const canManage =
     serial !== undefined &&
     canManageSerial(me, [serial.buId, ...serial.buHistory.map((entry) => entry.buId)]);
@@ -201,6 +211,18 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
         void detail.refetch();
       })
       .catch((error: unknown) => toast.error(describeError(error)));
+  }
+
+  function runRestamp() {
+    restamp.mutate(serialId, {
+      onSuccess: ({ count }) =>
+        toast.success(
+          count === 0
+            ? 'Cap foto masih diperbarui dari permintaan sebelumnya'
+            : `Cap ${count} foto sedang diperbarui, tampil sebentar lagi`,
+        ),
+      onError: (error) => toast.error(describeError(error)),
+    });
   }
 
   const afterDelete = useAfterDelete({
@@ -315,6 +337,14 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
         }
         actionsTour="serial-actions"
         actionItems={mergeQcActions(actions.items, qcActions.items, [
+          {
+            id: 'restamp',
+            action: 'refresh',
+            label: 'Perbarui cap foto',
+            busy: restamp.isPending,
+            hidden: !canRestamp || !photos.some((photo) => photo.state === 'done'),
+            onSelect: runRestamp,
+          },
           {
             id: 'delete',
             action: 'delete',

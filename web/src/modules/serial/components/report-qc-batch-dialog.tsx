@@ -961,7 +961,6 @@ export function ReportQcBatchDialog({
                                   itemLabel: unit.itemLabel,
                                   buLabel: effectiveBuLabel,
                                   locationLabel: unit.locationName,
-                                  actorName: me.name,
                                   actorTeam: 'QC',
                                 }
                               : undefined
@@ -1129,7 +1128,6 @@ export function ReportQcBatchDialog({
                   itemLabel: editingEntry.unit.itemLabel,
                   buLabel: effectiveBuLabel,
                   locationLabel: editingEntry.unit.locationName,
-                  actorName: me.name,
                   actorTeam: 'QC',
                 }
               : undefined

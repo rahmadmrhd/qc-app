@@ -35,7 +35,6 @@ function strictContext(over: Partial<StrictScan> = {}): StrictScan {
         itemLabel: 'Cisco C9200',
         buLabel: 'BU1',
         locationLabel: 'Jakarta',
-        actorName: 'Budi',
         actorTeam: 'QC',
       },
     },

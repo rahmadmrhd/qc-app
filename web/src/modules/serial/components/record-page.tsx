@@ -922,7 +922,6 @@ function RecordPageInner({
                 itemLabel: item.itemLabel,
                 buLabel: item.buLabel,
                 locationLabel: location.label,
-                actorName: me.name,
                 actorTeam: 'QC',
               },
             },
@@ -962,7 +961,6 @@ function RecordPageInner({
       testDate,
       sample,
       note,
-      me.name,
       mode,
       rejectRecorded,
       isKnownSerial,
@@ -2473,7 +2471,7 @@ function RecordPageInner({
             activeSlot={activeSlot}
             onOpenDetail={openDetail}
             onRemove={removeOne}
-            actorName={me.name}
+            showStamp
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
             failReportProblems={failReportProblems}
@@ -2492,7 +2490,7 @@ function RecordPageInner({
             onSelectMany={selectMany}
             onOpenDetail={openDetail}
             onVerdict={changeVerdict}
-            actorName={me.name}
+            showStamp
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
             failReportProblems={failReportProblems}
@@ -2617,7 +2615,7 @@ function RecordPageInner({
           // Dibuka sebelum pencarian serial selesai lalu barisnya menjadi Cek ulang: dialog dipasang ulang dari baris baru.
           key={`${detailRow.clientId}|${detailRow.existing?.id ?? ''}`}
           row={detailRow}
-          actorName={me.name}
+          showStamp
           proof={proofSession}
           qcDefinition={effectiveQcForms.get(detailRow.itemId)}
           commitSerial={(serial, serial2) => commitSerial(detailRow.clientId, serial, serial2)}

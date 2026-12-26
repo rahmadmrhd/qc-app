@@ -6,11 +6,19 @@ import { getSerialCase, listSerialCases } from './case-list';
 import { queryCreatorOptions } from './creator-options';
 import { serialHistory } from './history';
 import { fetchSheet, validateFetchSheet } from './import-sheet';
-import { getProof, removeProof, replaceProof, retryProof, uploadProof } from './proof/service';
+import {
+  getProof,
+  removeProof,
+  replaceProof,
+  restampProofs,
+  retryProof,
+  uploadProof,
+} from './proof/service';
 import {
   validateGetSerialProof,
   validateRemoveSerialProof,
   validateReplaceSerialProof,
+  validateRestampSerialProofs,
   validateRetrySerialProof,
   validateUploadSerialProof,
 } from './proof/validate';
@@ -117,7 +125,8 @@ type SerialMethod =
   | 'serialProofs.get'
   | 'serialProofs.remove'
   | 'serialProofs.retry'
-  | 'serialProofs.replace';
+  | 'serialProofs.replace'
+  | 'serialProofs.restamp';
 
 /** Pembaca serial: level `view` pada `serial` ATAU `serialservice` (BU dibatasi handler). */
 const READ_PERMISSION = {
@@ -297,6 +306,12 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       permission: { module: 'serial', level: 'edit' },
       validate: validateReplaceSerialProof,
       handler: (input, ctx) => replaceProof(ctx.env, input, ctx.user),
+    },
+    // Perbarui cap semua foto serial: gerbang kasar `serial: manage`; hak pada BU saat ini diperiksa handler.
+    'serialProofs.restamp': {
+      permission: { module: 'serial', level: 'manage' },
+      validate: validateRestampSerialProofs,
+      handler: (input, ctx) => restampProofs(ctx.env, input, ctx.user),
     },
     'serials.list': {
       permission: READ_PERMISSION,

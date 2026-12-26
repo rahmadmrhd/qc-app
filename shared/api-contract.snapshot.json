@@ -1542,6 +1542,12 @@
     "status": 200
   },
   {
+    "id": "serialProofs.restamp",
+    "verb": "POST",
+    "path": "/serials/{id}/proofs/restamp",
+    "status": 200
+  },
+  {
     "id": "serialProofs.retry",
     "verb": "POST",
     "path": "/serial-proofs/{id}/retry",

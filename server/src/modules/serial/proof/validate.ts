@@ -4,6 +4,7 @@ import type {
   GetSerialProofInput,
   RemoveSerialProofInput,
   ReplaceSerialProofInput,
+  RestampSerialProofsInput,
   RetrySerialProofInput,
   UploadSerialProofInput,
 } from '@shared/contract';
@@ -28,6 +29,10 @@ export function validateRemoveSerialProof(raw: unknown): RemoveSerialProofInput 
 
 export function validateRetrySerialProof(raw: unknown): RetrySerialProofInput {
   return validateGetSerialProof(raw);
+}
+
+export function validateRestampSerialProofs(raw: unknown): RestampSerialProofsInput {
+  return validateRemoveSerialProof(raw);
 }
 
 export function validateReplaceSerialProof(raw: unknown): ReplaceSerialProofInput {

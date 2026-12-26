@@ -51,8 +51,8 @@ export interface StagingTableProps {
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
   disabled?: boolean;
-  /** Nama pelaku untuk pratinjau cap di kamera foto (dari akun yang masuk); kosong = tanpa pratinjau cap. */
-  actorName?: string;
+  /** Tampilkan pratinjau cap di kamera foto. */
+  showStamp?: boolean;
   /** Unggahan foto bukti yang berjalan/gagal (semua baris; dikelompokkan per `clientId` baris di sini). */
   uploadEntries: readonly UploadEntry[];
   /**
@@ -295,7 +295,7 @@ interface RowViewProps
     | 'onSelectAll'
     | 'onSelectMany'
     | 'disabled'
-    | 'actorName'
+    | 'showStamp'
     | 'uploadEntries'
     | 'differences'
   > {
@@ -307,7 +307,7 @@ interface RowViewProps
     onPointerDown: () => void;
     onBlur: () => void;
   };
-  actorName: string;
+  showStamp: boolean;
   disabled: boolean;
   row: StagingRow;
   index: number;
@@ -335,7 +335,7 @@ const RowView = memo(function RowView({
   onVerdict,
   onRemove,
   disabled,
-  actorName,
+  showStamp,
   uploads,
   onUploadFiles,
   onRetryUpload,
@@ -366,17 +366,16 @@ const RowView = memo(function RowView({
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
-      actorName === ''
+      !showStamp
         ? undefined
         : {
             serial: stampSerial,
             itemLabel: row.itemLabel,
             buLabel: row.buLabel,
             locationLabel: row.locationLabel,
-            actorName,
             actorTeam: 'QC',
           },
-    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, showStamp],
   );
   return (
     <tr
@@ -559,7 +558,7 @@ export function StagingTable({
   onVerdict,
   onRemove,
   disabled = false,
-  actorName = '',
+  showStamp = false,
   uploadEntries,
   onUploadFiles,
   onRetryUpload,
@@ -672,7 +671,7 @@ export function StagingTable({
               {...(onVerdict ? { onVerdict } : {})}
               onRemove={onRemove}
               disabled={disabled}
-              actorName={actorName}
+              showStamp={showStamp}
               uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}
               onUploadFiles={onUploadFiles}
               onRetryUpload={onRetryUpload}

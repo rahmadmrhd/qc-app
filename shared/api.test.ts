@@ -715,6 +715,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'serialProofs.remove': { id: 'p1' },
   'serialProofs.retry': { id: 'p1' },
   'serialProofs.replace': { photoId: 'p1', newPhotoId: 'p2' },
+  'serialProofs.restamp': { id: 's1' },
   'serialQcResults.get': { id: 'r1' },
   'serialQcResults.pdf': { id: 'r1' },
   'serialQcResults.regenerate': { id: 'r1' },
