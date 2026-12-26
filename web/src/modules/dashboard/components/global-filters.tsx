@@ -30,6 +30,7 @@ export function buFilterOptions(me: MeDto): LinkOption[] {
   const readable = new Set([
     ...buIdsWithLevelOf(me, 'serial', 'view'),
     ...buIdsWithLevelOf(me, 'serialservice', 'view'),
+    ...buIdsWithLevelOf(me, 'arrival', 'view'),
   ]);
   return (me.businessUnits ?? [])
     .filter((bu) => !bu.deleted && readable.has(bu.id))

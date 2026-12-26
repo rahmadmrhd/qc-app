@@ -1,6 +1,7 @@
 import type { Env } from '@server/core/env';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
+import { arrivalBuIds } from '@server/modules/arrival/access';
 import { readableBuIds } from '@server/modules/serial/access';
 import { escapeLike } from '@server/modules/serial/repo';
 import type {
@@ -98,7 +99,13 @@ async function items(env: Env, user: UserContext, query: Query): Promise<Page> {
 }
 
 async function brands(env: Env, user: UserContext, query: Query): Promise<Page> {
-  const buIds = widgetAllowed(user, widgetMeta('sn.trend')) ? readableBuIds(user) : [];
+  // Filter Merk dipakai grup Serial dan Barang Masuk, jadi BU keduanya ikut.
+  const buIds = [
+    ...new Set([
+      ...(widgetAllowed(user, widgetMeta('sn.trend')) ? readableBuIds(user) : []),
+      ...arrivalBuIds(user, 'view'),
+    ]),
+  ];
   if (buIds.length === 0) return { options: [] };
   const where: string[] = [];
   const binds: unknown[] = [...buIds];

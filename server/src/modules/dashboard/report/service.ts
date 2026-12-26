@@ -4,6 +4,7 @@
  * per pemilik, dan pembekuan cakupan saat disimpan. Izin modul (minimal `dashboard: edit`) dijaga rute. Pengiriman ada
  * di `run.ts`.
  */
+
 import { createHash, createHmac } from 'node:crypto';
 import { writeAudit } from '@server/core/audit';
 import { CAS_UPDATED_AT_SET, isGuardFailure } from '@server/core/cas';
@@ -27,6 +28,7 @@ import {
   scheduleLabel,
   wibNow,
 } from '@shared/dashboard-report';
+import { scopeBuIds } from '@shared/dashboard-share';
 import { type MailLists, mailListsCount } from '@shared/mail-lists';
 import { wibDateIso } from '@shared/postel';
 import { dashboardScopeOf, mayManageRow } from '../access';
@@ -69,6 +71,7 @@ function scheduleJson(schedule: ReportSchedule): string {
 function scopeJson(scope: ReportScope): string {
   return JSON.stringify({
     buIds: scope.buIds,
+    arrivalBuIds: scope.arrivalBuIds,
     locationIds: scope.locationIds,
     locationFiltered: scope.locationFiltered,
     widgets: scope.widgets,
@@ -92,7 +95,10 @@ export function toReportDto(
 ): DashboardReportDto {
   const schedule = parseSchedule(row.schedule) ?? FALLBACK_SCHEDULE;
   const lists = parseMailLists(row);
-  const scope = parseReportScope(row.scope) ?? EMPTY_SCOPE;
+  const stored = parseReportScope(row.scope) ?? EMPTY_SCOPE;
+  // DTO memuat gabungan BU: form ubah mengirimnya balik, lalu `freezeContent` memisahkannya lagi per modul.
+  const { arrivalBuIds: _, ...rest } = stored;
+  const scope: ReportScope = { ...rest, buIds: scopeBuIds(stored) };
   const enabled = row.enabled === 1;
   const status = row.last_status as ReportStatus;
   return {
@@ -151,7 +157,7 @@ function snapshot(
     schedule: scheduleLabel(schedule),
     period: row.period,
     widgets: scope.widgets.map((widget) => widget.id),
-    buCount: scope.buIds.length,
+    buCount: scopeBuIds(scope).length,
     locationCount: scope.locationIds.length,
     locationFiltered: scope.locationFiltered,
     recipientCount: mailListsCount(lists),
@@ -236,7 +242,7 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
 function sameScopeInput(input: SaveDashboardReportInput, stored: ReportScope): boolean {
   return (
     (input.locationFiltered === true) === stored.locationFiltered &&
-    sameSet(input.filter.buIds ?? [], stored.buIds) &&
+    sameSet(input.filter.buIds ?? [], scopeBuIds(stored)) &&
     sameSet(input.filter.locationIds ?? [], stored.locationIds) &&
     sameSet(input.offers, stored.offers) &&
     canon(input.widgets.map((widget) => ({ id: widget.id, filters: widget.filters ?? {} }))) ===

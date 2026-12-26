@@ -32,7 +32,7 @@ import type {
 } from '@shared/dashboard-public';
 import { toPublicDto } from '@shared/dashboard-public';
 import type { ShareRange, ShareScope, ShareWidgetScope } from '@shared/dashboard-share';
-import { shareStatus } from '@shared/dashboard-share';
+import { scopeBuIds, shareStatus } from '@shared/dashboard-share';
 import { wibDateIso } from '@shared/postel';
 import { publicActorName } from '@shared/serials';
 import { mayOwnDashboardItems } from './access';
@@ -317,6 +317,7 @@ export async function computeShareWidgets(
   const base = frozenRange(frozen.range, wibDateIso(nowMs));
   const range = clampRange(base, viewer);
   const buIds = narrow(frozen.buIds, viewer.buIds);
+  const arrivalBuFilter = narrow(frozen.arrivalBuIds ?? [], viewer.buIds);
   // Lokasi yang boleh dipilih penonton untuk saringan Serial/Laporan: bila tautan tidak dibatasi lokasi, mengikuti hak
   // lokasi pembagi SAAT INI (lokasi bukan batas hak Serial, hanya saringan); bila dibatasi, hanya himpunan beku.
   const serialPool = serialLocationPool(sharer, frozen, widgets);
@@ -333,7 +334,7 @@ export async function computeShareWidgets(
     sharer,
     { from: range.from, to: range.to, buIds, locationIds },
     nowMs,
-    { trustedLists: true },
+    { trustedLists: true, arrivalBuFilter },
   );
   // Irisan per bidang dengan hak pelaku (BU, lokasi Serah Terima, lokasi stok); lokasi Serial/Laporan hanya saringan,
   // bukan hak, jadi tak disentuh. Himpunan lokasi beku bercampur menurut modul, maka diiris per bidang, bukan digabung.
@@ -357,13 +358,15 @@ export async function computeShareWidgets(
     const buIds = keep(effective.buIds, actorScope.buIds);
     const handoverLocationIds = keep(effective.handoverLocationIds, actorScope.handoverLocationIds);
     const stockLocationIds = keep(effective.stockLocationIds, actorScope.stockLocationIds);
+    const arrivalBuIds = keep(effective.arrivalBuIds, actorScope.arrivalBuIds);
     trimmed =
       widgets.length < sharerWidgets.length ||
       ((groups.has('serial') || groups.has('report')) && buIds.length < effective.buIds.length) ||
       (groups.has('handover') &&
         handoverLocationIds.length < effective.handoverLocationIds.length) ||
-      (groups.has('sticker') && stockLocationIds.length < effective.stockLocationIds.length);
-    effective = { ...effective, buIds, handoverLocationIds, stockLocationIds };
+      (groups.has('sticker') && stockLocationIds.length < effective.stockLocationIds.length) ||
+      (groups.has('arrival') && arrivalBuIds.length < effective.arrivalBuIds.length);
+    effective = { ...effective, buIds, arrivalBuIds, handoverLocationIds, stockLocationIds };
   }
   const scope: ResolvedScope = effective;
   const requests: DashboardWidgetRequest[] = widgets.map((widget) => {
@@ -402,8 +405,9 @@ export async function loadPublicDashboard(
     sharer,
     { from: base.from, to: base.to, buIds: frozen.buIds, locationIds: frozen.locationIds },
     nowMs,
-    { trustedLists: true },
+    { trustedLists: true, arrivalBuFilter: frozen.arrivalBuIds ?? [] },
   );
+  const headBuIds = scopeBuIds(baseScope);
   // Lokasi yang tampil = yang masih boleh dibaca pembagi (Serah Terima, stok), ditambah lokasi pilihan beku bila ada
   // widget Serial/Laporan yang memakainya sebagai saringan (di sana lokasi bukan hak). Lokasi yang haknya sudah hilang
   // tidak tampil di kepala maupun pilihan filter.
@@ -427,9 +431,9 @@ export async function loadPublicDashboard(
     ? nameableLocationIds
     : [...nameableLocationIds, ...poolLocationIds];
   const [bu, location, buNames, locationNames] = await Promise.all([
-    buOptions(env, baseScope.buIds),
+    buOptions(env, headBuIds),
     locationOptions(env, offeredLocationIds),
-    buScopeNames(env, baseScope.buIds, true),
+    buScopeNames(env, headBuIds, true),
     locationScopeNames(env, nameableLocationIds, true),
   ]);
   const groups: PublicFilterOptions['groups'] = {};

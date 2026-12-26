@@ -37,6 +37,13 @@ describe('widgetLinks', () => {
     expect(links.row?.('c1')).toEqual({ to: '/serial/reports/$caseId', params: { caseId: 'c1' } });
   });
 
+  test('Kedatangan terbaru: baris membuka detail entry Barang Masuk', () => {
+    expect(widgetLinks(me(false), 'ar.latest').row?.('e1')).toEqual({
+      to: '/serial/barang-masuk/$entryId',
+      params: { entryId: 'e1' },
+    });
+  });
+
   test('Stok perlu perhatian: baris ke detail stiker hanya bagi sticker: view', () => {
     expect(widgetLinks(me(true), 'st.attention').row?.('k1')).toEqual({
       to: '/sticker/$stickerId',

@@ -94,7 +94,7 @@ describe('izin widget', () => {
   test('pengguna dengan semua izin melihat seluruh registry', () => {
     const ctx = user({
       locations: { A: { handover: 'manage', stickerstock: 'manage' } },
-      businessUnits: { X: { serial: 'manage' } },
+      businessUnits: { X: { serial: 'manage', arrival: 'edit' } },
       permissions: { sticker: 'manage' },
     });
     expect(allowedWidgetIds(ctx).length).toBe(WIDGETS.length);
