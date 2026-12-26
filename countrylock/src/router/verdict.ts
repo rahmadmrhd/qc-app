@@ -151,7 +151,7 @@ export function judgeRouter(input: JudgeRouterInput): RouterVerdictResult {
   if (restricted.length > 0) {
     return result(
       'device-restricted',
-      `Device-mode router membatasi fitur ${restricted.join(', ')}. Bundel belum bisa diterapkan lewat REST.`,
+      `Device-mode router membatasi fitur ${restricted.join(', ')}. Jalankan /system/device-mode/update mode=advanced di terminal router, lalu tekan tombolnya atau cabut-pasang dayanya dalam 5 menit.`,
     );
   }
   return result('ok', 'Router terhubung', {

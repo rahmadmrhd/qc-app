@@ -203,7 +203,7 @@ export function RouterSetupDialog({
             {found.deviceMode === 'ready' ? (
               <p>
                 Konfigurasi bawaan pabrik dibuang, alamat router dipindah ke alamat bundel, dan
-                sandi admin diganti dengan sandi bundel.
+                sandi admin diganti dengan sandi bundel. Prosesnya bisa sampai dua menit.
               </p>
             ) : waiting ? (
               <Alert color="info">
