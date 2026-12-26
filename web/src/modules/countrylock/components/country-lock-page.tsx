@@ -258,6 +258,7 @@ export function CountryLockPage({
     bridge,
     brandId: activeMode === 'multi' ? (multiBrand.brand?.brandId ?? null) : brandId,
     mode: activeMode,
+    bundleNumber: bundle?.number ?? null,
     ready: router.status?.verdict.kind === 'ok' && !router.status.busy,
     switching: routerRotation.switching,
     refreshKey: `${routerRotation.status?.activePort ?? ''}|${heldCount}|${multi.error ?? ''}`,

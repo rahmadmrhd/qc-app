@@ -56,6 +56,8 @@ export function useRouterMode(input: {
   bridge: QcBridge;
   brandId: string | null;
   mode: RouterMode;
+  /** Bundel lain dapat mengubah atau meniadakan sasaran mode, jadi keadaan lama dibuang. */
+  bundleNumber: number | null;
   /** Router terbaca dan tidak sedang diperiksa; tiap kali kembali `true` keadaannya dibaca ulang. */
   ready: boolean;
   /** Port sedang dipindah: bacaan di tengahnya menyesatkan. */
@@ -66,7 +68,7 @@ export function useRouterMode(input: {
   /** Port router baru saja berubah. */
   onApplied(): void;
 }): UseRouterMode {
-  const { bridge, brandId, mode, ready, switching, refreshKey, setStatus } = input;
+  const { bridge, brandId, mode, bundleNumber, ready, switching, refreshKey, setStatus } = input;
   const supported = supportsRouterMode(bridge);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -94,20 +96,20 @@ export function useRouterMode(input: {
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  // Keadaan milik Merk atau mode lain tidak boleh menahan atau membolehkan yang sekarang.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Merk dan mode sengaja menjadi pemicu
+  // Keadaan milik Merk, mode, atau bundel lain tidak boleh menahan atau membolehkan yang sekarang.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Merk, mode, dan bundel sengaja menjadi pemicu
   useEffect(() => {
     setStatus(null);
     setDialogOpen(false);
     return () => {
       turnRef.current += 1;
     };
-  }, [brandId, mode, setStatus]);
+  }, [brandId, mode, bundleNumber, setStatus]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `refreshKey` sengaja menjadi pemicu
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `refreshKey` dan bundel sengaja menjadi pemicu
   useEffect(() => {
     if (ready && !switching) void load();
-  }, [ready, switching, refreshKey, load]);
+  }, [ready, switching, refreshKey, bundleNumber, load]);
 
   const offer = useCallback(() => {
     offerRef.current = true;

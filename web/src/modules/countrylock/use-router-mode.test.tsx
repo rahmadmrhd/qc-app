@@ -19,10 +19,17 @@ const status = (patch: Partial<RouterModeStatus> = {}): RouterModeStatus => ({
 type Props = {
   brandId: string | null;
   mode: 'single' | 'multi';
+  bundleNumber: number;
   ready: boolean;
   switching: boolean;
 };
-const START: Props = { brandId: 'b1', mode: 'single', ready: true, switching: false };
+const START: Props = {
+  brandId: 'b1',
+  mode: 'single',
+  bundleNumber: 1,
+  ready: true,
+  switching: false,
+};
 
 function mount(
   read: (brandId: string, mode: string) => Promise<RouterModeStatus | null>,
@@ -103,6 +110,16 @@ test('router terputus: peringatan terakhir tetap menahan sampai terbaca lagi', a
   await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
   await act(async () => undefined);
   expect(routerModeBlockerOf(result.current.current)).not.toBeNull();
+});
+
+test('bundel berganti dan mode tidak berlaku lagi: peringatan lama dibuang', async () => {
+  let answer: RouterModeStatus | null = status({ mismatches: ['missing-ports'] });
+  const { spy, result, rerender } = mount(async () => answer);
+  await waitFor(() => expect(result.current.current).not.toBeNull());
+  answer = null;
+  rerender({ ...START, bundleNumber: 2 });
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+  expect(result.current.current).toBeNull();
 });
 
 test('penerapan Multi yang selesai sesudah pindah ke Tunggal tidak menimpa layar Tunggal', async () => {

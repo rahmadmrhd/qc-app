@@ -143,8 +143,9 @@ export type RouterSetupFailure =
   /** Router yang menjawab bukan yang tadi dikonfirmasi operator. */
   | 'other-router'
   | 'device-mode'
-  /** Permintaan device-mode sebelumnya masih menunggu; mengirim lagi justru membatalkannya. */
+  /** Mode sudah advanced, jadi tidak ada yang dikirim; yang membatasi fitur `fetch` yang dimatikan tersendiri. */
   | 'device-mode-ready'
+  /** Permintaan device-mode sebelumnya masih menunggu; mengirim lagi justru membatalkannya. */
   | 'device-mode-pending'
   | 'device-mode-attempts'
   | 'write-failed'
