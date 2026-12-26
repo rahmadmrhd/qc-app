@@ -10,11 +10,11 @@ import { Button } from '@/components/ui/button';
 import { AREA_LABELS } from '../lib/labels';
 import { ChangeDiff } from './change-diff';
 import type { Place } from './destination-picker';
-import { routerChangeText } from './router-checklist';
+import { routerChangeText } from './router-changes';
 
 const DELETE_NOTE =
   'Riwayat revisinya tetap tersimpan di server; berkas dapat dibuat lagi dengan nama yang sama. Bundel yang sudah terbit tidak terpengaruh.';
-const NO_IMPACT = 'Tidak ada skrip, firmware, atau pekerjaan router yang terdampak.';
+const NO_IMPACT = 'Tidak ada skrip, firmware, atau berkas router yang terdampak.';
 
 export type FolderClashChoice = 'merge' | 'rename';
 
@@ -358,7 +358,7 @@ export function OperationPreview({
         </Alert>
       )}
       {preview.routerWork.length === 0 ? null : (
-        <Section title="Kerjakan di router">
+        <Section title="Berkas di router yang ikut berubah">
           <Lines items={preview.routerWork.map(routerChangeText)} />
         </Section>
       )}

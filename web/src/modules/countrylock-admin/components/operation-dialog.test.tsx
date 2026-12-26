@@ -137,7 +137,7 @@ describe('OperationDialog: ganti nama', () => {
     expect(within(dialog).getByText('Di / (Komputer)')).toBeTruthy();
   });
 
-  test('rename: isi nama, pratinjau menampilkan lama → baru, baris skrip, firmware, dan Kerjakan di router', async () => {
+  test('rename: isi nama, pratinjau menampilkan lama → baru, baris skrip, firmware, dan Berkas di router yang ikut berubah', async () => {
     previewOf = () =>
       preview({
         moves: [
@@ -186,7 +186,7 @@ describe('OperationDialog: ganti nama', () => {
     expect(within(dialog).getByText('Baris 2')).toBeTruthy();
     expect(within(dialog).getByText('Firmware terdampak')).toBeTruthy();
     expect(within(dialog).getByText('TP-Link AC')).toBeTruthy();
-    expect(within(dialog).getByText('Kerjakan di router')).toBeTruthy();
+    expect(within(dialog).getByText('Berkas di router yang ikut berubah')).toBeTruthy();
     expect(
       within(dialog).getByText('Pindah/ganti nama: /temp/os/boot.cfg → /temp/os/boot2.cfg'),
     ).toBeTruthy();
@@ -672,13 +672,13 @@ describe('OperationDialog: hasil pratinjau', () => {
     const dialog = await previewMoveToRouterRoot();
     expect(
       await within(dialog).findByText(
-        'Tidak ada skrip, firmware, atau pekerjaan router yang terdampak.',
+        'Tidak ada skrip, firmware, atau berkas router yang terdampak.',
       ),
     ).toBeTruthy();
     for (const heading of [
       'Rujukan di skrip diperbaiki otomatis',
       'Firmware terdampak',
-      'Kerjakan di router',
+      'Berkas di router yang ikut berubah',
       'Peringatan',
       'Tidak bisa diterapkan',
       'Akan ditimpa',
@@ -697,7 +697,7 @@ describe('OperationDialog: hasil pratinjau', () => {
     expect(button(dialog, 'Pindahkan').disabled).toBe(true);
     expect(
       within(dialog).queryByText(
-        'Tidak ada skrip, firmware, atau pekerjaan router yang terdampak.',
+        'Tidak ada skrip, firmware, atau berkas router yang terdampak.',
       ),
     ).toBeNull();
   });

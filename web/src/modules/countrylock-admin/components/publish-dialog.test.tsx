@@ -1,5 +1,5 @@
 import type { ClBundleDetailDto, ClBundleDto, ClDraftDto } from '@shared/contract';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderInRouter } from '@/test/render-in-router';
@@ -70,7 +70,7 @@ const publishButton = async () =>
   (await screen.findByRole('button', { name: 'Terbitkan' })) as HTMLButtonElement;
 
 describe('PublishDialog', () => {
-  test('berkas yang tidak ikut: daftar tersendiri, jumlah isi bundel, dan Dihapus di daftar kerja router', async () => {
+  test('berkas yang tidak ikut: daftar tersendiri, jumlah isi bundel, dan Dihapus di perubahan router', async () => {
     current = draft({
       files: draftRouter(['r1', 'os/a.cfg', 'a'.repeat(64)], ['r2', 'os/lama.cfg', 'b'.repeat(64)]),
       issues: [
@@ -221,14 +221,13 @@ describe('PublishDialog', () => {
 });
 
 describe('PublishDialog: berkas router', () => {
-  const CONFIRM = 'Sudah saya siapkan di router';
-  const HINT =
-    'Urutan aman: salin dulu ke tempat baru di router (yang lama dibiarkan), terbitkan, lalu hapus yang lama setelah semua komputer memakai bundel baru.';
-  const confirmBox = () => screen.queryByRole('checkbox', { name: CONFIRM });
-  const typeNote = async () => userEvent.type(await screen.findByLabelText(/Catatan/), 'Rilis');
-  const enabled = () => waitFor(async () => expect((await publishButton()).disabled).toBe(false));
+  const CHANGED = /Berkas router berubah/;
+  const publishes = async () => {
+    await userEvent.type(await screen.findByLabelText(/Catatan/), 'Rilis');
+    await waitFor(async () => expect((await publishButton()).disabled).toBe(false));
+  };
 
-  test('perubahan berkas router tampil dan Terbitkan nonaktif sampai dicentang "Sudah saya siapkan di router"', async () => {
+  test('perubahan terhadap bundel terakhir tampil tanpa menahan penerbitan', async () => {
     published = {
       1: [{ fileId: 'z', path: 'usang.bin', sha256: 'u' }],
       3: [
@@ -247,32 +246,18 @@ describe('PublishDialog: berkas router', () => {
     expect(screen.getByText('Isi diganti: /temp/b.cfg')).toBeTruthy();
     expect(screen.getByText('Dihapus: /temp/c.bin')).toBeTruthy();
     expect(screen.getByText('Ditambah: /temp/d.bin')).toBeTruthy();
-    expect(screen.getByText(HINT)).toBeTruthy();
     // Pembanding hanya bundel bernomor tertinggi.
     expect(screen.queryByText(/usang\.bin/)).toBeNull();
-    await typeNote();
-    expect((await publishButton()).disabled).toBe(true);
-    await userEvent.click(screen.getByRole('checkbox', { name: CONFIRM }));
-    await enabled();
-    await userEvent.click(await publishButton());
-    await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('clBundles.publish', { note: 'Rilis' }),
-    );
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await publishes();
   });
 
-  test('tanpa perubahan router tidak ada daftar dan centang', async () => {
+  test('tanpa perubahan router tidak ada daftar', async () => {
     published = { 1: [{ fileId: '1', path: 'a.npk', sha256: 'x' }] };
-    current = draft({
-      files: [
-        ...draftRouter(['1', 'a.npk', 'x']),
-        { id: 's', path: 'ac.rsc', sha256: 'k', role: 'script' } as ClDraftDto['files'][number],
-      ],
-    });
+    current = draft({ files: draftRouter(['1', 'a.npk', 'x']) });
     await dialog();
-    await typeNote();
-    await enabled();
-    expect(confirmBox()).toBeNull();
-    expect(screen.queryByText(HINT)).toBeNull();
+    await publishes();
+    expect(screen.queryByText(CHANGED)).toBeNull();
   });
 
   test('belum ada bundel: semua tampil sebagai ditambah', async () => {
@@ -280,47 +265,22 @@ describe('PublishDialog: berkas router', () => {
     await dialog();
     expect(await screen.findByText('Ditambah: /temp/a.npk')).toBeTruthy();
     expect(screen.getByText('Ditambah: /temp/os/b.cfg')).toBeTruthy();
-    await typeNote();
-    expect((await publishButton()).disabled).toBe(true);
     expect(apiMock.mock.calls.some((call) => call[0] === 'clBundles.get')).toBe(false);
   });
 
   test.each(['clBundles.list', 'clBundles.get'])(
-    'gagal memuat bundel terakhir (%s): Terbitkan nonaktif, ada Coba lagi',
+    'gagal memuat bundel terakhir (%s): keterangan saja, tetap dapat terbit',
     async (failing) => {
       published = { 2: [{ fileId: '1', path: 'a.npk', sha256: 'x' }] };
       current = draft({ files: draftRouter(['1', 'a.npk', 'x']) });
-      let broken = true;
       apiMock.mockImplementation(async (id: string, input: unknown) => {
         if (id === 'clBundles.draft') return current;
-        if (id === failing && broken) throw new Error('putus');
+        if (id === failing) throw new Error('putus');
         return bundleReply(id, input);
       });
       await dialog();
-      expect(await screen.findByText(/Bundel terbit terakhir tidak dapat dimuat/)).toBeTruthy();
-      await typeNote();
-      expect((await publishButton()).disabled).toBe(true);
-      broken = false;
-      await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
-      await enabled();
-      expect(screen.queryByText(/Bundel terbit terakhir tidak dapat dimuat/)).toBeNull();
+      expect(await screen.findByText(/bundel terbit terakhir gagal dimuat/)).toBeTruthy();
+      await publishes();
     },
   );
-
-  test('berkas router berubah sesudah dicentang: centang batal', async () => {
-    current = draft({ files: draftRouter(['1', 'a.npk', 'x']) });
-    const { queryClient } = await dialog();
-    await screen.findByText('Ditambah: /temp/a.npk');
-    await typeNote();
-    await userEvent.click(screen.getByRole('checkbox', { name: CONFIRM }));
-    await enabled();
-    current = draft({ files: draftRouter(['1', 'a.npk', 'x2']) });
-    await act(() => queryClient.invalidateQueries({ queryKey: ['countrylock', 'draft'] }));
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: CONFIRM }).getAttribute('aria-checked')).toBe(
-        'false',
-      ),
-    );
-    expect((await publishButton()).disabled).toBe(true);
-  });
 });

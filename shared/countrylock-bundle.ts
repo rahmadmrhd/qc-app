@@ -17,6 +17,11 @@ export const CL_CHUNK_BYTES = 4 * 1024 * 1024;
 export const CL_PATH_MAX = 200;
 /** Jumlah berkas hidup maksimum di draf. */
 export const CL_FILES_MAX = 400;
+/**
+ * Batas panjang catatan `qc-files` satu bundel. RouterOS menyimpan utuh 60.000 karakter; selama sinkron catatan memuat
+ * jalur bundel lama DAN baru, jadi satu bundel hanya boleh memakai setengahnya.
+ */
+export const CL_ROUTER_RECORD_MAX = 30_000;
 /** Panjang maksimum kode firmware. */
 export const FIRMWARE_CODE_MAX = 40;
 /**
@@ -1206,7 +1211,8 @@ export function bundleMembership(
  * `routerDesired.bridges`), dan `NAT_DST_ADDRESS_DUPLICATE` (`nat.srcNat.dstAddress`/`nat.dstNat.dstAddress` dipakai
  * lebih dari satu profil; dua alamat sama di SATU profil bukan duplikat). `DHCP_POOL_EMPTY` (error: IP Pool sebuah DHCP
  * Server tak terhitung atau habis, jadi penerapannya pasti gagal) dan `DHCP_NETWORK_MISSING` (peringatan: subnet bridge
- * DHCP Server belum punya DHCP Network, jadi perangkat tak menerima gateway).
+ * DHCP Server belum punya DHCP Network, jadi perangkat tak menerima gateway). `ROUTER_FILES_TOO_MANY` (error): catatan
+ * berkas router yang ikut bundel melewati `CL_ROUTER_RECORD_MAX`, sehingga router tak akan pernah bisa sinkron.
  */
 export function validateDraft(
   files: ClDraftFile[],
@@ -1508,6 +1514,11 @@ export function validateDraft(
     }
   }
 
+  const recordProblem = routerRecordProblem(files.filter((file) => inBundle(file.path)));
+  if (recordProblem !== null) {
+    issues.push({ severity: 'error', code: 'ROUTER_FILES_TOO_MANY', message: recordProblem });
+  }
+
   for (const file of membership.excluded) {
     issues.push({
       severity: 'warning',
@@ -1518,6 +1529,25 @@ export function validateDraft(
   }
 
   return issues;
+}
+
+/** Panjang catatan `qc-files` untuk berkas router ini (bentuk `serializeFilesRecord` di `countrylock/src/router/files.ts`). */
+export function routerRecordLength(paths: readonly string[]): number {
+  const record = JSON.stringify({
+    v: 1,
+    files: Object.fromEntries(paths.map((path) => [path, '0'.repeat(64)])),
+  });
+  // Di router karakter non-ASCII ditulis `\uXXXX` (6 karakter).
+  return record.length + 5 * (record.match(/[\u0080-\uffff]/g)?.length ?? 0);
+}
+
+/** Pesan penolakan bila berkas router satu bundel terlalu banyak untuk dicatat di router; `null` = muat. */
+export function routerRecordProblem(
+  files: readonly { path: string; role: ClFileRole }[],
+): string | null {
+  const paths = files.filter((file) => file.role === 'router').map((file) => file.path);
+  if (routerRecordLength(paths) <= CL_ROUTER_RECORD_MAX) return null;
+  return `Berkas router terlalu banyak (${paths.length} berkas) untuk dicatat di router jump. Kurangi berkasnya atau pendekkan nama foldernya.`;
 }
 
 /**

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { CL_ROUTER_RECORD_MAX, routerRecordLength } from '../../../shared/countrylock-bundle';
 import {
+  FILES_RECORD_MAX,
   parseFilesRecord,
   peakExtraBytes,
   pendingFilesRecord,
@@ -159,4 +161,12 @@ describe('routerSyncState', () => {
       'none',
     );
   });
+});
+
+// Server menolak bundel menurut ukuran ini; dua bundel berurutan harus muat bersama dalam satu catatan.
+test('ukuran catatan yang dihitung server sama dengan yang ditulis ke router', () => {
+  const paths = ['a.bin', 'x/b"c.cfg', 'é/\u{1F600}.bin'];
+  const written = serializeFilesRecord(new Map(paths.map((path) => [path, A])));
+  expect(routerRecordLength(paths)).toBe(written.length);
+  expect(CL_ROUTER_RECORD_MAX * 2).toBeLessThanOrEqual(FILES_RECORD_MAX);
 });

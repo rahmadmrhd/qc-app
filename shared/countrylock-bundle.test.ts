@@ -37,6 +37,7 @@ import {
   pathKey,
   readRouterNetwork,
   routerChanges,
+  routerRecordProblem,
   routerUsedBy,
   SETTINGS_PATH,
   sanitizeClPath,
@@ -986,6 +987,26 @@ describe('validateDraft', () => {
         message: 'Tidak ikut bundel: tidak dirujuk skrip atau berkas router yang ikut bundel',
       },
     ]);
+  });
+
+  test('catatan berkas router melewati setengah kapasitas router -> ROUTER_FILES_TOO_MANY', () => {
+    const paths = (count: number) =>
+      Array.from({ length: count }, (_, i) => `${'x'.repeat(100)}/${i}.bin`);
+    const files = (count: number) =>
+      paths(count).map((path) => ({ path, role: 'router' as const }));
+    expect(routerRecordProblem(files(150))).toBeNull();
+    expect(routerRecordProblem(files(200))).toContain('200 berkas');
+    // Skrip tidak ikut dicatat di router.
+    expect(routerRecordProblem(paths(200).map((path) => ({ path, role: 'script' })))).toBeNull();
+
+    const refs = paths(200)
+      .map((path) => `/tool fetch src-path=/temp/${path}`)
+      .join('\n');
+    const draft = healthy();
+    draft[1] = scriptFile(draft[1]?.path ?? '', refs);
+    draft.push(...paths(200).map(routerFile));
+    const found = validateDraft(draft, [FIRMWARE]).find((i) => i.code === 'ROUTER_FILES_TOO_MANY');
+    expect(found?.severity).toBe('error');
   });
 
   test('ARP flush global -> peringatan; dengan filter address tidak', () => {
