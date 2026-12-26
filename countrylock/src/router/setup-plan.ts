@@ -144,6 +144,7 @@ export type RouterSetupFailure =
   | 'other-router'
   | 'device-mode'
   /** Permintaan device-mode sebelumnya masih menunggu; mengirim lagi justru membatalkannya. */
+  | 'device-mode-ready'
   | 'device-mode-pending'
   | 'device-mode-attempts'
   | 'write-failed'

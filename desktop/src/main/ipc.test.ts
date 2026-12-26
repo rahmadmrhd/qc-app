@@ -3452,8 +3452,14 @@ describe('mode router (jembatan v23)', () => {
     expect(await lost.call(BRIDGE_CHANNELS.routerSetupDeviceMode)).toBeNull();
     expect(await lost.call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({
       ok: false,
+      reason: 'no-bundle',
+    });
+    const dead = setup({ currentSetupGoal: () => 'unsupported-bundle' });
+    expect(await dead.call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({
+      ok: false,
       reason: 'unreachable',
     });
+    dead.store.close();
     expect(lost.deps.setupService.requestAdvanced).not.toHaveBeenCalled();
     lost.store.close();
 

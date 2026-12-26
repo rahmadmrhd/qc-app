@@ -336,6 +336,20 @@ describe('RouterCard: device-mode', () => {
     expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
+  test('galat permintaan hanya tampil selama device-mode masih membatasi', () => {
+    const card = (status: RouterStatus) => (
+      <RouterCard
+        router={router(status, {
+          advanced: { phase: 'idle', error: 'device-mode-attempts', request },
+        })}
+      />
+    );
+    const { rerender } = render(card(statusOf('device-restricted')));
+    expect(screen.getByText(/sudah tiga kali diminta/)).toBeInTheDocument();
+    rerender(card(statusOf('ok')));
+    expect(screen.queryByText(/sudah tiga kali diminta/)).toBeNull();
+  });
+
   test('panduan cabut daya tetap tampil saat router mati', () => {
     render(
       <RouterCard router={router(statusOf('not-found'), { advanced: advanced('waiting') })} />,

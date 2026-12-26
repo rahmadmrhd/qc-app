@@ -201,7 +201,11 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
   const requestAdvanced: SetupService['requestAdvanced'] = (options) =>
     exclusive(async () => {
       const probe = await probeRouter(options);
-      return probe.ok ? sendAdvanced(options, probe.facts) : pickFailure([probe]);
+      if (!probe.ok) return pickFailure([probe]);
+      // Tidak ada yang dikirim, jadi operator tidak boleh disuruh mencabut daya.
+      if (setupDeviceModeOf(probe.facts.deviceMode) === 'ready')
+        return failure('device-mode-ready');
+      return sendAdvanced(options, probe.facts);
     });
 
   /** Alamat bridge baru dapat butuh beberapa detik sampai terjangkau (ARP komputer masih basi). */

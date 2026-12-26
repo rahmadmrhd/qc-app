@@ -190,7 +190,7 @@ export function RouterCard({
         ) : null}
 
         {advanced?.phase === 'waiting' ? <PowerCycleAlert /> : null}
-        {advanced?.error ? (
+        {advanced?.error && verdict.kind === 'device-restricted' ? (
           <p role="alert" className="text-sm text-destructive-text">
             {FAILURE[advanced.error] ?? FAILURE.unreachable}
           </p>

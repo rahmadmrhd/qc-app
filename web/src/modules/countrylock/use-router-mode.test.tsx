@@ -93,6 +93,52 @@ test('jawaban basi milik Merk lama tidak dipakai', async () => {
   expect(result.current.current?.mismatches).toEqual([]);
 });
 
+test('router terputus: peringatan terakhir tetap menahan sampai terbaca lagi', async () => {
+  let answer: RouterModeStatus | null = status({ mismatches: ['missing-ports'] });
+  const { spy, result, rerender } = mount(async () => answer);
+  await waitFor(() => expect(result.current.current).not.toBeNull());
+  answer = null;
+  rerender({ ...START, ready: false });
+  rerender(START);
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+  await act(async () => undefined);
+  expect(routerModeBlockerOf(result.current.current)).not.toBeNull();
+});
+
+test('penerapan Multi yang selesai sesudah pindah ke Tunggal tidak menimpa layar Tunggal', async () => {
+  let finish: (value: { ok: true }) => void = () => undefined;
+  const onApplied = vi.fn();
+  const bridge = createFakeBridge({
+    routerMode: {
+      status: async (_brand, mode) =>
+        status({ mode, mismatches: mode === 'single' ? ['many-ports'] : [] }),
+      apply: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    },
+  });
+  const { result, rerender } = renderHook(
+    (props: Props) => {
+      const [current, setStatus] = useState<RouterModeStatus | null>(null);
+      return {
+        current,
+        ...useRouterMode({ bridge, refreshKey: '', setStatus, onApplied, ...props }),
+      };
+    },
+    { initialProps: { ...START, mode: 'multi' } as Props },
+  );
+  await waitFor(() => expect(result.current.current?.mode).toBe('multi'));
+  act(() => void result.current.start());
+  rerender(START);
+  await waitFor(() => expect(result.current.current?.mode).toBe('single'));
+  await act(async () => finish({ ok: true }));
+  expect(result.current.current?.mode).toBe('single');
+  expect(routerModeBlockerOf(result.current.current)).toMatch(/mode Tunggal/);
+  expect(result.current.applying).toBe(false);
+  expect(onApplied).not.toHaveBeenCalled();
+});
+
 test('tidak membaca selagi port dipindah; membaca lagi sesudah selesai', async () => {
   const { spy, rerender } = mount(async () => status());
   await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));

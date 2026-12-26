@@ -295,6 +295,17 @@ describe('setup router dari pabrik', () => {
     expect(onExecute.mock.calls).toEqual([
       [{ script: '/system/device-mode/update mode=advanced' }],
     ]);
+    // Sudah advanced (fetch dimatikan tersendiri): tidak ada yang dikirim, jadi bukan "berhasil diminta".
+    const ready = await startFakeRouterRest(undefined, {
+      deviceMode: { mode: 'advanced', fetch: 'false' },
+      onExecute,
+    });
+    servers.push(ready);
+    expect(await service.requestAdvanced({ ...options, port: ready.port })).toEqual({
+      ok: false,
+      reason: 'device-mode-ready',
+    });
+    expect(onExecute).toHaveBeenCalledOnce();
   });
 
   test('sandi label tak pernah muncul di hasil atau badan permintaan', async () => {

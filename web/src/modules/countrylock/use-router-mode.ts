@@ -83,11 +83,16 @@ export function useRouterMode(input: {
     const turn = turnRef.current;
     const next = await bridge.routerMode.status(brandId, mode).catch(() => null);
     if (turnRef.current !== turn) return;
+    // Gagal dibaca: yang terakhir diketahui tetap menahan, supaya peringatan tidak hilang saat router terputus.
+    if (next === null) return;
     setStatus(next);
-    if (next === null || !offerRef.current) return;
+    if (!offerRef.current) return;
     offerRef.current = false;
     if (next.mismatches.length > 0) startRef.current();
   }, [bridge, supported, brandId, mode, setStatus]);
+  /** Milik Merk dan mode yang sedang tampil; penerapan yang selesai sesudah layar berpindah memakai yang ini. */
+  const loadRef = useRef(load);
+  loadRef.current = load;
 
   // Keadaan milik Merk atau mode lain tidak boleh menahan atau membolehkan yang sekarang.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Merk dan mode sengaja menjadi pemicu
@@ -115,10 +120,10 @@ export function useRouterMode(input: {
         .apply(brandId, mode, ports)
         .catch((): RouterModeResult => ({ ok: false, outcome: 'unreachable' }));
       // Gagal pun dibaca ulang: sebagian perubahan mungkin sudah masuk.
-      await load();
+      await loadRef.current();
       return result;
     },
-    [bridge, supported, brandId, mode, load],
+    [bridge, supported, brandId, mode],
   );
 
   const start = useCallback(async () => {
@@ -129,6 +134,8 @@ export function useRouterMode(input: {
     setApplying(true);
     const result = await apply([]);
     setApplying(false);
+    // Layar sudah berpindah Merk atau mode: hasilnya bukan untuk yang sekarang tampil.
+    if (startRef.current !== start) return;
     if (result.ok) {
       toast.success(MODE_APPLIED.multi);
       onAppliedRef.current();

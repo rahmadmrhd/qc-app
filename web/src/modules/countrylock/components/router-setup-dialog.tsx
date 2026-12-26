@@ -45,6 +45,8 @@ export const FAILURE: Record<RouterSetupFailure, string> = {
     'Router ini sudah memakai sandi bundel, jadi tidak perlu disiapkan lagi. Tutup dialog ini, lalu terapkan konfigurasi.',
   'other-router': 'Router yang menjawab sudah berganti. Periksa lagi dari awal.',
   'device-mode': 'Device-mode router belum advanced.',
+  'device-mode-ready':
+    'Device-mode router sudah advanced, tetapi fitur fetch dimatikan tersendiri. Nyalakan fetch di router lewat Winbox.',
   'device-mode-pending':
     'Permintaan sebelumnya masih menunggu. Cabut daya router, tunggu 3-5 detik, lalu pasang lagi.',
   'device-mode-attempts':

@@ -122,8 +122,10 @@ export function useRouter(bridge: QcBridge): UseRouter {
     if (!aliveRef.current) return;
     const waiting = result.ok || result.reason === 'device-mode-pending';
     setPhase(waiting ? 'waiting' : 'idle');
-    if (!waiting) setError(result.reason);
-  }, [bridge]);
+    if (waiting) return;
+    setError(result.reason);
+    if (result.reason === 'device-mode-ready') await check();
+  }, [bridge, check]);
 
   // Router mati sebentar lalu hidup lagi, jadi `null` dan galat selama menunggu diabaikan.
   useEffect(() => {

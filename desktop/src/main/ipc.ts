@@ -979,7 +979,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const options = await deps.currentRouterOptions();
       return options
         ? deps.setupService.requestAdvanced(options)
-        : { ok: false, reason: 'unreachable' };
+        : {
+            ok: false,
+            reason: deps.currentSetupGoal() === 'no-bundle' ? 'no-bundle' : 'unreachable',
+          };
     },
   );
 

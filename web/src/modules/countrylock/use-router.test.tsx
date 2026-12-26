@@ -149,5 +149,12 @@ describe('useRouter: meminta device-mode advanced', () => {
       phase: 'idle',
       error: 'device-mode-attempts',
     });
+    const ready = await start({
+      requestAdvanced: async () => ({ ok: false, reason: 'device-mode-ready' }),
+    });
+    expect(ready.result.current.advanced).toMatchObject({
+      phase: 'idle',
+      error: 'device-mode-ready',
+    });
   });
 });
