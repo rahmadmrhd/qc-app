@@ -479,8 +479,8 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 
 | No | Langkah | Hasil yang diharapkan | Lulus |
 |---|---|---|---|
-| W1 | Router kosong, IPv6 aktif, kabel di port mana pun: buka setup, isi sandi, Periksa | Jalur "IPv6", port komputer benar; Windows Firewall tidak menghalangi penemuan | |
-| W2 | Lanjutkan W1: Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; semua port ethernet di bridge | |
+| W1 | Router kosong, IPv6 aktif, kabel di port mana pun: buka setup, isi sandi, Periksa | Jalur "IPv6", port komputer benar; Windows Firewall tidak menghalangi penemuan | 2026-12-27: lulus lewat skrip `setup-service`; lewat aplikasi belum |
+| W2 | Lanjutkan W1: Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; semua port ethernet di bridge | 2026-12-27: lulus lewat skrip `setup-service`; lewat aplikasi belum |
 | W3 | Router kosong dengan `disable-ipv6=yes`: Periksa, lalu Siapkan | Jalur "MAC-Telnet"; hasil sama dengan W2; Windows Firewall tidak menghalangi | |
 | W4 | Router tanpa IP tetapi sudah punya konfigurasi lain (mis. satu aturan NAT) | Ditolak "sudah punya konfigurasi"; tidak ada yang berubah | |
 | W5 | Putuskan sambungan sesudah bridge atau alamat dibuat, lalu Siapkan lagi | Dilanjutkan sampai selesai tanpa reset | |

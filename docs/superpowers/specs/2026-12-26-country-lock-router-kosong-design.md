@@ -38,6 +38,8 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 
 **Gerbang dengan kode aplikasi (2026-12-26, router sama, di-reset kosong dua kali) [Terbukti]**: baca fakta lewat MAC-Telnet lalu kirim script §5.4 lewat MAC-Telnet (`/execute`), dan diulang lewat REST IPv6 (`POST /rest/execute`): keduanya memasukkan `ether1`-`ether5` ke bridge (port komputer terakhir) dan router menjawab di `router.ip` dengan nomor seri sama. Sesudah port masuk bridge, TLV 16 menjadi `bridge/port` dan TLV IPv4 muncul.
 
+**Alur `setup-service` utuh (2026-12-27, router sama, di-reset kosong) [Terbukti]**: dengan dependensi asli (dijalankan dari skrip, bukan aplikasi terpasang), periksa menjawab `blank` lewat IPv6 di `ether5`; siapkan selesai 66 dtk: `ether1`-`ether5` di bridge, alamat terpasang, sandi berganti; menjalankan ulang tetap sukses. Teramati: sesudah sandi berganti, REST RouterOS masih menerima sandi lama (kosong) selama beberapa menit, sedangkan MAC-Telnet sudah menolaknya; sandi salah ditolak keduanya. Lewat jalur MAC-Telnet alur utuh belum dijalankan.
+
 **[Belum diuji]**: model dan versi RouterOS lain; aplikasi terpasang dengan Windows Firewall-nya; router kosong bersandi label.
 
 ## 4. Pendekatan
