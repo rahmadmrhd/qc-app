@@ -105,7 +105,7 @@ test('panduan router kosong hanya di jembatan yang mengenalnya', () => {
   expect(screen.getByText(/Router tanpa konfigurasi boleh di port mana pun/)).toBeInTheDocument();
 });
 
-test('jembatan lama: judul dan panduan lama', () => {
+test('jembatan lama: judul baru, panduan lama', () => {
   const bridge = { ...createFakeBridge(), version: 23 };
   render(<RouterSetupDialog bridge={bridge} onClose={() => {}} onContinue={() => {}} />);
   expect(screen.getByText('Siapkan router baru')).toBeInTheDocument();
@@ -133,7 +133,10 @@ test.each([
 
 test.each([
   ['not-blank', 'Router ini sudah punya konfigurasi, jadi tidak diubah. Reset router dulu.'],
-  ['many-blank', 'Ada lebih dari satu router kosong. Sisakan satu, dan cabut kabel router yang lain (termasuk kabel kedua).'],
+  [
+    'many-blank',
+    'Ada lebih dari satu router kosong. Sisakan satu, dan cabut kabel router yang lain (termasuk kabel kedua).',
+  ],
   ['no-adapter', 'Adapter Ethernet belum siap. Bereskan kartu Jaringan dulu.'],
   [
     'mactelnet-failed',

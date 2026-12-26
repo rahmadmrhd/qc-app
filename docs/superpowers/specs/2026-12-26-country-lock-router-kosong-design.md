@@ -128,7 +128,7 @@ Format kawat (fakta protokol):
 - Sesi MAC-Telnet sesudah login **tidak terenkripsi**: pihak di segmen yang sama dapat menyisipkan baris fakta palsu. Server palsu yang menerima login juga dapat menebak sandi label secara offline dari bukti EC-SRP5. Keduanya diterima sebagai risiko satu segmen kabel.
 - Peniruan `softwareId` ditahan dengan menolak dua IPv6 berbeda (§5.1) [Pemilik, 2026-12-27]. Yang tidak tertutup: bila router asli tidak mengumumkan IPv6, peniru yang menambahkan IPv6-nya tetap tergabung dan dapat menerima sandi label; sama halnya peniru yang hanya terdengar sendirian.
 - Sandi label tetap tidak disimpan, dicatat, atau dikembalikan.
-- Teks dari router dibersihkan seperti teks MNDP sebelum ditampilkan.
+- Teks dari router yang memuat karakter tersembunyi ditolak (§5.3); teks MNDP dibersihkan sebelum ditampilkan.
 - Perhitungan `BigInt` tidak berwaktu tetap; diterima karena hanya di jaringan lokal [Pilihan perancang].
 
 ## 7. Pengujian
