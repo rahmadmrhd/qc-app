@@ -217,7 +217,7 @@ function ImportSheetBody({
             parsed.month !== monthNumber) ||
           (parsed?.year !== undefined && yearNumber > 0 && parsed.year !== yearNumber);
         const checked =
-          ready && (toggled[name] ?? (pattern === 'single' ? index === 0 : !otherPeriod));
+          ready && !otherPeriod && (toggled[name] ?? (pattern === 'single' ? index === 0 : true));
         const sheet = applyHeaderMode(raw, hasHeader);
         return { name, sheet, day, month: tabMonth, ready, checked, otherPeriod };
       }),
@@ -282,16 +282,15 @@ function ImportSheetBody({
     }
   });
   const fallback: PickedItem = { itemId: defaults.itemId, itemLabel: defaults.itemLabel };
-  const chosenFor = (key: string): PickedItem => {
-    if (key in picked) return picked[key] ?? { itemId: '', itemLabel: '' };
-    return fallback;
-  };
+  // Tipe tak dikenal tidak diam-diam memakai Item Default: ratusan baris bisa tercatat dengan Item yang salah.
+  const chosenFor = (key: string): PickedItem => picked[key] ?? { itemId: '', itemLabel: '' };
   const itemFor = (type: string): PickedItem => {
     const key = normalizeModelKey(type);
     return key === '' ? fallback : (matches.get(key) ?? chosenFor(key));
   };
   const unmatched = matching ? [] : types.filter(([key]) => !matches.has(key));
 
+  const unpicked = unmatched.filter(([key]) => chosenFor(key).itemId === '');
   const rowCount = extract?.rows.length ?? 0;
   const over = rowCount > capacity;
   const warning = describeLongNumberWarnings(extract?.warnings ?? [], 'entry');
@@ -411,6 +410,7 @@ function ImportSheetBody({
               {pattern === 'monthly' ? (
                 <div className="w-40">
                   <Select
+                    id={`${id}-month`}
                     label="Bulan"
                     required
                     value={month}
@@ -464,12 +464,12 @@ function ImportSheetBody({
             <section aria-label="Tab" className="space-y-2">
               <h3 className="text-sm font-medium">Tab yang diimpor</h3>
               <ul className="space-y-2">
-                {tabs.map((tab) => (
+                {tabs.map((tab, index) => (
                   <li key={tab.name} className="flex flex-wrap items-center gap-2 text-sm">
                     <Label className="flex min-w-32 flex-1 items-center gap-2">
                       <Checkbox
                         checked={tab.checked}
-                        disabled={!tab.ready}
+                        disabled={!tab.ready || tab.otherPeriod}
                         onCheckedChange={(value) =>
                           setToggled((prev) => ({ ...prev, [tab.name]: value === true }))
                         }
@@ -479,6 +479,7 @@ function ImportSheetBody({
                     {pattern === 'yearly' ? (
                       <div className="w-36">
                         <Select
+                          id={`${id}-month-${index}`}
                           label={`Bulan tab ${tab.name}`}
                           hideLabel
                           placeholder="Bulan"
@@ -516,8 +517,8 @@ function ImportSheetBody({
                     )}
                     {tab.otherPeriod ? (
                       <span className="w-full text-xs text-warning-text">
-                        Nama tab menyebut bulan atau tahun lain. Periksa isian di atas sebelum
-                        mencentangnya.
+                        Nama tab menyebut bulan atau tahun lain, jadi tidak ikut diimpor. Sesuaikan
+                        bulan dan tahun di atas, atau ganti nama tabnya.
                       </span>
                     ) : null}
                   </li>
@@ -533,9 +534,10 @@ function ImportSheetBody({
             <section aria-label="Kolom" className="space-y-2">
               <h3 className="text-sm font-medium">Isi tiap kolom</h3>
               <div className="grid gap-2 sm:grid-cols-2">
-                {[...columns].map(([header, role]) => (
+                {[...columns].map(([header, role], index) => (
                   <Select
                     key={header}
+                    id={`${id}-role-${index}`}
                     label={header}
                     value={role}
                     onValueChange={(value) =>
@@ -551,8 +553,24 @@ function ImportSheetBody({
               <section aria-label="Tipe tak dikenal" className="space-y-2">
                 <h3 className="text-sm font-medium">Tipe yang tidak dikenali</h3>
                 <p className="text-xs text-muted-foreground">
-                  Pilih Item untuk tiap tipe. Bawaannya Item dari isian Default.
+                  Pilih Item untuk tiap tipe sebelum menambahkan barisnya.
                 </p>
+                {unpicked.length > 0 && fallback.itemId !== '' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    color="primary"
+                    size="sm"
+                    onClick={() =>
+                      setPicked((prev) => ({
+                        ...prev,
+                        ...Object.fromEntries(unpicked.map(([key]) => [key, fallback])),
+                      }))
+                    }
+                  >
+                    Pakai Item Default ({fallback.itemLabel}) untuk {unpicked.length} tipe
+                  </Button>
+                ) : null}
                 {unmatched.map(([key, text]) => (
                   <SerialItemPicker
                     key={key}
@@ -620,7 +638,14 @@ function ImportSheetBody({
         </Button>
         <Button
           type="button"
-          disabled={busy || matching || rowCount === 0 || over || Boolean(extract?.mappingError)}
+          disabled={
+            busy ||
+            matching ||
+            unpicked.length > 0 ||
+            rowCount === 0 ||
+            over ||
+            Boolean(extract?.mappingError)
+          }
           onClick={add}
         >
           Tambahkan {rowCount} baris

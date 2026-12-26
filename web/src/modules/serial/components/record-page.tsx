@@ -558,7 +558,8 @@ function RecordPageInner({
               if (
                 current?.existing &&
                 current.source !== 'countrylock' &&
-                current.proofPhotos.length === 0
+                current.proofPhotos.length === 0 &&
+                current.qcForm === undefined
               ) {
                 recorded.push(current);
               }

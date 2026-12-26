@@ -21,6 +21,7 @@ test('menampilkan versi dan build server beserta pembuatnya', async () => {
   );
   show();
   expect(await screen.findByText('1.2.3')).toBeInTheDocument();
+  expect(screen.getByText(window.location.origin)).toBeInTheDocument();
   expect(screen.getByText('abcdef0')).toBeInTheDocument();
   expect(screen.getByText('Rahmad Maulana')).toBeInTheDocument();
 });

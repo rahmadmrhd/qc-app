@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import type { UserContext } from '@server/modules/access/context';
 import { uploadFile } from '@server/modules/files/service';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
 import { bytesOfBase64 } from '@server-test/bytes';
@@ -110,7 +111,7 @@ describe('business units', () => {
         width: 1,
         height: 1,
       },
-      { email: by },
+      { email: by } as UserContext,
     );
 
   test('logo: dipasang saat simpan, tak dikirim = tetap, kosong = dihapus; berkas tak dikenal atau milik orang lain ditolak', async () => {

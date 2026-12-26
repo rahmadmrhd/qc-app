@@ -152,9 +152,7 @@ export function ManualBookSegment(props: SegmentProps<ManualBookDraft>) {
     if (!defaults.data) props.onBlockedChange(true);
   }, [defaults.data, props.onBlockedChange]);
   if (!defaults.data) return <Loading umum={props.umum} label="Memuat form Manual Book…" />;
-  return (
-    <ManualBookSegmentReady {...props} presets={defaults.data.presets} />
-  );
+  return <ManualBookSegmentReady {...props} presets={defaults.data.presets} />;
 }
 
 const QR_TABS: readonly string[] = ['detail', 'label', 'logo', 'ukuran'];

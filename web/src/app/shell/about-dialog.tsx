@@ -15,13 +15,20 @@ interface AboutInfo {
   build: string;
   /** Versi aplikasi Windows; `null` di peramban atau aplikasi lama yang belum melaporkannya. */
   desktopVersion: string | null;
+  server: string;
 }
 
 async function loadAbout(): Promise<AboutInfo> {
   const bridge = getBridge();
-  const [response, desktopVersion] = await Promise.all([
+  const [response, desktopVersion, server] = await Promise.all([
     fetch('/api/ping', { cache: 'no-store' }),
     bridge && bridge.version >= APP_BRIDGE_VERSION ? bridge.app.version().catch(() => null) : null,
+    bridge
+      ? bridge.auth.status().then(
+          (status) => status.serverUrl,
+          () => '',
+        )
+      : window.location.origin,
   ]);
   if (!response.ok) throw new Error('ping gagal');
   const body = (await response.json()) as { version?: unknown; build?: unknown };
@@ -29,6 +36,7 @@ async function loadAbout(): Promise<AboutInfo> {
     version: typeof body.version === 'string' ? body.version : '',
     build: typeof body.build === 'string' ? body.build : '',
     desktopVersion,
+    server,
   };
 }
 
@@ -48,6 +56,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
     ...(about.data?.desktopVersion
       ? ([['Versi aplikasi desktop', about.data.desktopVersion]] as [string, string][])
       : []),
+    ...(about.data?.server ? ([['Server', about.data.server]] as [string, string][]) : []),
     ['Dibuka lewat', platformLabel()],
     ['Pembuat', 'Rahmad Maulana'],
   ];

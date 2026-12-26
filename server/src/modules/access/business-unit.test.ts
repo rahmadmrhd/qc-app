@@ -193,6 +193,7 @@ describe('master BU', () => {
       id: 'bu-a',
       code: 'AAA',
       name: 'Nama Baru',
+      logoFileId: '',
       status: 'active' as const,
       createdAt: '2026-11-08T00:00:00.000Z',
       updatedAt: '2026-11-08T00:00:00.000Z',

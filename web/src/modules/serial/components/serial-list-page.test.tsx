@@ -863,7 +863,7 @@ test('badge PDF per keadaan; pembaca pun dapat memilih baris ber-PDF lalu Cetak/
   );
   await renderPage();
   expect(await screen.findByText('PDF siap')).toBeInTheDocument();
-  expect(screen.getByText('PDF dibuat…')).toBeInTheDocument();
+  expect(screen.getByText('PDF diproses')).toBeInTheDocument();
   expect(screen.getByText('PDF gagal')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('checkbox', { name: /ABC123/ }));
   expect(screen.queryByRole('checkbox', { name: /XYZ789/ })).toBeNull();

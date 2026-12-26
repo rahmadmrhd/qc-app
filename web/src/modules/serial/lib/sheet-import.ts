@@ -143,7 +143,7 @@ export function parseTabName(name: string, pattern: SheetPattern): DateParts | n
 
 /** Tebakan bulan dan tahun dari nama berkas ("QC Januari 2026.xlsx", "2026-01.xlsx"). */
 export function guessPeriodFromFileName(fileName: string): DateParts {
-  const words =
+  const words: string[] =
     fileName
       .toLowerCase()
       .replace(/\.[a-z0-9]+$/, '')

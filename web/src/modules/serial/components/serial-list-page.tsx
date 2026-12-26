@@ -41,7 +41,7 @@ import { todayWib } from '../lib/locations';
 import { isReportableRow, reportBlocker, saveReportPrefill } from '../lib/report-prefill';
 import { groupSerialsByItemBu, stickerGroupsBlocker } from '../lib/sticker-groups';
 import { daysBetweenDates } from '../lib/transit';
-import { useBulkQcPdf } from '../lib/use-bulk-qc-pdf';
+import { BULK_PDF_MAX, useBulkQcPdf } from '../lib/use-bulk-qc-pdf';
 import { useLoadSerialDetail } from '../lib/use-load-serial-detail';
 import { serialListQueryOptions, useRemoveSerials, useRestoreSerials } from '../queries';
 import { type ActKind, canReportDamage } from './act-buttons';
@@ -85,7 +85,7 @@ function PositionCell({ serial, today }: { serial: SerialSummaryDto; today: stri
 }
 
 const PDF_BADGE = {
-  pending: { label: 'PDF dibuat…', color: 'info', title: 'PDF hasil Form QC sedang dibuat' },
+  pending: { label: 'PDF diproses', color: 'info', title: 'PDF hasil Form QC sedang dibuat' },
   ready: { label: 'PDF siap', color: 'success', title: 'PDF hasil Form QC siap dicetak' },
   failed: { label: 'PDF gagal', color: 'destructive', title: 'PDF hasil Form QC gagal dibuat' },
 } as const;
@@ -112,7 +112,13 @@ const DELETE_USAGE =
  * 13): tiap aksi massal tampil bila MINIMAL SATU serial terpilih memenuhi syaratnya ("Tempel stiker" = dapat
  * ditempeli, Hapus/Pulihkan = dapat dikelola) dan hanya serial itu yang dikirim (keputusan pemilik 2026-11-23). Tampilan Terhapus lewat pilihan "Terhapus" pada chip Status. Filter ada di URL; di ponsel baris menjadi kartu.
  */
-export function SerialListPage({ search, onSearchChange, onNew, onImport, onReport }: SerialListPageProps) {
+export function SerialListPage({
+  search,
+  onSearchChange,
+  onNew,
+  onImport,
+  onReport,
+}: SerialListPageProps) {
   const me = useMe();
   const manageAny = canManageAnySerial(me);
   const filter = filterOfSearch(search, me.email, manageAny);
@@ -159,6 +165,10 @@ export function SerialListPage({ search, onSearchChange, onNew, onImport, onRepo
   const stickerBlocker = stickerGroupsBlocker(groupSerialsByItemBu(stickableRows).length);
 
   const printableRows = selectedRows.filter(printable);
+  const pdfBlocker =
+    printableRows.length > BULK_PDF_MAX
+      ? `Paling banyak ${BULK_PDF_MAX} PDF sekaligus (terpilih ${printableRows.length})`
+      : undefined;
   const pdfTargets = printableRows.flatMap((serial) =>
     serial.qcPdf ? [{ id: serial.qcPdf.id, serial: serial.serial }] : [],
   );
@@ -447,9 +457,7 @@ export function SerialListPage({ search, onSearchChange, onNew, onImport, onRepo
           onNew ? { label: 'Tambah Serial Number', onClick: onNew, tour: 'serial-new' } : undefined
         }
         actions={
-          onImport ? (
-            <ActionButton action="upload" label="Impor" onClick={onImport} />
-          ) : null
+          onImport ? <ActionButton action="upload" label="Impor" onClick={onImport} /> : null
         }
         filters={
           <div data-tour="serial-filters">
@@ -475,20 +483,22 @@ export function SerialListPage({ search, onSearchChange, onNew, onImport, onRepo
                     </DisabledReason>
                   ) : null}
                   {pdfTargets.length > 0 ? (
-                    <>
+                    <DisabledReason reason={pdfBlocker}>
                       <ActionButton
                         action="print"
                         label="Cetak PDF"
+                        disabled={pdfBlocker !== undefined}
                         busy={bulkPdf.busy === 'print'}
                         onClick={() => void bulkPdf.run('print', pdfTargets)}
                       />
                       <ActionButton
                         action="download"
                         label="Unduh PDF"
+                        disabled={pdfBlocker !== undefined}
                         busy={bulkPdf.busy === 'download'}
                         onClick={() => void bulkPdf.run('download', pdfTargets)}
                       />
-                    </>
+                    </DisabledReason>
                   ) : null}
                   {onReport ? (
                     <DisabledReason reason={reportBlock}>

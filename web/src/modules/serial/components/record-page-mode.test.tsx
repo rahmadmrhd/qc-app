@@ -140,7 +140,7 @@ beforeEach(() => {
         saveFails--;
         // Server sudah menulis, jawabannya hilang: pencarian berikutnya menemukan serialnya.
         found = rows.map((row) => existing({ serial: row.serial, id: `sn-${row.serial}` }));
-        return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi'));
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', ''));
       }
       return Promise.resolve({
         results: rows.map((row) => ({

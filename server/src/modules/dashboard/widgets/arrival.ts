@@ -84,15 +84,17 @@ const byBu: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT e.bu_id AS id, MAX(CASE WHEN bu.deleted_at = '' THEN bu.name ELSE CONCAT(bu.name, ' (terhapus)') END) AS name, SUM(e.row_count) AS n FROM arrival_entries e LEFT JOIN business_units bu ON bu.id = e.bu_id WHERE ${liveWhere('e')}${where.sql} AND e.arrived_on >= ? AND e.arrived_on <= ? GROUP BY e.bu_id ORDER BY n DESC, name, e.bu_id`,
+        `SELECT e.bu_id AS id, MAX(CASE WHEN bu.deleted_at = '' THEN bu.name ELSE CONCAT(bu.name, ' (terhapus)') END) AS name, MAX(bu.code) AS code, SUM(e.row_count) AS n FROM arrival_entries e LEFT JOIN business_units bu ON bu.id = e.bu_id WHERE ${liveWhere('e')}${where.sql} AND e.arrived_on >= ? AND e.arrived_on <= ? GROUP BY e.bu_id ORDER BY n DESC, name, e.bu_id`,
       )
       .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
-      .all<{ id: string; name: string | null; n: number | string }>();
+      .all<{ id: string; name: string | null; code: string | null; n: number | string }>();
     return {
       kind: 'parts',
       slices: rows.results.map((row) => ({
         key: row.id,
-        label: row.name ?? row.id,
+        label: row.code
+          ? formatBuLabel({ code: row.code, name: row.name ?? '' })
+          : 'BU tidak dikenal',
         value: num(row.n),
       })),
     };

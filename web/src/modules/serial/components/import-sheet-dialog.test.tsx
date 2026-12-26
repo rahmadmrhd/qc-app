@@ -120,7 +120,23 @@ test('tab yang menyebut bulan lain tidak dicentang; pencocokan Tipe tak melewati
   });
   await open();
   expect(await screen.findByRole('button', { name: 'Tambahkan 1 baris' })).toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: '3 Feb' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '3 Feb' })).toBeDisabled();
   expect(screen.getByText(/menyebut bulan atau tahun lain/)).toBeInTheDocument();
   expect(apiMock).toHaveBeenCalledWith('serials.itemOptions', { query: 'u6', limit: 50 });
+});
+
+test('Tipe tak dikenal menahan impor sampai Itemnya dipilih', async () => {
+  readSheetTabs.mockResolvedValue({
+    date1904: false,
+    tabs: [{ sheetName: '2', header: ['Serial', 'Tipe'], rows: [['sn1', 'XYZ']] }],
+  });
+  const onImport = await open();
+  const pick = await screen.findByRole('button', { name: /Pakai Item Default .* untuk 1 tipe/ });
+  const add = screen.getByRole('button', { name: 'Tambahkan 1 baris' });
+  expect(add).toBeDisabled();
+  await userEvent.click(pick);
+  await userEvent.click(add);
+  expect(onImport.mock.calls[0]?.[0].rows).toEqual([
+    expect.objectContaining({ serial: 'SN1', itemId: 'i1' }),
+  ]);
 });

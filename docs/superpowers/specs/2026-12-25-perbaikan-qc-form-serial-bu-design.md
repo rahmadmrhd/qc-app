@@ -30,10 +30,11 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
 3. Teks label dan jawaban memakai warna teks utama di detail Serial, dialog hasil, dan halaman publik.
 4. Status PDF, tautan publik, Cetak, dan Unduh berada di atas hasil; tombolnya juga tetap ada di aksi utama halaman.
 5. Dialog Hasil QC dilebarkan.
-6. Daftar Serial menampilkan lencana "PDF dibuat…", "PDF siap", atau "PDF gagal" untuk hasil terbaru
+6. Daftar Serial menampilkan lencana "PDF diproses", "PDF siap", atau "PDF gagal" untuk hasil terbaru
    (`SerialSummaryDto.qcPdf`), dan aksi massal Cetak/Unduh PDF.
 7. (rancangan) Aksi massal menghasilkan SATU PDF gabungan yang dirangkai di peramban; PDF yang gagal diambil dilewati dan
-   disebutkan. Tersedia juga bagi pembaca (`serial: view`).
+   disebutkan. Tersedia juga bagi pembaca (`serial: view`). Paling banyak 50 PDF sekaligus
+   karena semuanya ditahan di memori peramban; peramban yang tak dapat mencetak langsung mengunduh berkasnya.
 8. Diketahui: PDF yang dibuat sebelum perubahan ini tetap memuat nama pemeriksa dan versi sampai dibuat ulang. Cap pada
    gambar foto bukti juga memuat nama penyimpan karena tertanam di gambar; belum diubah.
 
@@ -69,4 +70,8 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
 5. (rancangan) Mode draf web disimpan di `localStorage` `qc.serial.mode:<email>`; tautan `/serial/new?import=1` membuka dialog
    impor. Baris hasil impor tidak membawa stiker (`stickers: []`) agar data lama tidak memotong stok.
 6. (rancangan) Pada berkas per bulan, tab menentukan tanggal; kolom tanggal hanya dipakai menolak baris yang bulan atau
-   tahunnya bertentangan. Tipe dicocokkan lewat nama tipe atau label, selain itu dipilih tangan.
+   tahunnya bertentangan. Tipe dicocokkan lewat nama tipe atau label, selain itu
+   wajib dipilih tangan (atau tombol eksplisit "Pakai Item Default") sebelum baris dapat ditambahkan. Tab yang menyebut bulan
+   atau tahun lain dari isian tidak dapat dicentang.
+7. (rancangan) Di aplikasi desktop (Country Lock) mode selalu mulai dari Catat Baru tiap dialog dibuka; serial hasil inject yang
+   sudah tercatat tidak dibuang, hanya ditahan sampai mode diganti ke Cek Ulang.

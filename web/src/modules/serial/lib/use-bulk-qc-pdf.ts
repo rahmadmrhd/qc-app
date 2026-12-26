@@ -5,6 +5,10 @@ import { describeError } from '@/lib/api/describe-error';
 import { saveFileDownload } from '@/modules/qrcode/lib/download';
 import { printPdfBlob } from './use-qc-result-actions';
 
+/** Semua PDF (berisi foto) dan gabungannya ditahan di memori peramban, jadi jumlahnya dibatasi. */
+export const BULK_PDF_MAX = 50;
+const PROGRESS_TOAST_ID = 'bulk-qc-pdf';
+
 export interface BulkPdfTarget {
   /** Id hasil Form QC (`serialQcResults.pdf`). */
   id: string;
@@ -20,12 +24,16 @@ export interface MergedPdf {
 }
 
 /** Mengambil PDF satu per satu lalu menggabungkannya menurut urutan `targets`. `pdf-lib` dimuat hanya saat dipakai. */
-export async function mergeQcPdfs(targets: readonly BulkPdfTarget[]): Promise<MergedPdf> {
+export async function mergeQcPdfs(
+  targets: readonly BulkPdfTarget[],
+  onProgress?: (done: number) => void,
+): Promise<MergedPdf> {
   const { PDFDocument } = await import('pdf-lib');
   const out = await PDFDocument.create();
   const failed: string[] = [];
   let error: unknown = null;
-  for (const target of targets) {
+  for (const [index, target] of targets.entries()) {
+    onProgress?.(index);
     try {
       const file = await api('serialQcResults.pdf', { id: target.id });
       const source = await PDFDocument.load(file.bytes);
@@ -43,10 +51,12 @@ export async function mergeQcPdfs(targets: readonly BulkPdfTarget[]): Promise<Me
 export function useBulkQcPdf() {
   const [busy, setBusy] = useState<'print' | 'download' | null>(null);
   async function run(kind: 'print' | 'download', targets: readonly BulkPdfTarget[]) {
-    if (busy !== null || targets.length === 0) return;
+    if (busy !== null || targets.length === 0 || targets.length > BULK_PDF_MAX) return;
     setBusy(kind);
     try {
-      const result = await mergeQcPdfs(targets);
+      const result = await mergeQcPdfs(targets, (done) =>
+        toast.loading(`Menyiapkan PDF ${done + 1}/${targets.length}…`, { id: PROGRESS_TOAST_ID }),
+      );
       if (!result.bytes) {
         toast.error(describeError(result.error));
         return;
@@ -66,6 +76,7 @@ export function useBulkQcPdf() {
     } catch (error) {
       toast.error(describeError(error));
     } finally {
+      toast.dismiss(PROGRESS_TOAST_ID);
       setBusy(null);
     }
   }

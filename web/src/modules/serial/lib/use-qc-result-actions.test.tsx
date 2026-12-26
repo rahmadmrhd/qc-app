@@ -168,7 +168,7 @@ test('printPdfBlob fallback membuka tab baru bila contentWindow.print gagal lalu
   vi.useFakeTimers();
   const createUrl = vi.fn(() => 'blob:qc-fallback');
   const revokeUrl = vi.fn();
-  const open = vi.fn();
+  const open = vi.fn(() => ({}));
   vi.stubGlobal(
     'URL',
     Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }),
@@ -188,7 +188,7 @@ test('printPdfBlob fallback membuka tab baru bila contentWindow.print gagal lalu
     configurable: true,
   });
   frame.dispatchEvent(new Event('load'));
-  expect(open).toHaveBeenCalledWith('blob:qc-fallback', '_blank', 'noopener');
+  expect(open).toHaveBeenCalledWith('blob:qc-fallback', '_blank');
   expect(document.body.querySelector('iframe')).toBeNull();
   expect(revokeUrl).not.toHaveBeenCalled();
 

@@ -68,6 +68,8 @@ export async function readProofFileBytes(
 
 /** Sisi terpanjang logo BU di kop PDF (piksel). */
 const PDF_LOGO_MAX_SIDE = 800;
+/** Luas logo yang boleh di-decode (sekitar 64 MB RGBA); lebih besar = PDF tanpa logo, bukan proses yang kehabisan memori. */
+const PDF_LOGO_MAX_PIXELS = 16_000_000;
 
 /**
  * Logo BU untuk kop PDF, selalu PNG (transparansi utuh). `null` bila BU tanpa logo, berkasnya hilang, atau tak terbaca:
@@ -77,7 +79,9 @@ export async function loadBuLogoForPdf(
   env: Env,
   buId: string,
 ): Promise<{ bytes: Uint8Array; mime: 'image/png' } | null> {
-  const row = await env.DB.prepare(`SELECT logo_file_id FROM business_units WHERE id = ? AND ${liveWhere()}`)
+  const row = await env.DB.prepare(
+    `SELECT logo_file_id FROM business_units WHERE id = ? AND ${liveWhere()}`,
+  )
     .bind(buId)
     .first<{ logo_file_id: string }>();
   const fileId = row?.logo_file_id.trim() ?? '';
@@ -89,6 +93,7 @@ export async function loadBuLogoForPdf(
   if (!bytes) return null;
   try {
     const meta = await new Bun.Image(bytes).metadata();
+    if (meta.width * meta.height > PDF_LOGO_MAX_PIXELS) return null;
     const scale = Math.min(1, PDF_LOGO_MAX_SIDE / Math.max(meta.width, meta.height));
     const image = new Bun.Image(bytes).resize(
       Math.max(1, Math.round(meta.width * scale)),

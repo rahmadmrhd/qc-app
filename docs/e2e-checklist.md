@@ -578,7 +578,7 @@ Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
 | PB7 | Tab Pratinjau | Form tampil seperti saat diisi; tidak ada yang tersimpan |
 | PB8 | Buat hasil QC pada BU berlogo dan BU tanpa logo | PDF berkop logo + judul, atau judul saja; tanpa nama pemeriksa dan versi |
 | PB9 | Halaman publik hasil | Tanpa keterangan "Data terbatas", nama pemeriksa, dan versi; teks isian kontras di terang dan gelap |
-| PB10 | Daftar Serial setelah menyimpan hasil | Lencana "PDF dibuat…" berubah menjadi "PDF siap" |
+| PB10 | Daftar Serial setelah menyimpan hasil | Lencana "PDF diproses" berubah menjadi "PDF siap" |
 | PB11 | Pilih beberapa serial: Cetak PDF dan Unduh PDF | Satu PDF gabungan; yang gagal disebut dalam toast |
 | PB12 | Catat Baru: masukkan serial yang sudah tercatat | Ditolak dengan alasan; mode Cek Ulang menerimanya |
 | PB13 | Ubah satu baris draf agar berbeda dari isian default | Lencana peringatan pada baris itu |
