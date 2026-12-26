@@ -3418,6 +3418,7 @@ describe('mode router (jembatan v23)', () => {
       address: '192.168.88.2/24',
       bridge: 'B',
       password: 'bundel',
+      factoryEligible: true,
     };
     const without = setup();
     expect(await without.call(BRIDGE_CHANNELS.routerSetupRun, 'label', 'SN1')).toEqual({

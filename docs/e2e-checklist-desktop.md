@@ -466,12 +466,26 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | V7 | Mode Tunggal, dua perangkat beralamat sama di dua port | Inject ditahan dengan pesan mencabut perangkat lain | |
 | V8 | Batch Multi untuk Mikrotik wireless-only yang boleh paralel | Beberapa perangkat di-inject bersamaan dan hasilnya benar | |
 | V9 | Matikan router sesudah sempat terbaca | Kartu menampilkan "Terputus sejak" beserta tanggal dan jam | LOLOS 2026-12-26 |
-| V10 | Router pabrik, kabel di ether5, buka "Siapkan router dari pabrik…", isi sandi label | Nomor seri, board, versi, dan device-mode sama dengan label dan router | LOLOS 2026-12-26 dengan sandi label tiruan; sandi salah ditolak |
+| V10 | Router pabrik, kabel di ether5, buka "Siapkan router baru…", isi sandi label | Nomor seri, board, versi, dan device-mode sama dengan label dan router | LOLOS 2026-12-26 dengan sandi label tiruan; sandi salah ditolak |
 | V11 | Router ber-device-mode selain advanced: minta dari dialog setup, cabut daya, pasang lagi setelah 3-5 detik | Dialog mengenali advanced sendiri, dan tombol Siapkan router muncul | LOLOS 2026-12-26 (mode `home`) |
 | V12 | Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; berkas, konfigurasi, dan penanda terkirim | LOLOS 2026-12-26 (setup 55 detik, Terapkan 10-13 detik) |
 | V13 | Ulangi V12, cabut kabel di tengah jalan, pasang lagi, lalu Siapkan router lagi | Dilanjutkan sampai selesai tanpa reset | LOLOS 2026-12-26 dengan aplikasi dimatikan di tengah jalan; cabut kabel belum dicoba |
 | V14 | Buka setup dengan router yang sudah dipakai (bukan pabrik) di 192.168.88.1 | Ditolak dan tidak ada yang berubah | LOLOS 2026-12-26 dengan router terpakai di alamat bundel; varian di `192.168.88.1` belum dicoba |
 | V15 | Router terpakai ber-device-mode home: tekan "Minta device-mode advanced" di kartu Router, tutup dan buka lagi kartunya, cabut daya, pasang lagi | Panduan cabut daya tetap tampil; kartu menjadi normal sendiri sesudah router menyala | LOLOS 2026-12-26 |
+
+## W. Setup router tanpa konfigurasi (2026-12-26; spek `2026-12-26-country-lock-router-kosong-design.md`)
+
+**Uji lewat aplikasi terpasang belum dilakukan.** Yang sudah diuji di router nyata hanya pembacaan dan script lewat kedua jalur (spek §3), bukan lewat aplikasi terpasang dengan Windows Firewall-nya. Cadangkan konfigurasi router dulu; reset dengan `no-defaults=yes`.
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| W1 | Router kosong, IPv6 aktif, kabel di port mana pun: buka setup, isi sandi, Periksa | Jalur "IPv6", port komputer benar; Windows Firewall tidak menghalangi penemuan | 2026-12-27: lulus lewat skrip `setup-service`; lewat aplikasi belum |
+| W2 | Lanjutkan W1: Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; semua port ethernet di bridge | 2026-12-27: lulus lewat skrip `setup-service`; lewat aplikasi belum |
+| W3 | Router kosong dengan `disable-ipv6=yes`: Periksa, lalu Siapkan | Jalur "MAC-Telnet"; hasil sama dengan W2; Windows Firewall tidak menghalangi | |
+| W4 | Router tanpa IP tetapi sudah punya konfigurasi lain (mis. satu aturan NAT) | Ditolak "sudah punya konfigurasi"; tidak ada yang berubah | |
+| W5 | Putuskan sambungan sesudah bridge atau alamat dibuat, lalu Siapkan lagi | Dilanjutkan sampai selesai tanpa reset | |
+| W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
+| W7 | Router kosong dengan dua kabel ke jaringan komputer (dua port mengumumkan IPv6 berbeda, mis. lewat switch) | Ditolak "lebih dari satu router kosong"; sandi tidak dikirim. Cabut kabel lain, lalu berhasil | |
 
 ## Pengisian hasil
 

@@ -1,6 +1,12 @@
 // Tes pengurai dan pengelompok MNDP (murni).
 import { describe, expect, test } from 'bun:test';
-import { groupMndpDevices, type MndpPacket, parseMndp, sanitizeMndpText } from './mndp';
+import {
+  blankCandidates,
+  groupMndpDevices,
+  type MndpPacket,
+  parseMndp,
+  sanitizeMndpText,
+} from './mndp';
 
 const FIXTURE =
   '000000070001000664d15440099500050011436f756e747279204c6f636b202d20303300070023372e32322e322028737461626c652920323032362d30342d32322030383a30333a3537000800084d696b726f54696b000a0004fd3e0100000b00094a3646472d58525939000c00085242383530477832000e00010000100010427269646765416c6c2f65746865723500110004c0a858020012000100';
@@ -218,5 +224,87 @@ describe('groupMndpDevices', () => {
     ]);
     expect(devices).toHaveLength(1);
     expect(devices[0]?.addresses).toEqual(['192.168.88.2']);
+  });
+});
+
+describe('parseMndp: alamat IPv6', () => {
+  const v6 = (first: number, second: number, last: number) =>
+    Uint8Array.from([first, second, 0, 0, 0, 0, 0, 0, 0x02, 0x0c, 0x29, 0xff, 0xfe, 0xab, 0, last]);
+  const ipv6Of = (value: Uint8Array) => parseMndp(packetOf(tlv(15, value))).ipv6;
+
+  test('hanya link-local 16 byte, bentuk ringkas huruf kecil', () => {
+    expect(ipv6Of(v6(0xfe, 0x80, 0x0f))).toBe('fe80::20c:29ff:feab:f');
+    expect(ipv6Of(v6(0x20, 0x01, 1))).toBeUndefined();
+    expect(ipv6Of(v6(0xfe, 0xc0, 1))).toBeUndefined();
+    expect(ipv6Of(Uint8Array.from([0xfe, 0x80, 1]))).toBeUndefined();
+    expect(parseMndp(packetOf(tlv(15, v6(0xfe, 0x80, 1)))).unknownTypes).toEqual([]);
+  });
+});
+
+describe('blankCandidates', () => {
+  const blank = (over: Partial<MndpPacket> = {}): MndpPacket =>
+    packet({
+      platform: 'MikroTik',
+      mac: '02:00:00:00:00:01',
+      softwareId: 'AAAA-0001',
+      board: 'RB850Gx2',
+      version: '7.22.2 (stable)',
+      interfaceName: 'ether5',
+      ...over,
+    });
+
+  test('tanpa IPv4 masuk, port = nama interface; platform lain dan tanpa MAC tidak', () => {
+    const others = [
+      blank({ platform: 'Lain', softwareId: 'B' }),
+      blank({ mac: undefined, softwareId: 'C' }),
+    ];
+    expect(blankCandidates([blank(), ...others], '10.0.0.2')).toEqual([
+      {
+        key: 'AAAA-0001',
+        mac: '02:00:00:00:00:01',
+        board: 'RB850Gx2',
+        version: '7.22.2 (stable)',
+        port: 'ether5',
+        ipv6: null,
+      },
+    ]);
+  });
+
+  test('IPv4 persis alamat router masuk (setengah jadi); alamat lain mengeluarkan perangkatnya', () => {
+    const half = blank({ ipv4: '10.0.0.2', interfaceName: 'BridgeAll/ether5' });
+    expect(blankCandidates([half], '10.0.0.2').map((c) => c.port)).toEqual(['ether5']);
+    expect(blankCandidates([blank({ ipv4: '10.0.0.9' })], '10.0.0.2')).toEqual([]);
+    expect(blankCandidates([blank(), blank({ ipv4: '10.0.0.9' })], '10.0.0.2')).toEqual([]);
+  });
+
+  test('satu softwareId dengan dua IPv6 berbeda = lebih dari satu router', () => {
+    const real = blank({ ipv6: 'fe80::1' });
+    const fake = blank({ ipv6: 'fe80::bad', mac: '02:00:00:00:00:09' });
+    for (const packets of [
+      [real, fake],
+      [fake, blank(), real, fake],
+    ]) {
+      expect(
+        blankCandidates(packets, '10.0.0.2')
+          .map((c) => c.ipv6)
+          .sort(),
+      ).toEqual(['fe80::1', 'fe80::bad']);
+    }
+    expect(blankCandidates([real, fake, blank({ ipv4: '10.0.0.9' })], '10.0.0.2')).toEqual([]);
+  });
+
+  test('satu softwareId = satu kandidat; tanpa softwareId kunci = MAC; IPv6 diisi dari paket mana pun', () => {
+    const second = blank({ mac: '02:00:00:00:00:02', ipv6: 'fe80::2', interfaceName: 'ether4' });
+    expect(blankCandidates([blank(), second], '10.0.0.2')).toMatchObject([
+      { mac: '02:00:00:00:00:02', ipv6: 'fe80::2', port: 'ether4' },
+    ]);
+    const plain = blank({ softwareId: undefined });
+    // IPv6 sama ditulis berulang (juga dari MAC lain) tetap satu; paket tanpa IPv6 tetap digabung.
+    expect(blankCandidates([second, blank(), second], '10.0.0.2')).toHaveLength(1);
+    const other = blank({ softwareId: undefined, mac: '02:00:00:00:00:02' });
+    expect(blankCandidates([plain, plain, other], '10.0.0.2').map((c) => c.key)).toEqual([
+      '02:00:00:00:00:01',
+      '02:00:00:00:00:02',
+    ]);
   });
 });

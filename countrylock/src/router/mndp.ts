@@ -13,6 +13,8 @@ export interface MndpPacket {
   board?: string;
   interfaceName?: string;
   ipv4?: string;
+  /** Hanya link-local (`fe80::/10`). */
+  ipv6?: string;
   truncated: boolean;
   unknownTypes: number[];
 }
@@ -64,6 +66,12 @@ const text = (bytes: Uint8Array): string =>
 /** Tipe TLV yang dikenali tetapi sengaja tidak dipakai (tidak masuk `unknownTypes`). */
 const IGNORED_TYPE_UNPACK = 14;
 
+/** 16 byte menjadi bentuk ringkas baku (`URL` yang meringkasnya). */
+function formatIpv6(bytes: Uint8Array): string {
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return new URL(`http://[${hex.match(/.{4}/g)?.join(':')}]`).hostname.slice(1, -1);
+}
+
 /** Mengurai satu paket MNDP. Tidak pernah melempar; paket rusak = `truncated`. */
 export function parseMndp(packet: Uint8Array): MndpPacket {
   const result: MndpPacket = { truncated: false, unknownTypes: [] };
@@ -112,6 +120,11 @@ export function parseMndp(packet: Uint8Array): MndpPacket {
         break;
       case IGNORED_TYPE_UNPACK:
         break;
+      case 15:
+        if (length === 16 && value[0] === 0xfe && ((value[1] ?? 0) & 0xc0) === 0x80) {
+          result.ipv6 = formatIpv6(value);
+        }
+        break;
       case 16:
         result.interfaceName = text(value);
         break;
@@ -153,4 +166,48 @@ export function groupMndpDevices(packets: MndpPacket[]): MndpDevice[] {
     version: group.first.version ?? '',
     addresses: [...group.addresses].sort(),
   }));
+}
+
+export interface BlankCandidate {
+  key: string;
+  mac: string;
+  board: string;
+  version: string;
+  port: string | null;
+  ipv6: string | null;
+}
+
+/**
+ * Perangkat MikroTik yang mungkin kosong: tanpa IPv4, atau hanya ber-`routerIp` (setup setengah jadi). Satu paket ber-IPv4
+ * lain mengeluarkan perangkatnya. Satu perangkat per `softwareId`, cadangan MAC. Dua IPv6 berbeda pada satu kunci dihitung
+ * dua perangkat (`softwareId` dapat ditiru, dan sandi label dikirim ke IPv6 itu). `ipv6` sudah baku dari `parseMndp`
+ * (huruf kecil, ringkas, tanpa zone), jadi teksnya dapat dibandingkan langsung.
+ */
+export function blankCandidates(packets: MndpPacket[], routerIp: string): BlankCandidate[] {
+  const found = new Map<string, BlankCandidate>();
+  const configured = new Set<string>();
+  for (const packet of packets) {
+    if (packet.platform !== 'MikroTik' || !packet.mac) continue;
+    const key = packet.softwareId || packet.mac;
+    if (packet.ipv4 !== undefined && packet.ipv4 !== routerIp) {
+      configured.add(key);
+      continue;
+    }
+    let id = key;
+    const first = found.get(key)?.ipv6;
+    if (first && packet.ipv6 && packet.ipv6 !== first) id = `${key} ${packet.ipv6}`;
+    const seen = found.get(id);
+    // MAC, port, dan IPv6 milik satu interface, jadi diganti utuh.
+    if (seen && (seen.ipv6 !== null || packet.ipv6 === undefined)) continue;
+    found.set(id, {
+      key,
+      mac: packet.mac,
+      board: packet.board ?? '',
+      version: packet.version ?? '',
+      // Port yang sudah masuk bridge dilaporkan sebagai `bridge/port`.
+      port: packet.interfaceName?.split('/').pop() || null,
+      ipv6: packet.ipv6 ?? null,
+    });
+  }
+  return [...found.values()].filter(({ key }) => !configured.has(key));
 }

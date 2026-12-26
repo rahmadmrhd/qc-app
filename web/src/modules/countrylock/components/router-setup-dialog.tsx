@@ -1,7 +1,11 @@
-// Dialog "Siapkan router dari pabrik" (spek `2026-12-26-country-lock-router-mode-dan-setup-design.md` §4). Sandi label
+// Dialog setup router (spek `2026-12-26-country-lock-router-mode-dan-setup-design.md` §4, router kosong
+// `-router-kosong-design.md` §5.7). Sandi label
 // hanya hidup di keadaan dialog ini dan dikirim ke proses utama per tindakan.
 
-import { ROUTER_MODE_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import {
+  ROUTER_BLANK_BRIDGE_VERSION,
+  ROUTER_MODE_BRIDGE_VERSION,
+} from '@countrylock/bridge-channels';
 import type {
   QcBridge,
   RouterSetupFailure,
@@ -31,10 +35,10 @@ export const CONFIRM_MS = 5 * 60_000;
 export const FAILURE: Record<RouterSetupFailure, string> = {
   'no-bundle': 'Belum ada bundel aktif. Sinkronkan bundel dulu.',
   'unsupported-bundle':
-    'Pengaturan bundel ini tidak bisa dipakai untuk router pabrik. Alamat router dan komputer harus di 192.168.88.x (selain .1) dan akunnya admin.',
+    'Pengaturan bundel ini tidak bisa dipakai untuk menyiapkan router. Akunnya harus admin, komputer sesubnet dengan alamat router, dan bridge-nya ada di profil. Untuk router pabrik, alamatnya juga harus 192.168.88.x (selain .1).',
   busy: 'Router sedang dipakai proses lain. Coba lagi setelah selesai.',
   unreachable:
-    'Router tidak menjawab. Pastikan router menyala dan kabel komputer tidak di port ether1.',
+    'Router tidak menjawab. Pastikan router menyala dan kabel tersambung. Pada router pabrik, jangan pakai port ether1.',
   'auth-failed': 'Sandi ditolak router. Cek lagi sandi di label.',
   'not-v7': 'Perangkat yang menjawab bukan RouterOS 7. Perbarui RouterOS dulu.',
   'not-factory':
@@ -56,6 +60,12 @@ export const FAILURE: Record<RouterSetupFailure, string> = {
     'Router belum menjawab di alamat barunya. Tunggu sebentar, lalu tekan Siapkan router lagi.',
   'password-unverified':
     'Konfigurasi selesai, tetapi sandi baru belum terbukti berlaku. Tekan Siapkan router lagi.',
+  'not-blank': 'Router ini sudah punya konfigurasi, jadi tidak diubah. Reset router dulu.',
+  'many-blank':
+    'Ada lebih dari satu router kosong. Sisakan satu, dan cabut kabel router yang lain (termasuk kabel kedua).',
+  'no-adapter': 'Adapter Ethernet belum siap. Bereskan kartu Jaringan dulu.',
+  'mactelnet-failed':
+    'Router terlihat tetapi tidak menjawab MAC-Telnet. Cek kabel, lalu coba lagi.',
 };
 
 export function PowerCycleAlert() {
@@ -138,6 +148,7 @@ export function RouterSetupDialog({
   }, [bridge, password, serial, waitingUntil]);
 
   const waiting = waitingUntil !== null;
+  const blankAware = bridge.version >= ROUTER_BLANK_BRIDGE_VERSION;
   const inspect = () =>
     act(
       () => bridge.routerSetup.inspect(password),
@@ -148,7 +159,7 @@ export function RouterSetupDialog({
     <Dialog open onOpenChange={(open) => (open || busy ? null : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Siapkan router dari pabrik</DialogTitle>
+          <DialogTitle>Siapkan router baru</DialogTitle>
           <DialogDescription>
             Untuk router MikroTik baru atau yang baru di-reset. Aplikasi tidak pernah me-reset
             router.
@@ -175,6 +186,7 @@ export function RouterSetupDialog({
               <li>
                 Pasang kabel komputer di port router selain{' '}
                 <span className="font-mono">ether1</span>; port itu ditutup firewall pabrik.
+                {blankAware ? ' Router tanpa konfigurasi boleh di port mana pun.' : null}
               </li>
               <li>Cabut semua perangkat lain dari router.</li>
               <li>Tunggu sampai router selesai menyala.</li>
@@ -213,11 +225,21 @@ export function RouterSetupDialog({
                     ? 'tidak terbaca'
                     : 'belum advanced'}
               </dd>
+              {found.kind === 'blank' ? (
+                <>
+                  <dt className="text-muted-foreground">Jalur</dt>
+                  <dd>{found.via === 'mactelnet' ? 'MAC-Telnet' : 'IPv6'}</dd>
+                  <dt className="text-muted-foreground">Port komputer</dt>
+                  <dd className="font-mono">{found.port}</dd>
+                </>
+              ) : null}
             </dl>
             {found.deviceMode === 'ready' ? (
               <p>
-                Konfigurasi bawaan pabrik dibuang, alamat router dipindah ke alamat bundel, dan
-                sandi admin diganti dengan sandi bundel. Prosesnya bisa sampai dua menit.
+                {found.kind === 'blank'
+                  ? 'Router diberi bridge dan alamat bundel, lalu sandi admin diganti dengan sandi bundel.'
+                  : 'Konfigurasi bawaan pabrik dibuang, alamat router dipindah ke alamat bundel, dan sandi admin diganti dengan sandi bundel.'}{' '}
+                Prosesnya bisa sampai dua menit.
               </p>
             ) : waiting ? (
               <PowerCycleAlert />

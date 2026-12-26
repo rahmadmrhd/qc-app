@@ -1,0 +1,33 @@
+{
+  "source": "MarginResearch/mikrotik_authentication@4798720dd91a3cbbe2d70df8edb84476205e3c85",
+  "notOnCurve": "000000000000000000000000000000000000000000000000000000000000000200",
+  "cases": [
+    {
+      "user": "admin",
+      "password": "",
+      "priv": "9209b7ca19258d96493a5c912aeddd35ea630ee2dfc30189a203b392a6b1b338",
+      "pub": "44320658e16d7e415e4e8936677521dce4b4db7ca2ec615359d6f528cd8efdb700",
+      "serverKey": "7cde532c2ede4b48eb508a4e30acf1ba4e0bbbc9fb92f186efa327682cb12f3a01",
+      "salt": "7a045665191d6c0c5cb2ece5afd97a5c",
+      "proof": "1b34cfc327d4b4bf1e58c8a92fe57c66283359abc9d54341e4e515730662d35e"
+    },
+    {
+      "user": "admin",
+      "password": "secret123",
+      "priv": "6ff113be2e4fb8c8772a789d5517a8e154f2e5aba504d1981c3a0c68aa96ddd8",
+      "pub": "5a49788a28561b46b7380f1d7a10435888d52e40d9cda737d583515c5cde0eee01",
+      "serverKey": "39baa145fd6b3f090c8190caa547e2d5e085f16f32c9103402aacefc2b2949d100",
+      "salt": "fae25927b365cc00ec597dde6e1d9379",
+      "proof": "a8d773e5d7ad8c84e27485d52e41e8e635f0bea1a671bed883e4ec939f552c18"
+    },
+    {
+      "user": "admin",
+      "password": "p@ss w\u00f6rd#1",
+      "priv": "eda4002bce13ad51c66f6d721c0110b3350e9ac2069d3140c82f234682c5db6c",
+      "pub": "055ba974e7cd12354487e6775c0399968a2285bc99ea7be289f3c2d55752eaac01",
+      "serverKey": "7cce1f7a66d4efefeb2cc7e929d264d5fed84bfe95c3adce17d9d84998cfa01f01",
+      "salt": "58ea82e521295ce8f5e30459293e7787",
+      "proof": "75b58f9c68f829c227af4dcac02524d16167cad348d8f43a83a37c53751b98b9"
+    }
+  ]
+}

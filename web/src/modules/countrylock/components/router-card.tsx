@@ -229,7 +229,7 @@ export function RouterCard({
           ) : null}
           {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
             <Button type="button" variant="outline" color="primary" onClick={onSetup}>
-              Siapkan router dari pabrik…
+              Siapkan router baru…
             </Button>
           ) : null}
         </div>
