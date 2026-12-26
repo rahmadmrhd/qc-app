@@ -1,3 +1,4 @@
+import { base64ToBytes } from '../../../core/bytes';
 import atlas from './font-atlas.json';
 import { decodePngRgba } from './png';
 
@@ -43,7 +44,7 @@ let decoded: ReturnType<typeof decodePngRgba> | null = null;
 /** Penggambar glyph pada `scale` (1 sampai `ATLAS_SCALE`), diperkecil dengan merata-ratakan piksel. */
 export async function loadGlyphs(scale: number): Promise<(char: string) => Glyph> {
   decoded ??= decodePngRgba(
-    Buffer.from(atlas.png, 'base64'),
+    base64ToBytes(atlas.png),
     atlas.cellWidth * atlas.cellHeight * INDEX.size,
   );
   const image = await decoded;
