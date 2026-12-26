@@ -125,6 +125,7 @@ const inspected = (over = {}) => ({
   version: '7.22.2 (stable)',
   serial: SERIAL,
   deviceMode: 'ready',
+  kind: 'factory',
   ...over,
 });
 

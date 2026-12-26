@@ -152,7 +152,13 @@ export type RouterSetupFailure =
   | 'write-failed'
   /** Alamat baru tak pernah menjawab sesudah ditambahkan. */
   | 'moved-unreachable'
-  | 'password-unverified';
+  | 'password-unverified'
+  /** Router yang tak terjangkau lewat IPv4 ternyata punya konfigurasi, jadi tidak diubah. */
+  | 'not-blank'
+  | 'many-blank'
+  /** Adapter Ethernet QC belum siap dipakai menghubungi router tanpa IPv4. */
+  | 'no-adapter'
+  | 'mactelnet-failed';
 
 export type RouterSetupInspection =
   | {
@@ -161,6 +167,11 @@ export type RouterSetupInspection =
       version: string;
       serial: string;
       deviceMode: SetupDeviceMode;
+      /** `blank` = router tanpa konfigurasi, dicapai lewat `via`. */
+      kind: 'factory' | 'blank';
+      via?: 'ipv6' | 'mactelnet';
+      /** Port router tempat komputer tersambung (router kosong). */
+      port?: string;
     }
   | { ok: false; reason: RouterSetupFailure };
 

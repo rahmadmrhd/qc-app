@@ -442,7 +442,7 @@ export interface QcBridge {
     apply(brandId: string, mode: RouterMode, ports: string[]): Promise<RouterModeResult>;
   };
   /**
-   * Jembatan v23: menyiapkan router jump dari keadaan pabrik. `password` = sandi label (boleh kosong), dipakai sekali per
+   * Jembatan v23: menyiapkan router jump dari keadaan pabrik (v24: juga router tanpa konfigurasi). `password` = sandi label (boleh kosong), dipakai sekali per
    * panggilan; `serial` = nomor seri yang sudah dikonfirmasi operator dari `inspect`.
    */
   routerSetup: {

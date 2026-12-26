@@ -96,6 +96,11 @@ export interface FakeRouterData {
   filters?: unknown;
   dhcpClients?: unknown;
   users?: unknown;
+  /** Koleksi `/rest/interface/vlan`, `/rest/ip/route`, `/rest/ppp/secret`, dan `/rest/system/scheduler` (bawaan `[]`). */
+  vlans?: unknown;
+  routes?: unknown;
+  pppSecrets?: unknown;
+  schedulers?: unknown;
   /** Dipanggil untuk tiap `POST /rest/execute`. */
   onExecute?: (body: unknown) => void;
   /** Daftar `/rest/file` (dibaca tiap permintaan); bawaan `[]`. */
@@ -128,6 +133,8 @@ export interface FakeRouterRest {
    * keadaan server.
    */
   records(path: string): Record<string, unknown>[];
+  /** Menambah entri ke satu koleksi, seperti script yang berjalan di router. */
+  add(path: string, entry: Record<string, unknown>): void;
 }
 
 /** Penundaan jawaban mode `slow`; jauh di atas batas waktu yang dipakai tes. */
@@ -153,7 +160,11 @@ const COLLECTION_PATHS = [
   '/rest/interface/bridge/port',
   '/rest/interface/bridge/host',
   '/rest/interface/bridge',
+  '/rest/interface/vlan',
   '/rest/interface',
+  '/rest/ip/route',
+  '/rest/ppp/secret',
+  '/rest/system/scheduler',
   '/rest/ip/address',
   '/rest/ip/pool',
   '/rest/ip/dhcp-server',
@@ -243,6 +254,10 @@ export function startFakeRouterRest(
     '/rest/ip/arp': cloneSeed(data.arp),
     '/rest/ip/neighbor': cloneSeed(data.neighbors),
     '/rest/system/script': cloneSeed(data.scripts),
+    '/rest/interface/vlan': cloneSeed(data.vlans),
+    '/rest/ip/route': cloneSeed(data.routes),
+    '/rest/ppp/secret': cloneSeed(data.pppSecrets),
+    '/rest/system/scheduler': cloneSeed(data.schedulers),
   };
 
   // Penghitung `.id` BARU, dibagi SEMUA koleksi dalam satu instance server (format `*<n>`, lihat task brief).
@@ -469,6 +484,12 @@ export function startFakeRouterRest(
             server.close(() => done());
             server.closeAllConnections();
           }),
+        add: (path, entry) => {
+          (collections[path] as Record<string, unknown>[]).push({
+            '.id': `*${nextId++}`,
+            ...entry,
+          });
+        },
         records: (path: string) => {
           const stored = collections[path];
           return Array.isArray(stored) ? (stored as Record<string, unknown>[]).slice() : [];

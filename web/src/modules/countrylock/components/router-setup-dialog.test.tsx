@@ -13,6 +13,7 @@ const inspected = (over: Partial<Extract<RouterSetupInspection, { ok: true }>> =
   version: '7.22.2',
   serial: 'SN1',
   deviceMode: 'ready' as const,
+  kind: 'factory' as const,
   ...over,
 });
 
@@ -96,4 +97,50 @@ test('jembatan lama tidak menawarkan setup', () => {
   const bridge = createFakeBridge();
   expect(supportsRouterSetup(bridge)).toBe(true);
   expect(supportsRouterSetup({ ...bridge, version: 22 })).toBe(false);
+});
+
+test('panduan router kosong hanya di jembatan yang mengenalnya', () => {
+  open({});
+  expect(screen.getByText('Siapkan router baru')).toBeInTheDocument();
+  expect(screen.getByText(/Router tanpa konfigurasi boleh di port mana pun/)).toBeInTheDocument();
+});
+
+test('jembatan lama: judul dan panduan lama', () => {
+  const bridge = { ...createFakeBridge(), version: 23 };
+  render(<RouterSetupDialog bridge={bridge} onClose={() => {}} onContinue={() => {}} />);
+  expect(screen.getByText('Siapkan router dari pabrik')).toBeInTheDocument();
+  expect(screen.queryByText(/Router tanpa konfigurasi/)).toBeNull();
+});
+
+test.each([
+  ['ipv6', 'IPv6'],
+  ['mactelnet', 'MAC-Telnet'],
+] as const)('router kosong lewat %s: jalur, port komputer, dan tindakan', async (via, label) => {
+  open({ inspect: async () => inspected({ kind: 'blank', via, port: 'ether3' }) });
+  await userEvent.click(button('Periksa router'));
+  expect(await screen.findByText(label)).toBeInTheDocument();
+  expect(screen.getByText('Jalur')).toBeInTheDocument();
+  expect(screen.getByText('Port komputer')).toBeInTheDocument();
+  expect(screen.getByText('ether3')).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Router diberi bridge dan alamat bundel, lalu sandi admin diganti dengan sandi bundel.',
+      { exact: false },
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Konfigurasi bawaan pabrik dibuang/)).toBeNull();
+});
+
+test.each([
+  ['not-blank', 'Router ini sudah punya konfigurasi, jadi tidak diubah. Reset router dulu.'],
+  ['many-blank', 'Ada lebih dari satu router kosong. Sisakan satu.'],
+  ['no-adapter', 'Adapter Ethernet belum siap. Bereskan kartu Jaringan dulu.'],
+  [
+    'mactelnet-failed',
+    'Router terlihat tetapi tidak menjawab MAC-Telnet. Cek kabel, lalu coba lagi.',
+  ],
+] as const)('alasan %s', async (reason, message) => {
+  open({ inspect: async () => ({ ok: false, reason }) });
+  await userEvent.click(button('Periksa router'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
 });

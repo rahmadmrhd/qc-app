@@ -19,9 +19,10 @@
  * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
  * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik. v22: berkas router `/temp`. v23: `routerMode`
  * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
- * `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * `UI_MIN_BRIDGE_VERSION` tidak naik. v24: `routerSetup` juga menyiapkan router tanpa konfigurasi (`inspect` membawa
+ * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 23;
+export const BRIDGE_VERSION = 24;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -255,3 +256,5 @@ export const ROUTER_FILES_PROGRESS_EVENT = 'qc:routersync:files';
 export const ROUTER_FILES_BRIDGE_VERSION = 22;
 /** Jembatan paling rendah yang punya `routerMode` dan `routerSetup`. */
 export const ROUTER_MODE_BRIDGE_VERSION = 23;
+/** Jembatan paling rendah yang menyiapkan router kosong. */
+export const ROUTER_BLANK_BRIDGE_VERSION = 24;
