@@ -126,7 +126,7 @@ Format kawat (fakta protokol):
 ## 6. Keamanan
 - MNDP tanpa otentikasi dan bisa dipalsukan. EC-SRP5 tidak mengirim sandi; REST lewat link-local mengirim sandi label dalam HTTP Basic, sama seperti jalur sekarang di IPv4. Penahannya: hanya satu router kosong, satu segmen kabel, dan konfirmasi nomor seri sebelum menulis. Sandi bundel baru dikirim sesudah router dikenali di `router.ip`.
 - Sesi MAC-Telnet sesudah login **tidak terenkripsi**: pihak di segmen yang sama dapat menyisipkan baris fakta palsu. Server palsu yang menerima login juga dapat menebak sandi label secara offline dari bukti EC-SRP5. Keduanya diterima sebagai risiko satu segmen kabel.
-- Peniruan `softwareId` ditahan dengan menolak dua IPv6 berbeda (§5.1) [Pemilik, 2026-12-27]. Yang tidak tertutup: bila router asli tidak mengumumkan IPv6, peniru yang menambahkan IPv6-nya tetap tergabung dan dapat menerima sandi label; sama halnya peniru yang hanya terdengar sendirian.
+- Peniruan `softwareId` ditahan dengan menolak dua IPv6 berbeda (§5.1) [Pemilik, 2026-12-27]. Yang tidak tertutup: bila router asli tidak mengumumkan IPv6, peniru yang menambahkan IPv6-nya tetap tergabung dan dapat menerima sandi label; sama halnya peniru yang hanya terdengar sendirian. Celah ini diterima sebagai risiko [Pemilik, 2026-12-27].
 - Sandi label tetap tidak disimpan, dicatat, atau dikembalikan.
 - Teks dari router yang memuat karakter tersembunyi ditolak (§5.3); teks MNDP dibersihkan sebelum ditampilkan.
 - Perhitungan `BigInt` tidak berwaktu tetap; diterima karena hanya di jaringan lokal [Pilihan perancang].
