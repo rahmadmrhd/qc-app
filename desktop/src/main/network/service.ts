@@ -14,6 +14,7 @@ import {
   type NetworkStatus,
   type NetworkVerdict,
   networkHoldOf,
+  pickAdapter,
 } from '@countrylock/network';
 import type { Settings } from '../settings';
 import type { applyIp } from './apply';
@@ -30,6 +31,11 @@ export interface NetworkService {
   setAdapter(mac: string | null): Promise<NetworkStatus>;
   bypass(): NetworkStatus;
   heldReason(): string | null;
+  /**
+   * Adapter Ethernet QC yang tersambung beserta satu alamat IPv4-nya (`computerIp` bundel bila sudah terpasang), untuk soket
+   * yang harus keluar lewat adapter itu. `null` = belum terbaca, perlu memilih, putus, atau tanpa IPv4.
+   */
+  adapter(): { mac: string; index: number; ip: string } | null;
   onChange(cb: (status: NetworkStatus) => void): () => void;
   /** Bundel aktif berganti: nilai yang diharapkan berubah, verdict kembali ke `checking` lalu diperiksa. */
   bundleChanged(): void;
@@ -128,6 +134,18 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
         : null,
       planText: planOf(verdict, expected),
     };
+  }
+
+  function adapter(): { mac: string; index: number; ip: string } | null {
+    if (!snapshot) return null;
+    const expected = deps.expected();
+    const savedMac = deps.settings.get().ethernetAdapterMac;
+    const picked = pickAdapter(snapshot, savedMac, expected?.routerIp ?? null).adapter;
+    if (picked?.status !== 'up') return null;
+    // Alamat yang belum `preferred` tak dapat dipakai mengikat soket.
+    const ready = picked.addresses.filter((entry) => entry.state === 'preferred');
+    const own = ready.find((entry) => entry.ip === expected?.computerIp) ?? ready[0];
+    return own ? { mac: picked.mac, index: picked.index, ip: own.ip } : null;
   }
 
   function emit(): void {
@@ -347,6 +365,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     setAdapter,
     bypass,
     heldReason: () => status().held,
+    adapter,
     onChange(cb) {
       listeners.add(cb);
       return () => {

@@ -5,6 +5,7 @@
 
 import { createSocket } from 'node:dgram';
 import { groupMndpDevices, type MndpPacket, type MndpSearch, parseMndp } from '@countrylock/router';
+import { type BlankCandidate, blankCandidates } from '@countrylock/router/mndp';
 
 export interface ListenMndpOptions {
   /** Lama jendela dengar (detik). */
@@ -32,24 +33,26 @@ const MAX_PACKETS = 200;
 const RECEIVE_CEILING_FACTOR = 10;
 const DEFAULT_PORT = 5678;
 
-/**
- * Mendengar MNDP selama `seconds`. `listening: false` bila soket tak dapat dibuka (port/alamat tak tersedia); dalam kasus itu
- * `devices` kosong. Dibatalkan sebelum mulai = tanpa membuka soket.
- */
-export function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
-  const { signal } = options;
+interface CollectOptions extends Omit<ListenMndpOptions, 'bind'> {
+  bind: string;
+  accept(packet: MndpPacket, sender: string): boolean;
+  /** Permintaan penemuan yang dikirim sekali begitu soket terikat (4 byte nol). */
+  request?: { address: string; port: number };
+}
+
+/** Mengumpulkan paket yang diterima `accept` selama `seconds`; `listening: false` = soket tak dapat dibuka. */
+function collect(options: CollectOptions): Promise<{ listening: boolean; packets: MndpPacket[] }> {
+  const { signal, bind, accept, request } = options;
   const port = options.port ?? DEFAULT_PORT;
-  const bind = options.bind ?? '0.0.0.0';
   const maxPackets = options.maxPackets ?? MAX_PACKETS;
   const ceiling = maxPackets * RECEIVE_CEILING_FACTOR;
   const windowMs = Math.max(0, Number.isFinite(options.seconds) ? options.seconds * 1000 : 0);
 
-  if (signal?.aborted) return Promise.resolve({ listening: true, devices: [] });
+  if (signal?.aborted) return Promise.resolve({ listening: true, packets: [] });
 
-  return new Promise<MndpSearch>((resolve) => {
+  return new Promise((resolve) => {
     const packets: MndpPacket[] = [];
     let received = 0;
-    let kept = 0;
     let bound = false;
     let finished = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -65,29 +68,33 @@ export function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
       } catch {
         // Soket sudah tertutup.
       }
-      resolve({ listening: bound, devices: bound ? groupMndpDevices(packets) : [] });
+      resolve({ listening: bound, packets: bound ? packets : [] });
     };
 
     signal?.addEventListener('abort', finish, { once: true });
     socket.on('error', finish);
     socket.on('message', (message, remote) => {
       received += 1;
-      if (received > ceiling || kept >= maxPackets) {
+      if (received > ceiling || packets.length >= maxPackets) {
         options.onMessage?.(received);
         return;
       }
       const packet = parseMndp(new Uint8Array(message));
-      // Router asli mengirim dari alamat yang sama dengan IPv4 di TLV-nya; yang berbeda (disiarkan/dipalsukan pihak lain,
-      // atau lewat NAT) dibuang dan tidak dihitung ke batas paket.
-      if (packet.ipv4 !== undefined && packet.ipv4 === remote.address && kept < maxPackets) {
-        kept += 1;
-        packets.push(packet);
-      }
+      if (accept(packet, remote.address)) packets.push(packet);
       options.onMessage?.(received);
     });
     socket.on('listening', () => {
       bound = true;
       if (finished) return;
+      if (request) {
+        try {
+          socket.setBroadcast(true);
+          // Galat kirim diabaikan: router juga menyiarkan sendiri.
+          socket.send(Buffer.alloc(4), request.port, request.address, () => {});
+        } catch {
+          // Sama: tetap mendengar.
+        }
+      }
       options.onListening?.();
       timer = setTimeout(finish, windowMs);
       timer.unref?.();
@@ -98,4 +105,47 @@ export function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
       finish();
     }
   });
+}
+
+/**
+ * Mendengar MNDP selama `seconds`. `listening: false` bila soket tak dapat dibuka (port/alamat tak tersedia); dalam kasus itu
+ * `devices` kosong. Dibatalkan sebelum mulai = tanpa membuka soket.
+ */
+export async function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
+  const { listening, packets } = await collect({
+    ...options,
+    bind: options.bind ?? '0.0.0.0',
+    // Router asli mengirim dari alamat yang sama dengan IPv4 di TLV-nya; yang berbeda (disiarkan/dipalsukan pihak lain,
+    // atau lewat NAT) dibuang dan tidak dihitung ke batas paket.
+    accept: (packet, sender) => packet.ipv4 !== undefined && packet.ipv4 === sender,
+  });
+  return { listening, devices: groupMndpDevices(packets) };
+}
+
+/** Router menjawab permintaan seketika; sisanya untuk siaran berkala yang kebetulan masuk. */
+const DISCOVER_SECONDS = 6;
+
+/**
+ * Jalur setup router kosong: meminta penemuan lewat adapter `bindAddress` lalu mendengar. Beda dari `listenMndp`, paket
+ * tanpa IPv4 (dikirim dari `0.0.0.0`) diterima.
+ */
+export async function discoverBlank(options: {
+  bindAddress: string;
+  routerIp: string;
+  seconds?: number;
+  port?: number;
+  signal?: AbortSignal;
+  /** Bawaan siaran ke `port`; hanya diubah oleh tes supaya tak menyentuh jaringan nyata. */
+  target?: { address: string; port: number };
+}): Promise<BlankCandidate[]> {
+  const { bindAddress, routerIp, port = DEFAULT_PORT, signal } = options;
+  const { packets } = await collect({
+    seconds: options.seconds ?? DISCOVER_SECONDS,
+    port,
+    signal,
+    bind: bindAddress,
+    request: options.target ?? { address: '255.255.255.255', port },
+    accept: (packet, sender) => packet.ipv4 === undefined || packet.ipv4 === sender,
+  });
+  return blankCandidates(packets, routerIp);
 }
