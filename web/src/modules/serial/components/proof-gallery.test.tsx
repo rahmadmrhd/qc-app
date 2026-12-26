@@ -441,3 +441,29 @@ test('F11: penggantian dari banner tampil dan mengunci kartu galeri foto yang sa
   expect(held.aborted).toBe(1);
   await waitFor(() => expect(screen.queryByTestId('proof-replacing')).not.toBeInTheDocument());
 });
+
+test('foto yang capnya pernah diperbarui: versi lama tetap dapat dibuka dan diunduh', async () => {
+  renderGallery([
+    photo('aaaaaaaa-1', {
+      previous: [{ fileId: 'file-lama', replacedAt: '2026-12-26T07:32:00.000Z' }],
+    }),
+  ]);
+  expect(screen.getByText('1 versi sebelumnya')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Buka foto bukti 1' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Terbaru' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Sampai / }));
+  expect(within(dialog).getByRole('img')).toHaveAttribute('src', '/api/v1/files/file-lama');
+  expect(within(dialog).getByRole('link', { name: /Unduh/ })).toHaveAttribute(
+    'href',
+    '/api/v1/files/file-lama',
+  );
+  // Nama unduhan berbeda dari versi terbaru agar tidak saling menimpa.
+  expect(within(dialog).getByRole('link', { name: /Unduh/ })).toHaveAttribute(
+    'download',
+    'bukti-aaaaaa-1-lama-e-lama.webp',
+  );
+});

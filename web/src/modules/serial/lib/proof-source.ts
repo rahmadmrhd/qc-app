@@ -23,6 +23,10 @@ export interface ProofPhotoRef {
 export const proofThumbUrl = (id: string, size?: string): string =>
   `${API_BASE}/serial-proofs/${encodeURIComponent(id)}${size ? `?size=${size}` : ''}`;
 
+/** Versi lama foto bukti (sebelum capnya diperbarui): berkas tetap, dibaca lewat `files.get`. */
+export const proofVersionUrl = (fileId: string): string =>
+  `${API_BASE}/files/${encodeURIComponent(fileId)}`;
+
 /** `LibraryItem` hasil unggah membawa `mime` tambahan agar dapat dipetakan ke `ProofPhotoRef`. */
 interface ProofLibraryItem extends LibraryItem {
   mime: string;

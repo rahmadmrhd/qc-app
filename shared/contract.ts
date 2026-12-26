@@ -3147,6 +3147,8 @@ export interface SerialProofPhotoDto {
   failedAt: string | null;
   /** Batas buang otomatis foto `failed` (`failedAt` + `SERIAL_PROOF_LIMITS.failedRetentionDays` hari, ISO UTC); `null` bila belum `failed`. */
   expiresAt: string | null;
+  /** Versi sebelum cap diperbarui, terbaru lebih dulu (dibaca lewat `files.get`); tiada = belum pernah diperbarui. */
+  previous?: { fileId: string; replacedAt: string }[];
 }
 /** Unggah foto bukti (multipart; gambar sudah dikecilkan di browser). */
 export interface UploadSerialProofInput {

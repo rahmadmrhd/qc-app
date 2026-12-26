@@ -104,11 +104,15 @@ async function savedSerial(count = 1): Promise<{ serialId: string; photoIds: str
 const pdfJobs = () => rows("SELECT id, status FROM jobs WHERE kind = 'serial_qc_pdf'");
 
 describe('serialProofs.restamp', () => {
-  test('cap mengikuti data serial saat ini, berkas lama dibuang, PDF dibangun ulang sekali', async () => {
+  test('cap mengikuti data serial saat ini, berkas lama jadi riwayat, PDF dibangun ulang sekali', async () => {
     const { serialId, photoIds } = await savedSerial(2);
     const before = await Promise.all(photoIds.map((id) => findProof(env.DB, id)));
     expect(await pdfJobs()).toHaveLength(1);
     await env.DB.prepare("UPDATE items SET model = 'Tipe Benar' WHERE id = 'i-a1'").run();
+    await env.DB.prepare("UPDATE serials SET location_id = 'loc-jkt' WHERE id = ?")
+      .bind(serialId)
+      .run();
+    const oldSnapshot = JSON.parse(before[0]?.snapshotJson ?? '{}');
 
     const out = await call(ADMIN, 'serialProofs.restamp', { id: serialId });
     expect(out.data).toEqual({ count: 2 });
@@ -126,10 +130,23 @@ describe('serialProofs.restamp', () => {
       expect(proof?.state).toBe('done');
       expect(proof?.fileId).not.toBe(before[index]?.fileId);
       const snapshot = JSON.parse(proof?.snapshotJson ?? '{}');
-      expect(snapshot).toMatchObject({ serial: 'SN1', model: 'Tipe Benar' });
+      expect(snapshot).toMatchObject({
+        serial: 'SN1',
+        model: 'Tipe Benar',
+        // BU dan lokasi tetap seperti saat foto diambil.
+        buCode: oldSnapshot.buCode,
+        locationName: oldSnapshot.locationName,
+      });
       // Footer lama dipotong, bukan ditumpuk: tinggi = foto asli + satu footer.
       expect(proof?.height).toBe(48 + snapshot.footer);
-      expect(await rows('SELECT id FROM files WHERE id = ?', before[index]?.fileId)).toEqual([]);
+      const old = before[index]?.fileId as string;
+      expect(
+        await rows("SELECT id FROM files WHERE id = ? AND status = 'active'", old),
+      ).toHaveLength(1);
+      expect((await call(W, 'files.get', { id: old })).ok).toBe(true);
+      expect((await call(SERIAL_USERS.svcB, 'files.get', { id: old })).error?.code).toBe(
+        'NOT_FOUND',
+      );
       expect((await call(ADMIN, 'serialProofs.get', { id })).ok).toBe(true);
     }
     const jobs = await pdfJobs();
@@ -139,6 +156,63 @@ describe('serialProofs.restamp', () => {
     expect(
       await rows("SELECT id FROM audit_log WHERE action = 'serial.proof_restamp'"),
     ).toHaveLength(1);
+  });
+
+  test('dua kali diperbarui: semua versi tersimpan dan sumbernya selalu versi pertama', async () => {
+    const { serialId, photoIds } = await savedSerial();
+    const id = photoIds[0] as string;
+    const files = [(await findProof(env.DB, id))?.fileId as string];
+    for (const model of ['Tipe Dua', 'Tipe Tiga']) {
+      await env.DB.prepare("UPDATE items SET model = ? WHERE id = 'i-a1'").bind(model).run();
+      await call(ADMIN, 'serialProofs.restamp', { id: serialId });
+      await drain();
+      files.push((await findProof(env.DB, id))?.fileId as string);
+    }
+    expect(new Set(files).size).toBe(3);
+    const proof = await findProof(env.DB, id);
+    expect(proof?.height).toBe(48 + JSON.parse(proof?.snapshotJson ?? '{}').footer);
+    const detail = await call(W, 'serials.get', { id: serialId });
+    const [photo] = detail.data.events.flatMap((event: Json) => event.proofPhotos);
+    expect(photo.previous.map((version: Json) => version.fileId)).toEqual([files[1], files[0]]);
+  });
+
+  test('berkas versi pertama hilang: cap ulang memakai versi terbaru', async () => {
+    const { serialId, photoIds } = await savedSerial();
+    const id = photoIds[0] as string;
+    const first = (await findProof(env.DB, id))?.fileId as string;
+    for (const model of ['Tipe Dua', 'Tipe Tiga']) {
+      await env.DB.prepare("UPDATE items SET model = ? WHERE id = 'i-a1'").bind(model).run();
+      await call(ADMIN, 'serialProofs.restamp', { id: serialId });
+      await drain();
+      await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(first).run();
+    }
+    const proof = await findProof(env.DB, id);
+    const snapshot = JSON.parse(proof?.snapshotJson ?? '{}');
+    expect(proof?.lastError).toBe('');
+    expect(snapshot.model).toBe('Tipe Tiga');
+    expect(proof?.height).toBe(48 + snapshot.footer);
+  });
+
+  test('penyimpanan lokal: langkah terakhir yang terulang sesudah tersimpan bukan kegagalan', async () => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+    const { serialId, photoIds } = await savedSerial();
+    const id = photoIds[0] as string;
+    await env.DB.prepare("UPDATE items SET model = 'Tipe Benar' WHERE id = 'i-a1'").run();
+    await call(ADMIN, 'serialProofs.restamp', { id: serialId });
+    const [job] = await rows(
+      "SELECT id FROM jobs WHERE kind = 'serial_proof' AND JSON_VALUE(input, '$.restamp') IS NOT NULL",
+    );
+    await drain();
+    const done = await findProof(env.DB, id);
+    // Meniru proses mati sesudah penukaran berkas, sebelum job tercatat selesai.
+    await env.DB.prepare(
+      "UPDATE jobs SET status = 'queued', step = 2, lease_until = 0 WHERE id = ?",
+    )
+      .bind(job.id)
+      .run();
+    await drain();
+    expect(await findProof(env.DB, id)).toMatchObject({ fileId: done?.fileId, lastError: '' });
+    expect((await call(ADMIN, 'serialProofs.get', { id })).ok).toBe(true);
   });
 
   test('foto bercap lama (tanpa footer di snapshot) dipotong dengan rumus lama', async () => {

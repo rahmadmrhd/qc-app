@@ -43,6 +43,11 @@ export interface ProofSnapshot {
   footer?: number;
   /** Tujuan QR pada berkas `done` (`null` = tanpa QR); dipakai mengenali cap yang sudah mutakhir. */
   qrUrl?: string | null;
+  /**
+   * Versi sebelum "Perbarui cap foto", terlama lebih dulu; berkasnya tetap disimpan sebagai riwayat. `at` = saat
+   * digantikan (ISO UTC), `footer` = tinggi footernya (versi pertama adalah sumber setiap cap ulang).
+   */
+  previous?: { fileId: string; at: string; footer: number }[];
 }
 
 /**

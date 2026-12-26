@@ -10,11 +10,7 @@ import { newId } from '@server/core/id';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
 import { discardUnattachedPlaced } from '@server/modules/files/placement';
 import { insertFileStmt } from '@server/modules/files/repo';
-import {
-  ensureDriveFolder,
-  markFilesPendingDelete,
-  purgePendingFilesById,
-} from '@server/modules/files/service';
+import { ensureDriveFolder } from '@server/modules/files/service';
 import { findActiveJob, insertJobStmt } from '@server/modules/jobs/repo';
 import { JOB_SYSTEM_ACTOR } from '@server/modules/jobs/service';
 import { proofFailedNotificationStmt } from '@server/modules/notification/serial-proof';
@@ -73,7 +69,7 @@ export function serialProofJobStmt(env: Env, photoId: string, restamp = false): 
  *
  * Mode `restamp` (keputusan pemilik 2026-12-26) memakai langkah yang sama untuk foto `done`: sumbernya berkas bercap yang
  * dipotong footernya (berkas asli tak disimpan lagi). Foto TETAP `done` dan berkas lamanya terpasang sampai pengganti
- * siap; gagal = foto lama utuh dan alasannya dicatat di `last_error`.
+ * siap, lalu tersimpan sebagai riwayat (`snapshot.previous`); gagal = foto lama utuh dan alasannya di `last_error`.
  */
 
 const DRIVE_MIME = 'image/webp';
@@ -175,8 +171,9 @@ async function publicUrlOf(env: Env, proof: ProofRow): Promise<string | null> {
 }
 
 /**
- * Bahan cap ulang: isi berkas terpasang, tinggi footer lamanya, dan data cap menurut Serial Number SAAT INI. `null` bila
- * serialnya terhapus atau cap terpasang sudah sama (tiap cap ulang mengompres foto lagi, jadi yang sia-sia dilewati).
+ * Bahan cap ulang. Nomor, merk, dan tipe menurut Serial Number SAAT INI; BU dan lokasi tetap seperti saat foto diambil
+ * (keputusan pemilik 2026-12-26). Sumbernya selalu versi PERTAMA foto, jadi mutu tidak turun berulang. `null` bila
+ * serialnya terhapus atau cap terpasang sudah sama.
  */
 async function restampSource(
   env: Env,
@@ -191,8 +188,6 @@ async function restampSource(
     serial: [serial.serial, serial.serial2].filter((value) => value !== '').join(' / '),
     brand: serial.brand_name ?? '',
     model: (serial.model ?? '').trim(),
-    buCode: serial.bu_code.trim(),
-    locationName: serial.location_name ?? '',
   };
   if (
     old.footer !== undefined &&
@@ -201,13 +196,25 @@ async function restampSource(
   ) {
     return null;
   }
-  const file = await readProofFileBytes(env, proof.fileId, proof.serialId);
-  if (!file) throw appError('VALIDATION', 'Berkas foto sudah tidak ada');
-  return {
-    bytes: file.bytes,
-    cropFooter: old.footer ?? legacyFooterHeight(proof.width, old),
-    snapshot,
+  // `at` diperbarui saat berkasnya benar-benar digantikan (`finishStep`).
+  const latest = {
+    fileId: proof.fileId,
+    at: nowIso(env),
+    footer: old.footer ?? legacyFooterHeight(proof.width, old),
   };
+  const previous = [...(old.previous ?? []), latest];
+  // Berkas versi pertama hilang (mis. dihapus manual di Drive): versi terbaru masih dapat dipakai.
+  for (const version of [previous[0] ?? latest, latest]) {
+    const file = await readProofFileBytes(env, version.fileId, proof.serialId);
+    if (file) {
+      return {
+        bytes: file.bytes,
+        cropFooter: version.footer,
+        snapshot: { ...snapshot, previous },
+      };
+    }
+  }
+  throw appError('VALIDATION', 'Berkas foto sudah tidak ada');
 }
 
 /** Mencatat alasan ringkas untuk `onFail` lalu melempar ulang galatnya (galat bukan AppError dijadikan pesan umum). */
@@ -337,7 +344,9 @@ async function finishStep(
   const { env } = ctx;
   const state = stateOf(ctx);
   const proof = await findProof(env.DB, photoIdOf(ctx));
-  if (!workable(ctx, proof) || (isRestamp(ctx) && !state.fromFileId)) {
+  // Proses mati sesudah penukaran tercatat: job diulang, padahal cap baru (id lokal yang sama) sudah terpasang.
+  const swappedBefore = isRestamp(ctx) && state.placed === true && proof?.fileId === state.fileId;
+  if (!workable(ctx, proof) || swappedBefore || (isRestamp(ctx) && !state.fromFileId)) {
     await dropLeftovers(env, state);
     return { progress: 100, done: { result: 'dilewati' } };
   }
@@ -362,10 +371,13 @@ async function finishStep(
     status: 'active',
   });
   if (state.fromFileId && state.snapshotJson) {
+    const snapshot = parseSnapshot(state.snapshotJson);
+    const replaced = snapshot.previous?.at(-1);
+    if (replaced) replaced.at = now;
     const swapped = await swapStampedFile(env, proof, insertFile, {
       fromFileId: state.fromFileId,
       fileId,
-      snapshotJson: state.snapshotJson,
+      snapshotJson: JSON.stringify(snapshot),
       width: state.width,
       height: state.height,
       size: state.size,
@@ -415,8 +427,8 @@ async function dropLeftovers(env: Env, state: ProofJobState): Promise<void> {
 }
 
 /**
- * SATU `batch()` cap ulang: sisipkan berkas baru, tukar penunjuk foto (CAS atas berkas yang dicap), tandai berkas lama
- * untuk dibuang, dan bangun ulang PDF hasil QC kejadian itu. `false` bila foto keburu berubah (tak ada yang ditulis).
+ * SATU `batch()` cap ulang: sisipkan berkas baru, tukar penunjuk foto (CAS atas berkas yang dicap; berkas lama tetap
+ * disimpan sebagai riwayat), dan bangun ulang PDF hasil QC kejadian itu. `false` bila foto keburu berubah (tak ada yang ditulis).
  */
 async function swapStampedFile(
   env: Env,
@@ -435,17 +447,12 @@ async function swapStampedFile(
       insertFile,
       swapProofFileStmt(env.DB, proof.id, args),
       previousChangedRowGuard(env.DB),
-      ...markFilesPendingDelete(env, [args.fromFileId]),
       ...(resultId === null || waiting?.step === 0 ? [] : requeueQcPdfStmts(env, resultId)),
     ]);
   } catch (error) {
     if (isGuardFailure(error)) return false;
     throw error;
   }
-  // Gagal membuang berkas lama = tetap `pending_delete`, diulang penjadwal.
-  await purgePendingFilesById(env, [args.fromFileId]).catch((error: unknown) => {
-    console.error(`berkas foto lama ${args.fromFileId} gagal dibuang: ${String(error)}`);
-  });
   return true;
 }
 

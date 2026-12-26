@@ -3,7 +3,7 @@ import type { DbStatement, Preparer } from '@server/core/db';
 import { liveWhere } from '@server/core/soft-delete';
 import type { SerialProofPhotoDto } from '@shared/contract';
 import { SERIAL_PROOF_LIMITS, SERIAL_PROOF_STATES, type SerialProofState } from '@shared/serials';
-import { proofSizeError } from './stamp';
+import { type ProofSnapshot, proofSizeError } from './stamp';
 
 /**
  * Foto bukti QC (`serial_proof_photos`; rancangan 2026-11-16 §6.1). Berkas ini satu-satunya yang menulis tabel itu.
@@ -104,6 +104,19 @@ function failedExpiry(failedAt: string): string | null {
     : null;
 }
 
+/** Versi lama foto (riwayat "Perbarui cap foto"), terbaru lebih dulu; tanpa riwayat = field tidak dikirim. */
+function previousVersions(snapshotJson: string): Pick<SerialProofPhotoDto, 'previous'> {
+  if (!snapshotJson.includes('"previous"')) return {};
+  try {
+    const { previous } = JSON.parse(snapshotJson) as ProofSnapshot;
+    return Array.isArray(previous)
+      ? { previous: previous.map(({ fileId, at }) => ({ fileId, replacedAt: at })).reverse() }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Baris -> DTO (tanpa `staged_name` dan `snapshot_json`); `canManage` = pemanggil boleh Coba lagi/Buang foto ini. */
 export function toProofDto(row: ProofRow, canManage: boolean): SerialProofPhotoDto {
   const failed = row.state === 'failed';
@@ -123,6 +136,7 @@ export function toProofDto(row: ProofRow, canManage: boolean): SerialProofPhotoD
     // `updated_at` foto `failed` = saat gagal (retensi 14 hari dihitung dari sini juga).
     failedAt: failed ? row.updatedAt : null,
     expiresAt: failed ? failedExpiry(row.updatedAt) : null,
+    ...previousVersions(row.snapshotJson),
   };
 }
 

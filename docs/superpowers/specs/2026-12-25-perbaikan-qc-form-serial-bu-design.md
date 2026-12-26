@@ -38,8 +38,8 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
    karena semuanya ditahan di memori peramban; peramban yang tak dapat mencetak langsung mengunduh berkasnya.
 8. Diketahui: PDF yang dibuat sebelum perubahan ini tetap memuat nama pemeriksa dan versi sampai dibuat ulang.
 9. (2026-12-26, keputusan pemilik produk) Cap foto bukti juga tanpa nama, lebih besar agar terbaca saat dicetak, dan
-   memuat QR ke halaman publik hasil QC. Aksi "Perbarui cap foto" mencap ulang foto menurut data serial saat ini, mis.
-   sesudah salah tipe diperbaiki. Rinciannya di spek bukti foto 2026-11-16 §5.3a.
+   memuat QR ke halaman publik hasil QC. Aksi "Perbarui cap foto" membuat foto baru ber-SN, merk, dan tipe
+   terbaru (mis. sesudah salah tipe diperbaiki); foto lama tetap tersimpan sebagai riwayat. Rinciannya di spek bukti foto 2026-11-16 §5.3a.
 10. (2026-12-26, ditegaskan pemilik produk) Versi form tidak tampil di PDF dan halaman publik; di dalam aplikasi tetap.
 
 ## 4. Business Unit dan QR Manual Book
