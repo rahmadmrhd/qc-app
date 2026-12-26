@@ -19,7 +19,7 @@ test('proofCameraStamp: renderNote menampilkan empat baris cap dan keterangan se
   expect(note).toHaveTextContent('Cisco C9200');
   expect(note).toHaveTextContent('BU1 · Surabaya');
   expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
-  expect(note).toHaveTextContent('cap resmi ditambahkan server saat Simpan');
+  expect(note).toHaveTextContent('ditambahkan server saat Simpan');
 });
 
 test('proofCameraStamp: renderToggle berlabel sesuai keadaan dan memanggil onToggle', async () => {

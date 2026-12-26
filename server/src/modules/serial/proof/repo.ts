@@ -112,6 +112,7 @@ export function toProofDto(row: ProofRow, canManage: boolean): SerialProofPhotoD
     state: row.state,
     mime: row.mime,
     size: row.size,
+    updatedAt: row.updatedAt,
     width: row.width,
     height: row.height,
     filename: proofFilename(row.id, row.mime),
@@ -227,6 +228,8 @@ export interface ProofStatePatch {
   /** Hanya berlaku bila foto masih berstatus ini (CAS ringan); kosong = tanpa syarat. */
   expectState?: SerialProofState;
   now: string;
+  /** Hanya bila foto belum berubah sejak dibaca (permintaan serentak: satu saja yang menang). */
+  expectUpdatedAt?: string;
   attempts?: number;
   lastError?: string;
   fileId?: string;
@@ -264,22 +267,29 @@ export function setProofState(db: Preparer, id: string, patch: ProofStatePatch):
     sql += ' AND state = ?';
     binds.push(patch.expectState);
   }
+  if (patch.expectUpdatedAt !== undefined) {
+    sql += ' AND updated_at = ?';
+    binds.push(patch.expectUpdatedAt);
+  }
   return db.prepare(sql).bind(...binds);
 }
 
-/** Id foto `done` satu serial yang berkasnya ada (bahan "Perbarui cap foto"), urut unggah. */
-export async function listDoneProofIds(db: Preparer, serialId: string): Promise<string[]> {
+/** Foto `done` satu serial yang berkasnya ada (bahan "Perbarui cap foto"), urut unggah. */
+export async function listDoneProofs(
+  db: Preparer,
+  serialId: string,
+): Promise<{ id: string; updatedAt: string }[]> {
   const rows = await db
     .prepare(
-      "SELECT id FROM serial_proof_photos WHERE serial_id = ? AND state = 'done' AND file_id <> '' ORDER BY created_at ASC, id ASC",
+      "SELECT id, updated_at FROM serial_proof_photos WHERE serial_id = ? AND state = 'done' AND file_id <> '' ORDER BY created_at ASC, id ASC",
     )
     .bind(serialId)
-    .all<{ id: string }>();
-  return rows.results.map((row) => row.id.trim());
+    .all<{ id: string; updated_at: string }>();
+  return rows.results.map((row) => ({ id: row.id.trim(), updatedAt: row.updated_at }));
 }
 
 /**
- * Mengganti berkas foto `done` dengan hasil cap baru, BERSYARAT berkas yang dicap masih yang terpasang (`fromFileId`);
+ * Mengganti berkas foto `done` dengan hasil cap baru, BERSYARAT berkas yang dicap masih yang terpasang (`fromFileId`) dan serialnya hidup;
  * pemanggil memasang `previousChangedRowGuard` sesudahnya.
  */
 export function swapProofFileStmt(
@@ -297,7 +307,7 @@ export function swapProofFileStmt(
 ): DbStatement {
   return db
     .prepare(
-      "UPDATE serial_proof_photos SET file_id = ?, snapshot_json = ?, width = ?, height = ?, size = ?, last_error = '', updated_at = ? WHERE id = ? AND state = 'done' AND file_id = ?",
+      "UPDATE serial_proof_photos SET file_id = ?, snapshot_json = ?, width = ?, height = ?, size = ?, last_error = '', updated_at = ? WHERE id = ? AND state = 'done' AND file_id = ? AND EXISTS (SELECT 1 FROM serials s WHERE s.id = serial_proof_photos.serial_id AND s.deleted_at = '')",
     )
     .bind(
       args.fileId,

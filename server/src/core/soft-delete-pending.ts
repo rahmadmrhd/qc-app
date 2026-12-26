@@ -388,13 +388,13 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/proof/repo.ts#serial_proof_photos@4#11efcca7':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@5#9dc707a0':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@6#9dc707a0':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@6#094cf888':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@7#094cf888':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@7#6b34f0b2':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@8#6b34f0b2':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@9#b7ceab19':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@10#b7ceab19':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/proof/service.ts#serials@1#59e484e0':
     'Pembaca menilai `deleted_at` baris itu sendiri (kolomnya dibaca, bukan disaring): kiriman ulang `clientId`, hak baca berkas/foto bagi pemulih, keadaan foto; serial terhapus hanya terbaca pemegang hak Pulihkan.',
@@ -728,4 +728,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Anak item (stiker tanpa foto) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop).',
   'server/src/modules/sticker/instruction-repo.ts#item_sticker_needs@2#89a6f992':
     "Turunan 'punya instruksi' menurut id item halaman daftar yang sudah disaring oleh kueri daftarnya.",
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@5#23762823':
+    'Foto selesai satu serial untuk Perbarui cap foto: restampProofs sudah memuat serialnya lewat loadReadableSerialRow dan menolak yang terhapus sebelum kueri ini.',
 };

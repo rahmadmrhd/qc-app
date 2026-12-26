@@ -47,7 +47,7 @@ const design = (id: string, preset: string, logo: string) =>
     logo,
   );
 
-test('mengisi hanya BU hidup tanpa logo: dari preset, atau dari satu logo yang dipakai semua konfigurasinya', async () => {
+test('mengisi hanya BU hidup tanpa logo: dari satu logo yang dipakai semua konfigurasinya, atau dari preset tanpa konfigurasi', async () => {
   for (const [id, status] of [
     ['l1', 'active'],
     ['l2', 'active'],
@@ -67,7 +67,11 @@ test('mengisi hanya BU hidup tanpa logo: dari preset, atau dari satu logo yang d
   await seed('seragam', {});
   await design('d1', 'p-seragam', 'l2');
   await design('d2', 'p-seragam', 'l2');
-  await design('d3', 'p-seragam', '');
+  await seed('beda-preset', { presetLogo: 'l1' });
+  await design('d6', 'p-beda-preset', 'l2');
+  await seed('sebagian', { presetLogo: 'l1' });
+  await design('d3', 'p-sebagian', '');
+  await design('d7', 'p-sebagian', 'l1');
   await seed('campur', {});
   await design('d4', 'p-campur', 'l1');
   await design('d5', 'p-campur', 'l2');
@@ -89,5 +93,9 @@ test('mengisi hanya BU hidup tanpa logo: dari preset, atau dari satu logo yang d
     mati: '',
     seragam: 'l2',
     campur: '',
+    // Logo yang benar-benar dipakai konfigurasi menang atas logo awal preset.
+    'beda-preset': 'l2',
+    // Konfigurasi tanpa logo tidak boleh mendadak berlogo saat disimpan.
+    sebagian: '',
   });
 });

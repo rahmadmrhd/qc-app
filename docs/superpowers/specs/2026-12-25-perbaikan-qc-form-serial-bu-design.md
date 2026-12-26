@@ -50,9 +50,10 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
 3. (rancangan) Server mengisi logo saat konfigurasi disimpan. Mengganti logo BU tidak otomatis melahirkan versi Manual
    Book baru. BU tanpa logo = logo yang tersimpan dipertahankan.
 4. (2026-12-26, keputusan pemilik produk) Logo dari pustaka lama dipindah otomatis ke BU, sekali, lewat migrasi
-   `20261226090000_bu_logo_dari_pustaka.sql`: logo awal preset QR milik BU itu, atau (preset tanpa logo) logo konfigurasinya
-   bila semuanya memakai satu logo yang sama. Berkasnya sama persis, jadi konfigurasi tidak perlu disimpan atau diekspor
-   ulang. BU yang sudah berlogo tidak disentuh.
+   `20261226090000_bu_logo_dari_pustaka.sql`: logo yang dipakai semua konfigurasi QR BU itu, atau logo awal preset bila
+   belum ada konfigurasi. Bila konfigurasinya berlogo berbeda-beda (atau ada yang tanpa logo), logo BU dibiarkan kosong
+   dan dipilih sendiri; logo tiap konfigurasi tetap berlaku. Berkasnya sama persis, jadi konfigurasi
+   tidak perlu disimpan atau diekspor ulang. BU yang sudah berlogo tidak disentuh.
 
 ## 5. Item
 

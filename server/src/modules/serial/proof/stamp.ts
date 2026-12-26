@@ -41,6 +41,8 @@ export interface ProofSnapshot {
    * 2026-12-26, tingginya dihitung `legacyFooterHeight`.
    */
   footer?: number;
+  /** Tujuan QR pada berkas `done` (`null` = tanpa QR); dipakai mengenali cap yang sudah mutakhir. */
+  qrUrl?: string | null;
 }
 
 /**

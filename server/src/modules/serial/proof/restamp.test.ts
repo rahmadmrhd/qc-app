@@ -160,6 +160,7 @@ describe('serialProofs.restamp', () => {
     const { serialId, photoIds } = await savedSerial();
     const id = photoIds[0] as string;
     const before = await findProof(env.DB, id);
+    await env.DB.prepare("UPDATE items SET model = 'Tipe Benar' WHERE id = 'i-a1'").run();
     const upload = env.BRIDGE.uploadFile;
     env.BRIDGE.uploadFile = async () => {
       throw new Error('Drive mati');
@@ -178,6 +179,52 @@ describe('serialProofs.restamp', () => {
     const after = await findProof(env.DB, id);
     expect(after?.fileId).not.toBe(before?.fileId);
     expect(after?.lastError).toBe('');
+  });
+
+  test('cap yang sudah mutakhir dilewati: berkas dan PDF tidak dibuat ulang', async () => {
+    const { serialId, photoIds } = await savedSerial();
+    const before = await findProof(env.DB, photoIds[0] as string);
+    expect((await call(ADMIN, 'serialProofs.restamp', { id: serialId })).data).toEqual({
+      count: 1,
+    });
+    await drain();
+    const after = await findProof(env.DB, photoIds[0] as string);
+    expect(after).toMatchObject({ state: 'done', fileId: before?.fileId, lastError: '' });
+    expect(await pdfJobs()).toHaveLength(1);
+  });
+
+  test('dua permintaan serentak: hanya satu job per foto', async () => {
+    const { serialId } = await savedSerial(2);
+    const outs = await Promise.all([
+      call(ADMIN, 'serialProofs.restamp', { id: serialId }),
+      call(ADMIN, 'serialProofs.restamp', { id: serialId }),
+    ]);
+    expect(outs.map((out) => out.data.count).sort()).toEqual([0, 2]);
+    const jobs = await rows(
+      "SELECT id FROM jobs WHERE kind = 'serial_proof' AND JSON_VALUE(input, '$.restamp') IS NOT NULL",
+    );
+    expect(jobs).toHaveLength(2);
+  });
+
+  test('serial dihapus di tengah cap ulang: foto lama tetap terpasang, hasil baru dibuang', async () => {
+    const { serialId, photoIds } = await savedSerial();
+    const id = photoIds[0] as string;
+    const before = await findProof(env.DB, id);
+    await env.DB.prepare("UPDATE items SET model = 'Tipe Benar' WHERE id = 'i-a1'").run();
+    const upload = env.BRIDGE.uploadFile.bind(env.BRIDGE);
+    env.BRIDGE.uploadFile = async (...args) => {
+      await env.DB.prepare(
+        "UPDATE serials SET deleted_at = '2026-11-20T03:00:00.000Z' WHERE id = ?",
+      )
+        .bind(serialId)
+        .run();
+      return upload(...args);
+    };
+    await call(ADMIN, 'serialProofs.restamp', { id: serialId });
+    await drain();
+    expect(await findProof(env.DB, id)).toMatchObject({ state: 'done', fileId: before?.fileId });
+    expect(await rows("SELECT id FROM files WHERE owner_type = 'serialproof'")).toHaveLength(1);
+    expect(await env.PROOF_STORE?.totalBytes()).toBe(0);
   });
 
   test('hak: tanpa serial manage ditolak; tanpa foto selesai = CONFLICT', async () => {

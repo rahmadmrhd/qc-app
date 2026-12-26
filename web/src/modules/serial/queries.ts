@@ -648,7 +648,13 @@ export function useRestampProofs() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api('serialProofs.restamp', { id }),
-    onSuccess: () => refreshProofViews(queryClient),
+    // Foto tetap `done` selama dicap ulang, jadi tak ada status yang memicu penyegaran: muat ulang beberapa kali di awal,
+    // sisanya ikut penyegaran berkala 30 detik.
+    onSuccess: () => {
+      for (const delay of [0, 5_000, 10_000, 20_000]) {
+        setTimeout(() => refreshProofViews(queryClient), delay);
+      }
+    },
   });
 }
 

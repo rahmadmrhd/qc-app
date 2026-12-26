@@ -36,7 +36,7 @@ import {
   deleteProofStmt,
   findProof,
   insertDraftStmt,
-  listDoneProofIds,
+  listDoneProofs,
   type ProofRow,
   previousChangedRowGuard,
   proofFilename,
@@ -441,33 +441,41 @@ export async function restampProofs(
     throw appError('FORBIDDEN', 'Kamu tidak punya hak memperbarui cap foto Serial Number ini');
   }
   const serialId = serial.id.trim();
-  const done = await listDoneProofIds(env.DB, serialId);
+  const done = await listDoneProofs(env.DB, serialId);
   if (done.length === 0) {
     throw appError('CONFLICT', 'Belum ada foto bukti yang selesai diproses');
   }
   const busy = await restampingIds(env);
-  const ids = done.filter((id) => !busy.has(id));
-  if (ids.length === 0) return { count: 0 };
+  const photos = done.filter(({ id }) => !busy.has(id));
+  if (photos.length === 0) return { count: 0 };
   const now = nowIso(env);
-  await env.DB.batch([
-    ...ids.flatMap((id) => [
-      setProofState(env.DB, id, {
-        state: 'done',
-        expectState: 'done',
-        attempts: 0,
-        lastError: '',
-        now,
+  try {
+    await env.DB.batch([
+      ...photos.flatMap(({ id, updatedAt }) => [
+        setProofState(env.DB, id, {
+          state: 'done',
+          expectState: 'done',
+          expectUpdatedAt: updatedAt,
+          attempts: 0,
+          lastError: '',
+          now,
+        }),
+        previousChangedRowGuard(env.DB),
+        serialProofJobStmt(env, id, true),
+      ]),
+      writeAudit(env.DB, {
+        ts: now,
+        actor: user.email,
+        action: 'serial.proof_restamp',
+        target: `serial:${serialId}`,
+        targetId: serialId,
+        after: { photos: photos.length },
       }),
-      serialProofJobStmt(env, id, true),
-    ]),
-    writeAudit(env.DB, {
-      ts: now,
-      actor: user.email,
-      action: 'serial.proof_restamp',
-      target: `serial:${serialId}`,
-      targetId: serialId,
-      after: { photos: ids.length },
-    }),
-  ]);
-  return { count: ids.length };
+    ]);
+  } catch (error) {
+    // Permintaan serentak (dua tab) sudah mengantrekan foto yang sama.
+    if (isGuardFailure(error)) return { count: 0 };
+    throw error;
+  }
+  return { count: photos.length };
 }

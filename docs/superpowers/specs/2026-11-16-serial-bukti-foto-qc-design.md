@@ -74,6 +74,8 @@ Alasan: nama pemeriksa adalah data internal, cap lama terlalu kecil saat dicetak
 - **Perbarui cap foto** (`serialProofs.restamp`, `POST /serials/{id}/proofs/restamp`; aksi di detail Serial Number): semua foto `done` serial itu dicap ulang menurut SN, merk, tipe, BU, dan lokasi serial SAAT INI; waktu Simpan tetap. Butuh `serial: manage` pada BU saat ini, sama dengan "Buat ulang PDF". Diaudit `serial.proof_restamp`.
 - Berkas asli tanpa cap tidak disimpan, jadi sumbernya foto bercap yang footernya dipotong: tinggi footer dicatat di `snapshot_json.footer`, dan foto sebelum 2026-12-26 memakai rumus lama (`legacyFooterHeight`).
 - Foto lama tetap terpasang sampai penggantinya siap (CAS atas `file_id`); gagal = foto lama utuh dan alasannya tampil di galeri. PDF hasil QC kejadian itu dibangun ulang otomatis.
+- Cap yang isinya dan tujuan QR-nya sudah sama dilewati, karena tiap cap ulang mengompres foto lagi.
+- Batas diketahui: bila server dikembalikan ke image sebelum 2026-12-26 tepat di antara langkah cap dan langkah selesai, `footer` tidak tercatat dan cap ulang berikutnya memotong dengan rumus lama (sisa footer tertinggal atau tepi bawah foto terpotong).
 - Foto lama TIDAK dicap ulang otomatis: cap lama (dengan nama) bertahan sampai "Perbarui cap foto" ditekan.
 
 ### 5.4 Gagal dan coba lagi
@@ -84,7 +86,7 @@ Server tidak mengubah ukuran foto sebelum cap (tanpa resize); batas ditegakkan l
 - sisi terpanjang <= 4000 px (`PROOF_MAX_SIDE`);
 - luas gambar <= 4,2 juta piksel (`PROOF_MAX_PIXELS`);
 - luas kanvas hasil (lebar x (tinggi + footer terbesar, `maxFooterHeight`)) <= 6,3 juta piksel (`PROOF_MAX_CANVAS_PIXELS`; 5,25 juta sebelum 2026-12-26).
-Akibatnya foto 4000 x 4000 (16 MP) ditolak saat unggah dengan `VALIDATION` "Dimensi gambar terlalu besar". Angka ini menjaga puncak memori cap di bawah batas container 256 MB (temuan review akhir K1 dan I1).
+Akibatnya foto 4000 x 4000 (16 MP) ditolak saat unggah dengan `VALIDATION` "Dimensi gambar terlalu besar". Angka ini menjaga puncak memori cap di bawah batas container 256 MB (temuan review akhir K1 dan I1). Diukur 2026-12-26 (proses terpisah, empat cap berurutan, foto 2048 x 2048): puncak 208 MB, sebelumnya 196 MB; proses kosong sekitar 37 MB.
 
 ## 6. Arsitektur
 ### 6.1 Data (migrasi baru, expand-only)

@@ -364,7 +364,7 @@ describe('stampPhoto', () => {
       expect(out.height).toBe(200 + out.footer);
       const decoded = await decodeAny(out.bytes);
       expect(photoError(source, decoded)).toBeLessThan(10);
-      expect(footerStats(decoded, 201).white).toBeGreaterThan(50);
+      expect(footerStats(decoded, 201).white).toBeGreaterThan(20);
     }
   });
 

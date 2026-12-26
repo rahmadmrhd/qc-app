@@ -671,6 +671,7 @@ describe('rute REST', () => {
       'mime',
       'size',
       'state',
+      'updatedAt',
       'width',
     ]);
   });

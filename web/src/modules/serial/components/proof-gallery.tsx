@@ -96,9 +96,9 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
               >
                 <img
                   // Hasil bercap memakai id yang sama dengan foto asli: ganti kunci saat status berubah agar dimuat ulang.
-                  // `#size` membedakan URL agar cap yang diperbarui tidak memakai gambar lama dari memori peramban.
-                  key={`${photo.id}-${photo.state}-${photo.size}`}
-                  src={`${proofThumbUrl(photo.id, 'thumb')}#${photo.size}`}
+                  // Penanda perubahan pada URL dan kunci menjaga agar cap yang diperbarui tidak memakai gambar lama dari memori peramban.
+                  key={`${photo.id}-${photo.state}-${photo.updatedAt ?? photo.size}`}
+                  src={`${proofThumbUrl(photo.id, 'thumb')}#${photo.updatedAt ?? photo.size}`}
                   alt={`Foto bukti ${index + 1}`}
                   loading="lazy"
                   className="aspect-square size-28 object-cover"
@@ -193,7 +193,7 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
           {open ? (
             <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-md bg-muted">
               <img
-                src={`${proofThumbUrl(open.photo.id)}#${open.photo.size}`}
+                src={`${proofThumbUrl(open.photo.id)}#${open.photo.updatedAt ?? open.photo.size}`}
                 alt={`Foto bukti ${open.index + 1} ukuran besar`}
                 className="max-h-[70dvh] max-w-full object-contain"
               />

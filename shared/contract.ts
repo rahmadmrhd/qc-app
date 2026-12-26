@@ -3125,6 +3125,8 @@ export interface SerialProofPhotoDto {
   state: SerialProofState;
   mime: string;
   size: number;
+  /** Perubahan terakhir foto (ISO UTC); penanda agar gambar yang capnya diperbarui dimuat ulang. */
+  updatedAt?: string;
   width: number;
   height: number;
   /** Nama unduhan yang disarankan. */

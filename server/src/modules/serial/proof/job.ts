@@ -31,7 +31,13 @@ import {
   setProofState,
   swapProofFileStmt,
 } from './repo';
-import { legacyFooterHeight, type ProofSnapshot, proofSizeError, stampPhoto } from './stamp';
+import {
+  legacyFooterHeight,
+  type ProofSnapshot,
+  proofSizeError,
+  stampLines,
+  stampPhoto,
+} from './stamp';
 import { newStagedName, type ProofStore } from './store';
 
 /**
@@ -88,6 +94,8 @@ interface ProofJobState extends Record<string, unknown> {
   size?: number;
   /** Tinggi footer hasil; dicatat di snapshot foto. */
   footer?: number;
+  /** Tujuan QR hasil; dicatat di snapshot foto. */
+  qrUrl?: string | null;
   /** Mode `restamp`: berkas yang dicap ulang dan data cap barunya. */
   fromFileId?: string;
   snapshotJson?: string;
@@ -166,27 +174,39 @@ async function publicUrlOf(env: Env, proof: ProofRow): Promise<string | null> {
   return token === null ? null : `${origin}/hasil-qc/${token}`;
 }
 
-/** Bahan cap ulang: isi berkas terpasang, tinggi footer lamanya, dan data cap menurut Serial Number SAAT INI. */
+/**
+ * Bahan cap ulang: isi berkas terpasang, tinggi footer lamanya, dan data cap menurut Serial Number SAAT INI. `null` bila
+ * serialnya terhapus atau cap terpasang sudah sama (tiap cap ulang mengompres foto lagi, jadi yang sia-sia dilewati).
+ */
 async function restampSource(
   env: Env,
   proof: ProofRow,
+  url: string | null,
 ): Promise<{ bytes: Uint8Array; cropFooter: number; snapshot: ProofSnapshot } | null> {
   const serial = await loadSerialRowAny(env.DB, proof.serialId);
   if (serial?.deleted_at !== '') return null;
   const old = parseSnapshot(proof.snapshotJson);
+  const snapshot: ProofSnapshot = {
+    ...old,
+    serial: [serial.serial, serial.serial2].filter((value) => value !== '').join(' / '),
+    brand: serial.brand_name ?? '',
+    model: (serial.model ?? '').trim(),
+    buCode: serial.bu_code.trim(),
+    locationName: serial.location_name ?? '',
+  };
+  if (
+    old.footer !== undefined &&
+    old.qrUrl === url &&
+    stampLines(old).join('\n') === stampLines(snapshot).join('\n')
+  ) {
+    return null;
+  }
   const file = await readProofFileBytes(env, proof.fileId, proof.serialId);
   if (!file) throw appError('VALIDATION', 'Berkas foto sudah tidak ada');
   return {
     bytes: file.bytes,
     cropFooter: old.footer ?? legacyFooterHeight(proof.width, old),
-    snapshot: {
-      ...old,
-      serial: [serial.serial, serial.serial2].filter((value) => value !== '').join(' / '),
-      brand: serial.brand_name ?? '',
-      model: (serial.model ?? '').trim(),
-      buCode: serial.bu_code.trim(),
-      locationName: serial.location_name ?? '',
-    },
+    snapshot,
   };
 }
 
@@ -233,9 +253,10 @@ async function stampStep(ctx: StepContext): Promise<{ progress: number }> {
         : 'Foto berulang kali gagal diproses. Coba lagi nanti, atau buang lalu unggah ulang.',
     );
   }
+  const url = await publicUrlOf(env, proof);
   let source: { bytes: Uint8Array; cropFooter?: number; snapshot: ProofSnapshot };
   if (restamp) {
-    const current = await restampSource(env, proof);
+    const current = await restampSource(env, proof, url);
     if (!current) return { progress: 99 };
     source = current;
   } else {
@@ -243,7 +264,6 @@ async function stampStep(ctx: StepContext): Promise<{ progress: number }> {
     if (!original) throw appError('VALIDATION', 'Berkas sementara foto sudah tidak ada');
     source = { bytes: original, snapshot: parseSnapshot(proof.snapshotJson) };
   }
-  const url = await publicUrlOf(env, proof);
   let result: Awaited<ReturnType<typeof stampPhoto>>;
   try {
     result = await stampPhoto({ ...source, url });
@@ -259,9 +279,10 @@ async function stampStep(ctx: StepContext): Promise<{ progress: number }> {
   state.height = result.height;
   state.size = result.bytes.length;
   state.footer = result.footer;
+  state.qrUrl = url;
   if (restamp) {
     state.fromFileId = proof.fileId;
-    state.snapshotJson = JSON.stringify({ ...source.snapshot, footer: result.footer });
+    state.snapshotJson = JSON.stringify({ ...source.snapshot, footer: result.footer, qrUrl: url });
   }
   return { progress: 33 };
 }
@@ -369,6 +390,7 @@ async function finishStep(
             snapshotJson: JSON.stringify({
               ...parseSnapshot(proof.snapshotJson),
               footer: state.footer,
+              qrUrl: state.qrUrl ?? null,
             }),
           }),
       lastError: '',
