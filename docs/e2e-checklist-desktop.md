@@ -461,7 +461,7 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | V2 | Lihat port sesudah V1 | Semua port selain port komputer masuk bridge Multi, DHCP Server "All" aktif, peringatan "interface belum konsisten" tidak muncul | LOLOS 2026-12-26 |
 | V3 | Kembali ke Tunggal, pilih satu port | Hanya port itu tersisa di bridge; DHCP Server Mikrotik aktif bila bundel mengaturnya | LOLOS 2026-12-26 (`ether1`) |
 | V4 | Pindah ke Tunggal, lalu tekan Batal pada dialog port | Layar tetap Tunggal, peringatan "Terapkan mode" menetap, inject tertahan | LOLOS 2026-12-26 |
-| V5 | Cabut kabel router di tengah Terapkan mode, lalu pasang lagi | Peringatan menyebut perubahan terputus; Terapkan ulang berhasil | LOLOS 2026-12-26 untuk peringatannya, dengan koneksi REST diputus di router sesudah dua port masuk; cabut kabel belum dicoba |
+| V5 | Cabut kabel router di tengah Terapkan mode, lalu pasang lagi | Peringatan menyebut perubahan terputus; Terapkan ulang berhasil | LOLOS 2026-12-26 dengan koneksi REST diputus di router sesudah dua port masuk; cabut kabel belum dicoba |
 | V6 | Ubah port lewat Winbox sesudah mode diterapkan, lalu tekan Inject | Inject ditahan dengan alasannya; perangkat tidak tersentuh | LOLOS 2026-12-26 (port diubah lewat REST, bukan Winbox; terdeteksi sesudah "Periksa lagi") |
 | V7 | Mode Tunggal, dua perangkat beralamat sama di dua port | Inject ditahan dengan pesan mencabut perangkat lain | |
 | V8 | Batch Multi untuk Mikrotik wireless-only yang boleh paralel | Beberapa perangkat di-inject bersamaan dan hasilnya benar | |
