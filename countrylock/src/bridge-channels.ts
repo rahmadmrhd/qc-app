@@ -114,6 +114,8 @@ export const BRIDGE_CHANNELS = {
   routerSetupInspect: 'qc:routersetup:inspect',
   routerSetupEnableAdvanced: 'qc:routersetup:enableAdvanced',
   routerSetupRun: 'qc:routersetup:run',
+  routerSetupDeviceMode: 'qc:routersetup:deviceMode',
+  routerSetupRequestAdvanced: 'qc:routersetup:requestAdvanced',
 } as const satisfies Record<string, string>;
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */

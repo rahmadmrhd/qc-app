@@ -533,6 +533,8 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       inspect: async () => ({ ok: false as const, reason: 'unreachable' as const }),
       enableAdvanced: async () => ({ ok: true as const }),
       run: async () => ({ ok: true as const }),
+      deviceMode: async () => null,
+      requestAdvanced: async () => ({ ok: true as const }),
       ...overrides.routerSetup,
     },
     deviceWeb: {

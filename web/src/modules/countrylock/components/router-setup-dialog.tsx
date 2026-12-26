@@ -24,11 +24,11 @@ import { Label } from '@/components/ui/label';
 
 type Inspected = Extract<RouterSetupInspection, { ok: true }>;
 
-const POLL_MS = 5000;
-/** Batas waktu menekan tombol menurut RouterOS; sesudahnya permintaan batal dan boleh dikirim lagi. */
-const CONFIRM_MS = 5 * 60_000;
+export const POLL_MS = 5000;
+/** Batas waktu mencabut daya menurut RouterOS; sesudahnya permintaan batal dan boleh dikirim lagi. */
+export const CONFIRM_MS = 5 * 60_000;
 
-const FAILURE: Record<RouterSetupFailure, string> = {
+export const FAILURE: Record<RouterSetupFailure, string> = {
   'no-bundle': 'Belum ada bundel aktif. Sinkronkan bundel dulu.',
   'unsupported-bundle':
     'Pengaturan bundel ini tidak bisa dipakai untuk router pabrik. Alamat router dan komputer harus di 192.168.88.x (selain .1) dan akunnya admin.',
@@ -46,15 +46,27 @@ const FAILURE: Record<RouterSetupFailure, string> = {
   'other-router': 'Router yang menjawab sudah berganti. Periksa lagi dari awal.',
   'device-mode': 'Device-mode router belum advanced.',
   'device-mode-pending':
-    'Permintaan sebelumnya masih menunggu. Tekan tombol di router, jangan kirim lagi.',
+    'Permintaan sebelumnya masih menunggu. Cabut daya router, tunggu 3-5 detik, lalu pasang lagi.',
   'device-mode-attempts':
-    'Router menolak karena sudah tiga kali diminta tanpa konfirmasi. Cabut lalu pasang lagi daya router, tunggu menyala, dan periksa lagi.',
+    'Router menolak karena sudah tiga kali diminta tanpa konfirmasi. Cabut daya router, pasang lagi setelah 3-5 detik, tunggu menyala, lalu coba lagi.',
   'write-failed': 'Terputus di tengah jalan. Tekan Siapkan router lagi untuk melanjutkan.',
   'moved-unreachable':
     'Router belum menjawab di alamat barunya. Tunggu sebentar, lalu tekan Siapkan router lagi.',
   'password-unverified':
     'Konfigurasi selesai, tetapi sandi baru belum terbukti berlaku. Tekan Siapkan router lagi.',
 };
+
+export function PowerCycleAlert() {
+  return (
+    <Alert color="info">
+      <AlertTitle>Cabut daya router sekarang</AlertTitle>
+      <AlertDescription>
+        Pasang lagi setelah 3-5 detik. Batasnya 5 menit sejak permintaan dikirim. Aplikasi mengenali
+        sendiri begitu router menyala.
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export function supportsRouterSetup(bridge: QcBridge): boolean {
   return bridge.version >= ROUTER_MODE_BRIDGE_VERSION && typeof bridge.routerSetup === 'object';
@@ -102,7 +114,7 @@ export function RouterSetupDialog({
   }
 
   const serial = found?.serial;
-  // Menunggu tombol: router mati sebentar lalu hidup lagi, jadi galat selama menunggu diabaikan.
+  // Menunggu daya dicabut: router mati sebentar lalu hidup lagi, jadi galat selama menunggu diabaikan.
   useEffect(() => {
     if (waitingUntil === null || serial === undefined) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -206,19 +218,12 @@ export function RouterSetupDialog({
                 sandi admin diganti dengan sandi bundel. Prosesnya bisa sampai dua menit.
               </p>
             ) : waiting ? (
-              <Alert color="info">
-                <AlertTitle>Tekan tombol di router sekarang</AlertTitle>
-                <AlertDescription>
-                  Tekan sebentar tombol reset atau mode selagi router menyala, atau cabut lalu
-                  pasang lagi dayanya. Jangan menahan tombol sambil menyalakan router, karena itu
-                  me-reset konfigurasi. Batasnya 5 menit; router menyala ulang sendiri.
-                </AlertDescription>
-              </Alert>
+              <PowerCycleAlert />
             ) : (
               <p>
-                Country Lock butuh device-mode advanced. Sesudah permintaan dikirim, tombol di
-                router harus ditekan atau dayanya dicabut lalu dipasang lagi dalam 5 menit, jadi
-                pastikan kamu berada di dekat router.
+                Country Lock butuh device-mode advanced. Sesudah permintaan dikirim, daya router
+                harus dicabut lalu dipasang lagi dalam 5 menit, jadi pastikan kamu berada di dekat
+                router.
               </p>
             )}
           </div>

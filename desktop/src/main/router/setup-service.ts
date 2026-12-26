@@ -14,6 +14,7 @@ import {
   type RouterSetupResult,
   routerMajor,
   type SetupCollection,
+  type SetupDeviceMode,
   type SetupGoal,
   type SetupSnapshot,
   type SetupStep,
@@ -70,6 +71,9 @@ export interface SetupService {
   inspect(goal: SetupGoal, password: string): Promise<RouterSetupInspection>;
   enableAdvanced(goal: SetupGoal, password: string, serial: string): Promise<RouterSetupResult>;
   run(goal: SetupGoal, password: string, serial: string): Promise<RouterSetupResult>;
+  /** Untuk router yang sudah terpasang (kartu Router), dengan akun yang berlaku; `null` = tak terbaca. */
+  deviceMode(options: ProbeRouterOptions): Promise<SetupDeviceMode | null>;
+  requestAdvanced(options: ProbeRouterOptions): Promise<RouterSetupResult>;
 }
 
 type Failure = { ok: false; reason: RouterSetupFailure };
@@ -160,27 +164,44 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
     }
   }
 
+  async function sendAdvanced(
+    options: ProbeRouterOptions,
+    { deviceMode, version, serialNumber }: RouterFacts,
+  ): Promise<RouterSetupResult> {
+    const serial = serialNumber ?? options.host;
+    if (setupDeviceModeOf(deviceMode) === 'ready') return { ok: true };
+    if (requested?.serial === serial && now() - requested.at < DEVICE_MODE_WAIT_MS) {
+      return failure('device-mode-pending');
+    }
+    if (Number(deviceMode?.['attempt-count'] ?? 0) >= DEVICE_MODE_ATTEMPTS_MAX) {
+      return failure('device-mode-attempts');
+    }
+    // Dicatat sebelum dikirim: jawaban yang hilang tetap dihitung terkirim, karena permintaan kedua membatalkan yang
+    // pertama. Dijalankan sebagai job, sebab perintahnya menunggu konfirmasi lebih lama dari batas 60 detik REST.
+    requested = { serial, at: now() };
+    const sent = await routerRequest(options, PATH_EXECUTE, 'POST', {
+      script: `/system/device-mode/update mode=${fullDeviceModeName(version)}`,
+    });
+    if (sent.ok || sent.outcome !== 'bad-response') return { ok: true };
+    requested = null;
+    return failure('write-failed');
+  }
+
   const enableAdvanced: SetupService['enableAdvanced'] = (goal, password, serial) =>
     exclusive(async () => {
       const found = await find(goal, password, serial);
-      if (!found.ok) return found;
-      const { deviceMode, version } = found.facts;
-      if (setupDeviceModeOf(deviceMode) === 'ready') return { ok: true };
-      if (requested?.serial === serial && now() - requested.at < DEVICE_MODE_WAIT_MS) {
-        return failure('device-mode-pending');
-      }
-      if (Number(deviceMode?.['attempt-count'] ?? 0) >= DEVICE_MODE_ATTEMPTS_MAX) {
-        return failure('device-mode-attempts');
-      }
-      // Dicatat sebelum dikirim: jawaban yang hilang tetap dihitung terkirim, karena permintaan kedua membatalkan yang
-      // pertama. Dijalankan sebagai job, sebab perintahnya menunggu tombol lebih lama dari batas 60 detik REST.
-      requested = { serial, at: now() };
-      const sent = await routerRequest(found.options, PATH_EXECUTE, 'POST', {
-        script: `/system/device-mode/update mode=${fullDeviceModeName(version)}`,
-      });
-      if (sent.ok || sent.outcome !== 'bad-response') return { ok: true };
-      requested = null;
-      return failure('write-failed');
+      return found.ok ? sendAdvanced(found.options, found.facts) : found;
+    });
+
+  const deviceMode: SetupService['deviceMode'] = async (options) => {
+    const probe = await probeRouter(options);
+    return probe.ok ? setupDeviceModeOf(probe.facts.deviceMode) : null;
+  };
+
+  const requestAdvanced: SetupService['requestAdvanced'] = (options) =>
+    exclusive(async () => {
+      const probe = await probeRouter(options);
+      return probe.ok ? sendAdvanced(options, probe.facts) : pickFailure([probe]);
     });
 
   /** Alamat bridge baru dapat butuh beberapa detik sampai terjangkau (ARP komputer masih basi). */
@@ -250,5 +271,5 @@ export function createSetupService(deps: SetupServiceDeps): SetupService {
       return changePassword(goal, own);
     });
 
-  return { inspect, enableAdvanced, run };
+  return { inspect, enableAdvanced, run, deviceMode, requestAdvanced };
 }

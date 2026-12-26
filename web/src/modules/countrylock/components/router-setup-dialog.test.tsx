@@ -70,7 +70,7 @@ test('device-mode: diminta sekali, menunggu router hidup lagi, baru boleh disiap
   expect(screen.queryByRole('button', { name: 'Siapkan router' })).toBeNull();
   fireEvent.click(button('Minta device-mode advanced'));
   await tick();
-  expect(screen.getByText('Tekan tombol di router sekarang')).toBeInTheDocument();
+  expect(screen.getByText('Cabut daya router sekarang')).toBeInTheDocument();
   expect(button('Menunggu router…')).toBeDisabled();
   await tick(5000);
   expect(screen.queryByRole('button', { name: 'Siapkan router' })).toBeNull();
@@ -80,7 +80,7 @@ test('device-mode: diminta sekali, menunggu router hidup lagi, baru boleh disiap
   expect(enableAdvanced).toHaveBeenCalledOnce();
 });
 
-test('device-mode: lewat 5 menit tanpa tombol = boleh meminta lagi', async () => {
+test('device-mode: lewat 5 menit tanpa cabut daya = boleh meminta lagi', async () => {
   vi.useFakeTimers();
   open({ inspect: async () => inspected({ deviceMode: 'needs-advanced' }) });
   const tick = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));

@@ -116,6 +116,8 @@ const bridge: QcBridge = {
     enableAdvanced: (password, serial) =>
       invoke(BRIDGE_CHANNELS.routerSetupEnableAdvanced, password, serial),
     run: (password, serial) => invoke(BRIDGE_CHANNELS.routerSetupRun, password, serial),
+    deviceMode: () => invoke(BRIDGE_CHANNELS.routerSetupDeviceMode),
+    requestAdvanced: () => invoke(BRIDGE_CHANNELS.routerSetupRequestAdvanced),
   },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),

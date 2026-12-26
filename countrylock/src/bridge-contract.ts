@@ -28,7 +28,11 @@ import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 import type { RouterMode } from './router/mode-plan';
 import type { RouterDiff } from './router/reconcile';
-import type { RouterSetupInspection, RouterSetupResult } from './router/setup-plan';
+import type {
+  RouterSetupInspection,
+  RouterSetupResult,
+  SetupDeviceMode,
+} from './router/setup-plan';
 import type {
   RotationResult,
   RotationStatus,
@@ -445,6 +449,9 @@ export interface QcBridge {
     inspect(password: string): Promise<RouterSetupInspection>;
     enableAdvanced(password: string, serial: string): Promise<RouterSetupResult>;
     run(password: string, serial: string): Promise<RouterSetupResult>;
+    /** Router yang sudah memakai sandi bundel (kartu Router); `null` = tak terbaca. */
+    deviceMode(): Promise<SetupDeviceMode | null>;
+    requestAdvanced(): Promise<RouterSetupResult>;
   };
   /**
    * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
@@ -933,6 +940,8 @@ export const BRIDGE_ARGS = {
   routerSetupInspect: z.tuple([RouterPasswordSchema]),
   routerSetupEnableAdvanced: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
   routerSetupRun: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
+  routerSetupDeviceMode: z.tuple([]),
+  routerSetupRequestAdvanced: z.tuple([]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),

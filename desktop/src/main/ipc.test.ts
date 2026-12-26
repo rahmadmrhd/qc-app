@@ -274,6 +274,8 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       inspect: vi.fn(async () => ({ ok: false as const, reason: 'unreachable' as const })),
       enableAdvanced: vi.fn(async () => ({ ok: true as const })),
       run: vi.fn(async () => ({ ok: true as const })),
+      deviceMode: vi.fn(async () => 'ready' as const),
+      requestAdvanced: vi.fn(async () => ({ ok: true as const })),
     },
     currentSetupGoal: () => 'no-bundle',
     injectPreflight: vi.fn(async () => null),
@@ -3442,6 +3444,25 @@ describe('mode router (jembatan v23)', () => {
       await expect(failed).rejects.toThrow();
       await expect(failed).rejects.not.toThrow(/label|xxx/);
     }
+    store.close();
+  });
+
+  test('device-mode dari kartu: akun router dari proses utama, renderer tak mengirim apa pun', async () => {
+    const lost = setup();
+    expect(await lost.call(BRIDGE_CHANNELS.routerSetupDeviceMode)).toBeNull();
+    expect(await lost.call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({
+      ok: false,
+      reason: 'unreachable',
+    });
+    expect(lost.deps.setupService.requestAdvanced).not.toHaveBeenCalled();
+    lost.store.close();
+
+    const options = { host: '192.168.88.2', username: 'admin', password: 'bundel' };
+    const { call, deps, store } = setup({ currentRouterOptions: async () => options });
+    expect(await call(BRIDGE_CHANNELS.routerSetupDeviceMode)).toBe('ready');
+    expect(await call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({ ok: true });
+    expect(deps.setupService.requestAdvanced).toHaveBeenCalledWith(options);
+    await expect(call(BRIDGE_CHANNELS.routerSetupRequestAdvanced, 'x')).rejects.toThrow();
     store.close();
   });
 

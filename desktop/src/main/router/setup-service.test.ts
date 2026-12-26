@@ -280,6 +280,23 @@ describe('setup router dari pabrik', () => {
     expect(spent.state.writes + ready.state.writes).toBe(0);
   });
 
+  test('device-mode router terpakai: dibaca, diminta sekali, dan sandi salah tak mengirim', async () => {
+    const onExecute = vi.fn();
+    const rest = await startFakeRouterRest(undefined, { deviceMode: { mode: 'home' }, onExecute });
+    servers.push(rest);
+    let free = false;
+    const service = createSetupService({ tryAcquire: () => free, release: () => {} });
+    const options = { host: '127.0.0.1', port: rest.port, username: 'admin', password: 'x' };
+    expect(await service.deviceMode(options)).toBe('needs-advanced');
+    expect(await service.requestAdvanced(options)).toEqual({ ok: false, reason: 'busy' });
+    free = true;
+    expect(await service.requestAdvanced(options)).toEqual({ ok: true });
+    expect(await service.requestAdvanced(options)).toMatchObject({ reason: 'device-mode-pending' });
+    expect(onExecute.mock.calls).toEqual([
+      [{ script: '/system/device-mode/update mode=advanced' }],
+    ]);
+  });
+
   test('sandi label tak pernah muncul di hasil atau badan permintaan', async () => {
     const { rest, service } = await setup();
     const results = [

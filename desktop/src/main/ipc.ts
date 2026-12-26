@@ -966,6 +966,22 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupRun, args);
     return withSetupGoal((goal) => deps.setupService.run(goal, password, serial));
   });
+  // Dari kartu Router: router yang sudah memakai sandi bundel, jadi tanpa sandi dan nomor seri dari renderer.
+  handle(BRIDGE_CHANNELS.routerSetupDeviceMode, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.routerSetupDeviceMode, args);
+    const options = await deps.currentRouterOptions();
+    return options ? deps.setupService.deviceMode(options) : null;
+  });
+  handle(
+    BRIDGE_CHANNELS.routerSetupRequestAdvanced,
+    async (_event, ...args): Promise<RouterSetupResult> => {
+      parseArgs(BRIDGE_ARGS.routerSetupRequestAdvanced, args);
+      const options = await deps.currentRouterOptions();
+      return options
+        ? deps.setupService.requestAdvanced(options)
+        : { ok: false, reason: 'unreachable' };
+    },
+  );
 
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
   // kredensial, atau isi halaman yang dapat ikut terkirim walau host kelak menambah field.

@@ -317,3 +317,29 @@ describe('RouterCard: tombol Terapkan konfigurasi (langkah 3)', () => {
     expect(screen.queryByRole('button', { name: 'Terapkan konfigurasi…' })).toBeNull();
   });
 });
+
+describe('RouterCard: device-mode', () => {
+  const request = vi.fn(async () => undefined);
+  const advanced = (phase: 'idle' | 'waiting') => ({ phase, error: null, request });
+
+  test('tombol hanya saat device-mode membatasi dan tidak ditunda inject', async () => {
+    const card = (status: RouterStatus) => (
+      <RouterCard router={router(status, { advanced: advanced('idle') })} />
+    );
+    const name = 'Minta device-mode advanced';
+    const { rerender } = render(card(statusOf('device-restricted')));
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(request).toHaveBeenCalledOnce();
+    rerender(card(statusOf('device-restricted', { paused: true })));
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    rerender(card(statusOf('ok')));
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  test('panduan cabut daya tetap tampil saat router mati', () => {
+    render(
+      <RouterCard router={router(statusOf('not-found'), { advanced: advanced('waiting') })} />,
+    );
+    expect(screen.getByText('Cabut daya router sekarang')).toBeInTheDocument();
+  });
+});
