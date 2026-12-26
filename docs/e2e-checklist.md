@@ -79,7 +79,7 @@ Siapkan: akun A = `ADMIN_EMAIL`; akun B terdaftar dengan role ber-`access: view`
 | 73 | Jalankan `setup` setelah deploy | Laporan memuat folder "QC App QR" dan "QC App QR Dokumen" siap; sheet `qr_designs` dan `qr_documents` ada | FS13 serupa |
 | 74 | Buat konfigurasi: title, subtitle, link, footer, ukuran diubah | Pratinjau 3 × 3 berubah seketika; overflow memunculkan peringatan merah | FQR2, FQR3 |
 | 75 | Tekan "Pratinjau lembar" | Dialog menampilkan lembar 10 × 14 dengan garis potong; menutupnya tanpa efek | FQR4 |
-| 76 | Pakai logo (unggah), lalu buat konfigurasi lain dan pilih "Pakai logo dari konfigurasi lain" | Logo muncul di QR tanpa unggah ulang; QR tetap terbaca saat dipindai dari layar | FQR5, NFR3 |
+| 76 | *(diganti PB20-PB22, 2026-12-25)* Pakai logo (unggah), lalu buat konfigurasi lain dan pilih "Pakai logo dari konfigurasi lain" | Logo muncul di QR tanpa unggah ulang; QR tetap terbaca saat dipindai dari layar | FQR5, NFR3 |
 | 77 | Duplikat konfigurasi | Form buat terisi penuh, judul "(salinan)"; logo ikut tanpa unggah | FQR6 |
 | 78 | Ekspor (dialog konfirmasi → Simpan ke Drive) | Folder "QC App QR" berisi PDF dan PNG; status Sudah diekspor dengan pelaku dan waktu | FQR10 |
 | 79 | Buka PDF hasil: ukuran halaman | 300 × 420 mm, 1 halaman, 140 label, garis potong tipis; cetak 100% dan ukur label = 30 mm | NFR4 |
@@ -103,8 +103,8 @@ Siapkan: akun A = `ADMIN_EMAIL`; akun B terdaftar dengan role ber-`access: view`
 | 97 | Di form QR isi "Link atau ID berkas Drive" (PDF milik pemilik script) lalu "Salin dari Drive" | Salinan muncul di folder dokumen aplikasi, dibagikan via link, menjadi PDF sumber; berkas asli tidak berubah/tidak dibagikan | FQR28 |
 | 98 | Salin dari link non-Drive, berkas non-PDF, atau berkas yang tidak bisa diakses | Ditolak dengan pesan jelas | FQR28 |
 | 99 | Simpan konfigurasi PDF lalu cek nama berkas di Drive; ekspor lalu ganti PDF | Nama `{title}-{subtitle}-{timestamp}.pdf`; bila PDF sudah terpasang, unggah/salin dari Drive hanya mengganti isi (URL tetap), tanpa opsi PDF baru | FQR30, FQR31 |
-| 100 | Pengelola (kelola) buka "Konfigurasi default", isi title/footer/ukuran/bingkai, tambah 2 logo ke pustaka, pilih logo awal, Simpan | Tersimpan; tanpa tombol ekspor; pengguna edit/lihat tidak melihat tombol "Konfigurasi default" | FQR32 |
-| 101 | Pengguna edit buat QR baru | Isian awal sama dengan default dan logo awal terpilih; logo hanya dipilih dari pustaka (tanpa unggah) | FQR33, FQR34 |
+| 100 | *(diganti PB20-PB22, 2026-12-25)* Pengelola (kelola) buka "Konfigurasi default", isi title/footer/ukuran/bingkai, tambah 2 logo ke pustaka, pilih logo awal, Simpan | Tersimpan; tanpa tombol ekspor; pengguna edit/lihat tidak melihat tombol "Konfigurasi default" | FQR32 |
+| 101 | *(diganti PB20-PB22, 2026-12-25)* Pengguna edit buat QR baru | Isian awal sama dengan default dan logo awal terpilih; logo hanya dipilih dari pustaka (tanpa unggah) | FQR33, FQR34 |
 | 102 | Ubah default lalu buka QR lama | QR lama tidak berubah | FQR33 |
 | 103 | Atur luas logo+latar 15% (maks.) dengan logo lebar, coba isi 16% | Nilai di atas 15% ditolak/dijepit; luas logo+latar = persen yang diatur; QR terbaca saat dipindai | FQR35 |
 | 104 | Pengelola tambah 2 konfigurasi default (nama berbeda) di Konfigurasi default; nama kembar ditolak | Keduanya tampil di daftar; nama sama (beda huruf besar) ditolak | FQR36 |
@@ -484,7 +484,7 @@ Spek: `docs/superpowers/specs/2026-12-17-serial-form-qc-custom-design.md`. Uji d
 | FQ11 | Pindai satu SN berform ke draft (versi lama), lalu dari tab/akun lain ubah Form QC sampai naik versi sebelum draft disimpan; tekan Simpan pada draft awal | Server menerima baris versi usang dan menyimpannya pada versi saat diisi tanpa galat | 5.4, 8.7 |
 | FQ12 | Buka detail Serial hasil FQ5/FQ9; pantau bagian "Hasil QC" saat PDF dibuat, lalu uji tombol Unduh PDF dan Cetak | Status berkas PDF berpindah dari "Sedang dibuat" (menunggu foto bukti selesai) menjadi "Siap dicetak dan diunduh"; Unduh PDF mengunduh berkas `qc-<SN>.pdf` berisi jawaban, foto bukti, dan QR; Cetak membuka PDF yang sama di dialog cetak peramban | 3.1, 3.2, 3.4, 5.6, 5.8 |
 | FQ13 | Pada hasil yang PDF-nya gagal (atau lewat aksi Buat ulang PDF), uji dengan akun `serial: edit` lalu akun `serial: manage` pada BU saat ini dan klik "Buat ulang PDF" | Akun `serial: edit` tidak melihat aksi "Buat ulang PDF" (rute menolak `FORBIDDEN`); akun `serial: manage` pada BU saat ini dapat menjalankannya, status kembali "Sedang dibuat" lalu "Siap dicetak dan diunduh", dan tautan publik (`publicUrl`) serta QR di dalam PDF tetap sama | 5.6, 8.5 |
-| FQ14 | Salin tautan publik `/hasil-qc/<token>` (atau pindai QR di PDF) lalu buka di jendela penyamaran (tanpa login); klik "Unduh PDF" saat PDF sudah siap (dan uji saat PDF belum siap) | Halaman publik tampil tanpa login memuat SN (keduanya bila pair), Tipe, tanggal uji, nama form + versi, jawaban, hasil/catatan tidak lolos, foto bukti (bisa dibuka penuh), tombol "Unduh PDF" (hanya tampil bila PDF siap dan mengunduh `qc-<SN>.pdf` tanpa login; rute `/api/public/qc-results/<token>/pdf` menjawab 404 seragam bila PDF belum siap/dicabut), dan tombol "Masuk untuk detail lengkap"; tidak ada stok, surel pengguna, atau catatan internal | 3.2, 3.3, 5.7, 9.14 |
+| FQ14 | Salin tautan publik `/hasil-qc/<token>` (atau pindai QR di PDF) lalu buka di jendela penyamaran (tanpa login); klik "Unduh PDF" saat PDF sudah siap (dan uji saat PDF belum siap) | Halaman publik tampil tanpa login memuat SN (keduanya bila pair), Tipe, tanggal uji, nama form (tanpa versi dan nama pemeriksa sejak 2026-12-25), jawaban, hasil/catatan tidak lolos, foto bukti (bisa dibuka penuh), tombol "Unduh PDF" (hanya tampil bila PDF siap dan mengunduh `qc-<SN>.pdf` tanpa login; rute `/api/public/qc-results/<token>/pdf` menjawab 404 seragam bila PDF belum siap/dicabut), dan tombol "Masuk untuk detail lengkap"; tidak ada stok, surel pengguna, atau catatan internal | 3.2, 3.3, 5.7, 9.14 |
 | FQ15 | Buka tautan publik yang sama saat sudah login sebagai akun berizin baca BU serial itu; lalu ulangi dengan akun yang sudah login tetapi TANPA hak baca BU serial itu | Akun berizin langsung dialihkan (`replace`) ke halaman detail Serial (detail lengkap); akun tanpa hak baca BU tetap melihat halaman publik terbatas tanpa galat | 3.3, 5.7, 8.4 |
 | FQ16 | Login sebagai akun `serial: manage` pada semua BU riwayat serial, buka detail Serial, jalankan aksi "Cabut tautan" (konfirmasi), lalu buka kembali tautan publik tadi; juga uji token acak dan >20 percobaan token salah per 10 menit | Tautan yang dicabut, token acak, dan batas laju (429) semuanya menampilkan pesan seragam "Tautan tidak berlaku atau terlalu banyak permintaan" (404 identik untuk penolakan token); PDF yang sudah dibuat tetap dapat diunduh pengguna berizin dari detail Serial | 5.7, 8.5 |
 | FQ17 | Ekspor draft berform ke `.qcsn`, lalu impor kembali saat versi form sama; kemudian naikkan versi form (atau lepas form dari Tipe) lalu impor berkas `.qcsn` yang sama; uji juga berkas `.qcsn` lama tanpa `qcForm` pada Tipe berform | Versi sama masuk langsung siap simpan; versi berbeda atau form dilepas memunculkan peringatan jumlah baris, menandai baris perlu isi ulang (`needsFormRefill`), membawa nilai cocok-`key` sebagai nilai awal saat dibuka, dan menahan Simpan sampai diisi ulang; `.qcsn` lama tanpa form juga menahan Simpan sampai form diisi | 5.9, 9.13 |
@@ -494,7 +494,7 @@ Spek: `docs/superpowers/specs/2026-12-17-serial-form-qc-custom-design.md`. Uji d
 | FQ21 | Lakukan cek ulang yang memindahkan BU pada serial Tipe berform QC (baik dari aksi "Cek ulang" di detail Serial maupun dari Catat Serial `/serial/new`), lalu unduh atau cetak PDF hasil cek ulang barunya | Serial berpindah ke BU tujuan dan baris BU pada PDF menampilkan BU asal dan tujuan (`ASAL -> TUJUAN` memakai format kode dan nama BU); cek ulang tanpa pindah BU tetap menampilkan satu BU | 5.6, 10 |
 | FQ22 | Pindai SN Tipe berform ke draft lalu isi Form QC, kemudian nonaktifkan atau hapus Form QC tersebut dari tab lain sebelum menekan Simpan pada draft; uji juga pencatatan baru pada Tipe itu tanpa Form QC | Draft yang sudah terisi tetap berhasil disimpan dengan versi lama form yang dinonaktifkan/dihapus; pencatatan baru pada Tipe itu berjalan biasa tanpa mewajibkan Form QC; percobaan mengirim versi form lain yang hidup aktif ditolak | 8.7 |
 | FQ23 | Pada hasil QC yang PDF-nya sudah siap, jalankan "Buat ulang PDF" lalu segera klik "Unduh PDF" (di detail Serial dan halaman publik) saat status masih `pending` (atau setelah `failed`), lalu tekan "Buat ulang PDF" lagi saat masih `pending` | Berkas PDF lama tetap dapat diunduh di detail Serial maupun halaman publik (`pdfAvailable` tetap true) sampai PDF baru selesai menggantikannya; menekan "Buat ulang PDF" saat masih `pending` tidak menumpuk job baru | 5.6, 5.7 |
-| FQ24 | Buka halaman publik `/hasil-qc/<token>` tanpa login dan periksa ringkasan unitnya | Halaman publik menampilkan BU (`<kode> - <nama>`) dan nama lokasi selain SN, Tipe, tanggal uji, nama form + versi, jawaban, hasil/catatan tidak lolos, dan foto bukti; tetap tanpa stok, surel, atau catatan internal | 5.7, 10 |
+| FQ24 | Buka halaman publik `/hasil-qc/<token>` tanpa login dan periksa ringkasan unitnya | Halaman publik menampilkan BU (`<kode> - <nama>`) dan nama lokasi selain SN, Tipe, tanggal uji, nama form (tanpa versi dan nama pemeriksa sejak 2026-12-25), jawaban, hasil/catatan tidak lolos, dan foto bukti; tetap tanpa stok, surel, atau catatan internal | 5.7, 10 |
 | FQ25 | Login sebagai akun `item: edit` dengan `qcform: view` (atau `none`), buka Data Item Tipe yang sudah berform, ubah catatan/detail tanpa mengubah Form QC lalu Simpan; kemudian coba pasang, ganti, atau lepas Form QC lewat API/form Item; ulangi dengan akun `item: edit` + `qcform: edit` | Akun tanpa `qcform: edit` dapat menyimpan perubahan lain pada item (nilai Form QC tetap utuh), tetapi mengubah tautan Form QC ditolak `FORBIDDEN`; akun `item: edit` + `qcform: edit` berhasil memasang, mengganti, dan melepas tautan | 5.2, 10 |
 | FQ26 | Di aplikasi desktop (Country Lock), sinkronkan katalog offline untuk Tipe yang wajib foto bukti (`proofRequired: true`, mis. `proofMin: 2`) lalu catat serial secara offline | Katalog offline membawa `proofRequired` dan `proofMin` per Tipe sehingga alur Catat di desktop menegakkan jumlah foto minimum Tipe saat offline | 5.9, 10 |
 | FQ27 | Buka halaman publik `/hasil-qc/<token>` (tanpa login) saat PDF sudah siap lalu klik tombol "Cetak"; ulangi saat PDF belum siap | Tombol "Cetak" hanya tampil bila PDF siap dan mencetak berkas PDF yang sama lewat dialog cetak peramban tanpa kredensial; bila PDF belum siap/dicabut, tombol tersembunyi atau menampilkan pesan galat tanpa mengarahkan halaman | 3.4, 5.7, 5.8 |
@@ -562,3 +562,32 @@ Spek: `docs/superpowers/specs/2026-12-20-penyimpanan-berkas-lokal-design.md`. Uj
 | PL10 | Ekspor PDF/PNG Manual Book dan buka PDF sumber QR | Tetap di Drive (id Drive terisi), tautan QR berfungsi; preview di aplikasi tampil |
 | PL11 | Naikkan `FILES_DISK_ALERT_PERCENT` (mis. 90) agar di atas sisa ruang, tunggu putaran jam-an | Surel peringatan disk ke `ALERT_TO`; tidak terkirim lagi dalam 12 jam |
 | PL12 | Compose dijalankan dengan `QC_FILES_DIR` menunjuk folder yang tak ada | `docker compose up` gagal (bukan membuat folder); setelah folder dibuat (UID 1000:1000) start normal |
+
+## Perbaikan umum, Form QC, Serial Number, BU, dan dashboard (2026-12-25)
+
+Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| PB1 | Simpan data apa pun di desktop dan ponsel | Toast tampil di tengah atas dan tidak menutupi tombol aksi kanan atas |
+| PB2 | Menu akun: Tentang aplikasi | Nama, versi, dan pembuat tampil |
+| PB3 | Menu akun: Keluar | Merah, terpisah garis; konfirmasi muncul; Batal tidak mengeluarkan akun |
+| PB4 | Isi Form QC berisian Teks panjang | Editor Markdown; hasil di detail, dialog, dan halaman publik terformat; jawaban lama tetap berbaris |
+| PB5 | Detail Form QC di desktop dan ponsel 375 px | Desktop tanpa gulir horizontal; ponsel memakai lencana dan indentasi di bawah section |
+| PB6 | Tab Versi: bandingkan dua versi lalu Kembalikan yang lama | Selisih tampil per isian; versi baru dibuat; hasil lama tidak berubah |
+| PB7 | Tab Pratinjau | Form tampil seperti saat diisi; tidak ada yang tersimpan |
+| PB8 | Buat hasil QC pada BU berlogo dan BU tanpa logo | PDF berkop logo + judul, atau judul saja; tanpa nama pemeriksa dan versi |
+| PB9 | Halaman publik hasil | Tanpa keterangan "Data terbatas", nama pemeriksa, dan versi; teks isian kontras di terang dan gelap |
+| PB10 | Daftar Serial setelah menyimpan hasil | Lencana "PDF dibuat…" berubah menjadi "PDF siap" |
+| PB11 | Pilih beberapa serial: Cetak PDF dan Unduh PDF | Satu PDF gabungan; yang gagal disebut dalam toast |
+| PB12 | Catat Baru: masukkan serial yang sudah tercatat | Ditolak dengan alasan; mode Cek Ulang menerimanya |
+| PB13 | Ubah satu baris draf agar berbeda dari isian default | Lencana peringatan pada baris itu |
+| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; baris masuk draf |
+| PB15 | Impor dari tautan Google Spreadsheet publik dan tidak publik | Publik terbaca; tidak publik ditolak dengan petunjuk membagikan |
+| PB16 | Cubit foto instruksi stiker di ponsel (form Item) | Foto membesar, halaman tidak |
+| PB17 | Tambah stiker tanpa foto pada instruksi Item, simpan, buka View | Stiker tampil di instruksi tanpa foto |
+| PB18 | Dashboard: tab Barang Masuk dengan akun berhak dan tanpa hak `arrival` | Hanya akun berhak yang melihatnya, menurut BU-nya |
+| PB19 | Halaman publik dashboard | Tombol Masuk membuka halaman login |
+| PB20 | Isi logo pada BU | Logo tampil di View BU |
+| PB21 | Buat QR Manual Book dengan preset BU berlogo | Logo BU tercetak; tidak ada pemilih logo |
+| PB22 | Preset BU tanpa logo pada QR lama berlogo | Logo lama tetap; ekspor tidak membuat versi baru |
