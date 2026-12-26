@@ -3403,7 +3403,7 @@ describe('mode router (jembatan v23)', () => {
     expect(deps.modeService.apply).toHaveBeenCalledWith(ctx.options, 'sn:1', goal, ['ether1']);
     for (const args of [
       ['merk-1', 'lain', ['ether1']],
-      ['merk-1', 'multi', []],
+      ['merk-1', 'multi'],
       ['merk-1', 'multi', ['ether1; /system reset']],
     ]) {
       await expect(call(BRIDGE_CHANNELS.routerModeApply, ...args)).rejects.toThrow();

@@ -10,6 +10,20 @@ import type {
 } from '@countrylock/bridge-contract';
 import { modeMismatchMessage } from '@countrylock/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+
+export const MODE_APPLIED: Record<RouterMode, string> = {
+  single: 'Router sudah dalam mode Tunggal',
+  multi: 'Router sudah dalam mode Multi, semua port aktif',
+};
+
+export const MODE_FAILURE: Record<Extract<RouterModeResult, { ok: false }>['outcome'], string> = {
+  busy: 'Router sedang dipakai proses lain. Coba lagi setelah selesai.',
+  unreachable: 'Router berhenti menjawab. Cek kabel dan daya router, lalu coba lagi.',
+  'verify-failed': 'Sesudah diterapkan, keadaan router belum sesuai. Coba lagi.',
+  'invalid-ports':
+    'Tidak ada port yang bisa dipakai. Port komputer dan port milik bridge di luar bundel tidak ikut.',
+};
 
 export function supportsRouterMode(bridge: QcBridge | null): bridge is QcBridge {
   return (
@@ -30,8 +44,11 @@ export function routerModeBlockerOf(status: RouterModeStatus | null): string | n
 export interface UseRouterMode {
   dialogOpen: boolean;
   setDialogOpen(open: boolean): void;
-  /** Operator baru berganti mode: bila router belum sesuai, dialog dibuka sendiri begitu keadaannya terbaca. */
+  /** Operator baru berganti mode: bila router belum sesuai, `start` dijalankan begitu keadaannya terbaca. */
   offer(): void;
+  /** Tunggal: buka dialog pilih port. Multi: langsung terapkan ke semua port. */
+  start(): void;
+  applying: boolean;
   apply(ports: string[]): Promise<RouterModeResult>;
 }
 
@@ -46,10 +63,16 @@ export function useRouterMode(input: {
   /** Berubah = baca ulang (port aktif berpindah, inject ditahan proses utama). */
   refreshKey: string;
   setStatus(status: RouterModeStatus | null): void;
+  /** Port router baru saja berubah. */
+  onApplied(): void;
 }): UseRouterMode {
   const { bridge, brandId, mode, ready, switching, refreshKey, setStatus } = input;
   const supported = supportsRouterMode(bridge);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const startRef = useRef<() => void>(() => undefined);
+  const onAppliedRef = useRef(input.onApplied);
+  onAppliedRef.current = input.onApplied;
   const offerRef = useRef(false);
   /** Hanya bacaan terbaru yang boleh dipakai. */
   const turnRef = useRef(0);
@@ -63,7 +86,7 @@ export function useRouterMode(input: {
     setStatus(next);
     if (next === null || !offerRef.current) return;
     offerRef.current = false;
-    if (next.mismatches.length > 0) setDialogOpen(true);
+    if (next.mismatches.length > 0) startRef.current();
   }, [bridge, supported, brandId, mode, setStatus]);
 
   // Keadaan milik Merk atau mode lain tidak boleh menahan atau membolehkan yang sekarang.
@@ -98,5 +121,24 @@ export function useRouterMode(input: {
     [bridge, supported, brandId, mode, load],
   );
 
-  return { dialogOpen, setDialogOpen, offer, apply };
+  const start = useCallback(async () => {
+    if (mode === 'single') {
+      setDialogOpen(true);
+      return;
+    }
+    setApplying(true);
+    const result = await apply([]);
+    setApplying(false);
+    if (result.ok) {
+      toast.success(MODE_APPLIED.multi);
+      onAppliedRef.current();
+    } else {
+      toast.error('Mode Multi belum diterapkan di router', {
+        description: MODE_FAILURE[result.outcome] ?? MODE_FAILURE['verify-failed'],
+      });
+    }
+  }, [apply, mode]);
+  startRef.current = start;
+
+  return { dialogOpen, setDialogOpen, offer, start, applying, apply };
 }

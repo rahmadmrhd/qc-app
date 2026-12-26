@@ -33,7 +33,11 @@ function mount(
   const view = renderHook(
     (props: Props) => {
       const [current, setStatus] = useState<RouterModeStatus | null>(null);
-      return { current, ...useRouterMode({ bridge, refreshKey: '', setStatus, ...props }) };
+      const onApplied = () => undefined;
+      return {
+        current,
+        ...useRouterMode({ bridge, refreshKey: '', setStatus, onApplied, ...props }),
+      };
     },
     { initialProps: START },
   );
@@ -53,12 +57,13 @@ test('ketidakcocokan menahan tanpa membuka dialog sendiri; dialog hanya sesudah 
     status({ mode: mode as 'single', mismatches: ['no-port'] }),
   );
   await waitFor(() => expect(routerModeBlockerOf(result.current.current)).toMatch(/mode Tunggal/));
+  rerender({ ...START, mode: 'multi' });
+  await waitFor(() => expect(routerModeBlockerOf(result.current.current)).toMatch(/mode Multi/));
   expect(result.current.dialogOpen).toBe(false);
 
   act(() => result.current.offer());
-  rerender({ ...START, mode: 'multi' });
+  rerender(START);
   await waitFor(() => expect(result.current.dialogOpen).toBe(true));
-  expect(routerModeBlockerOf(result.current.current)).toMatch(/mode Multi/);
 });
 
 test('ganti mode ke keadaan yang sudah sesuai tidak membuka dialog, juga sesudah berubah kemudian', async () => {
@@ -105,7 +110,7 @@ test('apply yang melempar menjadi unreachable dan keadaan tetap dibaca ulang', a
   });
   const setStatus = vi.fn();
   const { result } = renderHook(() =>
-    useRouterMode({ bridge, refreshKey: '', setStatus, ...START }),
+    useRouterMode({ bridge, refreshKey: '', setStatus, onApplied: vi.fn(), ...START }),
   );
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   await act(async () => {

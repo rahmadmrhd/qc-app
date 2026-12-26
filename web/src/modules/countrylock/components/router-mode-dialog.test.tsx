@@ -43,12 +43,9 @@ test('mode Tunggal: memilih port lain mengganti pilihan, bukan menambah', async 
   expect(onApplied).toHaveBeenCalled();
 });
 
-test('mode Multi: banyak port, dan DHCP Server yang menyala disebut', async () => {
-  const { onApply } = open({ mode: 'multi', dhcp: 'dhcp-all' });
-  expect(screen.getByText('dhcp-all')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('checkbox', { name: 'ether3' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Terapkan' }));
-  expect(onApply).toHaveBeenCalledWith(['ether2', 'ether3']);
+test('DHCP Server yang menyala disebut', () => {
+  open({ dhcp: 'dhcp-mikrotik' });
+  expect(screen.getByText('dhcp-mikrotik')).toBeInTheDocument();
 });
 
 test('tanpa pilihan tombol Terapkan nonaktif; gagal = dialog tetap terbuka dengan alasannya', async () => {

@@ -129,19 +129,14 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       listInterfaces(options),
     ]);
     if (snapshot === null || !interfaces.ok) return null;
-    const mismatches = modeMismatches(goal, snapshot);
     const active = devicePortsOf(goal, snapshot);
     const ports = selectable(goal, snapshot, interfaces.interfaces);
     const names = ports.map((port) => port.name);
-    const stored = (deps.store.candidates.get(storeKey(routerKey, goal.bridge)) ?? []).filter(
-      (name) => names.includes(name),
-    );
+    const mismatches = modeMismatches(goal, snapshot, names);
     const live = ports.filter((port) => port.running).map((port) => port.name);
     const suggested =
       goal.mode === 'multi'
-        ? stored.length > 0
-          ? stored
-          : names
+        ? names
         : // Tunggal: port yang sudah aktif, lalu satu-satunya yang berkabel; selain itu operator yang memilih.
           active.length === 1
           ? active
@@ -195,8 +190,10 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       ]);
       if (snapshot === null || !interfaces.ok) return { ok: false, outcome: 'unreachable' };
       const names = selectable(goal, snapshot, interfaces.interfaces).map((port) => port.name);
-      const plan = selected.every((name) => names.includes(name))
-        ? planMode(goal, snapshot, selected)
+      // Multi selalu memakai semua port (keputusan pemilik 2026-12-26), apa pun yang dikirim renderer.
+      const targets = goal.mode === 'multi' ? names : selected;
+      const plan = targets.every((name) => names.includes(name))
+        ? planMode(goal, snapshot, targets)
         : null;
       // Nama yang ditolak klien REST harus ketahuan sebelum ada port yang dilepas.
       const bridges = [goal.bridge, ...(plan ?? []).flatMap((s) => ('from' in s ? [s.from] : []))];
@@ -237,7 +234,7 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       const active = devicePortsOf(goal, after);
       if (
         modeMismatches(goal, after).length > 0 ||
-        !selected.every((name) => active.includes(name))
+        !targets.every((name) => active.includes(name))
       ) {
         return { ok: false, outcome: 'verify-failed' };
       }
@@ -245,9 +242,6 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       // Jurnal rotasi lama menunjuk keadaan sebelum mode ini; bila tersisa, rotasi melaporkan drift palsu.
       for (const bridge of goal.profileBridges) {
         deps.store.journal.clear(storeKey(routerKey, bridge));
-      }
-      if (goal.mode === 'multi') {
-        deps.store.candidates.set(storeKey(routerKey, goal.bridge), [...selected]);
       }
       return { ok: true };
     } finally {

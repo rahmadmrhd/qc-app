@@ -1556,9 +1556,11 @@ describe('useCountryLock', () => {
 });
 
 describe('Mode router di halaman', () => {
-  test('ganti ke Multi: layar berpindah, dialog terbuka, inject ditahan sampai mode diterapkan', async () => {
+  test('ganti ke Multi: langsung diterapkan ke semua port tanpa dialog; gagal = peringatan dan bisa diulang', async () => {
     let applied = false;
+    let busy = true;
     const apply = vi.fn(async () => {
+      if (busy) return { ok: false as const, outcome: 'busy' as const };
       applied = true;
       return { ok: true as const };
     });
@@ -1580,16 +1582,17 @@ describe('Mode router di halaman', () => {
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Terapkan mode Multi di router' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
-    // Batal: mode layar tetap Multi, peringatannya menetap.
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Gagal: mode layar tetap Multi, peringatannya menetap, dan tidak diulang sendiri.
     expect(screen.getByText('Konfigurasi batch')).toBeInTheDocument();
-    expect(screen.getByText('Inject ditahan sampai mode diterapkan.')).toBeInTheDocument();
+    expect(await screen.findByText('Inject ditahan sampai mode diterapkan.')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Terapkan mode' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan' }));
+    busy = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan mode' }));
     await waitFor(() => expect(screen.queryByText(/Router belum dalam mode/)).toBeNull());
-    expect(apply).toHaveBeenCalledWith(expect.any(String), 'multi', ['ether2']);
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledWith(expect.any(String), 'multi', []);
   });
 });
 

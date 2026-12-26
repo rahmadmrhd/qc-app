@@ -935,7 +935,8 @@ export const BRIDGE_ARGS = {
   routerModeApply: z.tuple([
     BrandIdSchema,
     RouterModeSchema,
-    z.array(InterfaceNameSchema).min(1).max(64),
+    // Kosong = mode Multi, yang memakai semua port.
+    z.array(InterfaceNameSchema).max(64),
   ]),
   routerSetupInspect: z.tuple([RouterPasswordSchema]),
   routerSetupEnableAdvanced: z.tuple([RouterPasswordSchema, RouterSerialSchema]),

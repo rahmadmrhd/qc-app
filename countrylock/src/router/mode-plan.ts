@@ -38,7 +38,7 @@ export type ModeStep =
   | { op: 'dhcp'; id: string; name: string; disabled: boolean }
   | { op: 'clear-arp' };
 
-export type ModeMismatch = 'no-port' | 'many-ports' | 'dhcp';
+export type ModeMismatch = 'no-port' | 'many-ports' | 'missing-ports' | 'dhcp';
 
 export function modeGoalOf(
   settings: Pick<ClSettings, 'profiles' | 'routerDesired'>,
@@ -92,12 +92,22 @@ function dhcpSteps(goal: ModeGoal, snapshot: ModeSnapshot): ModeStep[] {
   return steps;
 }
 
-/** Apa yang belum sesuai sasaran; kosong = router sudah dalam mode itu. */
-export function modeMismatches(goal: ModeGoal, snapshot: ModeSnapshot): ModeMismatch[] {
+/**
+ * Apa yang belum sesuai sasaran; kosong = router sudah dalam mode itu. `usable` = semua port yang bisa dipakai: Multi
+ * menuntut semuanya aktif. Tanpa itu (pemeriksaan sebelum inject) satu port sudah cukup.
+ */
+export function modeMismatches(
+  goal: ModeGoal,
+  snapshot: ModeSnapshot,
+  usable: readonly string[] = [],
+): ModeMismatch[] {
   const ports = devicePortsOf(goal, snapshot);
   const found: ModeMismatch[] = [];
   if (ports.length === 0) found.push('no-port');
   if (goal.mode === 'single' && ports.length > 1) found.push('many-ports');
+  if (goal.mode === 'multi' && ports.length > 0 && usable.some((name) => !ports.includes(name))) {
+    found.push('missing-ports');
+  }
   if (dhcpSteps(goal, snapshot).length > 0) found.push('dhcp');
   return found;
 }
@@ -105,6 +115,7 @@ export function modeMismatches(goal: ModeGoal, snapshot: ModeSnapshot): ModeMism
 const MISMATCH_TEXT: Record<ModeMismatch, string> = {
   'no-port': 'belum ada port perangkat yang aktif',
   'many-ports': 'lebih dari satu port perangkat aktif',
+  'missing-ports': 'belum semua port aktif',
   dhcp: 'DHCP Server yang aktif tidak sesuai',
 };
 

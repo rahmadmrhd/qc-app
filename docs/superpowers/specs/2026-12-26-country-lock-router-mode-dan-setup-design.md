@@ -11,19 +11,20 @@ Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan implementer] = dapat diuba
 | Mode | Bridge | Port perangkat di bridge itu | DHCP Server aktif di bridge itu |
 |---|---|---|---|
 | Tunggal | `modes.single.interfaceBridge` Merk | tepat satu | `mikrotik-only` bila bundel punya di bridge itu, selain itu tidak diatur |
-| Multi | `modes.multi.interfaceBridge` Merk | semua port yang dicentang | `all` bila bundel punya di bridge itu, selain itu tidak diatur |
+| Multi | `modes.multi.interfaceBridge` Merk | semua port yang bisa dipakai | `all` bila bundel punya di bridge itu, selain itu tidak diatur |
 
 - "Tidak diatur" = bundel tidak mendefinisikan server jenis itu di bridge tersebut; aplikasi tidak menyentuh dan tidak menuntut apa pun. DHCP Server di router yang tidak dikenal bundel juga tidak disentuh.
-- **Keadaan dibaca dari router setiap kali**, dibandingkan dengan sasaran: `match` atau daftar perbedaan. Tabel rekonsiliasi §5.7 terpenuhi karena "sama dengan asal", "setengah jadi", dan "menyimpang" semuanya tampil sebagai "router belum dalam mode ini" dengan satu tindakan yang sama, yaitu Terapkan sesudah operator memilih port. Jurnal niat di komputer hanya dipakai untuk memberi tahu bahwa perubahan sebelumnya terputus; ia tidak pernah menentukan keadaan [Pilihan implementer].
+- **Keadaan dibaca dari router setiap kali**, dibandingkan dengan sasaran: `match` atau daftar perbedaan. Tabel rekonsiliasi §5.7 terpenuhi karena "sama dengan asal", "setengah jadi", dan "menyimpang" semuanya tampil sebagai "router belum dalam mode ini" dengan satu tindakan yang sama, yaitu Terapkan (di Tunggal sesudah operator memilih port). Jurnal niat di komputer hanya dipakai untuk memberi tahu bahwa perubahan sebelumnya terputus; ia tidak pernah menentukan keadaan [Pilihan implementer].
 - Perbandingan hanya menghitung port di **bridge sasaran**. Port yang masih tertinggal di bridge Merk lain tidak dianggap salah, karena ganti Merk memindahkan port lewat jalurnya sendiri (K2, 2026-12-23).
 - **Penerapan** (`planMode`, murni), hanya menyentuh port yang bebas atau berada di bridge milik profil bundel; port komputer tidak pernah disentuh:
   1. port sasaran yang belum ada di bridge tujuan ditambahkan (yang masih di bridge lain dilepas dulu, satu per satu, dan dikembalikan bila gagal ditambah);
-  2. port perangkat lain dilepas. Tunggal: dari **semua** bridge milik profil bundel, karena mode Tunggal berarti tepat satu port aktif selain port komputer (spek induk §5.7); tanpa ini port sisa Multi tetap hidup. Multi: hanya port tak dicentang di bridge tujuan;
+  2. port perangkat lain dilepas. Tunggal: dari **semua** bridge milik profil bundel, karena mode Tunggal berarti tepat satu port aktif selain port komputer (spek induk §5.7); tanpa ini port sisa Multi tetap hidup. Multi: tidak ada, karena semua port yang bisa dipakai ikut aktif;
   3. DHCP Server lain milik bundel di bridge itu dinonaktifkan, lalu yang dimaksud diaktifkan (dua server aktif di satu bridge ditolak RouterOS);
   4. ARP dinamis dibersihkan;
   5. dibaca ulang; hasil ditentukan pembacaan ini.
-- Pilihan port Multi disimpan per router dan bridge di tempat yang sama dengan kandidat rotasi; Merk yang memakai bridge sama untuk Tunggal dan Multi (Mikrotik) sengaja berbagi satu pilihan (spek induk §5.7: satu daftar centang per router). Router yang belum punya pilihan: semua port ethernet yang bebas atau di bridge profil, selain port komputer; ditampilkan sebagai centang di dialog dan dikonfirmasi operator. `ether1` diperlakukan sama dengan port lain, di Tunggal maupun Multi (keputusan pemilik 2026-12-26: setup sudah menghapus firewall pabrik di port itu, jadi ia port perangkat biasa).
-- **UI**: mode layar SELALU langsung berpindah (panel kontrol adalah acuan, keputusan pemilik 2026-12-23), lalu keadaan router dibaca. Tidak cocok = dialog terbuka sendiri (port, perubahan DHCP). "Batal" = mode layar tetap yang baru, peringatan "Terapkan mode" menetap di panel kontrol, dan inject tertahan sampai diterapkan. Router tidak terbaca = tanpa dialog, dan inject tertahan pemeriksaan §2.
+- **Multi selalu memakai semua port** (keputusan pemilik 2026-12-26: operator tidak perlu memilih interface): semua port ethernet yang bebas atau di bridge profil, selain port komputer dan port milik bridge di luar bundel. Daftarnya ditentukan proses utama, bukan renderer. Router yang baru sebagian portnya aktif dianggap belum dalam mode Multi (`missing-ports`). Kandidat rotasi mode Tunggal tidak ikut diubah. `ether1` diperlakukan sama dengan port lain, di Tunggal maupun Multi (keputusan pemilik 2026-12-26: setup sudah menghapus firewall pabrik di port itu, jadi ia port perangkat biasa).
+- **UI**: mode layar SELALU langsung berpindah (panel kontrol adalah acuan, keputusan pemilik 2026-12-23), lalu keadaan router dibaca. Tidak cocok: di Tunggal dialog pilih port terbuka sendiri; di Multi mode langsung diterapkan tanpa dialog (keputusan pemilik 2026-12-26). Dibatalkan atau gagal = mode layar tetap yang baru, peringatan "Terapkan mode" menetap di panel kontrol, dan inject tertahan sampai diterapkan; tidak diulang sendiri. Router tidak terbaca = tanpa dialog, dan inject tertahan pemeriksaan §2.
+- Pemeriksaan "interface belum konsisten" milik rotasi hanya menahan inject di Tunggal; di Multi banyak port aktif memang keadaan yang benar (ditemukan saat uji router 2026-12-26).
 - Penulisan memakai gerbang sibuk yang sama dengan rotasi dan sinkron (`canWriteRouter()`).
 
 ## 2. Pemeriksaan sebelum inject
@@ -33,7 +34,7 @@ Dijalankan proses utama tepat sebelum skrip dikirim (Tunggal: tiap inject; Multi
 | Pemeriksaan | Tunggal | Multi |
 |---|---|---|
 | Router terbaca | wajib | wajib |
-| Keadaan sesuai sasaran mode (§1) | tepat satu port, DHCP sesuai | minimal satu port, DHCP sesuai |
+| Keadaan sesuai sasaran mode (§1) | tepat satu port, DHCP sesuai | minimal satu port, DHCP sesuai (kelengkapan port diperiksa layar) |
 | MAC alamat target | bila alamat target milik perangkat sendiri, bukan alamat router yang diteruskan lewat NAT (`isDirectTarget`, dihitung dari `routerDesired.addresses` dan NAT, bukan dari `connectVia`): MAC di tabel ARP Windows untuk alamat target tidak boleh terlihat router di port selain port aktif | tidak dipakai |
 | Alamat ganda | tidak perlu (satu port) | dua MAC berbeda ber-alamat target sama di **port berbeda** pada `/ip/neighbor` = berhenti (satu perangkat dapat muncul beberapa kali di portnya sendiri lewat CDP, LLDP, dan MNDP) |
 
@@ -76,7 +77,7 @@ v23 (`ROUTER_MODE_BRIDGE_VERSION`): `bridge.routerMode.status|apply` dan `bridge
 
 Murni: `planMode`, perbandingan sasaran, pengenal ciri pabrik. Pelaksana: router REST palsu (gagal di tiap langkah, setup diulang di tengah, sandi tidak bocor). Perangkat nyata (RB850Gx2, RouterOS 7.22.2, 2026-12-26, lewat aplikasi; rinci di `docs/e2e-checklist-desktop.md` bagian V):
 
-- **Terbukti**: pindah mode Tunggal/Multi beserta DHCP Server; port yang diubah dari luar aplikasi terdeteksi; setup dari pabrik sampai konfigurasi diterapkan; setup yang aplikasinya mati di tengah dilanjutkan tanpa reset; router terpakai ditolak; device-mode `home` terdeteksi di kartu dan menahan setup, lalu permintaan `advanced` dari dialog berlaku sesudah daya dicabut dan dikenali aplikasi 4 detik setelah router menjawab.
+- **Terbukti**: pindah mode Tunggal/Multi beserta DHCP Server; port yang diubah dari luar aplikasi terdeteksi; setup dari pabrik sampai konfigurasi diterapkan; setup yang aplikasinya mati di tengah dilanjutkan tanpa reset; router terpakai ditolak; device-mode `home` terdeteksi di kartu dan menahan setup, lalu permintaan `advanced` dari dialog berlaku sesudah daya dicabut dan dikenali aplikasi 4 detik setelah router menjawab; tombol yang sama di kartu Router juga terbukti, termasuk saat kartunya ditutup lalu dibuka lagi.
 - **Fakta router**: reset konfigurasi tidak mengubah device-mode; penghitung permintaan kembali ke 0 sesudah daya dicabut; permintaan tanpa konfirmasi kedaluwarsa tanpa mengubah mode.
-- **Belum**: tombol device-mode di kartu Router; sandi label sungguhan (yang dipakai sandi tiruan); kabel dicabut di tengah ganti mode atau setup; alamat ganda; Mikrotik wireless-only di Multi.
+- **Belum**: sandi label sungguhan (yang dipakai sandi tiruan); kabel dicabut di tengah ganti mode atau setup; alamat ganda; Mikrotik wireless-only di Multi.
 - **Diamati**: sandi label lama masih diterima REST berpuluh menit sesudah sandi diganti (sandi acak ditolak), dan baru ditolak sesudah router dinyalakan ulang.

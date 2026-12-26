@@ -76,6 +76,17 @@ describe('modeMismatches', () => {
     ).toEqual(['many-ports', 'dhcp']);
   });
 
+  test('Multi menuntut semua port yang bisa dipakai', () => {
+    const multi = goalOf('ubnt', 'multi');
+    const usable = ['ether1', 'ether2'];
+    const one = snap([port('ether1', 'BridgeAll')], dhcp(true, false));
+    expect(modeMismatches(multi, one, usable)).toContain('missing-ports');
+    expect(modeMismatches(multi, snap([], []), usable)).toEqual(['no-port']);
+    const both = snap([port('ether1', 'BridgeAll'), port('ether2', 'BridgeAll')], []);
+    expect(modeMismatches(multi, both, usable)).toEqual([]);
+    expect(modeMismatches(goalOf('mik', 'single'), one, usable)).not.toContain('missing-ports');
+  });
+
   test('DHCP Server yang belum ada di router tidak dituntut (urusan sinkron)', () => {
     const state = snap([port('ether1', 'BridgeAll')], []);
     expect(modeMismatches(goalOf('mik', 'single'), state)).toEqual([]);

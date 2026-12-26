@@ -262,6 +262,7 @@ export function CountryLockPage({
     switching: routerRotation.switching,
     refreshKey: `${routerRotation.status?.activePort ?? ''}|${heldCount}|${multi.error ?? ''}`,
     setStatus: setRouterModeStatus,
+    onApplied: routerRotation.reload,
   });
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
@@ -609,7 +610,8 @@ export function CountryLockPage({
             <RouterModeAlert
               status={routerModeStatus}
               disabled={modeLocked || (activeMode === 'single' && brandSwitch.following)}
-              onApply={() => routerMode.setDialogOpen(true)}
+              applying={routerMode.applying}
+              onApply={() => void routerMode.start()}
             />
             {activeMode === 'single' ? deviceCard : (multiParts?.target ?? null)}
           </>

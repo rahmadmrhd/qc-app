@@ -232,7 +232,7 @@ export interface RouterModeStatus {
   mismatches: ModeMismatch[];
   /** Port ethernet yang boleh dipilih (tanpa port komputer dan port milik bridge di luar bundel). */
   ports: { name: string; running: boolean; active: boolean }[];
-  /** Usulan centang awal dialog. */
+  /** Port yang akan aktif: usulan awal dialog (Tunggal), atau semuanya (Multi). */
   suggested: string[];
   /** DHCP Server yang akan menyala; `null` = DHCP tak berubah. */
   dhcp: string | null;

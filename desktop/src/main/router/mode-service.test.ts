@@ -103,7 +103,7 @@ describe('mode router', () => {
       bridge: 'UBNTSingle',
       startedAt: '',
     });
-    expect(await service.apply(options, KEY, multi, ['ether1', 'ether2'])).toEqual({ ok: true });
+    expect(await service.apply(options, KEY, multi, [])).toEqual({ ok: true });
     expect(members('BridgeAll')).toEqual(['ether5', 'ether1', 'ether2']);
     expect(members('BridgeKantor')).toEqual(['ether3']);
     expect(rest.records('/rest/ip/dhcp-server').map((s) => [s.name, s.disabled])).toEqual([
@@ -111,15 +111,20 @@ describe('mode router', () => {
       ['MikrotikOnly', 'true'],
       ['Kantor', 'false'],
     ]);
-    // Jurnal rotasi basi dibuang, pilihan port diingat, penanda sibuk dilepas.
+    // Jurnal rotasi basi dibuang, kandidat rotasi Tunggal tak ditimpa, penanda sibuk dilepas.
     expect(store.journal.get(`${KEY}\u001fUBNTSingle`)).toBeNull();
-    expect(store.candidates.get(`${KEY}\u001fBridgeAll`)).toEqual(['ether1', 'ether2']);
+    expect(store.candidates.get(`${KEY}\u001fBridgeAll`)).toBeNull();
     expect(release).toHaveBeenCalledTimes(1);
     expect((await service.status(options, KEY, multi))?.mismatches).toEqual([]);
 
     // Kembali ke Tunggal: tinggal satu port perangkat.
     expect(await service.apply(options, KEY, single, ['ether2'])).toEqual({ ok: true });
     expect(members('BridgeAll')).toEqual(['ether5', 'ether2']);
+    // Satu port saja belum cukup untuk Multi.
+    expect((await service.status(options, KEY, multi))?.mismatches).toEqual([
+      'missing-ports',
+      'dhcp',
+    ]);
   });
 
   test('gagal masuk bridge baru: port dikembalikan ke bridge lama', async () => {
@@ -157,7 +162,7 @@ describe('mode router', () => {
   test('port yang tak ditawarkan ditolak tanpa menulis; router sibuk tak dibaca', async () => {
     const { rest, service, options } = await setup();
     for (const ports of [['ether3'], ['ether5'], ['tak-ada'], []]) {
-      expect(await service.apply(options, KEY, multi, ports)).toEqual({
+      expect(await service.apply(options, KEY, single, ports)).toEqual({
         ok: false,
         outcome: 'invalid-ports',
       });

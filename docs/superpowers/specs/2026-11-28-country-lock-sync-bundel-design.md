@@ -156,7 +156,7 @@ Konfigurasi router dinyatakan sebagai dokumen deklaratif yang disunting di admin
 
 **Dikerjakan 2026-12-26** (sisa fase 6: mode Tunggal/Multi, pemeriksaan sebelum inject, Mikrotik wireless-only di Multi, setup dari pabrik): `2026-12-26-country-lock-router-mode-dan-setup-design.md`; jembatan v23. Bila dokumen itu berbeda dari butir di bawah, dokumen itu yang berlaku.
 
-- **Yang menjadi keadaan runtime**: keanggotaan port di bridge dan server DHCP yang aktif (`All` atau `MikrotikOnly`). Mode dibaca dari keadaan itu: single = tepat satu port aktif selain port komputer; Multi = semua port yang dipilih ada di bridge. Profil per mode dan merk [Perancang, dari `config.QC` contoh pemilik]:
+- **Yang menjadi keadaan runtime**: keanggotaan port di bridge dan server DHCP yang aktif (`All` atau `MikrotikOnly`). Mode dibaca dari keadaan itu: single = tepat satu port aktif selain port komputer; Multi = semua port yang bisa dipakai ada di bridge (tanpa pilihan operator, keputusan pemilik 2026-12-26). Profil per mode dan merk [Perancang, dari `config.QC` contoh pemilik]:
 
 | Mode | Port aktif masuk ke | Server DHCP aktif | Alamat perangkat | `connectVia` |
 |---|---|---|---|---|

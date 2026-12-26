@@ -1,6 +1,7 @@
-// Dialog "Terapkan mode router": operator memilih port perangkat, lalu proses utama memindahkan port dan DHCP Server.
+// Dialog "Terapkan mode Tunggal": operator memilih satu port perangkat, lalu proses utama memindahkan port dan DHCP
+// Server. Mode Multi memakai semua port, jadi diterapkan tanpa dialog (`useRouterMode`).
 
-import type { RouterMode, RouterModeResult, RouterModeStatus } from '@countrylock/bridge-contract';
+import type { RouterModeResult, RouterModeStatus } from '@countrylock/bridge-contract';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -17,24 +18,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { routerModeBlockerOf } from '../use-router-mode';
-
-const MODE_NAME: Record<RouterMode, string> = { single: 'Tunggal', multi: 'Multi' };
-
-const FAILURE: Record<Extract<RouterModeResult, { ok: false }>['outcome'], string> = {
-  busy: 'Router sedang dipakai proses lain. Coba lagi setelah selesai.',
-  unreachable: 'Router berhenti menjawab. Cek kabel dan daya router, lalu coba lagi.',
-  'verify-failed': 'Sesudah diterapkan, keadaan router belum sesuai. Coba lagi.',
-  'invalid-ports': 'Port yang dipilih sudah tidak bisa dipakai. Periksa pilihannya lagi.',
-};
+import { MODE_APPLIED, MODE_FAILURE, routerModeBlockerOf } from '../use-router-mode';
 
 /** Peringatan di panel kontrol selama router belum dalam mode layar. */
 export function RouterModeAlert({
   status,
   disabled,
+  applying = false,
   onApply,
 }: {
   status: RouterModeStatus | null;
+  applying?: boolean;
   /** Inject atau batch sedang berjalan. */
   disabled: boolean;
   onApply(): void;
@@ -51,8 +45,8 @@ export function RouterModeAlert({
           : 'Inject ditahan sampai mode diterapkan.'}
       </AlertDescription>
       <div className="col-start-2 pt-2">
-        <Button type="button" size="sm" disabled={disabled} onClick={onApply}>
-          Terapkan mode
+        <Button type="button" size="sm" disabled={disabled || applying} onClick={onApply}>
+          {applying ? <BusyLabel>Menerapkan…</BusyLabel> : 'Terapkan mode'}
         </Button>
       </div>
     </Alert>
@@ -71,13 +65,11 @@ export function RouterModeDialog({
   onApplied(): void;
   onClose(): void;
 }) {
-  const single = status.mode === 'single';
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(status.suggested));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Daftar port dapat berubah selagi dialog terbuka; yang sudah tidak ditawarkan tidak ikut dikirim.
   const ports = status.ports.map((port) => port.name).filter((name) => selected.has(name));
-  const name = MODE_NAME[status.mode];
 
   async function submit() {
     setBusy(true);
@@ -85,10 +77,10 @@ export function RouterModeDialog({
     const result = await onApply(ports);
     setBusy(false);
     if (!result.ok) {
-      setError(FAILURE[result.outcome] ?? FAILURE['verify-failed']);
+      setError(MODE_FAILURE[result.outcome] ?? MODE_FAILURE['verify-failed']);
       return;
     }
-    toast.success(`Router sudah dalam mode ${name}`);
+    toast.success(MODE_APPLIED.single);
     onApplied();
     onClose();
   }
@@ -97,11 +89,10 @@ export function RouterModeDialog({
     <Dialog open onOpenChange={(open) => (open || busy ? null : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Terapkan mode {name} di router</DialogTitle>
+          <DialogTitle>Terapkan mode Tunggal di router</DialogTitle>
           <DialogDescription>
-            {single
-              ? 'Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari semua bridge milik bundel.'
-              : `Centang semua port tempat perangkat terpasang. Port itu dimasukkan ke bridge ${status.bridge}.`}
+            Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari semua
+            bridge milik bundel.
           </DialogDescription>
         </DialogHeader>
         {status.ports.length === 0 ? (
@@ -119,12 +110,7 @@ export function RouterModeDialog({
                   aria-label={port.name}
                   checked={selected.has(port.name)}
                   onCheckedChange={(checked) =>
-                    setSelected((prev) => {
-                      const next = new Set(single ? [] : prev);
-                      if (checked === true) next.add(port.name);
-                      else next.delete(port.name);
-                      return next;
-                    })
+                    setSelected(new Set(checked === true ? [port.name] : []))
                   }
                 />
                 <Label htmlFor={`router-mode-${port.name}`}>{port.name}</Label>
