@@ -97,10 +97,11 @@ export function ItemDetailView({
       }
     };
     for (const sticker of item.autoStickers ?? []) add(sticker.id, sticker.name, 'auto');
-    for (const photo of item.stickerPhotos) {
-      for (const mark of photo.marks) {
-        for (const sticker of mark.resolved) add(sticker.id, sticker.name, 'marks');
-      }
+    for (const mark of [
+      ...item.stickerPhotos.flatMap((photo) => photo.marks),
+      ...(item.stickerNeeds ?? []),
+    ]) {
+      for (const sticker of mark.resolved) add(sticker.id, sticker.name, 'marks');
     }
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   })();
@@ -204,7 +205,7 @@ export function ItemDetailView({
                     key={source}
                     className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground"
                   >
-                    {source === 'auto' ? 'Otomatis' : 'Penanda'}
+                    {source === 'auto' ? 'Otomatis' : 'Instruksi'}
                   </span>
                 ))}
               </li>
@@ -248,10 +249,14 @@ export function ItemDetailView({
     <div className="space-y-4">
       <AutomaticStickersNote
         stickers={item.autoStickers ?? []}
-        hasMarks={item.stickerPhotos.some((photo) => photo.marks.length > 0)}
+        hasMarks={
+          (item.stickerNeeds?.length ?? 0) > 0 ||
+          item.stickerPhotos.some((photo) => photo.marks.length > 0)
+        }
       />
       <StickerInstructionsView
         photos={item.stickerPhotos}
+        needs={item.stickerNeeds ?? []}
         canEdit={canEdit && !deleted}
         editHref={`/item/${encodeURIComponent(item.id)}/edit`}
         onEdit={onEdit}

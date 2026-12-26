@@ -12,6 +12,7 @@ export const CHILD_PARENTS: Readonly<Record<string, readonly string[]>> = {
   item_business_units: ['items'],
   item_sticker_photos: ['items'],
   item_sticker_marks: ['items'],
+  item_sticker_needs: ['items'],
   manual_book_versions: ['qr_designs'],
   handover_comments: ['handovers'],
   notifications: ['handovers', 'serials'],

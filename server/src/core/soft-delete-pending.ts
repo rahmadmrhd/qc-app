@@ -244,7 +244,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
   'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@1#be14975d':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
-  'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@2#2574375f':
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@2#89a6f992':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
   'server/src/modules/sticker/instruction-service.ts#stickers@1#7b040e33':
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
@@ -722,4 +722,10 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: kode BU pada daftar serial lintas entry Barang Masuk tetap tampil walau BU terhapus; entry disaring liveWhere dan dibatasi BU hak view.',
   'server/src/modules/serialwh/dispatches.ts#item_business_units@1#34f45777':
     'Tabel penghubung item_business_units tanpa deleted_at; hanya memeriksa tautan item ke BU tulis pengguna',
+  'server/src/modules/item/service.ts#item_sticker_needs@1#4c0be7b7':
+    'Rujukan tersimpan stiker tanpa foto milik item yang sedang diubah; planItemWrite sudah memastikan itemnya hidup.',
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_needs@1#65458c4b':
+    'Anak item (stiker tanpa foto) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop).',
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_needs@2#89a6f992':
+    "Turunan 'punya instruksi' menurut id item halaman daftar yang sudah disaring oleh kueri daftarnya.",
 };

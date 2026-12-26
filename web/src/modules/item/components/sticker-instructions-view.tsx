@@ -1,4 +1,4 @@
-import type { ItemStickerPhotoDto } from '@shared/contract';
+import type { ItemStickerNeedView, ItemStickerPhotoDto } from '@shared/contract';
 import { ZoomIn } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { GRID_CLASS } from '@/components/grid/grid-view';
@@ -16,6 +16,8 @@ import {
 
 export interface StickerInstructionsViewProps {
   photos: readonly ItemStickerPhotoDto[];
+  /** Stiker yang dibutuhkan tanpa foto. */
+  needs?: readonly ItemStickerNeedView[];
   /** Boleh mengubah item: tanda "belum ada instruksi" menawarkan tautan ke form. */
   canEdit: boolean;
   editHref: string;
@@ -48,6 +50,7 @@ export function NoInstructionsNote({ className }: { className?: string }) {
  */
 export function StickerInstructionsView({
   photos,
+  needs = [],
   canEdit,
   editHref,
   onEdit,
@@ -63,11 +66,11 @@ export function StickerInstructionsView({
   useEffect(() => {
     if (selected !== null) rowRefs.current.get(selected)?.scrollIntoView?.({ block: 'nearest' });
   }, [selected]);
-  const hasMarks = photos.some((photo) => photo.marks.length > 0);
+  const hasInstructions = needs.length > 0 || photos.some((photo) => photo.marks.length > 0);
 
   return (
     <div className="space-y-4">
-      {hasMarks ? null : (
+      {hasInstructions ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <NoInstructionsNote className="text-sm" />
           {canEdit ? (
@@ -198,6 +201,20 @@ export function StickerInstructionsView({
             );
           })}
         </div>
+      ) : null}
+
+      {needs.length > 0 ? (
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Stiker tanpa foto</h3>
+          <ul aria-label="Stiker tanpa foto" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {needs.map((need, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: entri tak punya id; urutan tetap
+              <li key={index} className="flex items-start gap-2 rounded-md border bg-card p-2">
+                <MarkDetails mark={need} multiBu={multiBu} imageSource={imageSource} />
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       <StickerInstructionDialog

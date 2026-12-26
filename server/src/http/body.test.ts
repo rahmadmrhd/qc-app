@@ -372,6 +372,10 @@ const WORST: Inputs = {
         note: text(INSTRUCTION_LIMITS.markNote),
       })),
     })),
+    stickerNeeds: longList(INSTRUCTION_LIMITS.needs, () => ({
+      target: { kind: 'sticker' as const, stickerId: UUID },
+      note: text(INSTRUCTION_LIMITS.markNote),
+    })),
     accessories: longList(ITEM_LIMITS.accessories, () => ({
       name: text(ITEM_LIMITS.accessoryName),
       qty: ITEM_LIMITS.accessoryQty,

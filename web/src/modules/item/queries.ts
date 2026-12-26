@@ -141,7 +141,9 @@ export function toItemSummary(item: ItemDto): ItemSummaryDto {
     status: item.status,
     aliases: item.aliases,
     imageCount: item.imageCount,
-    hasInstructions: item.stickerPhotos.some((photo) => photo.marks.length > 0),
+    hasInstructions:
+      (item.stickerNeeds?.length ?? 0) > 0 ||
+      item.stickerPhotos.some((photo) => photo.marks.length > 0),
     hasManualBook: item.hasManualBook,
     hasPostel: item.hasPostel,
     businessUnits: item.businessUnits,

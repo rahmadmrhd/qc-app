@@ -518,6 +518,13 @@ export interface ItemStickerMarkView extends ItemStickerMarkDto {
   targetDeleted?: true;
 }
 
+/** Stiker yang dibutuhkan item tanpa foto (tipe belum sempat difoto); sasaran sama dengan penanda foto. */
+export interface ItemStickerNeedInput {
+  target: ItemStickerMarkDto['target'];
+  note: string;
+}
+export type ItemStickerNeedView = Omit<ItemStickerMarkView, 'x' | 'y'>;
+
 export interface ItemStickerPhotoDto {
   guideId: string;
   guideName: string;
@@ -1121,6 +1128,8 @@ export interface ItemDto extends ItemSummaryDto {
   /** Diisi hanya bila pemanggil punya `sticker: view` dan item tertaut ke catatan Postel; selain itu null. */
   postel: ItemPostelDto | null;
   stickerPhotos: ItemStickerPhotoDto[];
+  /** Stiker yang dibutuhkan tanpa foto; tidak dikirim server lama. */
+  stickerNeeds?: ItemStickerNeedView[];
   accessories: ItemAccessoryDto[];
   /** Id berkas galeri (sheet `files`), urut. */
   attachments: string[];
@@ -1183,6 +1192,8 @@ export interface SaveItemInput {
   aliases: string[];
   /** Instruksi stiker; PUT utuh (daftar kosong = tanpa instruksi). */
   stickerPhotos: ItemStickerPhotoInput[];
+  /** Tidak dikirim = tidak diubah; dikirim = ganti semua. */
+  stickerNeeds?: ItemStickerNeedInput[];
   accessories: ItemAccessoryDto[];
   attachments: string[];
   detail: string;

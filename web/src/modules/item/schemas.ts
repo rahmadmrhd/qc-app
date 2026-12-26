@@ -20,6 +20,7 @@ export const ITEM_FIELD_KEYS = [
   'serialCount',
   'aliases',
   'stickerPhotos',
+  'stickerNeeds',
   'accessories',
   'attachments',
   'detail',
@@ -61,6 +62,8 @@ const stickerPhotoSchema = z.object({
   rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
   marks: z.array(markSchema),
 });
+
+const stickerNeedSchema = z.object({ target: markTargetSchema, note: z.string() });
 
 const isPermil = (value: number) =>
   Number.isInteger(value) && value >= 0 && value <= INSTRUCTION_LIMITS.coordMax;
@@ -151,6 +154,25 @@ export const itemFormSchema = z
         });
       });
     }),
+    stickerNeeds: z.array(stickerNeedSchema).superRefine((needs, ctx) => {
+      const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
+      if (needs.length > INSTRUCTION_LIMITS.needs) {
+        fail(`Maksimal ${INSTRUCTION_LIMITS.needs} stiker tanpa foto`);
+      }
+      const seen = new Set<string>();
+      needs.forEach((need, index) => {
+        const label = `Stiker tanpa foto ${index + 1}`;
+        const targetId =
+          need.target.kind === 'sticker' ? need.target.stickerId : need.target.typeId;
+        const key = `${need.target.kind}:${targetId}`;
+        if (targetId === '') fail(`${label}: pilih stiker atau jenis`);
+        else if (seen.has(key)) fail(`${label}: sasaran sudah ada di daftar`);
+        seen.add(key);
+        if (need.note.trim().length > INSTRUCTION_LIMITS.markNote) {
+          fail(`${label}: catatan maksimal ${INSTRUCTION_LIMITS.markNote} karakter`);
+        }
+      });
+    }),
     accessories: z.array(accessoryRowSchema).superRefine((rows, ctx) => {
       if (rows.length > ITEM_LIMITS.accessories) {
         ctx.addIssue({
@@ -226,6 +248,10 @@ export function toItemFormDefaults(item?: ItemDto): ItemFormInput {
           };
         })
       : [],
+    stickerNeeds: (item?.stickerNeeds ?? []).map((need) => ({
+      target: { ...need.target },
+      note: need.note,
+    })),
     accessories: item ? item.accessories.map((accessory) => ({ ...accessory })) : [],
     attachments: item ? [...item.attachments] : [],
     detail: item?.detail ?? '',
@@ -271,6 +297,10 @@ export function toSaveItemInput(
         })),
       };
     }),
+    stickerNeeds: values.stickerNeeds.map((need) => ({
+      target: { ...need.target },
+      note: need.note.trim(),
+    })),
     accessories: values.accessories.map((accessory) => ({
       name: accessory.name.trim(),
       qty: accessory.qty,

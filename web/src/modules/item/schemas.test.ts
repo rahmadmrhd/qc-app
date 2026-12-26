@@ -15,6 +15,7 @@ const valid = {
   boxSize: 0,
   aliasesText: '',
   stickerPhotos: [],
+  stickerNeeds: [],
   accessories: [],
   attachments: [],
   detail: '',
@@ -214,6 +215,7 @@ test('toSaveItemInput merapikan teks dan mengubah nama lain menjadi daftar; id h
         ],
       },
     ],
+    stickerNeeds: [],
     accessories: [{ name: 'Kabel', qty: 2 }],
     attachments: ['a'],
     detail: 'isi',
@@ -289,6 +291,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
     serialCount: 1,
     aliasesText: '',
     stickerPhotos: [],
+    stickerNeeds: [],
     accessories: [],
     attachments: [],
     detail: '',
@@ -361,6 +364,7 @@ test('toSaveItemInput menyertakan expectedUpdatedAt hanya untuk ubah', () => {
     serialCount: 1,
     aliasesText: '',
     stickerPhotos: [],
+    stickerNeeds: [],
     accessories: [],
     attachments: [],
     detail: '',
@@ -449,4 +453,17 @@ test('Form QC: qcFormId hanya dikirim bila user boleh mengaturnya; kosong dikiri
   expect(toItemFormDefaults({ ...baseItem, qcFormId: 'qf1', qcFormName: 'F' })).toMatchObject({
     qcFormId: 'qf1',
   });
+});
+
+test('stiker tanpa foto: sasaran wajib dan tak boleh ganda; ikut defaults dan kiriman', () => {
+  const need = { target: { kind: 'type' as const, typeId: 't1' }, note: ' bawah ' };
+  expect(messages({ stickerNeeds: [need] })).toEqual([]);
+  expect(messages({ stickerNeeds: [need, need] })).toEqual([
+    'Stiker tanpa foto 2: sasaran sudah ada di daftar',
+  ]);
+  expect(
+    messages({ stickerNeeds: [{ target: { kind: 'sticker', stickerId: '' }, note: '' }] }),
+  ).toEqual(['Stiker tanpa foto 1: pilih stiker atau jenis']);
+  const sent = toSaveItemInput(itemFormSchema.parse({ ...valid, stickerNeeds: [need] }));
+  expect(sent.stickerNeeds).toEqual([{ ...need, note: 'bawah' }]);
 });

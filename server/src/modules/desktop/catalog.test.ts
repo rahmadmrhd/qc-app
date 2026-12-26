@@ -11,7 +11,7 @@ import { seedGuideImage, seedSticker, seedStickerType } from '@server-test/stick
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { parseDesktopCatalog } from '@shared/desktop-catalog';
 import type { QcFormField } from '@shared/qc-form';
-import { replaceItemInstructionStmts } from '../sticker/instruction-repo';
+import { replaceItemInstructionStmts, replaceItemNeedStmts } from '../sticker/instruction-repo';
 import { CATALOG_TTL_MS, resetDesktopCatalogCache } from './catalog';
 
 setDefaultTimeout(90_000);
@@ -169,6 +169,32 @@ describe('katalog desktop: isi', () => {
     expect(catalog.files.map((file) => file.id)).toEqual(['g1']);
     // Gambar stiker memakai berkas yang sama (g1): stiker s-def merujuknya.
     expect(catalog.stickers.find((sticker) => sticker.id === 's-def')?.fileId).toBe('g1');
+  });
+
+  test('stiker tanpa foto ikut katalog beserta stiker dan berkasnya; item tanpa entri tak membawa field', async () => {
+    await seedItem(env, { id: 'i1', brand: 'Acme', model: 'AP-1' });
+    await seedItem(env, { id: 'i2', brand: 'Acme', model: 'AP-2' });
+    for (const id of ['i1', 'i2']) await setLock(id);
+    await seedGuideImage(env, { id: 'g1', name: 'Depan' });
+    // Aturan `bu` tanpa BU: hanya dirujuk lewat daftar tanpa foto, bukan lewat aturan jenis.
+    await seedStickerType(env, { id: 't-bu', name: 'Warranty', rule: 'bu' });
+    await seedSticker(env, { id: 's-only', typeId: 't-bu', fileId: 'g1', buIds: [] });
+    await env.DB.batch(
+      replaceItemNeedStmts(
+        env.DB,
+        'i1',
+        [{ target: { kind: 'sticker', stickerId: 's-only' }, note: 'bawah' }],
+        true,
+      ),
+    );
+
+    const catalog = parseDesktopCatalog(await (await get('', auth)).json());
+    expect(catalog?.items[0]?.stickerNeeds).toMatchObject([
+      { note: 'bawah', resolved: [{ id: 's-only' }] },
+    ]);
+    expect(catalog?.items[1] && 'stickerNeeds' in catalog.items[1]).toBe(false);
+    expect(catalog?.stickers.map((sticker) => sticker.id)).toEqual(['s-only']);
+    expect(catalog?.files.map((file) => file.id)).toEqual(['g1']);
   });
 
   test('ETag stabil: If-None-Match = 304; perubahan data mengubah ETag setelah memo kedaluwarsa', async () => {
