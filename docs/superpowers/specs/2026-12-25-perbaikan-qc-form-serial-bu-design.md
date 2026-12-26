@@ -26,7 +26,8 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
 1. Nama pemeriksa adalah data internal: dibuang dari DTO publik, halaman publik, dan PDF. Versi form juga dibuang dari
    halaman publik dan PDF (di dalam aplikasi tetap tampil). Keterangan "Data terbatas..." di halaman publik dihapus.
    Membatalkan butir spek 2026-12-17 yang mencantumkan `actorName`, `version`, dan "versi N" pada judul PDF.
-2. PDF berkop: logo BU pemegang serial saat hasil dicatat, judul form, lalu isian. BU tanpa logo = judul saja.
+2. PDF berkop: logo BU pemegang serial saat hasil dicatat, judul form, lalu isian. BU tanpa logo, atau logo di atas
+   16 juta piksel (pagar memori server), = judul saja.
 3. Teks label dan jawaban memakai warna teks utama di detail Serial, dialog hasil, dan halaman publik.
 4. Status PDF, tautan publik, Cetak, dan Unduh berada di atas hasil; tombolnya juga tetap ada di aksi utama halaman.
 5. Dialog Hasil QC dilebarkan.

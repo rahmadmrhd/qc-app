@@ -364,3 +364,19 @@ test('mergeQcActions menjaga maksimal 3 aksi utama dan menyisakan Buat ulang/Cab
     'restore',
   ]);
 });
+
+test('printPdfBlob: tab baru diblokir = PDF diunduh', () => {
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:qc-blocked', revokeObjectURL: vi.fn() }),
+  );
+  vi.stubGlobal(
+    'open',
+    vi.fn(() => null),
+  );
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  printPdfBlob(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
+  document.body.querySelector('iframe')?.dispatchEvent(new Event('error'));
+  expect(click).toHaveBeenCalledTimes(1);
+  click.mockRestore();
+});

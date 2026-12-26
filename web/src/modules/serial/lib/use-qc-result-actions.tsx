@@ -65,11 +65,15 @@ export function printPdfBlob(blob: Blob): void {
     if (released) return;
     frame.remove();
     // Tanpa 'noopener': dengan opsi itu `window.open` selalu mengembalikan null, jadi pemblokiran tak terdeteksi.
-    if (!window.open(url, '_blank')) {
+    const tab = window.open(url, '_blank');
+    if (tab) tab.opener = null;
+    else {
       const link = document.createElement('a');
       link.href = url;
       link.download = 'hasil-qc.pdf';
+      document.body.append(link);
       link.click();
+      link.remove();
       toast.info('Peramban ini tidak dapat mencetak langsung. PDF diunduh sebagai gantinya.');
     }
     // Tab baru memuat berkasnya sendiri; URL dibebaskan setelah jeda yang cukup lama.

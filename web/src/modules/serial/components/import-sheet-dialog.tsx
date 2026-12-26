@@ -518,7 +518,7 @@ function ImportSheetBody({
                     {tab.otherPeriod ? (
                       <span className="w-full text-xs text-warning-text">
                         Nama tab menyebut bulan atau tahun lain, jadi tidak ikut diimpor. Sesuaikan
-                        bulan dan tahun di atas, atau ganti nama tabnya.
+                        bulan dan tahun di atas, atau impor tab ini terpisah sesudahnya.
                       </span>
                     ) : null}
                   </li>
