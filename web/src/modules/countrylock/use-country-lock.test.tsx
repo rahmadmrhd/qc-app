@@ -776,7 +776,12 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
 test('beberapa port aktif menahan inject di Tunggal, tetapi wajar di Multi', async () => {
   const bridge = createFakeBridge({
     routerRotation: {
-      status: async () => ({ activePort: 'ether2', switching: false, drift: 'half', journal: null }),
+      status: async () => ({
+        activePort: 'ether2',
+        switching: false,
+        drift: 'half',
+        journal: null,
+      }),
     },
   });
   const { result, rerender } = renderHook(
