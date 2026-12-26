@@ -4,7 +4,7 @@ Tanggal: 2026-12-26. Turunan `2026-11-28-country-lock-sync-bundel-design.md` §5
 
 Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan perancang] = dapat diubah pemilik. [Terbukti] = diuji di router nyata. [Belum diuji] = harus dibuktikan sebelum dibangun.
 
-**Status: menunggu persetujuan pemilik.**
+**Status: disetujui pemilik 2026-12-26.** Rencana: `docs/superpowers/plans/2026-12-26-country-lock-router-kosong.md`.
 
 ## 1. Maksud
 
@@ -51,7 +51,7 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 ### 5.1 Menemukan router kosong
 - Pengurai MNDP membaca TLV 15 (IPv6). Paket tanpa IPv4 dari sumber `0.0.0.0` tidak lagi dibuang **di jalur setup**; kartu Router dan penilaiannya tidak berubah.
 - Saat dialog setup memeriksa, aplikasi mengirim satu permintaan penemuan lewat adapter Ethernet QC dan mendengar beberapa detik [Pilihan perancang; fase 5a hanya mendengar, ini pengecualian di jalur setup].
-- Hanya `platform` MikroTik tanpa IPv4. **Lebih dari satu router kosong terdengar = berhenti** dan minta operator menyisakan satu.
+- Hanya `platform` MikroTik tanpa IPv4, atau ber-IPv4 persis `router.ip` (setengah jadi, §5.3) [Pilihan perancang, 2026-12-26]. Dihitung per `softwareId`, bukan per paket atau MAC. **Lebih dari satu router kosong terdengar = berhenti** dan minta operator menyisakan satu.
 
 ### 5.2 Urutan pemeriksaan di `inspect`
 1. Jalur pabrik yang ada (`192.168.88.1` atau alamat bundel). Bila menjawab, perilaku lama tidak berubah.
