@@ -131,6 +131,7 @@ describe('instruksi stiker item: batas', () => {
       caption: 200,
       markNote: 120,
       coordMax: 1000,
+      needs: 50,
     });
   });
 });

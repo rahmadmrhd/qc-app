@@ -65,7 +65,7 @@ function renderDialog(
             commitSerial={commitSerial}
             onClose={onClose}
             onApply={onApply}
-            actorName="Budi"
+            showStamp
             qcDefinition={qcDefinition}
           />
         )}
@@ -420,7 +420,7 @@ function renderLive(initial: StagingRow) {
               commitSerial={() => null}
               onClose={vi.fn()}
               onApply={onApply}
-              actorName="Budi"
+              showStamp
             />
           );
         }}

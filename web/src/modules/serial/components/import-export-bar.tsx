@@ -1,5 +1,5 @@
 import { QCSN_MAX_BYTES } from '@shared/serial-file';
-import { Download, Ellipsis, Trash2, Upload } from 'lucide-react';
+import { Download, Ellipsis, FileSpreadsheet, Trash2, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,6 +25,8 @@ export interface ImportExportBarProps {
   /** Berkas tidak bisa dibaca atau tidak sah sama sekali. */
   onImportFailed: (message: string) => void;
   onExported: (info: { exported: number; skipped: number }) => void;
+  /** Buka dialog impor Excel / Google Sheets (dialognya milik pemanggil: bar ini dirender dua kali). */
+  onImportSheet: () => void;
   /** Ponsel: satu tombol menu (Impor, Ekspor, Kosongkan draft) alih-alih dua tombol; dipakai bar bawah. */
   compact?: boolean;
   /** Hanya `compact`: butir "Kosongkan draft" di menu. */
@@ -54,6 +56,7 @@ export function ImportExportBar({
   onImported,
   onImportFailed,
   onExported,
+  onImportSheet,
   compact = false,
   onClearDraft,
 }: ImportExportBarProps) {
@@ -127,6 +130,9 @@ export function ImportExportBar({
             >
               <Upload aria-hidden /> Impor .qcsn
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={disabled ?? false} onSelect={onImportSheet}>
+              <FileSpreadsheet aria-hidden /> Impor Excel / Sheets
+            </DropdownMenuItem>
             <DropdownMenuItem
               disabled={(disabled ?? false) || rows.length === 0}
               onSelect={() => void handleExport()}
@@ -160,6 +166,16 @@ export function ImportExportBar({
         onClick={() => inputRef.current?.click()}
       >
         <Upload aria-hidden /> Impor .qcsn
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        color="primary"
+        size="sm"
+        disabled={disabled ?? false}
+        onClick={onImportSheet}
+      >
+        <FileSpreadsheet aria-hidden /> Impor Excel / Sheets
       </Button>
       <Button
         type="button"

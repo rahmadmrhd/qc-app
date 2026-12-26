@@ -49,6 +49,15 @@ export default defineConfig({
     outDir: '../server/dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1_000,
+    rollupOptions: {
+      output: {
+        // Nama tetap untuk potongan `pdf-lib` (bawaannya `es-*`), agar dapat dikecualikan dari pra-cache di `pwa-config.ts`.
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.some((id) => id.includes('/node_modules/pdf-lib/'))
+            ? 'assets/pdf-lib-[hash].js'
+            : 'assets/[name]-[hash].js',
+      },
+    },
   },
   test: {
     environment: 'jsdom',

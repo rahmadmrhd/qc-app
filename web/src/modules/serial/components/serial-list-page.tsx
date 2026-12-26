@@ -41,6 +41,7 @@ import { todayWib } from '../lib/locations';
 import { isReportableRow, reportBlocker, saveReportPrefill } from '../lib/report-prefill';
 import { groupSerialsByItemBu, stickerGroupsBlocker } from '../lib/sticker-groups';
 import { daysBetweenDates } from '../lib/transit';
+import { BULK_PDF_MAX, useBulkQcPdf } from '../lib/use-bulk-qc-pdf';
 import { useLoadSerialDetail } from '../lib/use-load-serial-detail';
 import { serialListQueryOptions, useRemoveSerials, useRestoreSerials } from '../queries';
 import { type ActKind, canReportDamage } from './act-buttons';
@@ -56,6 +57,8 @@ export interface SerialListPageProps {
   onSearchChange: (patch: Partial<SerialSearch>) => void;
   /** Tombol "Tambah Serial Number" (hanya pengguna yang boleh mencatat). */
   onNew?: (() => void) | undefined;
+  /** Tombol "Impor" (Excel atau tautan Google Spreadsheet): membuka form catat dengan dialog impornya. */
+  onImport?: (() => void) | undefined;
   /** Aksi massal "Buat laporan": membuka /serial/report dengan serial terpilih (id) sebagai isian awal. */
   onReport?: ((ids: string[]) => void) | undefined;
 }
@@ -81,6 +84,21 @@ function PositionCell({ serial, today }: { serial: SerialSummaryDto; today: stri
   );
 }
 
+const PDF_BADGE = {
+  pending: { label: 'PDF diproses', color: 'info', title: 'PDF hasil Form QC sedang dibuat' },
+  ready: { label: 'PDF siap', color: 'success', title: 'PDF hasil Form QC siap dicetak' },
+  failed: { label: 'PDF gagal', color: 'destructive', title: 'PDF hasil Form QC gagal dibuat' },
+} as const;
+
+function QcPdfBadge({ pdf }: { pdf: NonNullable<SerialSummaryDto['qcPdf']> }) {
+  const { label, color, title } = PDF_BADGE[pdf.state];
+  return (
+    <Badge color={color} variant="soft" title={title}>
+      {label}
+    </Badge>
+  );
+}
+
 type DeleteTarget = { kind: 'bulk' } | { kind: 'row'; serial: SerialSummaryDto };
 
 /** Catatan pada dialog hapus: stok yang sudah terpotong tidak kembali (soft delete Serial Number). */
@@ -94,7 +112,13 @@ const DELETE_USAGE =
  * 13): tiap aksi massal tampil bila MINIMAL SATU serial terpilih memenuhi syaratnya ("Tempel stiker" = dapat
  * ditempeli, Hapus/Pulihkan = dapat dikelola) dan hanya serial itu yang dikirim (keputusan pemilik 2026-11-23). Tampilan Terhapus lewat pilihan "Terhapus" pada chip Status. Filter ada di URL; di ponsel baris menjadi kartu.
  */
-export function SerialListPage({ search, onSearchChange, onNew, onReport }: SerialListPageProps) {
+export function SerialListPage({
+  search,
+  onSearchChange,
+  onNew,
+  onImport,
+  onReport,
+}: SerialListPageProps) {
   const me = useMe();
   const manageAny = canManageAnySerial(me);
   const filter = filterOfSearch(search, me.email, manageAny);
@@ -132,11 +156,23 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
         { status: serial.status, custody: serial.custody },
         serialActorModules(me, serial.buId),
       );
-  // Pilihan baris: pemegang edit (Tempel stiker) atau manage (Hapus/Pulihkan).
-  const canSelect = manageAny || canReportSerials(me);
+  const printable = (serial: SerialSummaryDto) =>
+    !deletedView && serial.deleted === undefined && serial.qcPdf?.available === true;
+  // Pilihan baris: pemegang edit (Tempel stiker), manage (Hapus/Pulihkan), atau siapa pun bila ada PDF hasil QC.
+  const canSelect = manageAny || canReportSerials(me) || items.some(printable);
   const selectedRows = items.filter((serial) => selection.selected.has(serial.id));
   const stickableRows = selectedRows.filter(stickable);
   const stickerBlocker = stickerGroupsBlocker(groupSerialsByItemBu(stickableRows).length);
+
+  const printableRows = selectedRows.filter(printable);
+  const pdfBlocker =
+    printableRows.length > BULK_PDF_MAX
+      ? `Paling banyak ${BULK_PDF_MAX} PDF sekaligus (terpilih ${printableRows.length})`
+      : undefined;
+  const pdfTargets = printableRows.flatMap((serial) =>
+    serial.qcPdf ? [{ id: serial.qcPdf.id, serial: serial.serial }] : [],
+  );
+  const bulkPdf = useBulkQcPdf();
 
   // Buat laporan massal: hanya serial Lolos di QC tanpa laporan terbuka, di BU yang boleh ditulis pemanggil.
   const reportableRows = selectedRows.filter(
@@ -178,7 +214,7 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
     send: (ids) => restoreSerials.mutateAsync({ ids }).then((result) => result.items),
     reload,
   });
-  const bulkBusy = remove.busy || restore.busy;
+  const bulkBusy = remove.busy || restore.busy || bulkPdf.busy !== null;
 
   function confirmDelete() {
     const target = deleteTarget;
@@ -243,7 +279,8 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
           serial.proofProblemCount > 0 ||
           serial.whRecorded ||
           serial.needsProof ||
-          serial.needsQcForm ? (
+          serial.needsQcForm ||
+          serial.qcPdf ? (
             <div className="mt-1 flex flex-wrap gap-1">
               {serial.whRecorded ? (
                 <Badge color="info" variant="soft">
@@ -260,6 +297,7 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
                   Butuh form QC
                 </Badge>
               ) : null}
+              {serial.qcPdf ? <QcPdfBadge pdf={serial.qcPdf} /> : null}
               {serial.hasProofPhotos ? <ProofBadge /> : null}
               <ProofProblemBadge count={serial.proofProblemCount} />
             </div>
@@ -418,6 +456,9 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
         createAction={
           onNew ? { label: 'Tambah Serial Number', onClick: onNew, tour: 'serial-new' } : undefined
         }
+        actions={
+          onImport ? <ActionButton action="upload" label="Impor" onClick={onImport} /> : null
+        }
         filters={
           <div data-tour="serial-filters">
             <SerialFilters search={search} onChange={onSearchChange} canSeeDeleted={manageAny} />
@@ -438,6 +479,24 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
                         action="stickers"
                         disabled={stickerBlocker !== undefined}
                         onClick={() => setStickering(stickableRows)}
+                      />
+                    </DisabledReason>
+                  ) : null}
+                  {pdfTargets.length > 0 ? (
+                    <DisabledReason reason={pdfBlocker}>
+                      <ActionButton
+                        action="print"
+                        label="Cetak PDF"
+                        disabled={pdfBlocker !== undefined}
+                        busy={bulkPdf.busy === 'print'}
+                        onClick={() => void bulkPdf.run('print', pdfTargets)}
+                      />
+                      <ActionButton
+                        action="download"
+                        label="Unduh PDF"
+                        disabled={pdfBlocker !== undefined}
+                        busy={bulkPdf.busy === 'download'}
+                        onClick={() => void bulkPdf.run('download', pdfTargets)}
                       />
                     </DisabledReason>
                   ) : null}
@@ -493,7 +552,7 @@ export function SerialListPage({ search, onSearchChange, onNew, onReport }: Seri
             rowTo={(serial) => ({ to: '/serial/$serialId', params: { serialId: serial.id } })}
             selectLabel={(serial) => serialLabel(serial)}
             selection={canSelect ? selection : undefined}
-            rowSelectable={(serial) => manageable(serial) || stickable(serial)}
+            rowSelectable={(serial) => manageable(serial) || stickable(serial) || printable(serial)}
             actions={actions}
             empty="Belum ada Serial Number yang tercatat."
             filtered={filtered}

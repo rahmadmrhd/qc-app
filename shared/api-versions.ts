@@ -97,7 +97,11 @@ export const MIN_CLIENT: { readonly desktop: string } = { desktop: '0.0.0' };
  * mematikan seluruh versi kelompoknya. Efeknya: header `Deprecation: true` dan `deprecated` di potret kontrak, sehingga
  * rute boleh dihapus di rilis berikutnya (>= 24 jam). TIDAK memicu spanduk klien (klien yang sah sudah tak memakainya).
  */
-export const DEPRECATED_ROUTES: readonly string[] = ['stickerGuides.thumbnail'];
+export const DEPRECATED_ROUTES: readonly string[] = [
+  'stickerGuides.thumbnail',
+  // Pustaka logo QR diganti logo Business Unit (keputusan pemilik 2026-12-25).
+  'qrcodes.saveLogoLibrary',
+];
 
 /** Rute yang sudah dihapus dari `API_ROUTES` (dicatat agar potret kontrak tak menganggapnya hilang tanpa sengaja). */
 export interface RetiredRoute {

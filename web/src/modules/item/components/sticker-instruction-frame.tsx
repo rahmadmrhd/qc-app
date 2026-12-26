@@ -1,4 +1,4 @@
-import type { ItemStickerMarkView, ItemStickerPhotoDto, PhotoRotation } from '@shared/contract';
+import type { ItemStickerNeedView, ItemStickerPhotoDto, PhotoRotation } from '@shared/contract';
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -190,7 +190,7 @@ export function MarkDetails({
   imageSource,
   compact = false,
 }: {
-  mark: ItemStickerMarkView;
+  mark: ItemStickerNeedView;
   multiBu: boolean;
   imageSource?: StickerImageSource;
   compact?: boolean;

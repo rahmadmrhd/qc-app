@@ -152,13 +152,7 @@ export function ManualBookSegment(props: SegmentProps<ManualBookDraft>) {
     if (!defaults.data) props.onBlockedChange(true);
   }, [defaults.data, props.onBlockedChange]);
   if (!defaults.data) return <Loading umum={props.umum} label="Memuat form Manual Book…" />;
-  return (
-    <ManualBookSegmentReady
-      {...props}
-      logoLibrary={defaults.data.logoFileIds}
-      presets={defaults.data.presets}
-    />
-  );
+  return <ManualBookSegmentReady {...props} presets={defaults.data.presets} />;
 }
 
 const QR_TABS: readonly string[] = ['detail', 'label', 'logo', 'ukuran'];
@@ -171,10 +165,8 @@ function ManualBookSegmentReady({
   handleRef,
   onBlockedChange,
   fieldErrors,
-  logoLibrary,
   presets,
 }: SegmentProps<ManualBookDraft> & {
-  logoLibrary: readonly string[];
   presets: readonly QrPresetDto[];
 }) {
   // Tanpa suspense: data pengguna sudah dimuat cangkang; bila belum, baris Tambah/Buka sekadar tak tampil.
@@ -184,7 +176,6 @@ function ManualBookSegmentReady({
   const [defaultValues] = useState(() => toQrFormDefaults());
   const { tabs, submit, alerts, preview, outside, blocked, submitting } = useQrDesignFormTabs({
     defaultValues,
-    logoLibrary,
     presets,
     fieldErrors,
     activeTab: tab,

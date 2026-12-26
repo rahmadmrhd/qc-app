@@ -57,6 +57,7 @@ import { wibDateIso } from '@shared/postel';
 import {
   normalizeSerial,
   proofMinimumOf,
+  SERIAL_ALREADY_RECORDED_MESSAGE,
   SERIAL_CUSTODIES,
   SERIAL_EVENT_TYPES,
   SERIAL_LIMITS,
@@ -229,6 +230,7 @@ export async function queryItemOptions(
     return {
       id: row.id.trim(),
       label: `${row.brand_name ?? ''} ${row.model.trim()}`.trim(),
+      model: row.model.trim(),
       buIds: buOptions.map((bu) => bu.id),
       buOptions,
       proofRequired: Number(row.proof_required) === 1,
@@ -413,6 +415,11 @@ function idempotent(row: SerialRowInput, id: string): SerialRowResult {
 }
 
 type Applicable = Awaited<ReturnType<typeof applicableStickersOf>>;
+
+async function hasRecordedNumber(env: Env, row: SerialNumbersOfRow): Promise<boolean> {
+  if ((await loadSerialRowByNumber(env.DB, row.serial)) !== null) return true;
+  return row.serial2 !== undefined && (await loadSerialRowByNumber(env.DB, row.serial2)) !== null;
+}
 
 /** Pesan unit berpasangan yang nomor ke-2-nya belum diisi (klien lama atau draf Country Lock yang belum lengkap). */
 export const PAIR_REQUIRED_MESSAGE = 'Item ini berpasangan: isi serial ke-2';
@@ -615,6 +622,7 @@ export async function createSerialOnce(
   memo: SerialLookupMemo = new SerialLookupMemo(env),
   /** Nomor baris (1-based) dalam permintaan, untuk pesan "Baris N: ... sudah dihapus" (keputusan T7). */
   rowNumber?: number,
+  mode?: SaveSerialBatchInput['mode'],
 ): Promise<SerialRowResult> {
   const parsed = parseSerialRow(rawRow, today);
   if (!parsed.ok) {
@@ -638,6 +646,10 @@ export async function createSerialOnce(
   // gerbang Barang Masuk agar replay tetap mengembalikan `rechecked` walau entry baru masuk belakangan.
   const recheckReplay = await findRecheckReplay(env, row, memo);
   if (recheckReplay) return recheckReplay;
+  // Mode Catat Baru: serial yang sudah ada ditolak. SESUDAH kedua pemeriksaan replay, agar kiriman ulang tetap sukses.
+  if (mode === 'new' && (await hasRecordedNumber(env, row))) {
+    return { ...failRow(row, SERIAL_ALREADY_RECORDED_MESSAGE), result: 'duplicate' };
+  }
   // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId (baru/cek ulang) dan SEBELUM cek ulang.
   const arrivalHit = await memo.arrivalMismatchFor(row);
   if (arrivalHit !== null) {
@@ -807,13 +819,14 @@ export async function createSerialOnce(
         return idempotent(row, again.id);
       }
       // Serial yang sama dicatat serentak dari tempat lain dan pemenangnya sudah komit: baris ini menjadi cek ulang.
-      const fallback = await recheckExistingSerial(env, user, row, memo);
+      const fallback = mode === 'new' ? null : await recheckExistingSerial(env, user, row, memo);
       if (fallback) return fallback;
       const mapped = mapDuplicateError(error, SERIAL_CONFLICTS) as { message?: string };
+      const recorded = mode === 'new' && (await hasRecordedNumber(env, row));
       return {
         clientId: row.clientId,
         result: 'duplicate',
-        message: mapped.message ?? DUPLICATE_MESSAGE,
+        message: recorded ? SERIAL_ALREADY_RECORDED_MESSAGE : (mapped.message ?? DUPLICATE_MESSAGE),
         serial: row.serial,
       };
     }
@@ -856,7 +869,7 @@ export async function saveSerialBatch(
   }
   await memo.preloadArrivals(preload);
   for (const [index, row] of input.rows.entries()) {
-    results.push(await createSerialOnce(env, row, user, today, memo, index + 1));
+    results.push(await createSerialOnce(env, row, user, today, memo, index + 1, input.mode));
   }
   return { results };
 }
@@ -1200,10 +1213,24 @@ export async function listSerials(
       whRecorded: Number(row.wh_recorded) === 1,
       needsProof: Number(row.needs_proof) === 1,
       needsQcForm: Number(row.needs_qc_form) === 1,
+      ...qcPdfOf(row.qc_pdf),
       canManage:
         mayManage && canManageSerial(user, involved.get(row.id.trim()) ?? [row.bu_id.trim()]),
     })),
     nextCursor: rows.length > limit && last ? encodeSerialCursor(last) : null,
+  };
+}
+
+/** Membaca `latestQcPdfSql` menjadi `SerialSummaryDto.qcPdf`. */
+function qcPdfOf(value: string | null | undefined): Pick<SerialSummaryDto, 'qcPdf'> {
+  const [id, state, attached] = (value ?? '').split('|').map((part) => part.trim());
+  if (!id) return {};
+  return {
+    qcPdf: {
+      id,
+      state: state === 'ready' || state === 'failed' ? state : 'pending',
+      available: attached === '1',
+    },
   };
 }
 

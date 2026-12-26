@@ -1,5 +1,6 @@
 import { writeAudit } from '@server/core/audit';
 import { runCas } from '@server/core/cas';
+import type { DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, staleError } from '@server/core/errors';
@@ -12,6 +13,7 @@ import {
   planStatusChange,
 } from '@server/core/record-lifecycle';
 import { versionGuardStmt } from '@server/core/soft-delete';
+import { planAttachFiles } from '@server/modules/files/service';
 import type {
   BatchResult,
   IdBatchInput,
@@ -79,6 +81,7 @@ function toBusinessUnitDto(
     code: bu.code,
     name: bu.name,
     status: bu.status,
+    logoFileId: bu.logoFileId,
     itemCount: itemCounts.get(bu.id) ?? 0,
     userCount: userCountOf(bu.id, users, rolePermissionMap(roles)),
     createdAt: bu.createdAt,
@@ -89,7 +92,7 @@ function toBusinessUnitDto(
 }
 
 function businessUnitSnapshot(bu: BusinessUnitRecord): Record<string, unknown> {
-  return { code: bu.code, name: bu.name, status: bu.status };
+  return { code: bu.code, name: bu.name, status: bu.status, logo: bu.logoFileId || 'tanpa' };
 }
 
 const BUSINESS_UNIT_CONFLICTS = {
@@ -166,6 +169,14 @@ async function dtoAfterWrite(env: Env, bu: BusinessUnitRecord): Promise<Business
   return toBusinessUnitDto(bu, users, roles, itemCounts);
 }
 
+/**
+ * Logo dipasang sebagai `qrlogo/shared`: berkasnya juga dirujuk konfigurasi QR, sehingga boleh dipakai banyak pemilik dan
+ * tak dihapus saat BU mengganti logonya.
+ */
+function planLogo(env: Env, fileId: string, actor: UserContext): Promise<DbStatement[]> {
+  return planAttachFiles(env, fileId ? [fileId] : [], 'qrlogo', 'shared', undefined, actor.email);
+}
+
 export function saveBusinessUnit(
   env: Env,
   input: SaveBusinessUnitInput,
@@ -202,9 +213,11 @@ async function saveBusinessUnitOnce(
         code: 'Kode tidak dapat diubah',
       });
     }
+    const logoFileId = input.logoFileId ?? existing.logoFileId;
     const updated: BusinessUnitRecord = {
       ...existing,
       name: input.name,
+      logoFileId,
       updatedAt: now,
       updatedBy: actor.email,
     };
@@ -213,6 +226,7 @@ async function saveBusinessUnitOnce(
       [
         versionGuardStmt(env.DB, 'business_units', existing.id, existing.updatedAt, 'live'),
         renameBusinessUnitStmt(env.DB, updated),
+        ...(logoFileId === existing.logoFileId ? [] : await planLogo(env, logoFileId, actor)),
         writeAudit(env.DB, {
           ts: now,
           actor: actor.email,
@@ -233,6 +247,7 @@ async function saveBusinessUnitOnce(
     code: input.code,
     name: input.name,
     status: 'active',
+    logoFileId: input.logoFileId ?? '',
     createdAt: now,
     updatedAt: now,
     updatedBy: actor.email,
@@ -243,6 +258,7 @@ async function saveBusinessUnitOnce(
     env.DB,
     [
       insertBusinessUnitStmt(env.DB, created),
+      ...(await planLogo(env, created.logoFileId, actor)),
       writeAudit(env.DB, {
         ts: now,
         actor: actor.email,

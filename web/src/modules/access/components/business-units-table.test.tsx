@@ -13,6 +13,7 @@ function unit(overrides: Partial<BusinessUnitDto> = {}): BusinessUnitDto {
     code: 'RTL',
     name: 'Retail',
     status: 'active',
+    logoFileId: '',
     itemCount: 0,
     userCount: 0,
     createdAt: '',

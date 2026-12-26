@@ -10,15 +10,16 @@ import {
 } from '@shared/qc-form';
 import { cn } from 'cn';
 import { Check, X } from 'lucide-react';
+import { useRef } from 'react';
 import { Select } from '@/components/select';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { indentedKeys } from '../lib/fields';
+import { AnswerMarkdown, plainBreaksToMarkdown } from './answer-markdown';
 
 export type QcFieldValue = string | string[] | undefined;
 
@@ -46,6 +47,44 @@ function Description({ source }: { source: string }) {
     <MarkdownView
       source={source}
       className="text-xs text-muted-foreground [&_p]:my-0.5 [&_ul]:my-0.5 [&_ol]:my-0.5"
+    />
+  );
+}
+
+/** Jawaban "Teks panjang" (Markdown sejak 2026-12-25). Jawaban lama berupa teks polos dimuat dengan baris barunya utuh. */
+function TextareaAnswer({
+  id,
+  value,
+  disabled,
+  required,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  disabled: boolean;
+  required: boolean;
+  onChange: (value: string) => void;
+}) {
+  // Hanya nilai awal yang dikonversi: nilai sesudahnya berasal dari editor sendiri dan harus kembali persis sama.
+  const initial = useRef(value);
+  if (disabled) {
+    return (
+      <div className="min-h-20 rounded-md border bg-muted/30 px-3 py-2">
+        <AnswerMarkdown source={value} />
+      </div>
+    );
+  }
+  return (
+    <WysiwygEditor
+      id={id}
+      labelledBy={`${id}-label`}
+      mode="note"
+      allowImages={false}
+      required={required}
+      value={value === initial.current ? plainBreaksToMarkdown(value) : value}
+      onChange={onChange}
+      maxLength={QC_FORM_LIMITS.textareaMax}
+      editorClassName="min-h-20"
     />
   );
 }
@@ -110,7 +149,7 @@ export function QcFieldInput({
   }
   return (
     <div className={wrap} data-field-key={field.key}>
-      <Label htmlFor={id} required={field.required}>
+      <Label id={`${id}-label`} htmlFor={id} required={field.required}>
         {field.label}
         {carriedHint}
       </Label>
@@ -125,13 +164,12 @@ export function QcFieldInput({
         />
       ) : null}
       {field.type === 'textarea' ? (
-        <Textarea
+        <TextareaAnswer
           id={id}
-          rows={3}
           value={text}
           disabled={disabled}
-          aria-required={field.required || undefined}
-          onChange={(event) => onChange(event.target.value)}
+          required={field.required}
+          onChange={onChange}
         />
       ) : null}
       {field.type === 'number' ? (

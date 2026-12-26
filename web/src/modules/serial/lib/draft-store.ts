@@ -10,6 +10,7 @@ import {
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
   SERIAL_STATUSES,
+  type SerialRecordMode,
   type SerialStatus,
 } from '@shared/serials';
 import type { StagingExisting, StagingRow, StagingSticker } from './draft';
@@ -23,6 +24,7 @@ export const NOT_GOOD_MESSAGE =
   'Draf lama berstatus bukan Lolos: Serial Number bermasalah dicatat lewat Lapor Rusak. Hapus baris ini lalu laporkan di sana.';
 
 const key = (ownerKey: string) => `${PREFIX}${ownerKey}`;
+const MODE_PREFIX = 'qc.serial.mode:';
 
 /**
  * Setelah `clearAllDrafts` (keluar), penulisan draf dihentikan sampai `resumeDraftWrites`: halaman Catat Serial yang
@@ -304,6 +306,7 @@ function readRow(raw: unknown): StagingRow | null {
   if (Object.hasOwn(raw, 'qcFormRequired') && raw.qcFormRequired === true) {
     row.qcFormRequired = true;
   }
+  if (raw.attempted === true) row.attempted = true;
   const result = text(raw, 'result');
   if (notGood) {
     row.result = 'invalid';
@@ -369,8 +372,28 @@ export function saveDraft(ownerKey: string, rows: readonly StagingRow[]): boolea
   }
 }
 
+/** Mode Catat yang menyertai draf tersimpan; tanpa nilai (draf lama atau draf kosong) = Catat Baru. */
+export function loadDraftMode(ownerKey: string): SerialRecordMode {
+  try {
+    return localStorage.getItem(`${MODE_PREFIX}${ownerKey}`) === 'recheck' ? 'recheck' : 'new';
+  } catch {
+    return 'new';
+  }
+}
+
+export function saveDraftMode(ownerKey: string, mode: SerialRecordMode): void {
+  if (writesSuspended) return;
+  try {
+    if (mode === 'recheck') localStorage.setItem(`${MODE_PREFIX}${ownerKey}`, mode);
+    else localStorage.removeItem(`${MODE_PREFIX}${ownerKey}`);
+  } catch {
+    // Storage diblokir.
+  }
+}
+
 export function clearDraft(ownerKey: string): void {
   try {
+    localStorage.removeItem(`${MODE_PREFIX}${ownerKey}`);
     localStorage.removeItem(key(ownerKey));
   } catch {
     // Storage diblokir.
@@ -384,7 +407,7 @@ export function clearAllDrafts(): void {
     const keys: string[] = [];
     for (let index = 0; index < localStorage.length; index++) {
       const name = localStorage.key(index);
-      if (name?.startsWith(PREFIX)) keys.push(name);
+      if (name?.startsWith(PREFIX) || name?.startsWith(MODE_PREFIX)) keys.push(name);
     }
     for (const name of keys) localStorage.removeItem(name);
   } catch {

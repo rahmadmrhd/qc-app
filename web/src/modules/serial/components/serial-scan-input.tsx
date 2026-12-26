@@ -160,6 +160,13 @@ export function SerialScanInput({
         // Cek gagal (jaringan): lanjut, server menegakkan saat simpan.
       }
     }
+    const recorded = await context.info.rejectRecorded?.(numbers);
+    if (recorded) {
+      toast.error(recorded, { id: 'serial-recorded-scan', duration: 10_000 });
+      announce('rejected');
+      inputRef.current?.focus();
+      return;
+    }
     setStrictOwner(context.newOwnerId());
     setStrictSerial2(serial2);
     setStrictSerial(serial);

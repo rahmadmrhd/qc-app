@@ -28,6 +28,7 @@ import {
   backfillSerialBusinessUnits,
   ensureSerialUniqueIndex,
 } from '@server/modules/serial/bu-history';
+import { SHEET_IDLE_SECONDS, SHEET_REQUEST_PATH } from '@server/modules/serial/import-sheet';
 import { backfillSerialNumbers, ensureSerialNumbersIndex } from '@server/modules/serial/numbers';
 import { createProofStore } from '@server/modules/serial/proof/store';
 import { backfillSerialReports } from '@server/modules/serial/report-repo';
@@ -240,7 +241,17 @@ export function bunServeOptions(server: QcServer, listen: { host: string; port: 
     hostname: listen.host,
     port: listen.port,
     maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
-    fetch: (request: Request, srv: { requestIP(request: Request): { address: string } | null }) =>
-      server.fetch(request, srv.requestIP(request)?.address ?? ''),
+    fetch: (
+      request: Request,
+      srv: {
+        requestIP(request: Request): { address: string } | null;
+        timeout?(request: Request, seconds: number): void;
+      },
+    ) => {
+      if (new URL(request.url).pathname === SHEET_REQUEST_PATH) {
+        srv.timeout?.(request, SHEET_IDLE_SECONDS);
+      }
+      return server.fetch(request, srv.requestIP(request)?.address ?? '');
+    },
   };
 }

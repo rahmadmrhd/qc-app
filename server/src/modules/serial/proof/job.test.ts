@@ -12,7 +12,6 @@ import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { serialProofJobStmt } from './job';
 import { encodePngRgba } from './png';
 import { claimDraftStmts, findProof, insertDraftStmt } from './repo';
-import { stampFooterHeight } from './stamp';
 import { newStagedName } from './store';
 
 // Job `serial_proof`: cap, unggah ke Drive, dan penyelesaian (tiga langkah idempoten), lewat runner nyata dan klien
@@ -127,7 +126,8 @@ describe('jalur sukses', () => {
     expect(proof?.state).toBe('done');
     expect(proof?.fileId).not.toBe('');
     expect(proof?.lastError).toBe('');
-    const footer = stampFooterHeight(64);
+    const footer = JSON.parse(proof?.snapshotJson ?? '{}').footer as number;
+    expect(footer).toBeGreaterThan(0);
     expect(proof).toMatchObject({ mime: 'image/webp', width: 64, height: 48 + footer });
     // baris files: pemilik serialproof = id serial, dibuat oleh pengunggah foto
     const files = await rows('SELECT * FROM files WHERE id = ?', proof?.fileId);
@@ -410,7 +410,7 @@ describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/webp');
     const meta = await new Bun.Image(new Uint8Array(await response.arrayBuffer())).metadata();
-    expect(meta.height).toBe(48 + stampFooterHeight(64));
+    expect(meta.height).toBe(48 + JSON.parse(proof?.snapshotJson ?? '{}').footer);
     // ?size= atas foto bukti: izin sama dengan unduhan asli (pembaca BU A boleh; penulis lain tidak ada di BU lain)
     const fileId = proof?.fileId as string;
     const sized = await rest.get(`/files/${fileId}?size=160`, { email: VIEWER });

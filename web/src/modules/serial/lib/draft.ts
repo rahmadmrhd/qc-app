@@ -10,9 +10,11 @@ import type { QcsnRow } from '@shared/serial-file';
 import {
   nextPairSlot,
   normalizeSerial,
+  SERIAL_ALREADY_RECORDED_MESSAGE,
   SERIAL_LIMITS,
   type SerialInject,
   type SerialPairMode,
+  type SerialRecordMode,
   type SerialStatus,
   serialsOf,
   splitSerialInput,
@@ -134,6 +136,11 @@ export interface StagingRow {
    * `qcForm` ditandai "Form belum diisi" dan menahan Simpan semua.
    */
   qcFormRequired?: boolean;
+  /**
+   * Baris ini sedang dikirim saat galat tak pasti (jaringan, 5xx): server mungkin sudah menyimpannya. Di mode Catat Baru
+   * baris tidak ditanyakan "sudah tercatat?" supaya dikirim ulang apa adanya dan dikenali server lewat `clientId`.
+   */
+  attempted?: true;
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -903,6 +910,42 @@ export function proofIdsOf(rows: readonly StagingRow[]): string[] {
   return rows.flatMap((row) => row.proofPhotos.map((photo) => photo.id));
 }
 
+export const RECORDED_ROW_MESSAGE =
+  'Serial sudah tercatat. Ganti ke mode Cek Ulang atau hapus baris ini.';
+
+/** Alasan baris ditahan menurut mode Catat: `new` tidak menerima serial yang sudah tercatat; `null` = boleh. */
+export function modeProblem(row: StagingRow, mode: SerialRecordMode): string | null {
+  return mode === 'new' && row.existing !== undefined && !row.attempted
+    ? RECORDED_ROW_MESSAGE
+    : null;
+}
+
+/** Membuang penolakan server "sudah tercatat" yang basi setelah mode diganti. */
+export function clearRecordedOutcome(rows: readonly StagingRow[]): StagingRow[] {
+  return rows.map((row) =>
+    row.message === SERIAL_ALREADY_RECORDED_MESSAGE ? clearOutcomeOf(row) : row,
+  );
+}
+
+/**
+ * Field baris yang berbeda dari isian Default saat ini. Default atau isian baris yang masih kosong tidak dibandingkan
+ * (baris kosong sudah punya pesannya sendiri); Sample tidak berlaku bagi baris Cek ulang.
+ */
+export function defaultDifferences(
+  row: StagingRow,
+  defaults: Pick<Defaults, 'itemId' | 'buId' | 'locationId' | 'testDate' | 'sample'>,
+): string[] {
+  const differs = (value: string, fallback: string) =>
+    value !== '' && fallback !== '' && value !== fallback;
+  return [
+    differs(row.itemId, defaults.itemId) ? 'Item' : null,
+    differs(row.buId, defaults.buId) ? 'Business Unit' : null,
+    differs(row.locationId, defaults.locationId) ? 'Lokasi' : null,
+    differs(row.testDate, defaults.testDate) ? 'Tanggal uji' : null,
+    row.existing === undefined && row.sample !== defaults.sample ? 'Sample' : null,
+  ].filter((name): name is string => name !== null);
+}
+
 /** `created` dan `rechecked` (sudah tersimpan) dibuang dari tabel; hasil lain ditandai pada barisnya; urutan dipertahankan. */
 export function applyResults(
   rows: readonly StagingRow[],
@@ -917,8 +960,10 @@ export function applyResults(
       continue;
     }
     if (entry.result === 'created' || entry.result === 'rechecked') continue;
+    // Server sudah menjawab pasti: baris tak lagi "mungkin tersimpan".
+    const { attempted: _answered, ...kept } = row;
     next.push({
-      ...row,
+      ...kept,
       result: entry.result,
       message: entry.message,
       ...(entry.result === 'invalid' && isProofRejection(entry.message) ? { proofPhotos: [] } : {}),

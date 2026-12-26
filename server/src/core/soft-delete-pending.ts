@@ -194,9 +194,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/qrcode/items.ts#brands@4#a3f70747':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
-  'server/src/modules/qrcode/repo.ts#qr_designs@4#57e72dfd':
-    'Penjaga "logo masih dipakai": SENGAJA mencakup konfigurasi terhapus (pemilik terhapus tetap memakai logonya; memulihkannya tak boleh menimbulkan pemakaian ganda, soft delete 4.3).',
-  'server/src/modules/qrcode/repo.ts#qr_designs@5#45fa9093':
+  'server/src/modules/qrcode/repo.ts#qr_designs@4#45fa9093':
     'Penjaga "satu PDF untuk satu konfigurasi": SENGAJA mencakup konfigurasi terhapus (pemilik terhapus tetap memakai PDF-nya; memulihkannya tak boleh menimbulkan pemakaian ganda, soft delete 4.3).',
   'server/src/modules/jobs/sheets-export.ts#*dinamis@1#62151e07':
     'Ekspor Sheets: kueri tabel dinamis; `readExportPage` menyaring record terhapus untuk tabel ber-soft-delete (`liveWhere`), anak lewat induknya (`EXPORT_CHILD_PARENTS`), `files` menurut pemilik terhapus (`EXPORT_FILE_OWNERS`), dan `qr_documents` menurut konfigurasi QR pemiliknya.',
@@ -220,9 +218,9 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'loadAccessTables memuat SEMUA baris beserta deleted_at/deleted_by: keunikan email dan rujukan tersimpan perlu melihat yang terhapus; daftar, hitungan pemakaian, dan pilihan memilah lewat isLiveRecord.',
   'server/src/modules/access/repo.ts#locations@1#09251e36':
     'loadAccessTables memuat SEMUA baris beserta deleted_at/deleted_by: keunikan email dan rujukan tersimpan perlu melihat yang terhapus; daftar, hitungan pemakaian, dan pilihan memilah lewat isLiveRecord.',
-  'server/src/modules/access/repo.ts#business_units@1#9f4fcc3c':
+  'server/src/modules/access/repo.ts#business_units@1#c75d7d9e':
     'loadAccessTables memuat SEMUA baris beserta deleted_at/deleted_by: keunikan email dan rujukan tersimpan perlu melihat yang terhapus; daftar, hitungan pemakaian, dan pilihan memilah lewat isLiveRecord.',
-  'server/src/modules/access/repo.ts#business_units@2#9a67ecb7':
+  'server/src/modules/access/repo.ts#business_units@2#254adf81':
     'Ringkasan SEMUA BU termasuk yang terhapus (bertanda `deleted`): BU terhapus tetap memberi nama pada rujukan tersimpan dan tetap memberi hak (keputusan pemilik soft delete 9); pemakai sebagai pilihan/filter menyaring entri `deleted`.',
   'server/src/modules/brand/repo.ts#business_units@2#d9475f00':
     'Penampil rujukan: BU bawaan merk menampilkan kode BU walau BU terhapus; BU terhapus tetap memberi hak dan nama (soft delete 9). Penambahan BU bawaan baru dijaga activeBuGuardStmt dan listBuBriefs (BU terhapus dibaca nonaktif).',
@@ -246,7 +244,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
   'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@1#be14975d':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
-  'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@2#2574375f':
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@2#89a6f992':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
   'server/src/modules/sticker/instruction-service.ts#stickers@1#7b040e33':
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
@@ -298,7 +296,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penjaga versi Manual Book menurut id konfigurasi yang dikunci pemanggil (`MAX(version)` tak berubah); tak ada daftar lintas konfigurasi.',
   'server/src/modules/qrcode/repo.ts#qr_designs@3#fedda493':
     'Daftar SEMUA konfigurasi (hidup dan terhapus) untuk pembaca internal (pencabutan PDF yatim, simpan menurut id); daftar tampilan memakai `listQrDesigns` dengan penyaring keadaan.',
-  'server/src/modules/qrcode/repo.ts#qr_designs@6#ca4f8a7b':
+  'server/src/modules/qrcode/repo.ts#qr_designs@5#ca4f8a7b':
     'Baca konfigurasi menurut id (hidup atau terhapus); pemanggil menilai `deletedAt` (ekspor, hapus/pulihkan, pembaca berhak).',
   'server/src/modules/qrcode/repo.ts#qr_presets@3#ba8689c9':
     'Baca preset menurut id (hidup atau terhapus); pemanggil menilai `deletedAt` (perencana hapus/pulihkan, pembaca berhak).',
@@ -390,13 +388,13 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/proof/repo.ts#serial_proof_photos@4#11efcca7':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@5#9dc707a0':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@6#9dc707a0':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@6#094cf888':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@7#094cf888':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@7#6b34f0b2':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@8#6b34f0b2':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@9#b7ceab19':
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@10#b7ceab19':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/proof/service.ts#serials@1#59e484e0':
     'Pembaca menilai `deleted_at` baris itu sendiri (kolomnya dibaca, bukan disaring): kiriman ulang `clientId`, hak baca berkas/foto bagi pemulih, keadaan foto; serial terhapus hanya terbaca pemegang hak Pulihkan.',
@@ -724,4 +722,12 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: kode BU pada daftar serial lintas entry Barang Masuk tetap tampil walau BU terhapus; entry disaring liveWhere dan dibatasi BU hak view.',
   'server/src/modules/serialwh/dispatches.ts#item_business_units@1#34f45777':
     'Tabel penghubung item_business_units tanpa deleted_at; hanya memeriksa tautan item ke BU tulis pengguna',
+  'server/src/modules/item/service.ts#item_sticker_needs@1#4c0be7b7':
+    'Rujukan tersimpan stiker tanpa foto milik item yang sedang diubah; planItemWrite sudah memastikan itemnya hidup.',
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_needs@1#65458c4b':
+    'Anak item (stiker tanpa foto) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop).',
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_needs@2#89a6f992':
+    "Turunan 'punya instruksi' menurut id item halaman daftar yang sudah disaring oleh kueri daftarnya.",
+  'server/src/modules/serial/proof/repo.ts#serial_proof_photos@5#23762823':
+    'Foto selesai satu serial untuk Perbarui cap foto: restampProofs sudah memuat serialnya lewat loadReadableSerialRow dan menolak yang terhapus sebelum kueri ini.',
 };

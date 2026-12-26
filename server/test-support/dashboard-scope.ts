@@ -21,6 +21,7 @@ export function testScope(
     prevToIso: previous.toIso,
     today: range.to,
     buIds: [],
+    arrivalBuIds: [],
     handoverLocationIds: [],
     stockLocationIds: [],
     serialLocationIds: null,

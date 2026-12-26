@@ -19,7 +19,11 @@ const ITEM_OPTIONS = [
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   apiMock.mockReset();
-  apiMock.mockResolvedValue({ items: ITEM_OPTIONS, nextCursor: null });
+  apiMock.mockImplementation(async (id: string) => {
+    if (id === 'auth.me') return { permissions: {} };
+    if (id === 'businessUnits.options') return [];
+    return { items: ITEM_OPTIONS, nextCursor: null };
+  });
 });
 
 const FORM_ID = 'qr-design-form';

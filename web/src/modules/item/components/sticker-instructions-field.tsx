@@ -578,7 +578,7 @@ function PhotoCard({
           ref={zoomPan.viewportRef}
           data-testid={`instruction-editor-viewport-${number}`}
           style={{ contain: 'inline-size' }}
-          className="h-[min(60dvh,28rem)] w-full min-w-0 touch-manipulation overflow-auto p-2"
+          className="h-[min(60dvh,28rem)] w-full min-w-0 touch-pan-x touch-pan-y overflow-auto p-2"
           {...zoomPan.viewportProps}
         >
           <div ref={zoomPan.contentRef} className="mx-auto" style={zoomPan.contentStyle}>

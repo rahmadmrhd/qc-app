@@ -144,7 +144,6 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
   return {
     resultId: record.id,
     formName: oneLine(view.formName),
-    version: view.version,
     fields: cleanFields(view.fields),
     answers: cleanAnswers(record.answers),
     verdict: record.verdict,
@@ -155,7 +154,6 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
     ...(buMove ? { buMove } : {}),
     locationLabel: oneLine(view.locationLabel),
     testDate: oneLine(view.testDate),
-    actorName: oneLine(view.actorName),
     photos: shownPhotos(view.photos).map(({ id, label }) => ({ id, label })),
     pdfAvailable: record.pdfFileId !== '',
   };

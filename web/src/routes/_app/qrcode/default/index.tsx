@@ -9,7 +9,6 @@ import { ActionButton } from '@/components/action-button';
 import { BulkBar, useBulkAction, useRowSelection } from '@/components/data-table';
 import { FilterBar, FilterChip } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
-import { ViewSection } from '@/components/page/view-page';
 import { Select } from '@/components/select';
 import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dialog';
 import { liveStatusFilterOptions } from '@/components/soft-delete/status-filter';
@@ -21,7 +20,6 @@ import { businessUnitOptionsQueryOptions } from '@/modules/access/queries';
 import { requirePermission } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { ClonePresetDialog } from '@/modules/qrcode/components/clone-preset-dialog';
-import { LogoLibraryField } from '@/modules/qrcode/components/logo-library-field';
 import { QrPresetsPage } from '@/modules/qrcode/components/qr-presets-page';
 import {
   qrDefaultsQueryOptions,
@@ -29,7 +27,6 @@ import {
   useClonePreset,
   useRemoveQrPresets,
   useRestoreQrPresets,
-  useSaveQrLogoLibrary,
 } from '@/modules/qrcode/queries';
 
 const searchSchema = z.object({
@@ -51,41 +48,6 @@ export const Route = createFileRoute('/_app/qrcode/default/')({
 });
 
 type DeleteTarget = { kind: 'bulk' } | { kind: 'row'; preset: QrPresetDto };
-
-/** Pustaka logo bersama: unggahan berjalan atau gagal menahan Simpan pustaka (`LogoLibraryField.onBusyChange`). */
-function LogoLibrarySection({ saved, version }: { saved: readonly string[]; version: string }) {
-  const [library, setLibrary] = useState<string[]>([...saved]);
-  const [busy, setBusy] = useState(false);
-  const save = useSaveQrLogoLibrary();
-  const changed = library.join(',') !== saved.join(',');
-  return (
-    <ViewSection title="Pustaka logo">
-      <p className="text-sm text-muted-foreground">
-        Logo yang dapat dipilih user saat membuat QR dan sebagai logo awal tiap konfigurasi default.
-        Mengeluarkan logo dari pustaka mengosongkan logo awal default yang memakainya.
-      </p>
-      <LogoLibraryField library={library} onLibraryChange={setLibrary} onBusyChange={setBusy} />
-      <div>
-        <ActionButton
-          action="save"
-          label="Simpan pustaka logo"
-          busy={save.isPending}
-          busyLabel="Menyimpan pustaka logo…"
-          disabled={!changed || busy}
-          onClick={() =>
-            save.mutate(
-              { ...(version ? { expectedUpdatedAt: version } : {}), logoFileIds: library },
-              {
-                onSuccess: () => toast.success('Pustaka logo disimpan'),
-                onError: (error) => toast.error(describeError(error)),
-              },
-            )
-          }
-        />
-      </div>
-    </ViewSection>
-  );
-}
 
 function QrPresetsRoute() {
   const search = Route.useSearch();
@@ -251,7 +213,8 @@ function QrPresetsRoute() {
           Tiap Business Unit punya satu konfigurasi default. Saat membuat QR baru dari item, default
           BU item ditarik otomatis (item lintas BU: user memilih satu); semua isian (kecuali sumber
           link) langsung terisi darinya. Mengubah atau menghapus default tidak mengubah QR yang
-          sudah dibuat.
+          sudah dibuat. Logo di tengah QR mengikuti logo Business Unit (diatur di Akses &gt;
+          Business Unit).
         </p>
         <QrPresetsPage
           presets={visible}
@@ -275,15 +238,6 @@ function QrPresetsRoute() {
           isError={defaults.isLoadingError}
           onRetry={reload}
         />
-        {deletedView || !defaults.data ? null : (
-          <div className="mt-6">
-            <LogoLibrarySection
-              key={defaults.data.logoUpdatedAt}
-              saved={defaults.data.logoFileIds}
-              version={defaults.data.logoUpdatedAt}
-            />
-          </div>
-        )}
       </ListPage>
       {cloning ? (
         <ClonePresetDialog

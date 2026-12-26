@@ -23,8 +23,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { describeError } from '@/lib/api/describe-error';
+import { formatStamp } from '@/lib/format-stamp';
 import { EnsureProofReplace, useProofReplace } from '../lib/proof-replace-context';
-import { proofThumbUrl } from '../lib/proof-source';
+import { proofThumbUrl, proofVersionUrl } from '../lib/proof-source';
 import { usePendingReplaceIds, useRemoveProof, useRetryProof } from '../queries';
 import { ProofReplaceDialog, ProofReplaceStatus } from './proof-replace-dialog';
 
@@ -46,7 +47,15 @@ export function ProofGallery(props: ProofGalleryProps) {
 }
 
 function ProofGalleryBody({ photos }: ProofGalleryProps) {
-  const [open, setOpen] = useState<{ photo: SerialProofPhotoDto; index: number } | null>(null);
+  const [opened, setOpen] = useState<{
+    id: string;
+    /** Berkas versi lama yang ditampilkan; tiada = versi terbaru. */
+    fileId?: string;
+  } | null>(null);
+  // Fotonya diambil dari daftar terbaru, jadi dialog yang terbuka ikut berubah saat cap baru selesai.
+  const openIndex = photos.findIndex((photo) => photo.id === opened?.id);
+  const openPhoto = photos[openIndex];
+  const open = openPhoto ? { photo: openPhoto, index: openIndex, fileId: opened?.fileId } : null;
   const [discarding, setDiscarding] = useState<SerialProofPhotoDto | null>(null);
   // Foto gagal yang dipilih untuk diganti (dialog terbuka); unggahan dan penggantiannya dipegang hook di komponen ini,
   // jadi tetap berjalan setelah dialog menutup dan dibatalkan bila kartu dilepas (berpindah halaman).
@@ -92,18 +101,27 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
                 type="button"
                 aria-label={`Buka foto bukti ${index + 1}`}
                 className="block overflow-hidden rounded-md border focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setOpen({ photo, index })}
+                onClick={() => setOpen({ id: photo.id })}
               >
                 <img
                   // Hasil bercap memakai id yang sama dengan foto asli: ganti kunci saat status berubah agar dimuat ulang.
-                  key={`${photo.id}-${photo.state}`}
-                  src={proofThumbUrl(photo.id, 'thumb')}
+                  // Penanda perubahan pada URL dan kunci menjaga agar cap yang diperbarui tidak memakai gambar lama dari memori peramban.
+                  key={`${photo.id}-${photo.state}-${photo.updatedAt ?? photo.size}`}
+                  src={`${proofThumbUrl(photo.id, 'thumb')}#${photo.updatedAt ?? photo.size}`}
                   alt={`Foto bukti ${index + 1}`}
                   loading="lazy"
                   className="aspect-square size-28 object-cover"
                 />
               </button>
               {pending ? <p className="text-xs text-muted-foreground">Menunggu cap</p> : null}
+              {photo.state === 'done' && photo.error ? (
+                <p className="text-xs text-destructive-text">Cap gagal diperbarui: {photo.error}</p>
+              ) : null}
+              {photo.previous ? (
+                <p className="text-xs text-muted-foreground">
+                  {photo.previous.length} versi sebelumnya
+                </p>
+              ) : null}
               {failed ? (
                 <div className="space-y-1">
                   <p className="flex items-center gap-1 text-xs font-medium text-destructive-text">
@@ -186,10 +204,32 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
             <DialogTitle>{open ? `Foto bukti ${open.index + 1}` : 'Foto bukti'}</DialogTitle>
             <DialogDescription className="sr-only">Foto bukti QC ukuran besar</DialogDescription>
           </DialogHeader>
+          {open?.photo.previous ? (
+            <fieldset className="flex flex-wrap gap-2">
+              <legend className="sr-only">Versi foto</legend>
+              {[undefined, ...open.photo.previous].map((version) => (
+                <Button
+                  key={version?.fileId ?? 'terbaru'}
+                  type="button"
+                  size="sm"
+                  variant={version?.fileId === open.fileId ? 'solid' : 'outline'}
+                  color="primary"
+                  aria-pressed={version?.fileId === open.fileId}
+                  onClick={() => setOpen({ id: open.photo.id, fileId: version?.fileId })}
+                >
+                  {version ? `Sampai ${formatStamp(version.replacedAt)}` : 'Terbaru'}
+                </Button>
+              ))}
+            </fieldset>
+          ) : null}
           {open ? (
             <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-md bg-muted">
               <img
-                src={proofThumbUrl(open.photo.id)}
+                src={
+                  open.fileId
+                    ? proofVersionUrl(open.fileId)
+                    : `${proofThumbUrl(open.photo.id)}#${open.photo.updatedAt ?? open.photo.size}`
+                }
                 alt={`Foto bukti ${open.index + 1} ukuran besar`}
                 className="max-h-[70dvh] max-w-full object-contain"
               />
@@ -198,7 +238,14 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
           <DialogFooter>
             {open ? (
               <Button asChild variant="outline" color="primary">
-                <a href={proofThumbUrl(open.photo.id)} download={open.photo.filename}>
+                <a
+                  href={open.fileId ? proofVersionUrl(open.fileId) : proofThumbUrl(open.photo.id)}
+                  download={
+                    open.fileId
+                      ? open.photo.filename.replace(/(\.\w+)$/, `-lama-${open.fileId.slice(-6)}$1`)
+                      : open.photo.filename
+                  }
+                >
                   <Download aria-hidden />
                   Unduh
                 </a>

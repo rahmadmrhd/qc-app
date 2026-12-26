@@ -72,8 +72,8 @@ test('foto selesai: gambar kecil dari serialProofs.get; tanpa label status', () 
   renderGallery([photo('aaaaaaaa-1'), photo('bbbbbbbb-2')]);
   const images = screen.getAllByRole('img');
   expect(images.map((img) => img.getAttribute('src'))).toEqual([
-    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb',
-    '/api/v1/serial-proofs/bbbbbbbb-2?size=thumb',
+    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb#100',
+    '/api/v1/serial-proofs/bbbbbbbb-2?size=thumb#100',
   ]);
   expect(screen.queryByText('Menunggu cap')).not.toBeInTheDocument();
   expect(screen.queryByText('Gagal')).not.toBeInTheDocument();
@@ -97,7 +97,7 @@ test('klik gambar membuka tampilan besar dengan tombol unduh bernama bukti-<8 ka
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('img')).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/aaaaaaaa-1',
+    '/api/v1/serial-proofs/aaaaaaaa-1#100',
   );
   const download = within(dialog).getByRole('link', { name: /Unduh/ });
   expect(download).toHaveAttribute('href', '/api/v1/serial-proofs/aaaaaaaa-1');
@@ -440,4 +440,30 @@ test('F11: penggantian dari banner tampil dan mengunci kartu galeri foto yang sa
   await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
   expect(held.aborted).toBe(1);
   await waitFor(() => expect(screen.queryByTestId('proof-replacing')).not.toBeInTheDocument());
+});
+
+test('foto yang capnya pernah diperbarui: versi lama tetap dapat dibuka dan diunduh', async () => {
+  renderGallery([
+    photo('aaaaaaaa-1', {
+      previous: [{ fileId: 'file-lama', replacedAt: '2026-12-26T07:32:00.000Z' }],
+    }),
+  ]);
+  expect(screen.getByText('1 versi sebelumnya')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Buka foto bukti 1' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Terbaru' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Sampai / }));
+  expect(within(dialog).getByRole('img')).toHaveAttribute('src', '/api/v1/files/file-lama');
+  expect(within(dialog).getByRole('link', { name: /Unduh/ })).toHaveAttribute(
+    'href',
+    '/api/v1/files/file-lama',
+  );
+  // Nama unduhan berbeda dari versi terbaru agar tidak saling menimpa.
+  expect(within(dialog).getByRole('link', { name: /Unduh/ })).toHaveAttribute(
+    'download',
+    'bukti-aaaaaa-1-lama-e-lama.webp',
+  );
 });

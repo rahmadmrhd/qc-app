@@ -624,3 +624,58 @@ describe('serial ganda lama (indeks serials_serial belum terpasang): pilihan cat
     expect(out.data.found[0].id).toBe(await picked());
   });
 });
+
+describe('mode Catat Baru (`mode: new`)', () => {
+  const saveNew = (rows: Record<string, unknown>[]) =>
+    call(W, 'serials.saveBatch', { rows, mode: 'new' });
+
+  test('serial yang sudah ada = duplicate tanpa kejadian dan tanpa potong stok; serial baru tetap created', async () => {
+    const out = await saveNew([
+      row({ itemId: 'i-a2', stickers: [{ stickerId: 's1', qty: 1 }] }),
+      row({ serial: 'BARU-1' }),
+    ]);
+    expect(resultsOf(out).map((r) => r.result)).toEqual(['duplicate', 'created']);
+    expect(resultsOf(out)[0].message).toContain('Cek Ulang');
+    expect((await eventsOf('sn1')).length).toBe(1);
+    expect(await stockOf('s1')).toBe(10);
+  });
+
+  test('kiriman ulang baris baru (clientId sama) tetap created, bukan duplicate', async () => {
+    const same = row({ serial: 'BARU-2' });
+    const first = resultsOf(await saveNew([same]))[0];
+    const again = resultsOf(await saveNew([same]))[0];
+    expect(again).toMatchObject({ result: 'created', id: first.id });
+    expect(await count('serials')).toBe(2);
+  });
+
+  test('kiriman ulang baris cek ulang tetap rechecked', async () => {
+    const same = row({ itemId: 'i-a2' });
+    await save(W, [same]);
+    expect(resultsOf(await saveNew([same]))[0]).toMatchObject({ result: 'rechecked', id: 'sn1' });
+    expect((await eventsOf('sn1')).length).toBe(2);
+  });
+
+  test('nomor ke-2 yang sudah dipakai juga menolak', async () => {
+    const out = await saveNew([row({ serial: 'BARU-3', serial2: 'AB12' })]);
+    expect(resultsOf(out)[0].result).toBe('duplicate');
+  });
+
+  test('dua pengiriman serentak untuk serial baru: satu created, satu duplicate, tanpa cek ulang', async () => {
+    const outs = await Promise.all([
+      saveNew([row({ serial: 'BALAP-1' })]),
+      saveNew([row({ serial: 'BALAP-1' })]),
+    ]);
+    expect(
+      outs
+        .flatMap(resultsOf)
+        .map((r) => r.result)
+        .sort(),
+    ).toEqual(['created', 'duplicate']);
+  });
+
+  test('mode yang tak dikenal ditolak; tanpa mode = perilaku lama (cek ulang)', async () => {
+    const bad = await call(W, 'serials.saveBatch', { rows: [row()], mode: 'x' });
+    expect(bad.error).toMatchObject({ code: 'VALIDATION' });
+    expect(resultsOf(await save(W, [row({ itemId: 'i-a2' })]))[0].result).toBe('rechecked');
+  });
+});

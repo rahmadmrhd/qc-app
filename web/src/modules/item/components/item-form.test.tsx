@@ -7,6 +7,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 const galleryUploadMock = vi.hoisted(() => vi.fn());
 vi.mock('@/modules/files/file-source', () => ({
+  logoFileSource: { key: 'logo-files', mimeTypes: ['image/png'], upload: vi.fn() },
   itemFileSource: {
     key: 'item-files',
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
@@ -199,6 +200,7 @@ test('mengirim brandId, businessUnitIds, dan nilai lengkap lainnya', async () =>
       serialCount: 1,
       aliasesText: 'ES24\nAirSwitch',
       stickerPhotos: [],
+      stickerNeeds: [],
       accessories: [{ name: 'Kabel daya', qty: 1 }],
       attachments: [],
       detail: '## Spesifikasi',

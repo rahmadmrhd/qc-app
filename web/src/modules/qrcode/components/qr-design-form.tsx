@@ -28,7 +28,7 @@ import { businessUnitOptionsQueryOptions } from '@/modules/access/queries';
 import { useFileUrl } from '@/modules/files/queries';
 import { ItemFormDialog } from '@/modules/item/components/item-form-dialog';
 import { limitDocumentName } from '../lib/document-name';
-import { businessUnitOptions, presetOptions } from '../lib/preset-options';
+import { buLogoOf, businessUnitOptions, presetOptions } from '../lib/preset-options';
 import { useCloneQrPdf, useUploadQrPdf } from '../queries';
 import type { PresetApplyParts, QrEditContext, QrFormInput, QrFormOutput } from '../schemas';
 import {
@@ -40,12 +40,12 @@ import {
   toNewDesignFromPreset,
 } from '../schemas';
 import { ApplyPresetDialog } from './apply-preset-dialog';
+import { BuLogoNote } from './bu-logo-note';
 import { ExportChangeWarning } from './export-change-warning';
 import { ItemPicker, type PickedItem } from './item-picker';
 import { LabelPreview } from './label-preview';
 import type { LabelStatus } from './label-status-alerts';
 import { LabelStatusAlerts } from './label-status-alerts';
-import { LogoPicker } from './logo-picker';
 import { PdfSourceField } from './pdf-source-field';
 import { PresetDeviationBanner } from './preset-deviation-banner';
 import { QrPresetFormDialog } from './qr-preset-form-dialog';
@@ -115,8 +115,6 @@ export interface QrDesignFormTabsOptions {
   initialDocument?: QrDocumentDto | null;
   /** `defaults`: konfigurasi default (tanpa sumber link dan ekspor; mengelola pustaka logo). */
   mode?: 'design' | 'defaults';
-  /** Pustaka logo bersama yang dapat dipilih. */
-  logoLibrary?: readonly string[];
   /**
    * QR baru (alur Manual Book): semua konfigurasi default. Pengguna memilih item dulu; preset ditarik otomatis
    * menurut BU item (satu BU = otomatis, lebih dari satu = pilih satu, tanpa preset BU = pilih mana saja atau tanpa
@@ -217,7 +215,6 @@ export function useQrDesignFormTabs({
   defaultValues,
   initialDocument = null,
   mode = 'design',
-  logoLibrary = [],
   presets,
   updatePresets,
   edit,
@@ -235,7 +232,6 @@ export function useQrDesignFormTabs({
   const cloneQrPdf = useCloneQrPdf();
   const [document, setDocument] = useState<QrDocumentDto | null>(initialDocument);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [logoBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [legacyCloning, setLegacyCloning] = useState(false);
   const [legacyError, setLegacyError] = useState<string | null>(null);
@@ -334,7 +330,6 @@ export function useQrDesignFormTabs({
     form.setFieldValue('title', values.title);
     form.setFieldValue('subtitle', values.subtitle);
     form.setFieldValue('footer', values.footer);
-    form.setFieldValue('logoFileId', values.logoFileId);
     form.setFieldValue('layout', values.layout);
     form.setFieldValue('style', values.style);
     if (preset.namePlacement !== '') {
@@ -350,10 +345,7 @@ export function useQrDesignFormTabs({
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
   const [presetDialogOpen, setPresetDialogOpen] = useState(false);
   // "Tambah preset": hanya untuk BU item yang belum punya preset (satu preset per BU); tanpa BU seperti itu = tanpa baris.
-  const businessUnitsQuery = useQuery({
-    ...businessUnitOptionsQueryOptions(),
-    enabled: newFlow && canCreatePreset,
-  });
+  const businessUnitsQuery = useQuery(businessUnitOptionsQueryOptions());
   const presetlessBus = (businessUnitsQuery.data ?? []).filter(
     (unit) =>
       unit.status === 'active' &&
@@ -361,6 +353,26 @@ export function useQrDesignFormTabs({
       !(presets ?? []).some((preset) => preset.buId === unit.id),
   );
   const canAddPreset = newFlow && canCreatePreset && presetlessBus.length > 0;
+
+  // Logo mengikuti BU (preset untuk konfigurasi QR, `buId` untuk konfigurasi default); tanpa logo BU = yang tersimpan.
+  const formPresetId = useStore(form.store, (state) => state.values.presetId);
+  const formBuId = useStore(form.store, (state) => state.values.buId);
+  const formLogoId = useStore(form.store, (state) => state.values.logoFileId);
+  const logoBuId = isDefaults
+    ? formBuId
+    : ((newFlow ? presets : (updatePresets ?? presets))?.find((item) => item.id === formPresetId)
+        ?.buId ?? '');
+  const logoUnit = (businessUnitsQuery.data ?? []).find(
+    (unit) => unit.id === logoBuId && !unit.deleted,
+  );
+  const logoFileId =
+    buLogoOf(businessUnitsQuery.data ?? [], logoBuId) ||
+    (newFlow ? (activePreset?.defaultLogoId ?? '') : defaultValues.logoFileId);
+  useEffect(() => {
+    if (formLogoId !== logoFileId) {
+      form.setFieldValue('logoFileId', logoFileId, { dontUpdateMeta: true });
+    }
+  }, [formLogoId, logoFileId, form]);
 
   function changeItems(next: PickedItem[]) {
     setSelected(next);
@@ -684,7 +696,6 @@ export function useQrDesignFormTabs({
                     title: values.title,
                     subtitle: values.subtitle,
                     footer: values.footer,
-                    logoFileId: values.logoFileId,
                     layout: values.layout,
                     style: values.style,
                   },
@@ -692,7 +703,6 @@ export function useQrDesignFormTabs({
                     title: preset.title,
                     subtitle: preset.subtitle,
                     footer: preset.footer,
-                    defaultLogoId: preset.defaultLogoId,
                     layout: preset.layout,
                     style: preset.style,
                     namePlacement: preset.namePlacement,
@@ -878,25 +888,13 @@ export function useQrDesignFormTabs({
   );
   const logoTab = (
     <div className="space-y-4">
-      <Section title={isDefaults ? 'Logo awal' : 'Logo di tengah QR'} data-tour="qr-logo">
-        <form.Field name="logoFileId">
-          {(field) => (
-            <div className="space-y-1.5">
-              <LogoPicker
-                value={field.state.value}
-                onChange={field.handleChange}
-                library={logoLibrary}
-              />
-              <FieldError
-                errors={[
-                  ...field.state.meta.errors,
-                  fieldErrors?.logoFileId,
-                  fieldErrors?.defaultLogoId,
-                ]}
-              />
-            </div>
-          )}
-        </form.Field>
+      <Section title="Logo di tengah QR" data-tour="qr-logo">
+        <BuLogoNote
+          logoFileId={logoFileId}
+          unit={logoUnit}
+          loading={logoBuId !== '' && businessUnitsQuery.isPending}
+        />
+        <FieldError errors={[fieldErrors?.logoFileId, fieldErrors?.defaultLogoId]} />
       </Section>
 
       <Section title="Bingkai QR" data-tour="qr-frame">
@@ -1107,7 +1105,7 @@ export function useQrDesignFormTabs({
   }, [fieldErrors]);
 
   // Keadaan untuk tombol di luar form (bar halaman / footer dialog).
-  const blocked = !ready || logoBusy || pdfBusy || legacyCloning;
+  const blocked = !ready || pdfBusy || legacyCloning;
   const overflow = labelStatus?.overflow === true;
   const tabs: FormTab[] = visibleTabs.map((id) => ({
     id,
@@ -1152,7 +1150,6 @@ export function useQrDesignFormTabs({
           open
           onOpenChange={setPresetDialogOpen}
           businessUnits={presetlessBus}
-          logoLibrary={logoLibrary}
           onCreated={(preset) => setChosenPreset(preset.id)}
         />
       ) : null}

@@ -91,6 +91,47 @@ function parseTargetValue(value: string | null): ItemStickerMarkDto['target'] {
 }
 
 /**
+ * SATU pilihan sasaran "Jenis atau stiker", dipakai penanda foto dan stiker tanpa foto. Baris Tambah hanya muncul bila
+ * `onCreateSticker` disediakan.
+ */
+export function StickerTargetField({
+  id,
+  target,
+  stickerOptions,
+  typeOptions,
+  onChange,
+  onCreateSticker,
+  disabled,
+}: {
+  id: string;
+  target: ItemStickerMarkDto['target'];
+  stickerOptions: readonly StickerDto[];
+  typeOptions: readonly StickerTypeDto[];
+  onChange: (target: ItemStickerMarkDto['target']) => void;
+  onCreateSticker?: (() => void) | undefined;
+  disabled?: boolean | undefined;
+}) {
+  const [term, setTerm] = useState('');
+  const choices = targetOptions(stickerOptions, typeOptions, term);
+  return (
+    <LinkField
+      id={id}
+      label="Jenis atau stiker"
+      placeholder="Cari jenis atau stiker"
+      value={targetValue(target)}
+      labelOf={(value) => markLabel(parseTargetValue(value), stickerOptions, typeOptions)}
+      options={choices.options}
+      hasMore={choices.hasMore}
+      searchDebounceMs={0}
+      onSearchChange={setTerm}
+      {...(onCreateSticker ? { onCreate: onCreateSticker, createLabel: 'Stiker' } : {})}
+      disabled={disabled}
+      onChange={(value) => onChange(parseTargetValue(value))}
+    />
+  );
+}
+
+/**
  * Baris penanda di bawah foto: jalur utama (papan ketik, layar kecil) untuk memilih sasaran lewat SATU LinkField
  * (Jenis dulu, lanjut Stiker), mengisi catatan, dan menghapus penanda. Pilihan baru hanya stiker/jenis aktif (jenis
  * tanpa aturan tidak ditawarkan); sasaran tersimpan yang kemudian nonaktif atau berjenis tanpa aturan tetap tampil
@@ -111,11 +152,9 @@ export function MarkRow({
 }: MarkRowProps) {
   const id = useId();
   const number = index + 1;
-  const [term, setTerm] = useState('');
   const { target } = mark;
 
   const inactiveTarget = isInactiveTarget(target, stickerOptions, typeOptions);
-  const choices = targetOptions(stickerOptions, typeOptions, term);
 
   return (
     <fieldset
@@ -145,19 +184,14 @@ export function MarkRow({
           <Trash2 />
         </Button>
       </div>
-      <LinkField
+      <StickerTargetField
         id={`${id}-target`}
-        label="Jenis atau stiker"
-        placeholder="Cari jenis atau stiker"
-        value={targetValue(target)}
-        labelOf={(value) => markLabel(parseTargetValue(value), stickerOptions, typeOptions)}
-        options={choices.options}
-        hasMore={choices.hasMore}
-        searchDebounceMs={0}
-        onSearchChange={setTerm}
-        {...(onCreateSticker ? { onCreate: onCreateSticker, createLabel: 'Stiker' } : {})}
+        target={target}
+        stickerOptions={stickerOptions}
+        typeOptions={typeOptions}
+        onCreateSticker={onCreateSticker}
         disabled={disabled}
-        onChange={(value) => onChange({ ...mark, target: parseTargetValue(value) })}
+        onChange={(next) => onChange({ ...mark, target: next })}
       />
       <Input
         aria-label={`Catatan penanda ${number}`}

@@ -33,6 +33,7 @@ export type StagingCardsProps = Pick<
   | 'defaultStickers'
   | 'qcFormByItem'
   | 'failReportProblems'
+  | 'differences'
 > & {
   /** Mengubah hasil baris; ada = tiap kartu punya tombol Lolos / Tidak lolos. */
   onVerdict?: StagingTableProps['onVerdict'];
@@ -42,8 +43,8 @@ export type StagingCardsProps = Pick<
   onCancelUpload?: (key: string) => void;
   /** Mengantrekan berkas foto bukti untuk satu baris; ada = tiap kartu punya tombol Tambah foto (Ambil/Upload). */
   onUploadFiles?: StagingTableProps['onUploadFiles'];
-  /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
-  actorName?: string;
+  /** Tampilkan pratinjau cap di kamera foto. */
+  showStamp?: boolean;
 };
 
 const NO_UPLOADS: readonly UploadEntry[] = [];
@@ -62,10 +63,11 @@ interface CardViewProps {
   onRetryUpload: ((key: string) => void) | undefined;
   onCancelUpload: ((key: string) => void) | undefined;
   onUploadFiles: StagingTableProps['onUploadFiles'] | undefined;
-  actorName: string;
+  showStamp: boolean;
   defaultStickers: readonly StagingSticker[] | undefined;
   formRequired: boolean;
   failReportProblem: string | null;
+  difference: string | undefined;
 }
 
 const CardView = memo(function CardView({
@@ -81,26 +83,26 @@ const CardView = memo(function CardView({
   onRetryUpload,
   onCancelUpload,
   onUploadFiles,
-  actorName,
+  showStamp,
   defaultStickers,
   formRequired,
   failReportProblem,
+  difference,
 }: CardViewProps) {
   const status = rowStatus(row, { formRequired, failReportProblem });
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
-      actorName === ''
+      !showStamp
         ? undefined
         : {
             serial: stampSerial,
             itemLabel: row.itemLabel,
             buLabel: row.buLabel,
             locationLabel: row.locationLabel,
-            actorName,
             actorTeam: 'QC',
           },
-    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, showStamp],
   );
   // Foto selesai + unggahan yang berjalan sudah mengisi kuota; yang gagal tidak.
   const reserved = uploads.filter((entry) => entry.phase !== 'failed').length;
@@ -205,7 +207,7 @@ const CardView = memo(function CardView({
               <QcFormBadge qcForm={row.qcForm} />
             </span>
           ) : null}
-          <RowBadges row={row} defaultStickers={defaultStickers} />
+          <RowBadges row={row} defaultStickers={defaultStickers} difference={difference} />
         </button>
       }
       footer={
@@ -277,10 +279,11 @@ export function StagingCards({
   onRetryUpload,
   onCancelUpload,
   onUploadFiles,
-  actorName = '',
+  showStamp = false,
   defaultStickers,
   qcFormByItem,
   failReportProblems,
+  differences,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -343,10 +346,11 @@ export function StagingCards({
             onRetryUpload={onRetryUpload}
             onCancelUpload={onCancelUpload}
             onUploadFiles={onUploadFiles}
-            actorName={actorName}
+            showStamp={showStamp}
             defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
             formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
             failReportProblem={failReportProblems?.get(row.clientId) ?? null}
+            difference={differences?.get(row.clientId)}
           />
         ))}
       </ul>

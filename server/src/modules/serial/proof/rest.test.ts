@@ -197,6 +197,7 @@ describe('serialProofs.upload', () => {
       'mime',
       'size',
       'state',
+      'updatedAt',
       'width',
     ]);
   });

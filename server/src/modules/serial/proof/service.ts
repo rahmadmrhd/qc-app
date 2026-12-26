@@ -12,6 +12,8 @@ import type {
   GetSerialProofInput,
   RemoveSerialProofInput,
   ReplaceSerialProofInput,
+  RestampSerialProofsInput,
+  RestampSerialProofsResult,
   RetrySerialProofInput,
   SerialProofContentDto,
   SerialProofPhotoDto,
@@ -23,6 +25,7 @@ import { canManageSerial, canReadSerial, readableBuIds } from '../access';
 import { involvedBuIds } from '../bu-history';
 import { requeueQcPdfStmts } from '../qc-pdf/job';
 import { findQcResultIdByEvent } from '../qc-pdf/repo';
+import { loadReadableSerialRow } from '../readable';
 import { canManageProof } from './access';
 import { serialProofJobStmt } from './job';
 import {
@@ -33,6 +36,7 @@ import {
   deleteProofStmt,
   findProof,
   insertDraftStmt,
+  listDoneProofs,
   type ProofRow,
   previousChangedRowGuard,
   proofFilename,
@@ -40,12 +44,7 @@ import {
   sumDraftBytesOf,
   toProofDto,
 } from './repo';
-import {
-  type ProofSnapshot,
-  proofSizeError,
-  STAMP_LINE_COUNT_REUPLOAD,
-  stampLineCountOf,
-} from './stamp';
+import { type ProofSnapshot, proofSizeError } from './stamp';
 import { newStagedName, type ProofStore } from './store';
 
 /**
@@ -272,7 +271,7 @@ export async function retryProof(
     throw appError('CONFLICT', 'Hanya foto yang gagal diproses yang dapat dicoba lagi');
   }
   if (!(await canManageFailed(env, proof, user))) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
-  if (proofSizeError(proof.width, proof.height, stampLineCountOf(proof.snapshotJson)) !== null) {
+  if (proofSizeError(proof.width, proof.height) !== null) {
     throw appError(
       'CONFLICT',
       'Ukuran foto melebihi batas, jadi tidak bisa diproses ulang. Buang foto ini lalu unggah yang lebih kecil.',
@@ -360,8 +359,7 @@ export async function replaceProof(
   const draft = input.newPhotoId === old.id ? null : await findProof(env.DB, input.newPhotoId);
   // Jawaban generik yang sama untuk draft yang tak ada, milik orang lain, atau bukan `draft` (tak membuka apa pun).
   if (draft?.state !== 'draft' || draft.createdBy !== user.email) return invalid();
-  // Footer foto unggah ulang satu baris lebih tinggi: ukuran pengganti dinilai dengan kanvas sebenarnya.
-  const sizeError = proofSizeError(draft.width, draft.height, STAMP_LINE_COUNT_REUPLOAD);
+  const sizeError = proofSizeError(draft.width, draft.height);
   if (sizeError !== null) return invalid(sizeError);
   const snapshot = parseOldSnapshot(old.snapshotJson);
   if (!snapshot) {
@@ -416,4 +414,68 @@ export async function replaceProof(
   const row = await findProof(env.DB, draft.id);
   if (!row) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
   return toProofDto(row, true);
+}
+
+/** Id foto yang cap ulangnya masih antre atau berjalan. */
+async function restampingIds(env: Env): Promise<Set<string>> {
+  const rows = await env.DB.prepare(
+    "SELECT JSON_VALUE(input, '$.photoId') AS id FROM jobs WHERE kind = 'serial_proof' AND status IN ('queued', 'running') AND JSON_VALUE(input, '$.restamp') IS NOT NULL",
+  ).all<{ id: string }>();
+  return new Set(rows.results.map((row) => row.id));
+}
+
+/**
+ * Perbarui cap foto (keputusan pemilik 2026-12-26): semua foto bukti `done` satu serial dicap ulang menurut data Serial
+ * Number saat ini (mis. sesudah salah tipe diperbaiki), satu job per foto. Butuh `serial: manage` pada BU saat ini, sama
+ * dengan "Buat ulang PDF". Foto lama tetap tampil sampai penggantinya siap; yang masih antre tidak ditumpuk.
+ */
+export async function restampProofs(
+  env: Env,
+  input: RestampSerialProofsInput,
+  user: UserContext,
+): Promise<RestampSerialProofsResult> {
+  storeOf(env);
+  const serial = await loadReadableSerialRow(env, user, input.id);
+  if (serial.deleted_at !== '') throw appError('NOT_FOUND', 'Serial Number tidak ditemukan');
+  if (!canManageSerial(user, [serial.bu_id.trim()])) {
+    throw appError('FORBIDDEN', 'Kamu tidak punya hak memperbarui cap foto Serial Number ini');
+  }
+  const serialId = serial.id.trim();
+  const done = await listDoneProofs(env.DB, serialId);
+  if (done.length === 0) {
+    throw appError('CONFLICT', 'Belum ada foto bukti yang selesai diproses');
+  }
+  const busy = await restampingIds(env);
+  const photos = done.filter(({ id }) => !busy.has(id));
+  if (photos.length === 0) return { count: 0 };
+  const now = nowIso(env);
+  try {
+    await env.DB.batch([
+      ...photos.flatMap(({ id, updatedAt }) => [
+        setProofState(env.DB, id, {
+          state: 'done',
+          expectState: 'done',
+          expectUpdatedAt: updatedAt,
+          attempts: 0,
+          lastError: '',
+          now,
+        }),
+        previousChangedRowGuard(env.DB),
+        serialProofJobStmt(env, id, true),
+      ]),
+      writeAudit(env.DB, {
+        ts: now,
+        actor: user.email,
+        action: 'serial.proof_restamp',
+        target: `serial:${serialId}`,
+        targetId: serialId,
+        after: { photos: photos.length },
+      }),
+    ]);
+  } catch (error) {
+    // Permintaan serentak (dua tab) sudah mengantrekan foto yang sama.
+    if (isGuardFailure(error)) return { count: 0 };
+    throw error;
+  }
+  return { count: photos.length };
 }

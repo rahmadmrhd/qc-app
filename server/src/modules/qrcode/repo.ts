@@ -201,17 +201,6 @@ export async function listAllQrDesigns(env: Env): Promise<QrDesignRecord[]> {
 }
 
 /**
- * Apakah ada konfigurasi (hidup ATAU terhapus) yang memakai berkas logo itu? Penjaga "logo masih dipakai": pemilik
- * terhapus tetap sah (soft delete). Kueri terarah, bukan membaca semua konfigurasi.
- */
-export async function isLogoInUse(env: Env, logoFileId: string): Promise<boolean> {
-  const row = await env.DB.prepare('SELECT 1 AS hit FROM qr_designs WHERE logo_file_id = ? LIMIT 1')
-    .bind(logoFileId)
-    .first<{ hit: number }>();
-  return row !== null;
-}
-
-/**
  * Apakah konfigurasi LAIN (id <> `exceptId`; hidup ATAU terhapus) sudah memakai PDF sumber itu? Penjaga "satu PDF untuk
  * satu konfigurasi": pemilik terhapus tetap sah agar memulihkannya tak menimbulkan pemakaian ganda.
  */

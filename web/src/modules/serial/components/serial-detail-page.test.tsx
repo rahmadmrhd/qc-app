@@ -1144,7 +1144,7 @@ test('kepala dan kartu riwayat menampilkan badge Bukti foto QC hanya bila serial
   await waitFor(() => expect(screen.getAllByText('Bukti foto QC')).toHaveLength(2));
   expect(screen.getByRole('img', { name: 'Foto bukti 1' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb',
+    '/api/v1/serial-proofs/aaaaaaaa-1?size=thumb#1',
   );
 });
 
@@ -1676,4 +1676,44 @@ test('detail Serial dengan qcResult untuk serial: edit (bukan manage): tanpa Bua
   expect(menu.some((label) => label.startsWith('Unduh PDF'))).toBe(true);
   expect(menu.some((label) => label.includes('Buat ulang PDF'))).toBe(false);
   expect(menu.some((label) => label.includes('Cabut tautan publik'))).toBe(false);
+});
+
+test('Perbarui cap foto: hanya serial: manage dengan foto selesai; mengirim id serial dan memberi toast', async () => {
+  const photo: SerialProofPhotoDto = {
+    id: 'p-done',
+    state: 'done',
+    mime: 'image/webp',
+    size: 10,
+    width: 64,
+    height: 80,
+    filename: 'bukti.webp',
+    error: null,
+    canManage: true,
+    canRetry: false,
+    failedAt: null,
+    expiresAt: null,
+  };
+  state = {
+    ...state,
+    events: EVENTS.map((entry) => (entry.seq === 3 ? { ...entry, proofPhotos: [photo] } : entry)),
+  };
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) =>
+    id === 'serialProofs.restamp' ? Promise.resolve({ count: 1 }) : base?.(id, input),
+  );
+  const first = await renderPage();
+  await screen.findByRole('heading', { name: 'ABC123' });
+  expect(await moreActionNames()).not.toContain('Perbarui cap foto');
+  first.unmount();
+
+  me = manageMe();
+  await renderPage();
+  await screen.findByRole('heading', { name: 'ABC123' });
+  await clickMoreAction('Perbarui cap foto');
+  await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serialProofs.restamp', { id: 's1' }));
+  await waitFor(() =>
+    expect(toastMock.success).toHaveBeenCalledWith(
+      'Cap 1 foto sedang diperbarui, tampil sebentar lagi',
+    ),
+  );
 });

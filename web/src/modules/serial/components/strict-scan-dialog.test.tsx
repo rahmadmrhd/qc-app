@@ -37,7 +37,6 @@ const INFO: StrictInfo = {
     itemLabel: 'Cisco C9200',
     buLabel: 'BU1',
     locationLabel: 'Jakarta (JKT)',
-    actorName: 'Budi',
     actorTeam: 'QC',
   },
 };
@@ -432,7 +431,7 @@ test('pratinjau cap di kamera foto memakai serial yang sedang diedit', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Ambil' }));
   const note = await screen.findByRole('note', { name: 'Pratinjau cap' });
   expect(note).toHaveTextContent('SN: EDIT-77');
-  expect(note).toHaveTextContent('Disimpan saat Simpan · Budi (QC)');
+  expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
 });
 
 test('dropdown Tambah foto menawarkan Ambil foto dan Upload dari berkas', async () => {
@@ -772,6 +771,17 @@ test('langkah 1: serial salah tipe menurut Barang Masuk langsung ditolak (toast,
   );
   expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument();
   expect(screen.getByLabelText(/Serial \(ketik atau scan\)/)).toHaveValue('');
+  expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
+  expect(ctx.onConfirm).not.toHaveBeenCalled();
+});
+
+test('langkah 1 (Catat Baru): serial yang sudah tercatat tidak diteruskan ke langkah 2', async () => {
+  const rejectRecorded = vi.fn(async () => 'Serial ABC123 sudah tercatat');
+  const ctx = setup({ info: { ...INFO, rejectRecorded } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['ABC123'];
+  await waitFor(() => expect(rejectRecorded).toHaveBeenCalledWith(['ABC123']));
+  await waitFor(() => expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument());
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
   expect(ctx.onConfirm).not.toHaveBeenCalled();
 });

@@ -16,7 +16,6 @@ const TOKEN = 'Vx3k9Qm2pZ7aLw0Rbn4HsT';
 const DTO: SerialQcPublicDto = {
   resultId: 'res-1',
   formName: 'QC Router Wi-Fi 6',
-  version: 4,
   fields: [
     {
       key: 's1',
@@ -75,7 +74,6 @@ const DTO: SerialQcPublicDto = {
   serials: ['ZX30P-00418'],
   itemLabel: 'Zyra AX3000 Pro',
   testDate: '2026-12-17',
-  actorName: 'Rina M.',
   photos: [
     { id: 'ph-1', label: 'Tampak depan' },
     { id: 'ph-2', label: 'Label SN' },
@@ -121,11 +119,12 @@ test('menampilkan 1 SN, lencana, ringkasan, tabel jawaban, galeri foto lazy (kli
   expect(within(heading.closest('header') as HTMLElement).getByText('Lolos')).toBeInTheDocument();
   expect(screen.getByText(/Zyra AX3000 Pro/)).toBeInTheDocument();
   expect(screen.getByText(/17 Des 2026/)).toBeInTheDocument();
-  expect(screen.getByText(/oleh Rina M\./)).toBeInTheDocument();
+  // Data internal tak tampil bagi pelanggan: pemeriksa, versi form, dan keterangan "Data terbatas".
+  expect(screen.queryByText(/oleh |versi |Data terbatas/)).toBeNull();
   expect(screen.getByText('QC Router Wi-Fi 6')).toBeInTheDocument();
-  expect(screen.getByText(/versi 4/)).toBeInTheDocument();
 
   const table = screen.getByRole('table', { name: 'Jawaban form QC' });
+  expect(within(table).getByRole('rowheader', { name: 'Bodi' })).toHaveClass('text-foreground');
   expect(within(table).getByText('Mulus <script>x</script>')).toBeInTheDocument();
   expect(table.querySelector('script')).toBeNull();
   expect(within(table).getByText('Lulus')).toHaveClass('text-success-text');

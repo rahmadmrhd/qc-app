@@ -13,7 +13,7 @@ import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ACTIONS, ActionButton } from '@/components/action-button';
-import { ViewSection } from '@/components/page/view-page';
+import { type ViewAction, ViewSection } from '@/components/page/view-page';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -25,6 +25,7 @@ import {
 import { useMe } from '@/modules/auth/use-me';
 import { useFileUrl } from '@/modules/files/queries';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
+import { AnswerMarkdown } from '@/modules/qcform/components/answer-markdown';
 import { indentedKeys } from '@/modules/qcform/lib/fields';
 import { formatDay } from '../lib/labels';
 import { VERDICT_LABEL } from '../lib/qc-form';
@@ -60,7 +61,7 @@ function answerClass(field: QcFormField, answers: QcAnswers): string {
   if (field.type === 'passfail' && stored === PASSFAIL_YES) return 'font-medium text-success-text';
   if (field.type === 'passfail' && stored === PASSFAIL_NO)
     return 'font-medium text-destructive-text';
-  return 'font-medium';
+  return 'font-medium text-foreground';
 }
 
 /**
@@ -88,7 +89,7 @@ export function QcAnswerTable({
                 <th
                   colSpan={2}
                   scope="colgroup"
-                  className="border-b pt-3 pb-0.5 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                  className="border-b pt-3 pb-0.5 text-left text-xs font-semibold uppercase tracking-wide text-foreground"
                 >
                   {field.label}
                 </th>
@@ -101,19 +102,21 @@ export function QcAnswerTable({
             <tr key={field.key} className="border-b border-dashed align-top">
               <th
                 scope="row"
-                className={`w-2/5 py-1.5 pr-3 text-left font-normal text-muted-foreground ${indent ? 'pl-4' : ''}`}
+                className={`w-2/5 py-1.5 pr-3 text-left font-normal text-foreground ${indent ? 'pl-4' : ''}`}
               >
                 {field.label}
               </th>
               <td
                 className={`whitespace-pre-line break-words py-1.5 ${answerClass(field, answers)}`}
               >
-                {text}
+                {field.type === 'textarea' && text !== EMPTY ? (
+                  <AnswerMarkdown source={text} className="whitespace-normal" />
+                ) : (
+                  text
+                )}
                 {note !== '' ? (
                   <div className="mt-1 whitespace-normal text-xs font-normal text-foreground">
-                    <span className="text-muted-foreground">
-                      {field.noteLabel?.trim() || 'Catatan'}:
-                    </span>
+                    <span className="font-medium">{field.noteLabel?.trim() || 'Catatan'}:</span>
                     <MarkdownView source={note} />
                   </div>
                 ) : null}
@@ -139,13 +142,15 @@ function PdfStatus({
   state,
   available,
   regenerate,
+  actions,
 }: {
   state: SerialQcResultSummaryDto['pdfState'];
   available: boolean;
   regenerate: QcResultActions['regenerate'] | undefined;
+  actions: readonly ViewAction[];
 }) {
   return (
-    <div className="rounded-lg border p-3 text-sm">
+    <div className="space-y-2 rounded-lg border p-3 text-sm">
       <p className="mb-1 font-medium">Berkas PDF</p>
       {state === 'pending' ? (
         <div className="space-y-1">
@@ -171,7 +176,7 @@ function PdfStatus({
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
             {available
               ? 'PDF gagal dibuat ulang. PDF sebelumnya masih bisa dicetak dan diunduh; coba buat ulang lagi.'
-              : 'PDF gagal dibuat. Hasil di atas tetap tersimpan; coba buat ulang PDF-nya.'}
+              : 'PDF gagal dibuat. Hasil di bawah tetap tersimpan; coba buat ulang PDF-nya.'}
           </p>
           {regenerate?.available ? (
             <ActionButton
@@ -186,6 +191,22 @@ function PdfStatus({
           ) : null}
         </div>
       ) : null}
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        {actions
+          .filter((item) => (item.id === 'qc-print' || item.id === 'qc-download') && !item.hidden)
+          .map((item) => (
+            <ActionButton
+              key={item.id}
+              action={item.action}
+              label={item.label ?? ACTIONS[item.action].label}
+              size="sm"
+              busy={item.busy ?? false}
+              disabled={item.disabled ?? false}
+              onClick={item.onSelect}
+              {...(item.disabledReason ? { title: item.disabledReason } : {})}
+            />
+          ))}
+      </div>
     </div>
   );
 }
@@ -222,10 +243,13 @@ function PublicLinkRow({ url }: { url: string }) {
 export function QcResultCard({
   result,
   regenerate,
+  actions = [],
   extra,
 }: {
   result: SerialQcResultSummaryDto;
   regenerate?: QcResultActions['regenerate'] | undefined;
+  /** Aksi hasil (`useQcResultActions().items`); hanya Cetak dan Unduh yang ditampilkan di samping status PDF. */
+  actions?: readonly ViewAction[];
   /** Konten tambahan di bawah status (mis. foto bukti pada dialog hasil lama). */
   extra?: ReactNode;
 }) {
@@ -238,6 +262,15 @@ export function QcResultCard({
         </p>
         <QcVerdictBadge verdict={result.verdict} />
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <PdfStatus
+          state={result.pdfState}
+          available={result.pdfAvailable}
+          regenerate={regenerate}
+          actions={actions}
+        />
+        {result.publicUrl ? <PublicLinkRow url={result.publicUrl} /> : null}
+      </div>
       {result.verdict === 'fail' && result.failNote.trim() !== '' ? (
         <div
           role="note"
@@ -248,14 +281,6 @@ export function QcResultCard({
         </div>
       ) : null}
       <QcAnswerTable fields={result.fields} answers={result.answers} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <PdfStatus
-          state={result.pdfState}
-          available={result.pdfAvailable}
-          regenerate={regenerate}
-        />
-        {result.publicUrl ? <PublicLinkRow url={result.publicUrl} /> : null}
-      </div>
       {extra}
     </div>
   );
@@ -270,9 +295,11 @@ export function QcResultCard({
 export function QcResultSection({
   serial,
   regenerate,
+  actions = [],
 }: {
   serial: SerialDto;
   regenerate?: QcResultActions['regenerate'];
+  actions?: readonly ViewAction[];
 }) {
   const result = serial.qcResult;
   const pending = result?.pdfState === 'pending';
@@ -285,7 +312,7 @@ export function QcResultSection({
   if (!result) return null;
   return (
     <ViewSection title="Hasil QC">
-      <QcResultCard result={result} regenerate={regenerate} />
+      <QcResultCard result={result} regenerate={regenerate} actions={actions} />
     </ViewSection>
   );
 }
@@ -333,7 +360,7 @@ export function QcResultDialog({
   const actions = useQcResultActions({ me, serial, result });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl" size="full-on-phone">
+      <DialogContent className="sm:max-w-3xl lg:max-w-5xl" size="full-on-phone">
         <DialogHeader>
           <DialogTitle>Hasil QC</DialogTitle>
           <DialogDescription>
@@ -352,7 +379,9 @@ export function QcResultDialog({
           <div className="space-y-3">
             <div className="flex flex-wrap items-start gap-2">
               {actions.items
-                .filter((item) => !item.hidden)
+                .filter(
+                  (item) => !item.hidden && item.id !== 'qc-print' && item.id !== 'qc-download',
+                )
                 .map((item) => (
                   <div key={item.id} className="flex flex-col gap-1">
                     <ActionButton
@@ -372,6 +401,7 @@ export function QcResultDialog({
             <QcResultCard
               result={result}
               regenerate={actions.regenerate}
+              actions={actions.items}
               extra={
                 result.photos.length > 0 ? (
                   <section aria-label="Foto bukti" className="space-y-2">

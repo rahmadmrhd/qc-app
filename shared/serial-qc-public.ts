@@ -3,7 +3,7 @@ import type { QcAnswers, QcFormField } from './qc-form';
 /**
  * DTO halaman publik hasil Form QC (`GET /api/public/qc-results/<token>`; tautan bertoken acak, tanpa login). Bukan
  * bagian `ApiContract` (rute publik dilayani sub-aplikasi `/api/public`, bukan `API_ROUTES`): hanya tipe dan daftar
- * putih field. TANPA angka stok, surel pengguna, id internal (selain id foto), atau catatan internal.
+ * putih field. TANPA angka stok, nama pemeriksa, versi form, surel pengguna, id internal (selain id foto), atau catatan internal.
  */
 
 /** Satu foto bukti entri hasil; `id` = id berkas yang dilayani `.../files/<id>`. */
@@ -19,7 +19,6 @@ export interface SerialQcPublicDto {
    */
   resultId: string;
   formName: string;
-  version: number;
   fields: QcFormField[];
   answers: QcAnswers;
   verdict: 'pass' | 'fail';
@@ -36,8 +35,6 @@ export interface SerialQcPublicDto {
   locationLabel?: string;
   /** `YYYY-MM-DD`. */
   testDate: string;
-  /** Nama versi publik (`publicActorName`), bukan surel. */
-  actorName: string;
   photos: SerialQcPhotoDto[];
   /** True bila berkas PDF sudah siap diunduh lewat rute publik `.../pdf` (bukan URL). */
   pdfAvailable: boolean;

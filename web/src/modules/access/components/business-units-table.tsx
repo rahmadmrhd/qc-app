@@ -5,6 +5,7 @@ import type { RowSelection } from '@/components/data-table/use-row-selection';
 import { DeletedBadge } from '@/components/soft-delete/deleted-badge';
 import { ActiveStatusBadge } from '@/components/status-badge';
 import { formatStamp } from '@/lib/format-stamp';
+import { BuLogo } from './bu-logo';
 
 export interface BusinessUnitsTableProps {
   businessUnits: readonly BusinessUnitDto[];
@@ -61,7 +62,16 @@ export function BusinessUnitsTable({
         </span>
       ),
     },
-    { id: 'name', header: 'Nama', cell: (bu) => bu.name },
+    {
+      id: 'name',
+      header: 'Nama',
+      cell: (bu) => (
+        <span className="inline-flex items-center gap-2">
+          {bu.logoFileId ? <BuLogo id={bu.logoFileId} alt="" className="size-8 p-0.5" /> : null}
+          {bu.name}
+        </span>
+      ),
+    },
     ...(deletedView
       ? ([
           {

@@ -3,7 +3,7 @@ import type { DbStatement, Preparer } from '@server/core/db';
 import { liveWhere } from '@server/core/soft-delete';
 import type { SerialProofPhotoDto } from '@shared/contract';
 import { SERIAL_PROOF_LIMITS, SERIAL_PROOF_STATES, type SerialProofState } from '@shared/serials';
-import { proofSizeError, stampLineCountOf } from './stamp';
+import { type ProofSnapshot, proofSizeError } from './stamp';
 
 /**
  * Foto bukti QC (`serial_proof_photos`; rancangan 2026-11-16 §6.1). Berkas ini satu-satunya yang menulis tabel itu.
@@ -104,6 +104,19 @@ function failedExpiry(failedAt: string): string | null {
     : null;
 }
 
+/** Versi lama foto (riwayat "Perbarui cap foto"), terbaru lebih dulu; tanpa riwayat = field tidak dikirim. */
+function previousVersions(snapshotJson: string): Pick<SerialProofPhotoDto, 'previous'> {
+  if (!snapshotJson.includes('"previous"')) return {};
+  try {
+    const { previous } = JSON.parse(snapshotJson) as ProofSnapshot;
+    return Array.isArray(previous)
+      ? { previous: previous.map(({ fileId, at }) => ({ fileId, replacedAt: at })).reverse() }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Baris -> DTO (tanpa `staged_name` dan `snapshot_json`); `canManage` = pemanggil boleh Coba lagi/Buang foto ini. */
 export function toProofDto(row: ProofRow, canManage: boolean): SerialProofPhotoDto {
   const failed = row.state === 'failed';
@@ -112,19 +125,18 @@ export function toProofDto(row: ProofRow, canManage: boolean): SerialProofPhotoD
     state: row.state,
     mime: row.mime,
     size: row.size,
+    updatedAt: row.updatedAt,
     width: row.width,
     height: row.height,
     filename: proofFilename(row.id, row.mime),
     error: row.lastError === '' ? null : row.lastError,
     canManage,
     // Gagal karena ukuran = deterministik: mengulang tak berguna (dan berbahaya bagi memori), hanya Buang.
-    canRetry:
-      canManage &&
-      failed &&
-      proofSizeError(row.width, row.height, stampLineCountOf(row.snapshotJson)) === null,
+    canRetry: canManage && failed && proofSizeError(row.width, row.height) === null,
     // `updated_at` foto `failed` = saat gagal (retensi 14 hari dihitung dari sini juga).
     failedAt: failed ? row.updatedAt : null,
     expiresAt: failed ? failedExpiry(row.updatedAt) : null,
+    ...previousVersions(row.snapshotJson),
   };
 }
 
@@ -230,10 +242,13 @@ export interface ProofStatePatch {
   /** Hanya berlaku bila foto masih berstatus ini (CAS ringan); kosong = tanpa syarat. */
   expectState?: SerialProofState;
   now: string;
+  /** Hanya bila foto belum berubah sejak dibaca (permintaan serentak: satu saja yang menang). */
+  expectUpdatedAt?: string;
   attempts?: number;
   lastError?: string;
   fileId?: string;
   stagedName?: string;
+  snapshotJson?: string;
   mime?: string;
   width?: number;
   height?: number;
@@ -249,6 +264,7 @@ export function setProofState(db: Preparer, id: string, patch: ProofStatePatch):
     ['last_error', patch.lastError],
     ['file_id', patch.fileId],
     ['staged_name', patch.stagedName],
+    ['snapshot_json', patch.snapshotJson],
     ['mime', patch.mime],
     ['width', patch.width],
     ['height', patch.height],
@@ -265,7 +281,58 @@ export function setProofState(db: Preparer, id: string, patch: ProofStatePatch):
     sql += ' AND state = ?';
     binds.push(patch.expectState);
   }
+  if (patch.expectUpdatedAt !== undefined) {
+    sql += ' AND updated_at = ?';
+    binds.push(patch.expectUpdatedAt);
+  }
   return db.prepare(sql).bind(...binds);
+}
+
+/** Foto `done` satu serial yang berkasnya ada (bahan "Perbarui cap foto"), urut unggah. */
+export async function listDoneProofs(
+  db: Preparer,
+  serialId: string,
+): Promise<{ id: string; updatedAt: string }[]> {
+  const rows = await db
+    .prepare(
+      "SELECT id, updated_at FROM serial_proof_photos WHERE serial_id = ? AND state = 'done' AND file_id <> '' ORDER BY created_at ASC, id ASC",
+    )
+    .bind(serialId)
+    .all<{ id: string; updated_at: string }>();
+  return rows.results.map((row) => ({ id: row.id.trim(), updatedAt: row.updated_at }));
+}
+
+/**
+ * Mengganti berkas foto `done` dengan hasil cap baru, BERSYARAT berkas yang dicap masih yang terpasang (`fromFileId`) dan serialnya hidup;
+ * pemanggil memasang `previousChangedRowGuard` sesudahnya.
+ */
+export function swapProofFileStmt(
+  db: Preparer,
+  id: string,
+  args: {
+    fromFileId: string;
+    fileId: string;
+    snapshotJson: string;
+    width: number;
+    height: number;
+    size: number;
+    now: string;
+  },
+): DbStatement {
+  return db
+    .prepare(
+      "UPDATE serial_proof_photos SET file_id = ?, snapshot_json = ?, width = ?, height = ?, size = ?, last_error = '', updated_at = ? WHERE id = ? AND state = 'done' AND file_id = ? AND EXISTS (SELECT 1 FROM serials s WHERE s.id = serial_proof_photos.serial_id AND s.deleted_at = '')",
+    )
+    .bind(
+      args.fileId,
+      args.snapshotJson,
+      args.width,
+      args.height,
+      args.size,
+      args.now,
+      id,
+      args.fromFileId,
+    );
 }
 
 /** Foto per kejadian (urut unggah), sebagai DTO; kejadian tanpa foto tidak punya entri. */

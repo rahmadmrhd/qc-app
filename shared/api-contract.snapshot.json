@@ -1303,6 +1303,15 @@
     "etag": "updatedAt"
   },
   {
+    "id": "qcForms.versions",
+    "verb": "GET",
+    "path": "/qc-forms/{id}/versions",
+    "query": {
+      "before": "number"
+    },
+    "status": 200
+  },
+  {
     "id": "qrcodes.cloneFromDrive",
     "verb": "POST",
     "path": "/qrcode-documents/clone",
@@ -1450,7 +1459,8 @@
     "path": "/qrcode-defaults/logos",
     "status": 200,
     "etag": "logoUpdatedAt",
-    "ifMatch": "expectedUpdatedAt"
+    "ifMatch": "expectedUpdatedAt",
+    "deprecated": true
   },
   {
     "id": "qrcodes.savePreset",
@@ -1529,6 +1539,12 @@
     "id": "serialProofs.replace",
     "verb": "POST",
     "path": "/serial-proofs/{photoId}/replace",
+    "status": 200
+  },
+  {
+    "id": "serialProofs.restamp",
+    "verb": "POST",
+    "path": "/serials/{id}/proofs/restamp",
     "status": 200
   },
   {
@@ -1904,6 +1920,17 @@
       "query": "string"
     },
     "status": 200
+  },
+  {
+    "id": "serials.fetchSheet",
+    "verb": "POST",
+    "path": "/serials/import-sheet",
+    "status": 200,
+    "download": {
+      "bytesField": "bytes",
+      "mimeField": "mime",
+      "filenameField": "filename"
+    }
   },
   {
     "id": "serials.get",

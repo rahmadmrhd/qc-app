@@ -727,13 +727,12 @@ export function qrContentHash(content: QrContent): string {
 }
 
 /** Bagian label yang dibandingkan dengan preset (banner penyimpangan; tidak pernah memblokir). */
-export type QrDeviationPart = 'title' | 'subtitle' | 'footer' | 'logo' | 'layout' | 'style';
+export type QrDeviationPart = 'title' | 'subtitle' | 'footer' | 'layout' | 'style';
 
 export interface QrDeviationInput {
   title: string;
   subtitle: string;
   footer: string;
-  logoFileId: string;
   layout: QrLayout;
   style: QrStyle;
 }
@@ -742,7 +741,6 @@ export interface QrDeviationPreset {
   title: string;
   subtitle: string;
   footer: string;
-  defaultLogoId: string;
   layout: QrLayout;
   style: QrStyle;
   /** Bagian yang menampung nama Manual Book (terkunci); `''` = tidak ada. */
@@ -750,7 +748,7 @@ export interface QrDeviationPreset {
 }
 
 /**
- * Nama bagian label yang menyimpang dari preset, urut title, subtitle, footer, logo, layout, style. Teks bagian yang
+ * Nama bagian label yang menyimpang dari preset, urut title, subtitle, footer, layout, style (logo mengikuti BU, bukan preset). Teks bagian yang
  * terkunci ke nama Manual Book tidak dihitung (nilainya memang berbeda dari preset); gayanya tetap dibandingkan.
  */
 export function qrPresetDeviations(
@@ -762,7 +760,6 @@ export function qrPresetDeviations(
     if (preset.namePlacement === part) continue;
     if (design[part] !== preset[part]) out.push(part);
   }
-  if (design.logoFileId !== preset.defaultLogoId) out.push('logo');
   if (QR_LAYOUT_KEYS.some((key) => design.layout[key] !== preset.layout[key])) out.push('layout');
   if (
     JSON.stringify(qrStyleSignature(design.style)) !==

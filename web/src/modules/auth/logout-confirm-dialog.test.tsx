@@ -46,10 +46,12 @@ test('angka hidup: naik saat entri baru, dan menjadi pesan aman saat antrean kos
     );
   });
   expect(
-    screen.getByText('Semua perubahan sudah terkirim. Aman untuk keluar.'),
+    screen.getByText(
+      'Semua perubahan sudah terkirim. Anda perlu masuk lagi untuk memakai aplikasi.',
+    ),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Batal' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Tetap keluar' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Keluar' })).toBeInTheDocument();
 });
 
 test('Batal memanggil onCancel, bukan onConfirm', async () => {

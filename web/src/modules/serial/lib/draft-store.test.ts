@@ -4,10 +4,12 @@ import {
   clearAllDrafts,
   clearDraft,
   loadDraft,
+  loadDraftMode,
   NOT_GOOD_MESSAGE,
   parseDraftRows,
   resumeDraftWrites,
   saveDraft,
+  saveDraftMode,
 } from './draft-store';
 
 const defaults: Defaults = {
@@ -260,4 +262,29 @@ test('draf lama tanpa verdict dibaca sebagai Lolos; verdict fail + catatan baris
   const parsed = parseDraftRows(JSON.parse(JSON.stringify(raw)));
   expect(parsed[0]?.verdict).toBeUndefined();
   expect(parsed[1]).toMatchObject({ verdict: 'fail', failNote: 'Layar retak' });
+});
+
+test('mode tersimpan bersama draf; draf lama tanpa mode = Catat Baru; ikut terhapus', () => {
+  saveDraft('a@x.id', rows(1));
+  expect(loadDraftMode('a@x.id')).toBe('new');
+  saveDraftMode('a@x.id', 'recheck');
+  expect(loadDraftMode('a@x.id')).toBe('recheck');
+  expect(loadDraftMode('b@x.id')).toBe('new');
+  saveDraftMode('a@x.id', 'new');
+  expect(loadDraftMode('a@x.id')).toBe('new');
+  saveDraftMode('a@x.id', 'recheck');
+  clearDraft('a@x.id');
+  expect(loadDraftMode('a@x.id')).toBe('new');
+  saveDraftMode('b@x.id', 'recheck');
+  clearAllDrafts();
+  resumeDraftWrites();
+  expect(loadDraftMode('b@x.id')).toBe('new');
+});
+
+test('penanda `attempted` bertahan setelah dimuat ulang', () => {
+  saveDraft(
+    'a@x.id',
+    rows(1).map((row) => ({ ...row, attempted: true as const })),
+  );
+  expect(loadDraft('a@x.id')[0]?.attempted).toBe(true);
 });

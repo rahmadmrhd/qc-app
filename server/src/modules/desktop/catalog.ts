@@ -9,13 +9,14 @@ import {
   postelStickerIdsOf,
 } from '@server/modules/item/repo';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
-import { loadItemInstructions } from '@server/modules/sticker/instruction-repo';
+import { loadItemInstructions, loadItemNeeds } from '@server/modules/sticker/instruction-repo';
 import {
   loadInstructionContext,
   resolveInstructionViews,
+  resolveNeedViews,
 } from '@server/modules/sticker/instruction-service';
 import { latestManualBookStickerIds } from '@server/modules/sticker/repo';
-import type { ItemStickerPhotoDto } from '@shared/contract';
+import type { ItemStickerNeedView } from '@shared/contract';
 import {
   type CatalogFileDto,
   type CatalogItemDto,
@@ -163,17 +164,14 @@ const toRef = (row: RefRow): CatalogLocationDto => ({
  * Katalog desktop hanya memuat stiker hidup: penempatan ke stiker/jenis terhapus tetap ada (rujukan tersimpan), tetapi
  * tak menghasilkan stiker; tandanya dibuang dan penanda dianggap tak terselesaikan.
  */
-function withoutDeletedStickers(photos: ItemStickerPhotoDto[]): ItemStickerPhotoDto[] {
-  return photos.map((photo) => ({
-    ...photo,
-    marks: photo.marks.map((mark) => {
-      const { targetDeleted: _targetDeleted, ...rest } = mark;
-      const resolved = mark.resolved.filter((sticker) => sticker.deleted !== true);
-      return resolved.length === mark.resolved.length
-        ? rest
-        : { ...rest, resolved, unresolved: resolved.length === 0 };
-    }),
-  }));
+function withoutDeletedStickers<T extends ItemStickerNeedView>(target: T): T {
+  const { targetDeleted: _targetDeleted, ...rest } = target;
+  const resolved = target.resolved.filter((sticker) => sticker.deleted !== true);
+  return (
+    resolved.length === target.resolved.length
+      ? rest
+      : { ...rest, resolved, unresolved: resolved.length === 0 }
+  ) as T;
 }
 
 export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> {
@@ -211,6 +209,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     stickerBuRows,
     itemBus,
     instructions,
+    needs,
     designIds,
     postelStickers,
     qcForms,
@@ -230,6 +229,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
       .all<{ sticker_id: string; bu_id: string }>(),
     itemBusinessUnitsOf(db, itemIds),
     loadItemInstructions(db, itemIds),
+    loadItemNeeds(db, itemIds),
     manualBookDesignIdsOf(db, itemIds),
     postelStickerIdsOf(db, itemIds),
     qcFormsOf(db, wantedFormIds),
@@ -286,6 +286,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     itemRows.map((row) => ({
       itemId: row.id.trim(),
       photos: instructions.get(row.id.trim()) ?? [],
+      needs: needs.get(row.id.trim()) ?? [],
     })),
   );
   const items: CatalogItemDto[] = itemRows.map((row): CatalogItemDto => {
@@ -322,9 +323,20 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
         aliases: parseStrings(row.aliases),
         firmware: row.firmware.trim(),
       }),
-      stickerPhotos: withoutDeletedStickers(
-        resolveInstructionViews(instructionContext, id, buIds, instructions.get(id) ?? []),
-      ),
+      stickerPhotos: resolveInstructionViews(
+        instructionContext,
+        id,
+        buIds,
+        instructions.get(id) ?? [],
+      ).map((photo) => ({ ...photo, marks: photo.marks.map(withoutDeletedStickers) })),
+      // Hanya dikirim bila ada, agar ETag katalog item lain tak berubah.
+      ...(needs.has(id)
+        ? {
+            stickerNeeds: resolveNeedViews(instructionContext, id, buIds, needs.get(id) ?? []).map(
+              withoutDeletedStickers,
+            ),
+          }
+        : {}),
     };
   });
 
@@ -332,10 +344,11 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
   const referenced = new Set<string>();
   for (const item of items) {
     for (const id of item.stickerIds) referenced.add(id);
-    for (const photo of item.stickerPhotos) {
-      for (const mark of photo.marks) {
-        for (const sticker of mark.resolved) referenced.add(sticker.id);
-      }
+    for (const target of [
+      ...item.stickerPhotos.flatMap((photo) => photo.marks),
+      ...(item.stickerNeeds ?? []),
+    ]) {
+      for (const sticker of target.resolved) referenced.add(sticker.id);
     }
   }
   const fileIdWanted = new Set<string>();

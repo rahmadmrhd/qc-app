@@ -16,6 +16,8 @@ export function filesRoutes(): Pick<RouteTable, 'files.upload' | 'files.get'> {
           // Gambar pada pesan kejadian serial (5b): pencatat dan tim servis.
           { module: 'serial', level: 'edit' },
           { module: 'serialservice', level: 'edit' },
+          // Logo Business Unit (diubah pengelola akses).
+          { module: 'access', level: 'manage' },
         ],
       },
       validate: validateUploadFile,
@@ -29,6 +31,8 @@ export function filesRoutes(): Pick<RouteTable, 'files.upload' | 'files.get'> {
           { module: 'sticker', level: 'view' },
           { module: 'serial', level: 'view' },
           { module: 'serialservice', level: 'view' },
+          // Untuk logo BU: tanpa izin item, `readFile` hanya meloloskan logo dan unggahan sendiri.
+          { module: 'access', level: 'view' },
         ],
       },
       validate: validateGetFile,

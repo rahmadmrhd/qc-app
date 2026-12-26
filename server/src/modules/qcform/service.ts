@@ -23,12 +23,14 @@ import type {
   GetQcFormInput,
   ListQcFormItemOptionsInput,
   ListQcFormsInput,
+  ListQcFormVersionsInput,
   QcFormDto,
   QcFormItemOptionDto,
   QcFormItemOptionsPageDto,
   QcFormListDto,
   QcFormStatus,
   QcFormSummaryDto,
+  QcFormVersionListDto,
   SaveQcFormInput,
   SetQcFormStatusInput,
 } from '@shared/contract';
@@ -47,6 +49,7 @@ import {
   insertQcFormVersionStmt,
   listFormRows,
   listLinkedItems,
+  listQcFormVersionRows,
   loadFormCounts,
   releaseAllItemsStmt,
   releaseItemsFromFormStmt,
@@ -178,6 +181,38 @@ export async function getQcForm(
 ): Promise<QcFormDto> {
   const record = await readableForm(env, input.id, user);
   return toDto(record, await loadParts(env, record, user));
+}
+
+const VERSION_PAGE = 20;
+
+/**
+ * Riwayat isian form (dasar "Bandingkan" dan "Kembalikan" di web). Hak baca sama dengan `qcForms.get`. Mengembalikan
+ * versi lama tidak punya rute sendiri: klien menyimpan isian lama lewat `qcForms.save`, sehingga lahir versi BARU dan
+ * hasil pengisian lama tetap merujuk versinya.
+ */
+export async function listQcFormVersions(
+  env: Env,
+  input: ListQcFormVersionsInput,
+  user: UserContext,
+): Promise<QcFormVersionListDto> {
+  const record = await readableForm(env, input.id, user);
+  const rows = await listQcFormVersionRows(
+    env.DB,
+    record.id,
+    input.before ?? null,
+    VERSION_PAGE + 1,
+  );
+  const page = rows.slice(0, VERSION_PAGE);
+  return {
+    versions: page.map((row) => ({
+      id: row.id,
+      version: row.version,
+      fields: parseQcFieldsJson(row.fieldsJson),
+      createdAt: row.createdAt,
+      createdBy: row.createdBy,
+    })),
+    nextBefore: rows.length > VERSION_PAGE ? (page.at(-1)?.version ?? null) : null,
+  };
 }
 
 /** Gerbang baca untuk modul lain (mis. Serial): aturan yang sama dengan `qcForms.get`. */

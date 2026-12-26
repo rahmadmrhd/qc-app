@@ -20,7 +20,10 @@ const state = vi.hoisted(() => ({
 const LEAVE = { current: { pathname: '/serial/new' }, next: { pathname: '/serial' } };
 vi.mock('@tanstack/react-router', async () => ({
   ...(await vi.importActual<object>('@tanstack/react-router')),
-  createFileRoute: () => (options: { component: () => unknown }) => ({ options }),
+  createFileRoute: () => (options: { component: () => unknown }) => ({
+    options,
+    useSearch: () => ({}),
+  }),
   useNavigate: () => state.navigate,
   useRouter: () => ({ navigate: state.navigate }),
   useBlocker: (opts: { shouldBlockFn: () => boolean; withResolver?: boolean }) => {

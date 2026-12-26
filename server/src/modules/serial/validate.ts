@@ -154,9 +154,16 @@ export function validateSaveSerialBatch(raw: unknown): SaveSerialBatchInput {
   } else if (rows.length > SERIAL_LIMITS.batchRows) {
     reader.fail('rows', `Maksimal ${SERIAL_LIMITS.batchRows} baris per permintaan`);
   }
+  const mode = reader.raw('mode');
+  if (mode !== undefined && mode !== 'new' && mode !== 'recheck') {
+    reader.fail('mode', 'Mode tidak dikenal');
+  }
   reader.done();
   if (!Array.isArray(rows)) throw appError('VALIDATION', 'Input tidak valid');
-  return { rows: rows as SerialRowInput[] };
+  return {
+    rows: rows as SerialRowInput[],
+    ...(mode === 'new' || mode === 'recheck' ? { mode } : {}),
+  };
 }
 
 /** Daftar id foto bukti: maks. `perEntryMax`, tiap id teks pendek, tanpa ganda; `null` bila bentuknya tidak sah. */

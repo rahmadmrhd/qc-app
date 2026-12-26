@@ -507,10 +507,9 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
             itemLabel: serial.itemLabel,
             buLabel: serial.buCode,
             locationLabel: stampLocation,
-            actorName: me.name,
             actorTeam: 'QC',
           },
-    [stampSerial, serial.itemLabel, serial.buCode, stampLocation, me.name],
+    [stampSerial, serial.itemLabel, serial.buCode, stampLocation],
   );
 
   const stickerRows: RecheckStickerRow[] = withStickers

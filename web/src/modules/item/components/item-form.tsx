@@ -47,6 +47,7 @@ import { itemFormSchema } from '../schemas';
 import { AccessoryListField } from './accessory-list-field';
 import { ImageGalleryField } from './image-gallery-field';
 import { type GuideInfo, StickerInstructionsField } from './sticker-instructions-field';
+import { StickerNeedsField } from './sticker-needs-field';
 
 export const ITEM_FORM_TABS = ['detail', 'gambar', 'instruksi', 'spesifikasi'] as const;
 export type ItemFormTab = (typeof ITEM_FORM_TABS)[number];
@@ -74,7 +75,7 @@ const TAB_FIELDS: Record<ItemFormTab, readonly (keyof ItemFieldErrors)[]> = {
     'accessories',
   ],
   gambar: ['attachments'],
-  instruksi: ['stickerPhotos'],
+  instruksi: ['stickerPhotos', 'stickerNeeds'],
   spesifikasi: ['detail'],
 };
 
@@ -810,6 +811,34 @@ export function ItemForm({
               currentItemId={itemId}
               onBusyChange={setPhotosBusy}
               errors={errorTexts([...field.state.meta.errors, serverError('stickerPhotos')])}
+              {...(onCreateSticker
+                ? {
+                    onCreateSticker: (created: (sticker: StickerDto) => void) => {
+                      stickerCreated.current = created;
+                      setStickerDialogOpen(true);
+                    },
+                  }
+                : {})}
+            />
+          )}
+        </form.Field>
+      </FormSection>
+      <FormSection
+        columns={1}
+        title="Stiker tanpa foto"
+        description="Stiker yang dibutuhkan tetapi belum ada fotonya. Dapat dihapus setelah penandanya dipasang di foto."
+      >
+        <form.Field name="stickerNeeds">
+          {(field) => (
+            <StickerNeedsField
+              value={field.state.value}
+              onChange={(needs) => {
+                field.handleChange(needs);
+                clear('stickerNeeds');
+              }}
+              stickers={allStickers}
+              types={allTypes}
+              errors={errorTexts([...field.state.meta.errors, serverError('stickerNeeds')])}
               {...(onCreateSticker
                 ? {
                     onCreateSticker: (created: (sticker: StickerDto) => void) => {

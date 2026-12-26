@@ -56,7 +56,6 @@ function NewQrDesignPage() {
       title="Konfigurasi QR baru"
       canExport={can(me, 'qrcode', 'edit')}
       defaultValues={toQrFormDefaults()}
-      logoLibrary={defaults.logoFileIds}
       presets={defaults.presets}
       openItemHref={itemLinkAccess(me).openItemHref}
       canCreateItem={itemLinkAccess(me).canCreate}

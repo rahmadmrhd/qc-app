@@ -100,6 +100,7 @@ test('butir Keluar tetap berfungsi', async () => {
   render(<UserMenu />);
   await openMenu();
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Keluar' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Keluar' }));
   expect(logoutMock).toHaveBeenCalledTimes(1);
 });
 

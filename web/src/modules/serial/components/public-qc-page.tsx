@@ -86,7 +86,7 @@ function PhotoGallery({
       </ul>
       {open ? (
         <Dialog open onOpenChange={(next) => !next && setOpen(null)}>
-          <DialogContent className="max-w-4xl">
+          <DialogContent className="sm:max-w-4xl">
             <DialogHeader>
               <DialogTitle>{open.label}</DialogTitle>
               <DialogDescription>Foto bukti hasil inspeksi QC</DialogDescription>
@@ -263,20 +263,20 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
             </div>
           ) : null}
         </div>
-        <p className="text-sm text-muted-foreground">
-          {data.itemLabel} · diperiksa {formatDay(data.testDate)} oleh {data.actorName}
+        <p className="text-sm">
+          {data.itemLabel} · diperiksa {formatDay(data.testDate)}
         </p>
         {buDisplay || data.locationLabel ? (
-          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {buDisplay ? (
               <div className="flex items-center gap-1">
-                <dt className="font-medium text-foreground">BU:</dt>
+                <dt className="text-muted-foreground">BU:</dt>
                 <dd>{buDisplay}</dd>
               </div>
             ) : null}
             {data.locationLabel ? (
               <div className="flex items-center gap-1">
-                <dt className="font-medium text-foreground">Lokasi:</dt>
+                <dt className="text-muted-foreground">Lokasi:</dt>
                 <dd>{data.locationLabel}</dd>
               </div>
             ) : null}
@@ -290,10 +290,7 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
       </header>
 
       <section aria-label="Hasil form QC" className="rounded-xl border bg-card p-4">
-        <h2 className="mb-2 text-sm font-semibold">
-          {data.formName}{' '}
-          <span className="font-normal text-muted-foreground">· versi {data.version}</span>
-        </h2>
+        <h2 className="mb-2 text-sm font-semibold">{data.formName}</h2>
         {data.verdict === 'fail' && data.failNote !== undefined && data.failNote.trim() !== '' ? (
           <div
             role="note"
@@ -318,9 +315,6 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
           </Button>
         </div>
       )}
-      <p className="text-center text-xs text-muted-foreground">
-        Data terbatas. Tautan ini tidak memuat stok, alamat surel, atau catatan internal.
-      </p>
     </Shell>
   );
 }

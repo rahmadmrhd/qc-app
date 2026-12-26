@@ -2,6 +2,7 @@ import type {
   QcFormDto,
   QcFormListDto,
   QcFormSummaryDto,
+  QcFormVersionListDto,
   SaveQcFormInput,
   SetQcFormStatusInput,
 } from '@shared/contract';
@@ -42,6 +43,17 @@ export function qcFormQueryOptions(id: string) {
 /** Halaman View: tanpa percobaan ulang agar `NOT_FOUND`/`FORBIDDEN` langsung tampil sebagai "tidak ditemukan". */
 export function qcFormViewQueryOptions(id: string) {
   return queryOptions({ ...qcFormQueryOptions(id), retry: false });
+}
+
+/** Riwayat versi isian, terbaru di atas; dimuat hanya saat tab Versi dibuka. */
+export function qcFormVersionsQueryOptions(id: string) {
+  return infiniteQueryOptions({
+    queryKey: qcFormKeys.versions(id),
+    queryFn: ({ pageParam }) =>
+      api('qcForms.versions', { id, ...(pageParam === undefined ? {} : { before: pageParam }) }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last: QcFormVersionListDto) => last.nextBefore ?? undefined,
+  });
 }
 
 /** Pilihan Tipe untuk pemilih builder: pencarian di server (`qcForms.itemOptions`). */
@@ -100,6 +112,7 @@ function useQcFormMutation<TInput>(
   return useMutation({
     mutationFn,
     onSuccess: (saved) => {
+      // `qcFormKeys.all` mencakup daftar, detail, dan riwayat versi.
       markStale(queryClient, qcFormKeys.list, qcFormKeys.all, itemKeys.all, accessKeys.audit);
       apply(queryClient, saved);
     },

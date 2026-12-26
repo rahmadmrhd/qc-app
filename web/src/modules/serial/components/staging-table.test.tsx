@@ -123,7 +123,7 @@ test('saat menyimpan (disabled) tombol Foto dan buang terkunci', () => {
   expect(screen.getByRole('button', { name: 'Buang foto 1, AAA111' })).toBeDisabled();
 });
 
-test('kamera foto baris memakai data barisnya untuk pratinjau cap (nama pelaku dari actorName)', async () => {
+test('kamera foto baris memakai data barisnya untuk pratinjau cap', async () => {
   const track = {
     stop: vi.fn(),
     getCapabilities: () => ({}),
@@ -136,18 +136,18 @@ test('kamera foto baris memakai data barisnya untuk pratinjau cap (nama pelaku d
     configurable: true,
   });
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-  renderTable([photoRow('AAA111', [])], { actorName: 'Budi' });
+  renderTable([photoRow('AAA111', [])], { showStamp: true });
   await userEvent.click(screen.getByRole('button', { name: 'Foto (0), AAA111' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Kamera' }));
   const note = await screen.findByRole('note', { name: 'Pratinjau cap' });
   expect(note).toHaveTextContent('SN: AAA111');
   expect(note).toHaveTextContent('Cisco');
   expect(note).toHaveTextContent('BU1 · Jakarta');
-  expect(note).toHaveTextContent('Disimpan saat Simpan · Budi (QC)');
+  expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
 
-test('tanpa actorName kamera foto baris tidak menampilkan pratinjau cap', async () => {
+test('tanpa showStamp kamera foto baris tidak menampilkan pratinjau cap', async () => {
   const track = {
     stop: vi.fn(),
     getCapabilities: () => ({}),

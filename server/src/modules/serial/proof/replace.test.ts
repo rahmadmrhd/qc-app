@@ -12,15 +12,7 @@ import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { PDFDocument } from 'pdf-lib';
 import { encodePngRgba } from './png';
 import { claimDraftStmts, findProof, insertDraftStmt, setProofState, toProofDto } from './repo';
-import {
-  PROOF_MAX_CANVAS_PIXELS,
-  type ProofSnapshot,
-  proofSizeError,
-  STAMP_LINE_COUNT,
-  STAMP_LINE_COUNT_REUPLOAD,
-  stampFooterHeight,
-  stampLines,
-} from './stamp';
+import { legacyFooterHeight, type ProofSnapshot, stampLines } from './stamp';
 import { newStagedName } from './store';
 import { sweepExpiredFailedProofs } from './sweep';
 
@@ -253,11 +245,7 @@ describe('serialProofs.replace: sukses', () => {
     expect(await runPendingJobs(env)).toBe(1);
     const done = await findProof(env.DB, newId);
     expect(done?.state).toBe('done');
-    // footer lima baris (satu lebih tinggi dari foto biasa)
-    expect(done?.height).toBe(48 + stampFooterHeight(64, STAMP_LINE_COUNT_REUPLOAD));
-    expect(stampFooterHeight(64, STAMP_LINE_COUNT_REUPLOAD)).toBeGreaterThan(
-      stampFooterHeight(64, STAMP_LINE_COUNT),
-    );
+    expect(done?.height).toBe(48 + JSON.parse(done?.snapshotJson ?? '{}').footer);
     const after = await call(W, 'serials.get', { id: serialId });
     expect(after.data.serial.proofProblemCount).toBe(0);
     const photos = after.data.events.find((e: Json) => e.type === 'recorded').proofPhotos;
@@ -383,13 +371,10 @@ describe('serialProofs.replace: penolakan (tak ada yang berubah)', () => {
     await untouched('old1', oldStaged);
   });
 
-  test('pengganti terlalu besar bagi footer lima baris ditolak (lebih ketat daripada empat baris)', async () => {
+  test('pengganti yang kanvasnya terlalu besar ditolak', async () => {
     const oldStaged = await seedFailed('old1');
-    // cari tinggi yang lolos untuk 4 baris tetapi tidak untuk 5 baris pada lebar 2000
     const width = 4000;
-    const height = Math.floor(PROOF_MAX_CANVAS_PIXELS / width) - stampFooterHeight(width, 4);
-    expect(proofSizeError(width, height, 4)).toBeNull();
-    expect(proofSizeError(width, height, 5)).not.toBeNull();
+    const height = 1000;
     const newId = newStagedName();
     await insertDraftStmt(env.DB, {
       id: 'wide',
@@ -621,41 +606,35 @@ describe('cap foto unggah ulang', () => {
     savedAt: '2026-11-19T03:00:00.000Z',
   };
 
-  test('foto biasa tetap empat baris persis seperti semula', () => {
+  test('foto biasa empat isian tanpa nama pelaku', () => {
     expect(stampLines(base)).toEqual([
       'SN: AAA1',
       'Merk Alfa',
       'A · Surabaya',
-      'Disimpan 19 Nov 2026 10:00 WIB · Pencatat (QC)',
+      'Disimpan 19 Nov 2026 10:00 WIB (QC)',
     ]);
     // penanda rusak/ kosong tidak menambah baris
     expect(stampLines({ ...base, reupload: undefined })).toHaveLength(4);
     expect(stampLines({ ...base, reupload: { at: 5 as never, byName: 'x' } })).toHaveLength(4);
   });
 
-  test('foto unggah ulang: baris terakhir "Diunggah ulang <tgl jam> WIB · <nama>" (nama dilipat)', () => {
+  test('foto unggah ulang: baris terakhir "Diunggah ulang <tgl jam> WIB" tanpa nama', () => {
     const lines = stampLines({
       ...base,
       reupload: { at: '2026-11-21T08:15:00.000Z', byName: 'Sri Wahyuní' },
     });
     expect(lines).toHaveLength(5);
     expect(lines.slice(0, 4)).toEqual(stampLines(base));
-    expect(lines[4]).toBe('Diunggah ulang 21 Nov 2026 15:15 WIB · Sri Wahyuni');
+    expect(lines[4]).toBe('Diunggah ulang 21 Nov 2026 15:15 WIB');
   });
 
-  test('tinggi footer dan batas ukuran memperhitungkan jumlah baris', () => {
-    expect(stampFooterHeight(640)).toBe(stampFooterHeight(640, STAMP_LINE_COUNT));
-    expect(stampFooterHeight(640, 5)).toBeGreaterThan(stampFooterHeight(640, 4));
-    expect(proofSizeError(2100, 2000)).toBeNull();
-    expect(proofSizeError(2100, 2000, 5)).toBeNull();
-    // batas kanvas lebih ketat untuk lima baris
-    const width = 4000;
-    const maxH4 = Math.floor(PROOF_MAX_CANVAS_PIXELS / width) - stampFooterHeight(width, 4);
-    expect(proofSizeError(width, maxH4, 4)).toBeNull();
-    expect(proofSizeError(width, maxH4, 5)).not.toBeNull();
+  test('legacyFooterHeight = tinggi cap sebelum 2026-12-26 (4 baris, 5 pada unggah ulang)', () => {
+    expect(legacyFooterHeight(1600, base)).toBe(4 * (6 + 4 * 9 + 3 * 2));
+    const reupload = { at: '2026-11-21T08:15:00.000Z', byName: 'Sri' };
+    expect(legacyFooterHeight(1600, { reupload })).toBe(4 * (6 + 5 * 9 + 4 * 2));
   });
 
-  test('gambar penuh: stampPhoto dengan reupload menghasilkan tinggi + footer lima baris', async () => {
+  test('gambar penuh: stampPhoto dengan reupload menambah baris footer', async () => {
     const { stampPhoto } = await import('./stamp');
     const bytes = await realPng(320, 200);
     const plain = await stampPhoto({ bytes, snapshot: base });
@@ -663,8 +642,8 @@ describe('cap foto unggah ulang', () => {
       bytes,
       snapshot: { ...base, reupload: { at: '2026-11-21T08:15:00.000Z', byName: 'Sri' } },
     });
-    expect(plain.height).toBe(200 + stampFooterHeight(320, 4));
-    expect(reup.height).toBe(200 + stampFooterHeight(320, 5));
+    expect(plain.height).toBe(200 + plain.footer);
+    expect(reup.height).toBe(200 + reup.footer);
     expect(reup.height).toBeGreaterThan(plain.height);
   });
 });
@@ -692,6 +671,7 @@ describe('rute REST', () => {
       'mime',
       'size',
       'state',
+      'updatedAt',
       'width',
     ]);
   });

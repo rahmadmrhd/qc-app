@@ -1,4 +1,5 @@
 import { liveWhere } from '@server/core/soft-delete';
+import { formatBuLabel } from '@shared/business-units';
 import type { ListData, NumberData, PartsData, SeriesData } from '@shared/dashboard';
 import { previousRange, widgetMeta } from '@shared/dashboard';
 import { SERIAL_STATUS_LABELS, SERIAL_STATUSES } from '@shared/serials';
@@ -202,15 +203,17 @@ const byBu: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT s.bu_id AS id, MAX(CASE WHEN bu.deleted_at = '' THEN bu.name ELSE CONCAT(bu.name, ' (terhapus)') END) AS name, COUNT(*) AS n FROM serials s LEFT JOIN business_units bu ON bu.id = s.bu_id WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.bu_id ORDER BY n DESC, name, s.bu_id`,
+        `SELECT s.bu_id AS id, MAX(CASE WHEN bu.deleted_at = '' THEN bu.name ELSE CONCAT(bu.name, ' (terhapus)') END) AS name, MAX(bu.code) AS code, COUNT(*) AS n FROM serials s LEFT JOIN business_units bu ON bu.id = s.bu_id WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.bu_id ORDER BY n DESC, name, s.bu_id`,
       )
       .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
-      .all<{ id: string; name: string | null; n: number | string }>();
+      .all<{ id: string; name: string | null; code: string | null; n: number | string }>();
     return {
       kind: 'parts',
       slices: rows.results.map((row) => ({
         key: row.id,
-        label: row.name ?? row.id,
+        label: row.code
+          ? formatBuLabel({ code: row.code, name: row.name ?? '' })
+          : 'BU tidak dikenal',
         value: num(row.n),
       })),
     };

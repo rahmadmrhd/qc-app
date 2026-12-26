@@ -7,10 +7,12 @@ import {
 import type { PublicDashboardDto } from '@shared/dashboard-public';
 import { wibDateIso } from '@shared/postel';
 import { useQuery } from '@tanstack/react-query';
+import { LogIn } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { LINE_TAB_LIST_CLASS, LINE_TAB_TRIGGER_CLASS } from '@/components/page/tab-styles';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { isAuthenticated } from '@/modules/auth/session';
 import { type PublicWidgetResult, WidgetCard } from '../dashboard/components/widgets/widget-card';
 import { formatDayLabel, formatRangeLabel } from '../dashboard/lib/format';
 import { cellClass, ROW_CLASS, rowsOf } from '../dashboard/lib/layout';
@@ -45,9 +47,22 @@ function usePublicMeta(): void {
   }, []);
 }
 
+/**
+ * Kerangka halaman publik. Tombol masuk menuju `/login` tanpa membawa alamat bertoken; yang sudah masuk langsung ke
+ * aplikasi.
+ */
 function Shell({ children }: { children: ReactNode }) {
+  const signedIn = isAuthenticated();
   return (
     <div className="min-h-svh bg-background p-4">
+      <div className="mx-auto flex max-w-7xl justify-end">
+        <Button asChild variant="outline" color="primary" size="sm">
+          <a href={signedIn ? '/' : '/login'}>
+            <LogIn aria-hidden />
+            {signedIn ? 'Buka aplikasi' : 'Masuk'}
+          </a>
+        </Button>
+      </div>
       <main className="mx-auto max-w-7xl space-y-5 py-4">{children}</main>
     </div>
   );

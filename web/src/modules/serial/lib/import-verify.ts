@@ -9,6 +9,8 @@ export interface ItemLookup {
   buOptions: { id: string; code: string }[];
   /** Minimum foto bukti item (0 atau tidak ada = tidak wajib foto). */
   proofMin?: number;
+  /** 2 = unit berpasangan. */
+  serialCount?: 1 | 2;
   /** Definisi Form QC terbaru milik Tipe ini; tiada = Tipe tanpa form. */
   qcForm?: SerialItemQcFormDto;
 }
@@ -224,6 +226,7 @@ export async function verifyImported(
         buLabel: info.buLabel,
         // Aturan wajib foto item terkini (impor `.qcsn` tidak membawanya; item yang tak wajib lagi dibersihkan).
         ...(proofMin > 0 ? { proofMin } : {}),
+        ...(lookup.serialCount === 2 ? { serialCount: 2 as const } : {}),
       };
       const list = stickers.get(`${row.itemId}|${info.buId}`);
       if (list === 'error') failed = true;

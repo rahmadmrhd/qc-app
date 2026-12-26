@@ -613,7 +613,7 @@ describe('perbaikan putaran fase 3 (server)', () => {
       'ditolak',
       'ref',
     );
-    expect(light.views).toEqual([]);
+    expect(light.views).toEqual({ photos: [], needs: [] });
     expect(light.manualBook).toBeNull();
     expect(light.postel).toEqual({ has: false, detail: null });
   });

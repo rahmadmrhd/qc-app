@@ -7,7 +7,7 @@ import {
 } from './serials';
 
 /** Grup widget di halaman Dashboard (urutan tampil). */
-export const DASHBOARD_GROUPS = ['handover', 'serial', 'report', 'sticker'] as const;
+export const DASHBOARD_GROUPS = ['handover', 'serial', 'report', 'sticker', 'arrival'] as const;
 export type DashboardGroupId = (typeof DASHBOARD_GROUPS)[number];
 
 export const GROUP_LABELS: Record<DashboardGroupId, string> = {
@@ -15,6 +15,7 @@ export const GROUP_LABELS: Record<DashboardGroupId, string> = {
   serial: 'Serial Number',
   report: 'Laporan rusak',
   sticker: 'Stok Stiker',
+  arrival: 'Barang Masuk',
 };
 
 export const WIDGET_IDS = [
@@ -47,6 +48,12 @@ export const WIDGET_IDS = [
   'st.stickersByType',
   'st.stockBySticker',
   'st.attention',
+  'ar.entries',
+  'ar.serials',
+  'ar.trend',
+  'ar.byBu',
+  'ar.byBrand',
+  'ar.latest',
 ] as const;
 export type WidgetId = (typeof WIDGET_IDS)[number];
 
@@ -111,6 +118,8 @@ const SERIAL_ACCESS: WidgetAccess = [
 ];
 const STOCK_ACCESS: WidgetAccess = [{ module: 'stickerstock', level: 'view', scope: 'location' }];
 
+const ARRIVAL_ACCESS: WidgetAccess = [{ module: 'arrival', level: 'view', scope: 'bu' }];
+
 const NO_DATE = { kind: 'none' } as const;
 const dateColumn = (label: string) => ({ kind: 'column', label }) as const;
 
@@ -124,6 +133,8 @@ const HANDOVER: Base = {
 const SERIAL: Base = { group: 'serial', access: SERIAL_ACCESS, bu: true, location: 'serial' };
 const REPORT: Base = { group: 'report', access: SERIAL_ACCESS, bu: true, location: 'serial' };
 const STICKER: Base = { group: 'sticker', access: STOCK_ACCESS, bu: false, location: 'stock' };
+/** BU Barang Masuk = BU entry; entry tak berlokasi. */
+const ARRIVAL: Base = { group: 'arrival', access: ARRIVAL_ACCESS, bu: true, location: 'none' };
 /** Hitungan stiker (bukan stok): tak mengikuti filter Lokasi. */
 const STICKER_CATALOG: Base = { ...STICKER, location: 'none' };
 
@@ -341,6 +352,61 @@ export const WIDGETS: readonly WidgetMeta[] = [
       ],
     },
   ),
+
+  widget(
+    ARRIVAL,
+    'ar.entries',
+    'number',
+    'Kedatangan',
+    dateColumn('Tanggal kedatangan'),
+    { row: 'numbers', span: 6 },
+    { delta: 'up' },
+  ),
+  widget(
+    ARRIVAL,
+    'ar.serials',
+    'number',
+    'Serial Number masuk',
+    dateColumn('Tanggal kedatangan'),
+    { row: 'numbers', span: 6 },
+    { delta: 'up' },
+  ),
+  widget(
+    ARRIVAL,
+    'ar.trend',
+    'line',
+    'Serial masuk per periode',
+    dateColumn('Tanggal kedatangan'),
+    {
+      row: 'trend',
+      span: 12,
+    },
+  ),
+  widget(ARRIVAL, 'ar.byBu', 'donut', 'Serial masuk per BU', dateColumn('Tanggal kedatangan'), {
+    row: 'breakdown',
+    span: 6,
+  }),
+  widget(ARRIVAL, 'ar.byBrand', 'barH', 'Serial masuk per Merk', dateColumn('Tanggal kedatangan'), {
+    row: 'breakdown',
+    span: 6,
+  }),
+  widget(
+    ARRIVAL,
+    'ar.latest',
+    'list',
+    'Kedatangan terbaru',
+    dateColumn('Tanggal kedatangan'),
+    { row: 'list', span: 12 },
+    {
+      listColumns: [
+        { key: 'number', label: 'Nomor' },
+        { key: 'date', label: 'Tanggal' },
+        { key: 'bu', label: 'BU' },
+        { key: 'brand', label: 'Merk' },
+        { key: 'count', label: 'Serial Number' },
+      ],
+    },
+  ),
 ];
 
 const WIDGET_BY_ID: ReadonlyMap<WidgetId, WidgetMeta> = new Map(
@@ -419,6 +485,7 @@ export const GROUP_FILTERS: Record<DashboardGroupId, readonly GroupFilterField[]
     { key: 'stickerType', label: 'Jenis stiker', kind: 'relation', relation: 'stickerType' },
     { key: 'sticker', label: 'Stiker', kind: 'relation', relation: 'sticker' },
   ],
+  arrival: [{ key: 'brand', label: 'Brand', kind: 'relation', relation: 'brand' }],
 };
 
 /** Rentang hari WIB, `YYYY-MM-DD`, inklusif di kedua ujung. */

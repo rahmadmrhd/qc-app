@@ -9,15 +9,14 @@ export interface StampPreviewInput {
   /** Kode BU (sama dengan yang dipakai cap server). */
   buLabel: string;
   locationLabel: string;
-  actorName: string;
   /** Label tim ("QC"). */
   actorTeam: string;
 }
 
-/** Pemisah baris 3 dan 4; karakter yang sama dengan cap server (`proof/font.ts`). */
+/** Pemisah baris 3; karakter yang sama dengan cap server (`proof/font.ts`). */
 const MIDDLE_DOT = '·';
 
-/** Empat baris cap persis spek: `SN: …`, item, `BU · Lokasi`, `Disimpan saat Simpan · Pelaku (Tim)`. */
+/** Empat baris cap persis spek: `SN: …`, item, `BU · Lokasi`, `Disimpan saat Simpan (Tim)`. */
 export function stampPreviewLines(input: StampPreviewInput): string[] {
   const place = [input.buLabel, input.locationLabel]
     .filter((part) => part !== '')
@@ -26,6 +25,6 @@ export function stampPreviewLines(input: StampPreviewInput): string[] {
     `SN: ${input.serial}`,
     input.itemLabel,
     place,
-    `Disimpan saat Simpan ${MIDDLE_DOT} ${input.actorName} (${input.actorTeam})`,
+    `Disimpan saat Simpan (${input.actorTeam})`,
   ];
 }

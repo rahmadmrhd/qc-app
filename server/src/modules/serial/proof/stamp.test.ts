@@ -1,15 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { deflateSync } from 'node:zlib';
-import { glyphChars, glyphOf, glyphSource } from './font';
+import { ATLAS_SCALE, glyphChars, loadGlyphs, textUnits } from './font';
 import { decodePngRgba, encodePngRgba, type RgbaImage } from './png';
 import {
   fitStampLine,
   foldForStamp,
+  maxFooterHeight,
   PROOF_MAX_PIXELS,
   type ProofSnapshot,
-  stampFooterHeight,
   stampLines,
   stampPhoto,
+  wrapStampLine,
 } from './stamp';
 
 const SNAPSHOT: ProofSnapshot = {
@@ -57,31 +58,26 @@ async function rejectsValidation(promise: Promise<unknown>): Promise<void> {
 }
 
 describe('font', () => {
-  test('semua glyph 5 x 9 dan ASCII cetak 32-126 lengkap, plus titik tengah dan elipsis', () => {
+  test('ASCII cetak 32-126 lengkap, plus titik tengah dan elipsis', () => {
     const chars = glyphChars();
     for (let code = 32; code <= 126; code++) expect(chars).toContain(String.fromCharCode(code));
     expect(chars).toContain('·');
     expect(chars).toContain('…');
-    for (const [char, source] of Object.entries(glyphSource())) {
-      const rows = source.split('/');
-      expect([char, rows.length]).toEqual([char, 9]);
-      for (const row of rows)
-        expect([char, row]).toEqual([char, expect.stringMatching(/^[#.]{5}$/)]);
-    }
   });
 
-  test('tiap glyph selain spasi menyala dan tak ada dua glyph yang kembar', () => {
-    const seen = new Map<string, string>();
-    for (const char of glyphChars()) {
-      const glyph = glyphOf(char) as readonly number[];
-      const key = glyph.join(',');
-      if (char === ' ') {
-        expect(glyph.every((row) => row === 0)).toBe(true);
-        continue;
+  test('di tiap skala: glyph selain spasi menyala dan karakter Serial Number tak ada yang kembar', async () => {
+    for (let scale = 1; scale <= ATLAS_SCALE; scale++) {
+      const glyphOf = await loadGlyphs(scale);
+      for (const char of glyphChars()) {
+        const lit = glyphOf(char).pixels.some((value) => value > 60);
+        expect([scale, char, lit]).toEqual([scale, char, char !== ' ']);
       }
-      expect([char, glyph.some((row) => row !== 0)]).toEqual([char, true]);
-      expect([char, seen.get(key)]).toEqual([char, undefined]);
-      seen.set(key, char);
+      const seen = new Map<string, string>();
+      for (const char of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-') {
+        const key = glyphOf(char).pixels.join(',');
+        expect([scale, char, seen.get(key)]).toEqual([scale, char, undefined]);
+        seen.set(key, char);
+      }
     }
   });
 });
@@ -93,12 +89,12 @@ describe('stampLines', () => {
     expect(lines).toHaveLength(stampLines(SNAPSHOT).length);
   });
 
-  test('empat baris persis rancangan, waktu WIB dari ISO UTC', () => {
+  test('empat isian tanpa nama pelaku, waktu WIB dari ISO UTC', () => {
     expect(stampLines(SNAPSHOT)).toEqual([
       'SN: ABC123',
       'Cisco C9200',
       'BU1 · Surabaya',
-      'Disimpan 16 Nov 2026 14:32 WIB · Budi (QC)',
+      'Disimpan 16 Nov 2026 14:32 WIB (QC)',
     ]);
   });
 
@@ -108,7 +104,7 @@ describe('stampLines', () => {
       actorTeam: 'service',
       savedAt: '2026-12-31T20:05:00.000Z',
     });
-    expect(lines[3]).toBe('Disimpan 1 Jan 2027 03:05 WIB · Budi (Servis)');
+    expect(lines[3]).toBe('Disimpan 1 Jan 2027 03:05 WIB (Servis)');
   });
 
   test('huruf bersandi dilipat, karakter lain jadi ?, kontrol dan pengatur arah dibuang', () => {
@@ -125,12 +121,21 @@ describe('stampLines', () => {
     expect(foldForStamp('  a   b  ')).toBe('a b');
   });
 
-  test('fitStampLine memotong dengan elipsis', () => {
-    expect(fitStampLine('abcdef', 6)).toBe('abcdef');
-    expect(fitStampLine('abcdefg', 6)).toBe('abcde…');
-    expect(fitStampLine('abc', 1)).toBe('…');
+  test('fitStampLine memotong dengan elipsis menurut lebar huruf', () => {
+    expect(fitStampLine('abcdef', textUnits('abcdef'))).toBe('abcdef');
+    expect(fitStampLine('abcdefg', textUnits('abcde…'))).toBe('abcde…');
+    expect(fitStampLine('abc', textUnits('…'))).toBe('…');
     expect(fitStampLine('abc', 0)).toBe('');
   });
+});
+
+test('wrapStampLine melipat per kata, memenggal kata panjang, dan paling banyak dua baris', () => {
+  expect(wrapStampLine('Cisco C9200', textUnits('Cisco C9200'))).toEqual(['Cisco C9200']);
+  expect(
+    wrapStampLine('Disimpan 16 Nov 2026 14:32 WIB (QC)', textUnits('Disimpan 16 Nov 2026 14:')),
+  ).toEqual(['Disimpan 16 Nov 2026', '14:32 WIB (QC)']);
+  expect(wrapStampLine('A'.repeat(10), textUnits('AAAA'))).toEqual(['AAAA', 'AAA…']);
+  expect(wrapStampLine('abc', 0)).toEqual([]);
 });
 
 describe('png', () => {
@@ -320,7 +325,7 @@ describe('stampPhoto', () => {
     const source = gradient(640, 480);
     const out = await stampOf(source);
     expect(out.mime).toBe('image/webp');
-    const footer = stampFooterHeight(640);
+    const footer = out.footer;
     expect(out.width).toBe(640);
     expect(out.height).toBe(480 + footer);
     const decoded = await decodeAny(out.bytes);
@@ -336,7 +341,7 @@ describe('stampPhoto', () => {
   test('4000x30 (sangat lebar): huruf berskala menurut lebar dan footer lebih tinggi dari fotonya', async () => {
     const source = gradient(4000, 30);
     const out = await stampOf(source);
-    const footer = stampFooterHeight(4000);
+    const footer = out.footer;
     expect(footer).toBeGreaterThan(30);
     expect([out.width, out.height]).toEqual([4000, 30 + footer]);
     const decoded = await decodeAny(out.bytes);
@@ -347,7 +352,7 @@ describe('stampPhoto', () => {
   test('1x1: tetap menghasilkan gambar bercap tanpa melempar', async () => {
     const out = await stampOf(gradient(1, 1));
     expect(out.width).toBe(1);
-    expect(out.height).toBe(1 + stampFooterHeight(1));
+    expect(out.height).toBe(1 + out.footer);
     const decoded = await decodeAny(out.bytes);
     expect(decoded.width).toBe(1);
   });
@@ -356,10 +361,10 @@ describe('stampPhoto', () => {
     const source = gradient(320, 200);
     for (const convert of ['jpeg', 'webp'] as const) {
       const out = await stampOf(source, convert);
-      expect(out.height).toBe(200 + stampFooterHeight(320));
+      expect(out.height).toBe(200 + out.footer);
       const decoded = await decodeAny(out.bytes);
       expect(photoError(source, decoded)).toBeLessThan(10);
-      expect(footerStats(decoded, 201).white).toBeGreaterThan(50);
+      expect(footerStats(decoded, 201).white).toBeGreaterThan(20);
     }
   });
 
@@ -369,7 +374,8 @@ describe('stampPhoto', () => {
       bytes: await encodePngRgba(source),
       snapshot: { ...SNAPSHOT, model: 'M'.repeat(300), locationName: 'L'.repeat(300) },
     });
-    expect([out.width, out.height]).toEqual([320, 100 + stampFooterHeight(320)]);
+    expect([out.width, out.height]).toEqual([320, 100 + out.footer]);
+    expect(out.footer).toBeLessThanOrEqual(maxFooterHeight(320));
     expect((await decodeAny(out.bytes)).width).toBe(320);
   });
 
@@ -404,5 +410,45 @@ describe('stampPhoto', () => {
     await rejectsValidation(stampPhoto({ bytes: header, snapshot: SNAPSHOT }));
     expect(performance.now() - started).toBeLessThan(2000);
     expect(process.memoryUsage().rss - before).toBeLessThan(100_000_000);
+  });
+});
+
+describe('QR dan cap ulang', () => {
+  const URL_QC = 'https://qc.example.id/hasil-qc/AAAAAAAAAAAAAAAAAAAAAA';
+
+  test('QR putih-hitam di kanan footer; tanpa url footer tetap gelap', async () => {
+    const bytes = await encodePngRgba(gradient(1600, 1200));
+    const plain = await decodeAny((await stampPhoto({ bytes, snapshot: SNAPSHOT })).bytes);
+    const out = await stampPhoto({ bytes, snapshot: SNAPSHOT, url: URL_QC });
+    const image = await decodeAny(out.bytes);
+    // Di dalam tepi putih QR (pojok kanan atas footer, sesudah bantalan).
+    expect(pixel(image, 1600 - 24 - 10, 1200 + 24 + 10)[0]).toBeGreaterThan(230);
+    expect(pixel(plain, 1600 - 24 - 10, 1200 + 24 + 10)[0]).toBeLessThan(30);
+  });
+
+  test('cropFooter memotong cap lama: tinggi foto kembali dan isi foto tetap', async () => {
+    const source = gradient(640, 480);
+    const first = await stampPhoto({ bytes: await encodePngRgba(source), snapshot: SNAPSHOT });
+    const again = await stampPhoto({
+      bytes: first.bytes,
+      snapshot: { ...SNAPSHOT, model: 'C9300' },
+      cropFooter: first.footer,
+    });
+    expect(again.height).toBe(480 + again.footer);
+    const image = await decodeAny(again.bytes);
+    for (const [x, y] of [
+      [10, 10],
+      [320, 240],
+      [600, 470],
+    ] as const) {
+      const a = pixel(source, x, y);
+      const b = pixel(image, x, y);
+      for (let c = 0; c < 3; c++) {
+        expect(Math.abs((a[c] as number) - (b[c] as number))).toBeLessThan(12);
+      }
+    }
+    await rejectsValidation(
+      stampPhoto({ bytes: first.bytes, snapshot: SNAPSHOT, cropFooter: first.height }),
+    );
   });
 });

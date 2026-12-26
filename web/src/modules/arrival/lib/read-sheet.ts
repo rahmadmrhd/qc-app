@@ -396,15 +396,7 @@ function readCellTrimmedText(XLSX: typeof import('xlsx'), cell: import('xlsx').C
   return String(formatted ?? '').trim();
 }
 
-/**
- * Membaca file `.xls`, `.xlsx`, atau `.csv` di browser dengan memuat SheetJS (`xlsx`) secara malas.
- * - File `.csv` maupun file `.xls`/`.xlsx` yang isinya bukan biner ZIP/OLE2 (mis. HTML table atau teks TSV)
- *   dibaca dengan `raw: true` agar teks asli tidak dikonversi otomatis menjadi angka.
- * - Baris dibangun langsung dari sel terisi (melewati sel kosong/spasi dan stub `'z'`) sehingga baris kosong
- *   di lembar sparse tidak pernah dialokasikan.
- * - Baris pertama yang tak kosong dibaca sebagai header; semua sel diubah ke string terpangkas; baris kosong dibuang.
- */
-export async function readSheet(file: File): Promise<ParsedSheet> {
+async function openWorkbook(file: File) {
   if (!isSupportedSheetFile(file)) {
     throw new Error('Format file tidak didukung. Pilih file .xls, .xlsx, atau .csv.');
   }
@@ -431,15 +423,16 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
         cellStyles: false,
       });
 
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) {
-    throw new Error('File tidak memiliki lembar data.');
-  }
-  const sheet = workbook.Sheets[sheetName];
-  if (!sheet) {
-    throw new Error('Lembar data di file tidak terbaca.');
-  }
+  return { XLSX, workbook, readAsRawText };
+}
 
+function parseWorksheet(
+  XLSX: typeof import('xlsx'),
+  sheet: import('xlsx').WorkSheet,
+  sheetName: string,
+  readAsRawText: boolean,
+  allowHeaderOnly: boolean,
+): ParsedSheet {
   const usedRange = computeUsedRange(XLSX, sheet);
   if (!usedRange) {
     throw new Error('File kosong atau tidak memiliki baris header.');
@@ -527,7 +520,7 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
     }
   }
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && !allowHeaderOnly) {
     throw new Error('File hanya berisi header tanpa baris data.');
   }
 
@@ -553,6 +546,45 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
     ...(headerNumericMeta ? { headerNumericMeta } : {}),
     ...(hasNumericMeta ? { numericMeta } : {}),
   };
+}
+
+/**
+ * Membaca file `.xls`, `.xlsx`, atau `.csv` di browser dengan memuat SheetJS (`xlsx`) secara malas.
+ * - File `.csv` maupun file `.xls`/`.xlsx` yang isinya bukan biner ZIP/OLE2 (mis. HTML table atau teks TSV)
+ *   dibaca dengan `raw: true` agar teks asli tidak dikonversi otomatis menjadi angka.
+ * - Baris dibangun langsung dari sel terisi (melewati sel kosong/spasi dan stub `'z'`) sehingga baris kosong
+ *   di lembar sparse tidak pernah dialokasikan.
+ * - Baris pertama yang tak kosong dibaca sebagai header; semua sel diubah ke string terpangkas; baris kosong dibuang.
+ */
+export async function readSheet(file: File): Promise<ParsedSheet> {
+  const { XLSX, workbook, readAsRawText } = await openWorkbook(file);
+  const sheetName = workbook.SheetNames[0];
+  if (!sheetName) {
+    throw new Error('File tidak memiliki lembar data.');
+  }
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) {
+    throw new Error('Lembar data di file tidak terbaca.');
+  }
+  return parseWorksheet(XLSX, sheet, sheetName, readAsRawText, false);
+}
+
+/**
+ * Semua tab sebuah berkas (impor Serial Number per bulan/tahun). Tab kosong dilewati; tab berisi satu baris tetap
+ * dibawa karena baris itu bisa berupa data bila berkas tanpa header.
+ */
+export async function readSheetTabs(
+  file: File,
+): Promise<{ tabs: ParsedSheet[]; date1904: boolean }> {
+  const { XLSX, workbook, readAsRawText } = await openWorkbook(file);
+  const tabs: ParsedSheet[] = [];
+  for (const name of workbook.SheetNames) {
+    const sheet = workbook.Sheets[name];
+    if (!sheet || !computeUsedRange(XLSX, sheet)) continue;
+    tabs.push(parseWorksheet(XLSX, sheet, name, readAsRawText, true));
+  }
+  if (tabs.length === 0) throw new Error('File tidak memiliki lembar data.');
+  return { tabs, date1904: workbook.Workbook?.WBProps?.date1904 === true };
 }
 
 /**

@@ -19,6 +19,7 @@ const unit = (id: string, patch: Partial<BusinessUnitDto> = {}): BusinessUnitDto
   code: id.toUpperCase(),
   name: `BU ${id}`,
   status: 'inactive',
+  logoFileId: '',
   itemCount: 0,
   userCount: 0,
   createdAt: '',

@@ -97,7 +97,7 @@ Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): 
 ### 5.6 PDF
 
 - Job latar `serial_qc_pdf` (mengikuti pola job `serial_proof`: klaim atomik, percobaan ulang terbatas, status `failed` yang terlihat dan dapat diulang) menggambar PDF dengan `pdf-lib` + `@pdf-lib/fontkit` di server (dependency server baru) lalu mengunggahnya ke Drive di bawah `GOOGLE_ROOT_FOLDER_ID` (pemilik berkas baru, mis. `serialqc`), dan menyimpan `pdf_file_id`.
-- Isi: judul, Tipe (merk + tipe), SN 1 (dan SN 2 bila pair), tanggal uji, lokasi, nama penguji, nama form + nomor versi, semua isian beserta jawaban, hasil Lolos/Tidak lolos dan catatannya, foto bukti (disematkan, dikecilkan), barcode QR ke tautan publik.
+- Isi (diubah pemilik produk 2026-12-25): kop berupa logo BU dan judul form, Tipe (merk + tipe), SN 1 (dan SN 2 bila pair), tanggal uji, lokasi, semua isian beserta jawaban, hasil Lolos/Tidak lolos dan catatannya, foto bukti (disematkan, dikecilkan), barcode QR ke tautan publik. Nama penguji dan nomor versi form TIDAK dicetak (keputusan pemilik 2026-12-25: data internal).
 - Font PDF = Helvetica bawaan `pdf-lib` (WinAnsi), tanpa font Unicode ter-bundle (keputusan pemilik 2026-12-18, bagian 10): karakter di luar WinAnsi diganti `?`. Pembangkit QR dipilih builder (pakai yang sudah ada di repo bila dapat dipakai di server).
 - PDF dapat dibuat ulang dari data DB kapan saja (tombol "Buat ulang PDF" untuk pemegang `serial: manage`).
 
@@ -105,7 +105,7 @@ Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): 
 
 - Token acak 128-bit per hasil disimpan di kolom `public_token` (BUKAN HMAC dari `SESSION_SECRET`, supaya barcode tercetak tidak mati bila rahasia diganti). URL: `<APP_ORIGIN>/hasil-qc/<token>`; barcode PDF memuat URL itu.
 - Rute publik tanpa sesi di sub-aplikasi `/api/public` mengikuti pola laporan rusak: 404 seragam untuk semua penolakan, batas laju kegagalan per IP lewat `rate_limits`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, token tidak dicatat (juga di log nginx lewat `log_format qc_masked`), DTO daftar putih.
-- Halaman publik memuat: Tipe, SN, BU, lokasi, tanggal uji, nama form + versi, jawaban, hasil dan catatan tidak lolos, foto bukti (keputusan 14), nama penguji versi publik (`publicActorName`), tautan Unduh PDF. TANPA stok, surel pengguna, atau riwayat serial lain; BU yang tampil hanya BU serial pada waktu hasil dicatat (pada cek ulang yang memindahkan BU: BU asal dan tujuan, keputusan 2026-12-18).
+- Halaman publik memuat: Tipe, SN, BU, lokasi, tanggal uji, nama form, jawaban, hasil dan catatan tidak lolos, foto bukti (keputusan 14), tautan Unduh PDF. TANPA nama penguji dan versi form (keputusan pemilik 2026-12-25), stok, surel pengguna, atau riwayat serial lain; BU yang tampil hanya BU serial pada waktu hasil dicatat (pada cek ulang yang memindahkan BU: BU asal dan tujuan, keputusan 2026-12-18).
 - Pembuka yang sudah login dengan hak baca serial itu diarahkan ke tab hasil pada detail Serial (detail lengkap, riwayat, aksi).
 - Tautan hanya mati bila hasil dihapus/dicabut admin (aksi "Cabut tautan" pada hasil, `serial: manage`); tidak ada kedaluwarsa waktu.
 
@@ -191,3 +191,7 @@ Disetujui pemilik produk. Rinci dan ruang lingkup lengkap ada pada bullet "Revis
 ## Keputusan pemilik 2026-12-20
 
 Mockup disetujui pemilik produk: linimasa laporan di halaman detail laporan dipindah dari badan halaman ke panel kanan (aside). Urutan terbaru di atas dengan badge "Terbaru"; tiap entri ringkas dan rincian (perubahan, foto, catatan penuh) dibuka di tempat lewat "Lihat rincian". Di ponsel linimasa berada di lembar "Info" (tombol di bar atas), di bawah "Dibuat oleh"; tombol terpisah "Linimasa (N)" di dasar halaman dihapus (keputusan pemilik 2026-12-23: panel Info di ponsel hampir kosong, jadi satu tempat saja). Menggantikan butir "penempatan linimasa masih dibahas" pada keputusan 2026-12-19. Halaman publik tak berubah.
+
+## Keputusan pemilik 2026-12-25
+
+Diminta dan disetujui pemilik produk; rinci di `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md` bagian 2 dan 3. Halaman publik dan PDF dilihat pelanggan, jadi nama penguji, versi form, dan keterangan "Data terbatas" dibuang dari keduanya (bagian 5.6 dan 5.7 di atas sudah diubah). PDF berkop logo BU. Form QC mendapat tab Pratinjau dan tab Versi (bandingkan dan kembalikan). Teks panjang memakai editor Markdown. Daftar Serial menampilkan status PDF dan aksi massal Cetak/Unduh PDF.

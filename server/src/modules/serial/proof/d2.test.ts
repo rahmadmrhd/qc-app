@@ -14,10 +14,10 @@ import { encodePngRgba } from './png';
 import { claimDraftStmts, findProof, insertDraftStmt, setProofState, toProofDto } from './repo';
 import {
   assertProofSize,
+  maxFooterHeight,
   PROOF_MAX_CANVAS_PIXELS,
   PROOF_MAX_SIDE,
   proofSizeError,
-  stampFooterHeight,
   stampPhoto,
 } from './stamp';
 import { createProofStore, newStagedName } from './store';
@@ -112,8 +112,8 @@ describe('batas sisi dan luas kanvas', () => {
     expect(proofSizeError(PROOF_MAX_SIDE + 1, 100)).not.toBeNull();
     expect(proofSizeError(100, PROOF_MAX_SIDE + 1)).not.toBeNull();
     // kanvas: lebar x (tinggi + footer) <= PROOF_MAX_CANVAS_PIXELS
-    const w = PROOF_MAX_SIDE;
-    const maxH = Math.floor(PROOF_MAX_CANVAS_PIXELS / w) - stampFooterHeight(w);
+    const w = 3000;
+    const maxH = Math.floor(PROOF_MAX_CANVAS_PIXELS / w) - maxFooterHeight(w);
     expect(proofSizeError(w, maxH)).toBeNull();
     expect(proofSizeError(w, maxH + 1)).not.toBeNull();
     expect(proofSizeError(20_000, 200)).not.toBeNull(); // sangat lebar: footer menurut lebar

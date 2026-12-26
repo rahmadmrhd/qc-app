@@ -4,7 +4,7 @@ import { FormDialogShell } from '@/components/form-dialog-shell';
 import { useFrozen } from '@/hooks/use-frozen';
 import { pickFieldErrors } from '../lib/field-errors';
 import { describeSaveError } from '../lib/stale';
-import { toBusinessUnitFormDefaults } from '../schemas';
+import { type BusinessUnitFormOutput, toBusinessUnitFormDefaults } from '../schemas';
 import { BusinessUnitForm } from './business-unit-form';
 
 export const BUSINESS_UNIT_FORM_ID = 'business-unit-form';
@@ -14,7 +14,7 @@ export interface BusinessUnitFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** BU yang diubah; kosong = BU baru. */
   businessUnit?:
-    | (Pick<BusinessUnitDto, 'id' | 'code' | 'name'> & { updatedAt?: string })
+    | (Pick<BusinessUnitDto, 'id' | 'code' | 'name' | 'logoFileId'> & { updatedAt?: string })
     | undefined;
   /** Menyimpan; melempar galat bila gagal (pesannya tampil di dialog). Dialog menutup sendiri saat berhasil. */
   onSave: (input: SaveBusinessUnitInput) => Promise<unknown>;
@@ -25,11 +25,13 @@ function BusinessUnitDialogBody({
   onSave,
   onClose,
   onBusyChange,
+  onUploadingChange,
 }: {
   businessUnit: BusinessUnitFormDialogProps['businessUnit'];
   onSave: BusinessUnitFormDialogProps['onSave'];
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
+  onUploadingChange: (uploading: boolean) => void;
 }) {
   // Rekaman dibekukan saat badan dialog terpasang (hanya saat dialog terbuka): isi form dan versi (`updatedAt`) yang dikirim
   // sebagai `expectedUpdatedAt` selalu pasangan yang sama, walau query record dimuat ulang (polling 30 dtk, invalidasi
@@ -38,9 +40,14 @@ function BusinessUnitDialogBody({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ code?: string; name?: string }>({});
 
-  async function handleSubmit(values: { code: string; name: string }) {
+  async function handleSubmit({ logoFileId, ...fields }: BusinessUnitFormOutput) {
     setSubmitError(null);
     setFieldErrors({});
+    // Logo hanya dikirim bila diubah (tak dikirim = tak diubah).
+    const values = {
+      ...fields,
+      ...(logoFileId === (businessUnit?.logoFileId ?? '') ? {} : { logoFileId }),
+    };
     try {
       await onSave(
         businessUnit
@@ -68,6 +75,7 @@ function BusinessUnitDialogBody({
       fieldErrors={fieldErrors}
       onSubmit={handleSubmit}
       onBusyChange={onBusyChange}
+      onUploadingChange={onUploadingChange}
     />
   );
 }
@@ -83,6 +91,7 @@ export function BusinessUnitFormDialog({
   onSave,
 }: BusinessUnitFormDialogProps) {
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   return (
     <FormDialogShell
       open={open}
@@ -91,6 +100,7 @@ export function BusinessUnitFormDialog({
       title={businessUnit ? `Ubah BU ${businessUnit.name}` : 'Tambah BU'}
       size="sm"
       submitting={busy}
+      submitDisabled={uploading}
       autoFocusField={!businessUnit}
     >
       {open ? (
@@ -100,6 +110,7 @@ export function BusinessUnitFormDialog({
           onSave={onSave}
           onClose={() => onOpenChange(false)}
           onBusyChange={setBusy}
+          onUploadingChange={setUploading}
         />
       ) : null}
     </FormDialogShell>

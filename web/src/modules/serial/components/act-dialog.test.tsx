@@ -980,7 +980,7 @@ test('Cek ulang: pratinjau cap di kamera foto memuat serial, item, BU, lokasi ce
   expect(note).toHaveTextContent('SN: ABC123');
   expect(note).toHaveTextContent('Cisco C9200');
   expect(note).toHaveTextContent('BU1 · Jakarta');
-  expect(note).toHaveTextContent('Disimpan saat Simpan · A (QC)');
+  expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
 

@@ -70,6 +70,21 @@ describe('stiker yang berlaku', () => {
     expect((await applicableStickersOf(env, 'i1', 'bu-b')).map((s) => s.id)).toEqual(['sb']);
   });
 
+  test('stiker tanpa foto ikut berlaku, menurut BU, tanpa duplikat dengan penanda foto', async () => {
+    await seedStickerType(env, { id: 't1', rule: 'bu' });
+    await seedStickerType(env, { id: 't2', rule: 'none' });
+    await seedSticker(env, { id: 'sa', typeId: 't1', name: 'Untuk A', buIds: ['bu-a'] });
+    await seedSticker(env, { id: 'sb', typeId: 't1', name: 'Untuk B', buIds: ['bu-b'] });
+    await seedSticker(env, { id: 's2', typeId: 't2', name: 'Zeta' });
+    await seedItem(env, { id: 'i1', brand: 'M', model: 'X', businessUnitIds: ['bu-a', 'bu-b'] });
+    await env.DB.prepare(
+      "INSERT INTO item_sticker_needs (id, item_id, sticker_id, type_id, note, seq) VALUES ('n1', 'i1', '', 't1', '', 0), ('n2', 'i1', 's2', '', '', 1)",
+    ).run();
+    expect((await applicableStickersOf(env, 'i1', 'bu-a')).map((s) => s.id)).toEqual(['sa', 's2']);
+    await mark('i1', { stickerId: 's2' }, 0);
+    expect((await applicableStickersOf(env, 'i1', 'bu-a')).map((s) => s.id)).toEqual(['sa', 's2']);
+  });
+
   test('stiker nonaktif dibuang dan hasil tanpa duplikat', async () => {
     await seedStickerType(env, { id: 't1', rule: 'none' });
     await seedSticker(env, { id: 's1', typeId: 't1', name: 'Aktif' });

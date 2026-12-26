@@ -170,6 +170,7 @@ describe('serials.get: problemPhotos', () => {
         state: 'failed',
         mime: 'image/png',
         size: 12,
+        updatedAt: T0,
         width: 64,
         height: 48,
         filename: 'bukti-p-old.png',

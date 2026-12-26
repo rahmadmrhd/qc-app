@@ -41,7 +41,6 @@ const INFO = {
     itemLabel: 'Ubiquiti AF-5XHD',
     buLabel: 'DEF - BU Bawaan',
     locationLabel: 'QC A',
-    actorName: 'Budi',
     actorTeam: 'QC' as const,
   },
 };

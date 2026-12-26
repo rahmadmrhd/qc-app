@@ -37,7 +37,7 @@ import {
   scheduleLabel,
   wibNow,
 } from '@shared/dashboard-report';
-import type { ShareScope } from '@shared/dashboard-share';
+import { type ShareScope, scopeBuIds } from '@shared/dashboard-share';
 import { type MailLists, mailListsCount } from '@shared/mail-lists';
 import { wibDateIso } from '@shared/postel';
 import { publicActorName } from '@shared/serials';
@@ -300,7 +300,7 @@ export async function runReport(
     }
     const nameableLocationIds = parsed.scope.locationIds.filter((id) => nameableLocations.has(id));
     const [buNames, locationNames] = await Promise.all([
-      buScopeNames(env, computed.scope.buIds),
+      buScopeNames(env, scopeBuIds(computed.scope)),
       locationScopeNames(env, nameableLocationIds),
     ]);
     const scopeLabel = [
@@ -328,6 +328,7 @@ export async function runReport(
         ...frozen,
         widgets: computed.widgets,
         buIds: computed.scope.buIds,
+        ...(frozen.arrivalBuIds === undefined ? {} : { arrivalBuIds: computed.scope.arrivalBuIds }),
       };
       if (claim === null) throw new Error('Klaim periode tidak ada untuk pengiriman terjadwal');
       issued = await issueLink(env, row, linkScope, nowMs, claim);

@@ -5,7 +5,6 @@ import { parseQcFieldsJson } from '@server/modules/qcform/model';
 import { findQcFormAny, findQcFormVersion } from '@server/modules/qcform/repo';
 import { formatBuLabel } from '@shared/business-units';
 import { parseQcAnswersJson, type QcAnswers, type QcFormField } from '@shared/qc-form';
-import { publicActorName } from '@shared/serials';
 import { loadBuHistory, loadSerialRowAny, type SerialRow } from '../repo';
 
 /**
@@ -114,6 +113,24 @@ export async function findQcResultIdByEvent(
   return row ? row.id.trim() : null;
 }
 
+/**
+ * Token publik untuk QR pada cap foto: hasil Form QC kejadian foto itu, atau hasil terbaru serialnya; hanya yang tautannya
+ * belum dicabut. `null` bila serial (hidup) tak punya hasil semacam itu.
+ */
+export async function findPublicTokenForStamp(
+  db: Db,
+  serialId: string,
+  eventId: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT r.public_token FROM serial_qc_results r JOIN serials s ON s.id = r.serial_id AND ${liveWhere('s')} WHERE r.serial_id = ? AND r.revoked_at = '' AND ${liveWhere('r')} ORDER BY (r.event_id = ?) DESC, r.created_at DESC, r.id DESC LIMIT 1`,
+    )
+    .bind(serialId, eventId)
+    .first<{ public_token: string }>();
+  return row ? row.public_token.trim() : null;
+}
+
 /** Foto bukti entri hasil (urut unggah). `pending` = belum `done` dan belum `failed` (masih dikerjakan job foto). */
 export interface QcResultPhoto {
   proofId: string;
@@ -132,13 +149,13 @@ export interface QcResultView {
   serials: string[];
   itemLabel: string;
   buLabel: string;
+  /** BU pemegang serial saat hasil dicatat (sumber logo kop PDF). */
+  buId: string;
   /** Perpindahan BU pada cek ulang (`data.bu` di kejadian); hanya ada bila BU berpindah. */
   buMove?: { from: string; to: string };
   locationLabel: string;
   /** `YYYY-MM-DD`. */
   testDate: string;
-  /** Nama pelaku versi aman (tanpa surel). */
-  actorName: string;
   photos: QcResultPhoto[];
 }
 
@@ -146,7 +163,6 @@ interface EventRow {
   type: string;
   occurred_on: string;
   created_at: string;
-  actor_name: string;
   data_json: string;
 }
 
@@ -198,7 +214,7 @@ export async function loadQcResultView(
   const live = serial.deleted_at === '';
   const event = live
     ? await env.DB.prepare(
-        `SELECT e.type, e.occurred_on, e.created_at, e.actor_name, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
+        `SELECT e.type, e.occurred_on, e.created_at, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
       )
         .bind(record.eventId, record.serialId)
         .first<EventRow>()
@@ -212,6 +228,7 @@ export async function loadQcResultView(
   const fromCode = typeof rawBu?.fromCode === 'string' ? rawBu.fromCode.trim() : '';
   const toId = typeof rawBu?.toId === 'string' ? rawBu.toId.trim() : '';
   const toCode = typeof rawBu?.toCode === 'string' ? rawBu.toCode.trim() : '';
+  let buId = toId !== '' ? toId : serial.bu_id.trim();
   let buMove: { from: string; to: string } | undefined;
   let buLabel = formatBuLabel({ code: serial.bu_code, name: serial.bu_name });
   if (fromId !== '' || fromCode !== '' || toId !== '' || toCode !== '') {
@@ -260,13 +277,13 @@ export async function loadQcResultView(
         (entry) => entry.first_at <= eventTs && (entry.left_at === '' || entry.left_at > eventTs),
       );
       if (matched) {
+        buId = matched.bu_id.trim();
         buLabel = formatBuLabel({ code: matched.bu_code, name: matched.bu_name });
       }
     }
   }
   const eventLocation = typeof data.locationName === 'string' ? data.locationName : '';
   const serials = [serial.serial, ...(serial.serial2 === '' ? [] : [serial.serial2])];
-  const actor = event?.actor_name ?? '';
   const eventType = event?.type.trim() ?? '';
   const useEventDate =
     eventType === 'recheck' ||
@@ -282,13 +299,13 @@ export async function loadQcResultView(
     serials,
     itemLabel: `${serial.brand_name ?? ''} ${(serial.model ?? '').trim()}`.trim(),
     buLabel,
+    buId,
     ...(buMove ? { buMove } : {}),
     locationLabel: eventLocation !== '' ? eventLocation : (serial.location_name ?? ''),
     testDate:
       useEventDate && event && event.occurred_on.trim() !== ''
         ? event.occurred_on.trim()
         : serial.test_date.trim(),
-    actorName: publicActorName(actor !== '' ? actor : record.createdBy),
     photos: live ? await loadPhotos(env.DB, record.serialId, record.eventId) : [],
   };
 }

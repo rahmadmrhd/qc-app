@@ -83,8 +83,8 @@ export interface RowEditDialogProps {
   onApply(result: RowEditResult): void;
   /** Antrean unggah bersama milik halaman; foto baru dialog ini memakai pemilik sendiri dan baru menempel saat Terapkan. */
   proof: ProofSession;
-  /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
-  actorName?: string;
+  /** Tampilkan pratinjau cap di kamera foto. */
+  showStamp?: boolean;
   /** Definisi Form QC terbaru milik Tipe baris (sudah dimuat halaman); menghindari permintaan ulang. */
   qcDefinition?: SerialItemQcFormDto | undefined;
 }
@@ -101,7 +101,7 @@ export function RowEditDialog({
   onClose,
   onApply,
   proof,
-  actorName = '',
+  showStamp = false,
   qcDefinition,
 }: RowEditDialogProps) {
   const [serial, setSerial] = useState(row.serial);
@@ -309,14 +309,13 @@ export function RowEditDialog({
   const normalizedSerial2 = pair ? normalizeSerial(serial2) : '';
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
-      actorName === ''
+      !showStamp
         ? undefined
         : {
             serial: serialLabel({ serial: normalizedSerial, serial2: normalizedSerial2 }),
             itemLabel: item.itemLabel,
             buLabel: effectiveBuLabel,
             locationLabel: location.label,
-            actorName,
             actorTeam: 'QC',
           },
     [
@@ -325,7 +324,7 @@ export function RowEditDialog({
       item.itemLabel,
       effectiveBuLabel,
       location.label,
-      actorName,
+      showStamp,
     ],
   );
 

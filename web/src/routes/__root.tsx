@@ -12,7 +12,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   component: () => (
     <>
       <Outlet />
-      <Toaster richColors position="top-right" />
+      <Toaster richColors position="top-center" />
     </>
   ),
   errorComponent: ErrorView,

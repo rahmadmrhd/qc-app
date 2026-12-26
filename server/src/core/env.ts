@@ -68,6 +68,8 @@ export interface Env extends GoogleSettings {
   QUOTA_ALERT_PERCENT?: number;
   /** SHA commit build image (`config.buildSha`); kosong = `unknown` di `/api/ping`. */
   BUILD_SHA?: string;
+  /** Hanya untuk tes: `fetch` tiruan (unduhan Google Spreadsheet publik). */
+  FETCH?: typeof fetch;
   /** Hanya untuk tes: jam terkendali (milidetik epoch). */
   NOW?: () => number;
   /** Hanya untuk tes: cache isi berkas (bawaan: cache memori LRU proses, maks. 32 MB; null = tanpa cache). */
