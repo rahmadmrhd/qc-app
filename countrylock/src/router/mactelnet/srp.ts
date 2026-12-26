@@ -131,3 +131,6 @@ export function srpProof(
   const scalar = mod(toBigInt(validator) * toBigInt(hashed) + keys.priv, ORDER);
   return sha256(hashed, montgomeryX(multiply(scalar, add(server, gamma))));
 }
+
+/** Operasi kurva untuk sisi server; hanya dipakai server MAC-Telnet palsu di tes. */
+export const curve = { G, add, multiply, liftX, redp1, montgomeryX, sha256, toBigInt };
