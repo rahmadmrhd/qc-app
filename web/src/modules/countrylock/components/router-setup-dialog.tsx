@@ -217,7 +217,8 @@ export function RouterSetupDialog({
             ) : (
               <p>
                 Country Lock butuh device-mode advanced. Sesudah permintaan dikirim, tombol di
-                router harus ditekan dalam 5 menit.
+                router harus ditekan atau dayanya dicabut lalu dipasang lagi dalam 5 menit, jadi
+                pastikan kamu berada di dekat router.
               </p>
             )}
           </div>
