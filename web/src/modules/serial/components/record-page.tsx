@@ -13,6 +13,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ScanBarcode } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import type { OwnerUploads } from '@/components/file-dialog/use-background-uploads';
 import { FormPage } from '@/components/page/form-page';
 import { SelectModeProvider, useSelectMode } from '@/components/page/select-mode';
@@ -742,6 +743,8 @@ function RecordPageInner({
   useEffect(() => {
     onDirtyChange?.(rows.length > 0);
   }, [onDirtyChange, rows.length]);
+  // Draft terkontrol (Country Lock) disimpan pemiliknya sendiri.
+  useUnsavedChanges(!draft && rows.length > 0);
   const uploadsPendingNow = proofUploads.blocking;
   useEffect(() => {
     onUploadsPendingChange?.(uploadsPendingNow);

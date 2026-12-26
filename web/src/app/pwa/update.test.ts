@@ -1,7 +1,9 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { PwaDownloadChip } from '../shell/pwa-download-chip';
 import { beginBusy, resetBusyForTests } from './busy';
-import { raiseOutdatedLevel, resetOutdatedForTests } from './client-outdated';
+import { raiseBuildChanged, raiseOutdatedLevel, resetOutdatedForTests } from './client-outdated';
 import { resetSafeReloadForTests, setMutationSource } from './safe-reload';
 import { resetUnsavedChangesForTests, useUnsavedChanges } from './unsaved-changes';
 import {
@@ -12,6 +14,7 @@ import {
   notifyNavigation,
   type RegisterSW,
   resetPwaUpdateForTests,
+  setDownloadHidden,
   startPwaUpdates,
   usePwaUpdate,
   usePwaUpdateSnapshotForTests,
@@ -29,6 +32,8 @@ function fakeWindow(
     cacheNames?: string[];
     /** `caches.delete` melempar (mis. peramban memblokir). */
     cacheDeleteThrows?: boolean;
+    /** Server menjawab `/api/ping` dengan galat (mis. 502 saat deploy). */
+    serverDown?: boolean;
   } = {},
 ) {
   const listeners = new Map<string, Set<(event?: unknown) => void>>();
@@ -72,6 +77,7 @@ function fakeWindow(
   });
   const win = {
     navigator: nav,
+    fetch: async () => ({ ok: !options.serverDown }),
     ...(cacheNames ? { caches: { keys: async () => [...cacheNames], delete: cacheDelete } } : {}),
     ...(options.storage === 'none' ? {} : { sessionStorage }),
     document: doc,
@@ -129,6 +135,14 @@ function fakeRegister(opts: { waiting?: boolean } = {}) {
   };
 }
 
+/** Pindah halaman lalu menunggu permintaannya reda (jeda sebelum SW baru diaktifkan). */
+function pindahHalaman() {
+  act(() => {
+    notifyNavigation();
+    vi.advanceTimersByTime(1_500);
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   resetPwaUpdateForTests();
@@ -138,6 +152,7 @@ beforeEach(() => {
   resetOutdatedForTests();
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -251,7 +266,7 @@ test('pembersih melepas pendengar dan interval', () => {
   const view = fakeWindow();
   const stop = startPwaUpdates({ register: reg.register, win: view.win, intervalMs: 60_000 });
   reg.registerSw();
-  expect(view.listenerCount()).toBe(3);
+  expect(view.listenerCount()).toBe(4);
   expect(vi.getTimerCount()).toBe(1);
   stop();
   expect(view.listenerCount()).toBe(0);
@@ -389,22 +404,6 @@ test('notifyChunkLoadFailure menyalakan needRefresh', () => {
   expect(usePwaUpdateSnapshotForTests()).toBe(true);
 });
 
-test('dismiss menyembunyikan tanpa membatalkan needRefresh; pemicu baru mereset', () => {
-  const reg = fakeRegister();
-  startPwaUpdates({ register: reg.register, win: fakeWindow().win });
-  reg.needRefresh();
-  const hook = renderHook(() => usePwaUpdate());
-  expect(hook.result.current.dismissed).toBe(false);
-  act(() => hook.result.current.dismiss());
-  expect(hook.result.current.needRefresh).toBe(true);
-  expect(hook.result.current.dismissed).toBe(true);
-  act(() => reg.needRefresh());
-  expect(hook.result.current.dismissed).toBe(false);
-  act(() => hook.result.current.dismiss());
-  act(() => notifyChunkLoadFailure());
-  expect(hook.result.current.dismissed).toBe(false);
-});
-
 test('N1: tanpa registrasi SW terpakai (registrasi gagal/belum selesai) Muat ulang memuat ulang halaman', () => {
   const reg = fakeRegister();
   const view = fakeWindow();
@@ -524,11 +523,13 @@ test('N3: SW baru masih installing: Muat ulang menunggu sampai installed lalu me
   expect(installing.listenerCount()).toBe(0);
 });
 
-test('N3: SW baru gagal dipasang (redundant) atau melewati batas waktu: halaman dimuat ulang', () => {
+test('N3: SW baru gagal dipasang (redundant) atau melewati batas waktu: halaman dimuat ulang; yang gagal dipasang membuang cangkang lama dulu', async () => {
   for (const mode of ['redundant', 'timeout'] as const) {
     resetPwaUpdateForTests();
     const reg = fakeRegister({ waiting: false });
-    const view = fakeWindow();
+    const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+    const unregister = vi.fn().mockResolvedValue(true);
+    Object.assign(reg.registration, { unregister });
     const stop = startPwaUpdates({ register: reg.register, win: view.win });
     reg.registerSw();
     const installing = fakeWorker();
@@ -538,7 +539,9 @@ test('N3: SW baru gagal dipasang (redundant) atau melewati batas waktu: halaman 
     expect(view.location.reload).not.toHaveBeenCalled();
     if (mode === 'redundant') installing.setState('redundant');
     else vi.advanceTimersByTime(20_000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(view.location.reload, mode).toHaveBeenCalledTimes(1);
+    expect(unregister, mode).toHaveBeenCalledTimes(mode === 'redundant' ? 1 : 0);
     expect(reg.updateSW).not.toHaveBeenCalled();
     stop();
   }
@@ -558,36 +561,21 @@ test('N3: klik berulang saat menunggu SW installing tidak menumpuk penunggu', ()
   expect(installing.listenerCount()).toBe(1);
 });
 
-test('N4/B1: deploy berikutnya muncul lagi setelah Nanti pada urutan nyata (installing lalu installed), tanpa focus kedua', async () => {
-  const reg = fakeRegister();
+test('B1: SW baru yang ditemukan saat masih installing diumumkan begitu installed, tanpa focus kedua', async () => {
+  const reg = fakeRegister({ waiting: false });
   const view = fakeWindow();
+  const sw = fakeWorker();
+  reg.update.mockImplementationOnce(async () => {
+    Object.assign(reg.registration, { installing: sw.worker });
+  });
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.registerSw();
   await vi.advanceTimersByTimeAsync(0);
-  // SW menunggu pertama (sw1) diumumkan lewat pemeriksaan saat terdaftar.
-  const hook = renderHook(() => usePwaUpdate());
-  expect(hook.result.current.needRefresh).toBe(true);
-  act(() => hook.result.current.dismiss());
-  expect(hook.result.current.dismissed).toBe(true);
-  // SW yang sama setelah pemeriksaan berikutnya: tetap disembunyikan.
-  view.fire('focus');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(hook.result.current.dismissed).toBe(true);
-  // Deploy berikutnya: update() selesai SAAT sw2 masih installing (waiting baru terisi setelah pra-cache).
-  const sw2 = fakeWorker();
-  reg.update.mockImplementationOnce(async () => {
-    Object.assign(reg.registration, { installing: sw2.worker });
-  });
-  vi.advanceTimersByTime(5_000);
-  view.fire('focus');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(hook.result.current.dismissed).toBe(true);
-  // Pra-cache selesai: waiting berganti dan statechange installed -> spanduk muncul tanpa pemeriksaan lagi.
-  Object.assign(reg.registration, { waiting: { name: 'sw2' }, installing: null });
-  act(() => sw2.setState('installed'));
-  expect(hook.result.current.dismissed).toBe(false);
-  expect(hook.result.current.needRefresh).toBe(true);
-  expect(sw2.listenerCount()).toBe(0);
+  expect(usePwaUpdateSnapshotForTests()).toBe(false);
+  Object.assign(reg.registration, { waiting: {}, installing: null });
+  act(() => sw.setState('installed'));
+  expect(usePwaUpdateSnapshotForTests()).toBe(true);
+  expect(sw.listenerCount()).toBe(0);
 });
 
 test('B1: pembersih melepas pendengar statechange SW yang sedang dipasang; redundant juga melepasnya', async () => {
@@ -618,19 +606,6 @@ test('B1: pembersih melepas pendengar statechange SW yang sedang dipasang; redun
   expect(usePwaUpdateSnapshotForTests()).toBe(false);
 });
 
-test('B2: SW yang sama tidak membatalkan Nanti walau onNeedRefresh pustaka tiba sebelum registrasi diketahui', async () => {
-  const reg = fakeRegister();
-  const view = fakeWindow();
-  startPwaUpdates({ register: reg.register, win: view.win });
-  // Pustaka mengumumkan SW menunggu SEBELUM onRegisteredSW (registration belum diketahui).
-  reg.needRefresh();
-  const hook = renderHook(() => usePwaUpdate());
-  act(() => hook.result.current.dismiss());
-  expect(hook.result.current.dismissed).toBe(true);
-  reg.registerSw();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(hook.result.current.dismissed).toBe(true);
-});
 test('N4: Muat ulang memasang controllerchange sendiri sehingga muat ulang terjadi walau pustaka tak memanggil onNeedReload (tepat sekali)', () => {
   const reg = fakeRegister();
   const view = fakeWindow();
@@ -681,31 +656,6 @@ test('B4: controllerchange yang tak kunjung datang: setelah batas waktu halaman 
   expect(hook.result.current.pending).toBe(false);
 });
 
-test('N1: selama fase menunggu (pending) Nanti diabaikan: tak membatalkan, tak menyembunyikan, muat ulang tetap berlanjut', () => {
-  for (const mode of ['activate', 'installing'] as const) {
-    resetPwaUpdateForTests();
-    const reg = fakeRegister({ waiting: mode === 'activate' });
-    const view = fakeWindow();
-    startPwaUpdates({ register: reg.register, win: view.win });
-    reg.registerSw();
-    const sw = fakeWorker();
-    if (mode === 'installing') Object.assign(reg.registration, { installing: sw.worker });
-    notifyChunkLoadFailure();
-    const hook = renderHook(() => usePwaUpdate());
-    act(() => hook.result.current.reload());
-    expect(hook.result.current.pending, mode).toBe(true);
-    act(() => hook.result.current.dismiss());
-    expect(hook.result.current.pending, mode).toBe(true);
-    expect(hook.result.current.dismissed, mode).toBe(false);
-    if (mode === 'installing') {
-      Object.assign(reg.registration, { waiting: {}, installing: null });
-      act(() => sw.setState('installed'));
-    }
-    act(() => view.fire('controllerchange'));
-    expect(view.location.reload, mode).toHaveBeenCalledTimes(1);
-  }
-});
-
 test('B4: pembersih membatalkan penunggu yang berjalan (timer dan pendengar dilepas, tanpa muat ulang)', () => {
   for (const mode of ['activate', 'installing'] as const) {
     resetPwaUpdateForTests();
@@ -726,15 +676,14 @@ test('B4: pembersih membatalkan penunggu yang berjalan (timer dan pendengar dile
 });
 
 test('N4/putaran 4: pembaruan SW yang dimulai peramban sendiri (updatefound) juga dipantau tanpa menunggu pemeriksaan berikutnya; pendengar dilepas oleh pembersih', async () => {
-  const reg = fakeRegister();
+  const reg = fakeRegister({ waiting: false });
   const view = fakeWindow();
   const stop = startPwaUpdates({ register: reg.register, win: view.win });
   reg.registerSw();
   await vi.advanceTimersByTimeAsync(0);
   expect(reg.updateFoundListenerCount()).toBe(1);
   const hook = renderHook(() => usePwaUpdate());
-  act(() => hook.result.current.dismiss());
-  expect(hook.result.current.dismissed).toBe(true);
+  expect(hook.result.current.needRefresh).toBe(false);
   reg.update.mockClear();
   // Peramban memulai pembaruan sendiri: SW baru installing, tanpa update() dari kita.
   const sw2 = fakeWorker();
@@ -744,7 +693,6 @@ test('N4/putaran 4: pembaruan SW yang dimulai peramban sendiri (updatefound) jug
   expect(sw2.listenerCount()).toBe(1);
   Object.assign(reg.registration, { waiting: { name: 'sw2' }, installing: null });
   act(() => sw2.setState('installed'));
-  expect(hook.result.current.dismissed).toBe(false);
   expect(hook.result.current.needRefresh).toBe(true);
   stop();
   expect(reg.updateFoundListenerCount()).toBe(0);
@@ -793,7 +741,7 @@ test('R5/M-a: aman + berpindah halaman: SW diaktifkan lalu tepat satu muat ulang
   const { reg, view, hook } = armed();
   expect(hook.result.current.needRefresh).toBe(true);
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   expect(view.location.reload).not.toHaveBeenCalled();
   act(() => view.fire('controllerchange'));
@@ -804,8 +752,8 @@ test('R5/M-a: aman + berpindah halaman: SW diaktifkan lalu tepat satu muat ulang
 
 test('R5: berpindah lagi saat muat ulang sedang berjalan tidak menumpuk penunggu', () => {
   const { reg, view } = armed();
-  act(() => notifyNavigation());
-  act(() => notifyNavigation());
+  pindahHalaman();
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -818,16 +766,17 @@ test('R5: aman + tab kembali terlihat: muat ulang otomatis (halaman yang sama); 
   expect(reg.updateSW).not.toHaveBeenCalled();
   view.doc.visibilityState = 'visible';
   act(() => view.fire('visibilitychange'));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
 });
 
-test('R5: formulir belum disimpan: tidak memuat ulang pada pemicu apa pun dan spanduk tampil', () => {
+test('R5: formulir belum disimpan: tidak memuat ulang pada pemicu apa pun, tanpa spanduk', () => {
   const dirty = renderHook(() => useUnsavedChanges(true));
   const { reg, view, hook } = armed();
-  expect(hook.result.current.visible).toBe(true);
-  act(() => notifyNavigation());
+  expect(hook.result.current.visible).toBe(false);
+  pindahHalaman();
   view.doc.visibilityState = 'visible';
   act(() => view.fire('visibilitychange'));
   expect(reg.updateSW).not.toHaveBeenCalled();
@@ -835,35 +784,32 @@ test('R5: formulir belum disimpan: tidak memuat ulang pada pemicu apa pun dan sp
   dirty.unmount();
 });
 
-test('R5: penulisan berjalan (registri sibuk atau mutasi): tidak memuat ulang dan spanduk tampil', () => {
+test('R5: penulisan berjalan (registri sibuk atau mutasi): tidak memuat ulang, tanpa spanduk', () => {
   const end = beginBusy();
   const { reg, view, hook } = armed();
-  // M-d: spanduk karena sibuk hanya setelah sibuk bertahan >= 1 dtk.
-  expect(hook.result.current.visible).toBe(false);
   act(() => {
     vi.advanceTimersByTime(1_100);
   });
-  expect(hook.result.current.visible).toBe(true);
-  act(() => notifyNavigation());
+  expect(hook.result.current.visible).toBe(false);
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
   end();
   // Mutasi react-query yang berjalan sama saja.
   let count = 1;
-  setMutationSource({ isMutating: () => count, subscribe: () => () => undefined });
-  act(() => notifyNavigation());
+  setMutationSource({ isMutating: () => count });
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
   expect(view.location.reload).not.toHaveBeenCalled();
   count = 0;
 });
 
-test('R5: kotor lalu disimpan lalu berpindah halaman: spanduk hilang sendiri dan muat ulang otomatis berlaku', () => {
+test('R5: kotor lalu disimpan lalu berpindah halaman: muat ulang otomatis berlaku tanpa spanduk', () => {
   const dirty = renderHook(() => useUnsavedChanges(true));
   const { reg, view, hook } = armed();
-  expect(hook.result.current.visible).toBe(true);
   act(() => dirty.unmount());
   expect(hook.result.current.visible).toBe(false);
   expect(reg.updateSW).not.toHaveBeenCalled();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -878,23 +824,23 @@ test('R5: galat muat potongan (rusak) tetap menampilkan spanduk walau aman', () 
 
 test('R5: satu percobaan otomatis per versi; setelah batas waktu (aman) memuat ulang sekali, tidak mengulang', () => {
   const { reg, view, hook } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   act(() => {
     vi.advanceTimersByTime(11_000);
   });
   expect(view.location.reload).toHaveBeenCalledTimes(1);
   expect(hook.result.current.pending).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   view.doc.visibilityState = 'visible';
   act(() => view.fire('visibilitychange'));
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   expect(view.location.reload).toHaveBeenCalledTimes(1);
 });
 
-test('I1: menjadi tidak aman selama menunggu pengambilalihan (controllerchange): tidak memuat ulang, spanduk tampil, lalu Muat ulang memuat ulang langsung', () => {
+test('I1: menjadi tidak aman selama menunggu pengambilalihan (controllerchange): tidak memuat ulang dan tanpa spanduk, lalu dicoba lagi pada pemicu aman berikutnya', async () => {
   const { reg, view, hook } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(hook.result.current.visible).toBe(false);
   const end = beginBusy();
   // SW baru sudah aktif: tidak ada lagi SW menunggu.
@@ -902,18 +848,20 @@ test('I1: menjadi tidak aman selama menunggu pengambilalihan (controllerchange):
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).not.toHaveBeenCalled();
   expect(hook.result.current.pending).toBe(false);
-  expect(hook.result.current.visible).toBe(true);
+  expect(hook.result.current.visible).toBe(false);
   reg.needReload();
   expect(view.location.reload).not.toHaveBeenCalled();
   end();
-  // Pengguna menekan Muat ulang: memuat ulang langsung (SW baru sudah aktif).
-  act(() => hook.result.current.reload());
+  // Pemeriksaan pembaruan saat terdaftar selesai.
+  await vi.advanceTimersByTimeAsync(0);
+  // SW baru sudah aktif: pindah halaman berikutnya langsung memuat ulang.
+  pindahHalaman();
   expect(view.location.reload).toHaveBeenCalledTimes(1);
 });
 
 test('I1: menjadi tidak aman selama menunggu (batas waktu): tidak memuat ulang dan spanduk tampil', () => {
   const { view, hook } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   const form = renderHook(() => useUnsavedChanges(true));
   act(() => {
     vi.advanceTimersByTime(11_000);
@@ -937,7 +885,7 @@ test('I1: jalur installing: menjadi tidak aman sebelum SW selesai dipasang atau 
     // Halaman rusak menyalakan status versi baru; pindah halaman (aman) memulai penantian pemasangan.
     notifyChunkLoadFailure();
     const hook = renderHook(() => usePwaUpdate());
-    act(() => notifyNavigation());
+    pindahHalaman();
     expect(hook.result.current.pending, mode).toBe(true);
     beginBusy();
     if (mode === 'installed') {
@@ -965,9 +913,10 @@ test('A1: jalur installing yang tetap aman: setelah installed SW diaktifkan dan 
   Object.assign(reg.registration, { installing: sw.worker });
   notifyChunkLoadFailure();
   const hook = renderHook(() => usePwaUpdate());
-  act(() => notifyNavigation());
+  pindahHalaman();
   Object.assign(reg.registration, { waiting: {}, installing: null });
   act(() => sw.setState('installed'));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => view.fire('controllerchange'));
   expect(view.location.reload).toHaveBeenCalledTimes(1);
@@ -1000,7 +949,7 @@ test('I1: klik Muat ulang oleh pengguna tidak diblokir oleh pemeriksaan aman (ke
 
 test('M-b: percobaan otomatis yang berakhir di batas waktu menyimpan penanda macet tanpa kedaluwarsa; muat halaman berikutnya hanya spanduk', () => {
   const first = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   act(() => {
     vi.advanceTimersByTime(11_000);
   });
@@ -1016,7 +965,7 @@ test('M-b: percobaan otomatis yang berakhir di batas waktu menyimpan penanda mac
   reg.needRefresh();
   const hook = renderHook(() => usePwaUpdate());
   expect(hook.result.current.visible).toBe(true);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
 });
 
@@ -1039,7 +988,7 @@ test('M-b: sessionStorage melempar atau tidak ada: TIDAK ada percobaan otomatis 
     reg.needRefresh();
     const hook = renderHook(() => usePwaUpdate());
     expect(hook.result.current.visible, storage).toBe(true);
-    act(() => notifyNavigation());
+    pindahHalaman();
     view.doc.visibilityState = 'visible';
     act(() => view.fire('visibilitychange'));
     expect(reg.updateSW, storage).not.toHaveBeenCalled();
@@ -1055,13 +1004,13 @@ test('R5: pembatas lintas muat ulang (sessionStorage): setelah muat ulang otomat
   reg.needRefresh();
   const hook = renderHook(() => usePwaUpdate());
   expect(hook.result.current.visible).toBe(true);
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
 });
 
 test('R5: percobaan otomatis mencatat waktu di sessionStorage', () => {
   const { view } = armed();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(Number(view.store.get('qc-pwa-auto-reload'))).toBeGreaterThan(0);
 });
 
@@ -1070,7 +1019,7 @@ test('R5: tanpa registrasi dan bukan galat muat potongan, tidak ada muat ulang o
   const view = fakeWindow();
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.needRefresh();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
   expect(view.location.reload).not.toHaveBeenCalled();
 });
@@ -1080,7 +1029,7 @@ test('R5: tanpa versi baru (needRefresh mati) berpindah halaman tidak memuat ula
   const view = fakeWindow();
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.registerSw();
-  act(() => notifyNavigation());
+  pindahHalaman();
   expect(reg.updateSW).not.toHaveBeenCalled();
 });
 
@@ -1102,20 +1051,8 @@ test('R5: attachNavigationTrigger hanya meneruskan perpindahan path sungguhan (b
   act(() => handler({ fromLocation: {}, toLocation: { href: '/?q=1' }, pathChanged: false }));
   expect(reg.updateSW).not.toHaveBeenCalled();
   act(() => handler({ fromLocation: {}, toLocation: { href: '/item' }, pathChanged: true }));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
-});
-
-test('M-d: sibuk singkat tidak menampilkan spanduk, tetapi tetap menghalangi muat ulang otomatis seketika', () => {
-  const { reg, view, hook } = armed();
-  const end = beginBusy();
-  act(() => notifyNavigation());
-  expect(reg.updateSW).not.toHaveBeenCalled();
-  expect(hook.result.current.visible).toBe(false);
-  act(() => end());
-  act(() => notifyNavigation());
-  expect(reg.updateSW).toHaveBeenCalledWith(true);
-  act(() => view.fire('controllerchange'));
-  expect(view.location.reload).toHaveBeenCalledTimes(1);
 });
 
 test('A2: penanda macet TIDAK dihapus selama SW masih installing; dihapus hanya bila tak ada SW menunggu maupun dipasang', () => {
@@ -1146,7 +1083,7 @@ test('A3: penulisan pembatas melempar di tengah sesi (probe lulus): tidak ada pe
   const hook = renderHook(() => usePwaUpdate());
   // Probe lulus saat start, jadi pada awalnya percobaan dianggap boleh (tampil menunggu pemicu)...
   expect(hook.result.current.visible).toBe(false);
-  act(() => notifyNavigation());
+  pindahHalaman();
   // ...tetapi menulis pembatas gagal: batalkan, tanpa SKIP_WAITING, dan spanduk tampil.
   expect(reg.updateSW).not.toHaveBeenCalled();
   expect(view.location.reload).not.toHaveBeenCalled();
@@ -1314,8 +1251,9 @@ test('pemulihan: klik berulang saat menunggu tidak menumpuk; pembersih membatalk
 
 test('pemulihan: pemicu otomatis yang menjadi tidak aman (formulir belum tersimpan) tidak membuang apa pun', async () => {
   const { view, hook, unregister } = brokenShell({ update: () => new Promise(() => undefined) });
-  act(() => notifyNavigation());
-  expect(hook.result.current.pending).toBe(true);
+  pindahHalaman();
+  // Halaman rusak yang menunggu otomatis tidak diam-diam: spanduk tetap tampil.
+  expect(hook.result.current).toMatchObject({ pending: true, visible: true });
   const form = renderHook(() => useUnsavedChanges(true));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(9_000);
@@ -1362,6 +1300,7 @@ test('426: bila aman, pemuatan ulang otomatis berjalan sekali (pembatas autoTrie
   startPwaUpdates({ register: reg.register, win: view.win });
   reg.registerSw();
   act(() => raiseOutdatedLevel('outdated'));
+  act(() => vi.advanceTimersByTime(1_500));
   expect(reg.updateSW).toHaveBeenCalledTimes(1);
   expect(reg.updateSW).toHaveBeenCalledWith(true);
   act(() => notifyClientOutdated());
@@ -1403,4 +1342,448 @@ test('426: pembersih menghentikan langganan tingkat outdated', () => {
   stop();
   act(() => raiseOutdatedLevel('outdated'));
   expect(usePwaUpdateSnapshotForTests()).toBe(false);
+});
+
+// Unduhan versi baru (keputusan pemilik 2026-12-24): server sudah berganti build, SW baru belum selesai diunduh.
+const SCRIPT = 'https://qc.test/sw.js';
+function downloadSetup() {
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow();
+  const cached: string[] = [];
+  const names = Array.from({ length: 4 }, (_, i) => `https://qc.test/assets/${i}.js`);
+  Object.assign(view.win, {
+    fetch: async () => ({
+      ok: true,
+      text: async () => names.map((_, i) => `{url:"assets/${i}.js",revision:null}`).join(','),
+    }),
+    caches: {
+      keys: async () => ['workbox-precache-v2'],
+      open: async () => ({ keys: async () => cached.map((url) => ({ url })) }),
+    },
+  });
+  const sw = fakeWorker();
+  Object.assign(sw.worker, { scriptURL: SCRIPT });
+  return {
+    reg,
+    view,
+    sw,
+    cacheNext: () => cached.push(names[cached.length] as string),
+    install: () => Object.assign(reg.registration, { installing: sw.worker }),
+    finish: () => {
+      Object.assign(reg.registration, { installing: null, waiting: {} });
+      act(() => sw.setState('installed'));
+    },
+    hook: () => renderHook(() => usePwaUpdate()),
+    tick: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
+  };
+}
+
+test('ikon header: lingkaran terisi menurut persen berkas yang tersimpan', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  act(() => notifyChunkLoadFailure());
+  await s.tick(0);
+  const { container } = render(createElement(PwaDownloadChip));
+  expect(container).toBeEmptyDOMElement();
+  act(() => setDownloadHidden(true));
+  s.cacheNext();
+  await s.tick(1_000);
+  expect(screen.getByRole('button', { name: /^Mengunduh versi baru 25%/ })).toBeInTheDocument();
+  expect(container.querySelector('circle[stroke-dasharray]')).toHaveAttribute(
+    'stroke-dasharray',
+    '25 100',
+  );
+});
+
+test('unduhan: persen mengikuti berkas yang tersimpan, lalu selesai saat SW menunggu', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  expect(hook.result.current).toMatchObject({ downloading: true, percent: 0 });
+  s.cacheNext();
+  await s.tick(1_000);
+  expect(hook.result.current.percent).toBe(25);
+  s.finish();
+  expect(hook.result.current).toMatchObject({ downloading: false, percent: undefined });
+});
+
+test('unduhan gagal (redundant): keadaan mengunduh berakhir', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  // Urutan spesifikasi: `redundant` diumumkan selagi `installing` belum dikosongkan.
+  act(() => s.sw.setState('redundant'));
+  expect(hook.result.current.downloading).toBe(false);
+});
+
+test('unduhan: pindah halaman saat memeriksa atau mengunduh tidak memuat ulang dan tidak menghabiskan percobaan otomatis', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.reg.registerSw();
+  raiseBuildChanged();
+  notifyNavigation();
+  s.install();
+  await s.tick(0);
+  notifyNavigation();
+  await s.tick(20_000);
+  expect(s.view.location.reload).not.toHaveBeenCalled();
+  s.finish();
+  pindahHalaman();
+  expect(s.reg.updateSW).toHaveBeenCalledWith(true);
+});
+
+test('unduhan: Muat ulang ditekan sebelum pemeriksaan selesai tidak membuka versi lama', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  act(() => hook.result.current.reload());
+  expect(hook.result.current.pending).toBe(true);
+  s.install();
+  await s.tick(0);
+  expect(hook.result.current).toMatchObject({ pending: false, downloading: true, visible: true });
+  expect(s.view.location.reload).not.toHaveBeenCalled();
+});
+
+test('unduhan: percobaan otomatis yang baru menemukan SW baru dikembalikan dan dipakai setelah unduhan selesai', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.reg.registerSw();
+  raiseBuildChanged();
+  await s.tick(0);
+  pindahHalaman();
+  s.install();
+  await s.tick(0);
+  expect(s.view.store.has('qc-pwa-auto-reload')).toBe(false);
+  const postMessage = vi.fn();
+  Object.assign(s.reg.registration, { installing: null, waiting: { postMessage } });
+  act(() => s.sw.setState('installed'));
+  pindahHalaman();
+  expect(s.reg.updateSW).toHaveBeenCalledWith(true);
+  expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+});
+
+test('build berganti tanpa SW baru: Muat ulang memuat ulang tanpa membuang cache', async () => {
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  raiseBuildChanged();
+  const hook = renderHook(() => usePwaUpdate());
+  act(() => hook.result.current.reload());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+  expect(view.cacheDelete).not.toHaveBeenCalled();
+});
+
+test('halaman dimuat ulang di tengah unduhan: register belum selesai, unduhan tetap terlihat', async () => {
+  const s = downloadSetup();
+  s.install();
+  Object.assign(s.reg.registration, { active: {} });
+  Object.assign(s.view.nav.serviceWorker as object, {
+    getRegistration: async () => s.reg.registration,
+  });
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  expect(hook.result.current.downloading).toBe(true);
+  s.reg.registerSw();
+  expect(s.reg.updateFoundListenerCount()).toBe(1);
+});
+
+test('unduhan lama yang masih maju tidak menyerah setelah 15 detik; isian baru membatalkan muat ulang', async () => {
+  for (const dirty of [false, true]) {
+    resetPwaUpdateForTests();
+    resetBusyForTests();
+    const s = downloadSetup();
+    startPwaUpdates({ register: s.reg.register, win: s.view.win });
+    s.install();
+    s.reg.registerSw();
+    notifyChunkLoadFailure();
+    const hook = s.hook();
+    await s.tick(0);
+    act(() => hook.result.current.reload());
+    s.cacheNext();
+    await s.tick(16_000);
+    expect(s.view.location.reload).not.toHaveBeenCalled();
+    expect(hook.result.current.pending).toBe(true);
+    if (dirty) beginBusy();
+    s.finish();
+    expect(s.reg.updateSW).toHaveBeenCalledTimes(dirty ? 0 : 1);
+  }
+});
+
+test('unduhan: Muat ulang dari spanduk lain saat SW sedang dipasang memunculkan spanduk kemajuan', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  expect(hook.result.current.visible).toBe(false);
+  act(() => hook.result.current.reload());
+  expect(hook.result.current).toMatchObject({ pending: true, downloading: true, visible: true });
+});
+
+test('SW baru yang selalu gagal dipasang: spanduk tampil, dan Muat ulang memulihkan cangkang (kecuali server tak menjawab)', async () => {
+  for (const serverDown of [false, true]) {
+    resetPwaUpdateForTests();
+    const reg = fakeRegister({ waiting: false });
+    const view = fakeWindow({ cacheNames: ['workbox-precache-v2'], serverDown });
+    const unregister = vi.fn().mockResolvedValue(true);
+    Object.assign(reg.registration, { unregister });
+    let sw = fakeWorker();
+    reg.update.mockImplementation(async () => {
+      sw = fakeWorker();
+      Object.assign(reg.registration, { installing: sw.worker });
+    });
+    const fail = () => {
+      act(() => sw.setState('redundant'));
+      Object.assign(reg.registration, { installing: null });
+    };
+    const tick = () => act(() => vi.advanceTimersByTimeAsync(0));
+    startPwaUpdates({ register: reg.register, win: view.win });
+    reg.registerSw();
+    raiseBuildChanged();
+    const hook = renderHook(() => usePwaUpdate());
+    await tick();
+    fail();
+    pindahHalaman();
+    await tick();
+    fail();
+    expect(hook.result.current.visible).toBe(true);
+    expect(view.location.reload).not.toHaveBeenCalled();
+    act(() => hook.result.current.reload());
+    await tick();
+    fail();
+    await tick();
+    expect(unregister).toHaveBeenCalledTimes(serverDown ? 0 : 1);
+    expect(view.location.reload).toHaveBeenCalledTimes(1);
+  }
+});
+
+test('muat ulang yang dibatalkan lewat dialog peramban: tombol Muat ulang tetap berfungsi', () => {
+  const { reg, view, hook } = armed();
+  Object.assign(reg.registration, { waiting: null });
+  act(() => hook.result.current.reload());
+  act(() => hook.result.current.reload());
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+  act(() => {
+    vi.advanceTimersByTime(5_000);
+  });
+  act(() => hook.result.current.reload());
+  expect(view.location.reload).toHaveBeenCalledTimes(2);
+});
+
+test('isian yang sudah ada sebelum Muat ulang ditekan tidak membatalkan penantian panjang', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  notifyChunkLoadFailure();
+  const hook = s.hook();
+  await s.tick(0);
+  const form = renderHook(() => useUnsavedChanges(true));
+  act(() => hook.result.current.reload());
+  s.cacheNext();
+  await s.tick(16_000);
+  s.finish();
+  expect(s.reg.updateSW).toHaveBeenCalledTimes(1);
+  form.unmount();
+});
+
+test('pemasangan yang gagal sesaat lalu berhasil: versi baru kembali dipakai diam-diam', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  raiseBuildChanged();
+  const hook = s.hook();
+  await s.tick(0);
+  act(() => s.sw.setState('redundant'));
+  Object.assign(s.reg.registration, { installing: null });
+  const retry = fakeWorker();
+  s.reg.update.mockImplementationOnce(async () => {
+    Object.assign(s.reg.registration, { installing: retry.worker });
+  });
+  pindahHalaman();
+  await s.tick(0);
+  act(() => s.reg.fireUpdateFound());
+  expect(hook.result.current.visible).toBe(true);
+  Object.assign(s.reg.registration, { installing: null, waiting: {} });
+  act(() => retry.setState('installed'));
+  expect(hook.result.current.visible).toBe(false);
+  pindahHalaman();
+  expect(s.reg.updateSW).toHaveBeenCalledWith(true);
+});
+
+test('halaman rusak: isian yang dibuat selama menunggu jawaban server membatalkan pemulihan otomatis tanpa membuang cache', async () => {
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+  const unregister = vi.fn().mockResolvedValue(true);
+  Object.assign(reg.registration, { unregister });
+  let answer: (value: { ok: boolean }) => void = () => undefined;
+  const ping = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+  Object.assign(view.win, { fetch: ping });
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  notifyChunkLoadFailure();
+  const hook = renderHook(() => usePwaUpdate());
+  pindahHalaman();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(ping).toHaveBeenCalledTimes(1);
+  const form = renderHook(() => useUnsavedChanges(true));
+  answer({ ok: true });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(unregister).not.toHaveBeenCalled();
+  expect(view.location.reload).not.toHaveBeenCalled();
+  expect(hook.result.current).toMatchObject({ pending: false, visible: true });
+  form.unmount();
+});
+
+// ---- SW lama tertahan oleh permintaan di sela SKIP_WAITING (2026-12-25)
+
+test('muat ulang otomatis menunggu permintaan halaman tujuan reda; menjadi tidak aman selama jeda: batal dan dicoba lagi', () => {
+  const { reg, view, hook } = armed();
+  act(() => notifyNavigation());
+  act(() => vi.advanceTimersByTime(1_400));
+  expect(reg.updateSW).not.toHaveBeenCalled();
+  const end = beginBusy();
+  act(() => vi.advanceTimersByTime(200));
+  expect(reg.updateSW).not.toHaveBeenCalled();
+  expect(hook.result.current.pending).toBe(false);
+  expect(hook.result.current.visible).toBe(false);
+  end();
+  pindahHalaman();
+  expect(reg.updateSW).toHaveBeenCalledTimes(1);
+  act(() => view.fire('controllerchange'));
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+});
+
+test('klik Muat ulang tidak menunggu jeda', () => {
+  const { reg, hook } = armed();
+  act(() => hook.result.current.reload());
+  expect(reg.updateSW).toHaveBeenCalledTimes(1);
+});
+
+test('SW baru tertahan sampai batas waktu: halaman berikutnya yang masih versi lama memuat ulang tepat sekali lagi', async () => {
+  vi.stubGlobal('__QC_BUILD_ID__', 'lama');
+  const first = armed();
+  act(() => first.hook.result.current.reload());
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(first.view.location.reload).toHaveBeenCalledTimes(1);
+  expect(first.view.store.get('qc-pwa-held-build')).toBe('lama');
+  // Pengambilalihan yang datang sebelum halaman lama pergi tidak menghabiskan catatannya.
+  act(() => first.view.fire('controllerchange'));
+  expect(first.view.store.get('qc-pwa-held-build')).toBe('lama');
+
+  for (const [build, waiting, busy, expected] of [
+    ['lama', false, false, 1],
+    ['lama', true, false, 1],
+    ['baru', false, false, 0],
+    ['lama', false, true, 0],
+  ] as const) {
+    const label = `${build} waiting=${waiting} busy=${busy}`;
+    resetPwaUpdateForTests();
+    vi.stubGlobal('__QC_BUILD_ID__', build);
+    const end = busy ? beginBusy() : undefined;
+    const reg = fakeRegister({ waiting });
+    const view = fakeWindow();
+    view.store.set('qc-pwa-held-build', 'lama');
+    startPwaUpdates({ register: reg.register, win: view.win });
+    reg.registerSw();
+    if (waiting) {
+      expect(view.location.reload, label).not.toHaveBeenCalled();
+      view.fire('controllerchange');
+    }
+    expect(view.location.reload, label).toHaveBeenCalledTimes(expected);
+    expect(view.store.has('qc-pwa-held-build'), label).toBe(false);
+    vi.advanceTimersByTime(6_000);
+    view.fire('controllerchange');
+    expect(view.location.reload, label).toHaveBeenCalledTimes(expected);
+    // Tidak aman saat itu: pemicu aman berikutnya yang memakai versi baru.
+    end?.();
+    if (busy) {
+      await vi.advanceTimersByTimeAsync(0);
+      pindahHalaman();
+      expect(view.location.reload, label).toHaveBeenCalledTimes(1);
+    }
+  }
+});
+
+test('SW tertahan pada jalur otomatis: catatan ditulis, dan halaman berikutnya tetap selesai walau ada penanda macet dan pembatas', () => {
+  vi.stubGlobal('__QC_BUILD_ID__', 'lama');
+  const first = armed();
+  pindahHalaman();
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(first.view.location.reload).toHaveBeenCalledTimes(1);
+  const stored = new Map(first.view.store);
+  expect([...stored.keys()].sort()).toEqual([
+    'qc-pwa-auto-reload',
+    'qc-pwa-auto-stuck',
+    'qc-pwa-held-build',
+  ]);
+  resetPwaUpdateForTests();
+  const reg = fakeRegister({ waiting: false });
+  const view = fakeWindow();
+  for (const [key, value] of stored) view.store.set(key, value);
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+  expect(view.store.has('qc-pwa-auto-stuck')).toBe(false);
+});
+
+test('muat ulang yang batal (tidak aman, atau ditolak di dialog peramban) tidak meninggalkan catatan: pergantian SW sesudahnya tidak memuat ulang sendiri', () => {
+  for (const mode of ['tidak aman', 'ditolak'] as const) {
+    resetPwaUpdateForTests();
+    const { view, hook } = armed();
+    if (mode === 'ditolak') act(() => hook.result.current.reload());
+    else pindahHalaman();
+    const end = mode === 'tidak aman' ? beginBusy() : undefined;
+    act(() => vi.advanceTimersByTime(10_000));
+    act(() => vi.advanceTimersByTime(5_000));
+    end?.();
+    const before = view.location.reload.mock.calls.length;
+    expect(before, mode).toBe(mode === 'ditolak' ? 1 : 0);
+    expect(view.store.has('qc-pwa-held-build'), mode).toBe(false);
+    act(() => view.fire('controllerchange'));
+    expect(view.location.reload, mode).toHaveBeenCalledTimes(before);
+  }
+});
+
+test('pergantian SW yang baru datang lama sesudah halaman dibuka tidak memuat ulang sendiri, menunggu pemicu', () => {
+  const reg = fakeRegister();
+  const view = fakeWindow();
+  vi.stubGlobal('__QC_BUILD_ID__', 'lama');
+  view.store.set('qc-pwa-held-build', 'lama');
+  startPwaUpdates({ register: reg.register, win: view.win });
+  reg.registerSw();
+  vi.advanceTimersByTime(16_000);
+  view.fire('controllerchange');
+  expect(view.location.reload).not.toHaveBeenCalled();
+  expect(usePwaUpdateSnapshotForTests()).toBe(true);
+});
+
+test('pindah halaman lagi selama jeda memulai jeda dari awal', () => {
+  const { reg } = armed();
+  act(() => notifyNavigation());
+  act(() => vi.advanceTimersByTime(1_400));
+  act(() => notifyNavigation());
+  act(() => vi.advanceTimersByTime(1_400));
+  expect(reg.updateSW).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(100));
+  expect(reg.updateSW).toHaveBeenCalledTimes(1);
 });

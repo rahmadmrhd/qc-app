@@ -4,7 +4,7 @@ import { raiseBuildChanged } from './client-outdated';
 
 /**
  * Dipanggil `api()` untuk tiap respons: id build server (`X-QC-Build`) beda dari id bundel ini = ada versi web baru, jadi
- * spanduk "Muat ulang" langsung muncul. Aplikasi desktop memperbarui UI lewat manifest (bukan service worker), jadi dilewati;
+ * langsung diunduh diam-diam dan dipakai saat aman. Aplikasi desktop memperbarui UI lewat manifest (bukan service worker), jadi dilewati;
  * tanpa id bundel (tes, dev) atau header tak sah juga diabaikan.
  */
 export function observeServerBuild(headers: Headers | undefined): void {

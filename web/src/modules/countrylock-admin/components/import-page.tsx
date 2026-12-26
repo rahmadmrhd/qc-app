@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { ActionButton } from '@/components/action-button';
 import { formatBytes } from '@/components/file-dialog/accept';
 import { FilePicker } from '@/components/file-dialog/file-picker';
@@ -117,6 +118,11 @@ export function ImportPage({ onCancel }: ImportPageProps) {
   const [computerIp, setComputerIp] = useState('');
   const [prefix, setPrefix] = useState('');
   const networkCheck = validateNetwork({ computerIp, prefix });
+  useUnsavedChanges(
+    // Impor yang gagal di tengah mengisi laporan sebagian: pilihannya masih dibutuhkan untuk melanjutkan.
+    (report === null || failure !== null) &&
+      (configText !== null || groups.length > 0 || computerIp !== '' || prefix !== ''),
+  );
 
   const pickConfig = async (files: File[]) => {
     const file = files[0];
