@@ -696,9 +696,7 @@ describe('OperationDialog: hasil pratinjau', () => {
     expect(within(dialog).getByText('settings.json tidak dapat dipindah')).toBeTruthy();
     expect(button(dialog, 'Pindahkan').disabled).toBe(true);
     expect(
-      within(dialog).queryByText(
-        'Tidak ada skrip, firmware, atau berkas router yang terdampak.',
-      ),
+      within(dialog).queryByText('Tidak ada skrip, firmware, atau berkas router yang terdampak.'),
     ).toBeNull();
   });
 
