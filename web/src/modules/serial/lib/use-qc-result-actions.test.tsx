@@ -9,7 +9,7 @@ import { testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { toast } from 'sonner';
 import {
@@ -378,5 +378,6 @@ test('printPdfBlob: tab baru diblokir = PDF diunduh', () => {
   printPdfBlob(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
   document.body.querySelector('iframe')?.dispatchEvent(new Event('error'));
   expect(click).toHaveBeenCalledTimes(1);
+  expect(toast.info).toHaveBeenCalledTimes(1);
   click.mockRestore();
 });
