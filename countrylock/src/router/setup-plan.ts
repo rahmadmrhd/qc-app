@@ -16,33 +16,33 @@ export interface SetupGoal {
   address: string;
   bridge: string;
   password: string;
+  /** Alamat router dan komputer berada di segmen pabrik, jadi jalur router pabrik boleh dipakai. */
+  factoryEligible: boolean;
 }
 
-const lastOctet = (ip: string) => Number(ip.split('.')[3]);
+const toNumber = (ip: string) => ip.split('.').reduce((sum, part) => sum * 256 + Number(part), 0);
 
 /**
- * `null` = bundel ini tak dapat dipakai menyiapkan router pabrik: alamat di luar segmen pabrik, akun bukan admin, komputer
- * tidak sesubnet dengan alamat pabrik atau alamat bundel (setup memakai keduanya), atau bridge-nya bukan milik profil (portnya tak dapat
- * dirapikan dialog mode).
+ * `null` = bundel ini tak dapat dipakai menyiapkan router: akun bukan admin, komputer tidak sesubnet dengan alamat bundel,
+ * atau bridge-nya bukan milik profil (portnya tak dapat dirapikan dialog mode).
  */
 export function setupGoalOf(settings: ClSettings): SetupGoal | null {
   const { ip, username, password } = settings.router;
   const own = settings.routerDesired.addresses.find((entry) => entry.address.split('/')[0] === ip);
-  const reachable = [ip, settings.network.computerIp].every(
-    (value) => value.startsWith(FACTORY_SEGMENT) && value !== FACTORY_IP,
-  );
-  if (!own || !reachable || username !== FACTORY_USERNAME) return null;
+  if (!own || username !== FACTORY_USERNAME) return null;
   const { computerIp, prefixLength } = settings.network;
   const size = 2 ** (32 - prefixLength);
-  const block = (value: string) => Math.floor(lastOctet(value) / size);
-  const sameSubnet =
-    own.address === `${ip}/${prefixLength}` &&
-    [ip, FACTORY_IP].every((value) => block(value) === block(computerIp));
+  const subnet = (value: string) => Math.floor(toNumber(value) / size);
+  const sameSubnet = own.address === `${ip}/${prefixLength}` && subnet(ip) === subnet(computerIp);
   const inProfile = settings.profiles.some(({ modes }) =>
     [modes.single, modes.multi].some((mode) => mode.interfaceBridge === own.bridge),
   );
   if (!sameSubnet || !inProfile) return null;
-  return { ip, address: own.address, bridge: own.bridge, password };
+  // Jalur pabrik memakai alamat pabrik dan alamat bundel sekaligus.
+  const factoryEligible =
+    [ip, computerIp].every((value) => value.startsWith(FACTORY_SEGMENT) && value !== FACTORY_IP) &&
+    subnet(FACTORY_IP) === subnet(computerIp);
+  return { ip, address: own.address, bridge: own.bridge, password, factoryEligible };
 }
 
 /** Koleksi yang dibaca dan dibersihkan; kuncinya dipakai pelaksana untuk memilih jalur REST. */
@@ -85,7 +85,8 @@ export function planSetup(goal: SetupGoal, snapshot: SetupSnapshot): SetupStep[]
     snapshot.addresses.find(
       ({ fields }) => fields.address === address && fields.interface === name,
     );
-  const factory = at(FACTORY_ADDRESS);
+  // Di luar syarat pabrik, alamat pabrik tak pernah menjadi dasar menulis atau dibuang.
+  const factory = goal.factoryEligible ? at(FACTORY_ADDRESS) : undefined;
   const own = at(goal.address);
   // Tanpa alamat pabrik, router hanya dikenali sebagai setup yang tinggal mengganti sandi.
   if (!factory && !(renamed && own)) return null;
