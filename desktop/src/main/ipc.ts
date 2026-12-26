@@ -28,10 +28,16 @@ import {
   type RotationResult,
   type RotationStatus,
   type RouterDiff,
+  type RouterDiffOutcome,
+  RouterFilePlanSchema,
   type RouterInfoResult,
   type RouterInterface,
   type RouterInventory,
-  type RouterProbeOutcome,
+  type RouterMode,
+  type RouterModeResult,
+  type RouterModeStatus,
+  type RouterSetupInspection,
+  type RouterSetupResult,
   type RouterStatus,
   RouterSyncPlanSchema,
   type UpdateNowResult,
@@ -42,7 +48,14 @@ import type { AddResult, PendingEntry } from '@countrylock/pending';
 // `buildApplyPlan` (Task 3): murni, tanpa I/O -- dipanggil di sini HANYA untuk menghitung `blockedBySelfConnection`
 // (`routerSyncReadDiff`) dan untuk menolak langkah yang tak cocok dengan rencana yang SEHARUSNYA (`routerSyncBackupAndApply`,
 // lihat komentar di sana); eksekusi REST nyatanya tetap `deps.routerSync.applyPlan` (Task 4, disuntik seperti I/O lain).
-import { buildApplyPlan } from '@countrylock/router';
+import {
+  type BundleRouterFile,
+  buildApplyPlan,
+  type ModeGoal,
+  type RouterFilePlan,
+  type RouterFileSyncResult,
+  type SetupGoal,
+} from '@countrylock/router';
 import type { Brand } from '@countrylock/script-template';
 import {
   BUNDLE_ERROR_MESSAGES,
@@ -61,6 +74,8 @@ import type { NetworkService } from './network/service';
 // field `mode` dari bridge aktif yang dibaca `deps.routerSync.readBridgePortBridges` -- bukan I/O, jadi diimpor
 // langsung (beda dari `applyPlan`/`writeBackup` yang disuntik lewat `routerSync` karena menyentuh router/disk nyata).
 import { resolveActiveMode } from './router/apply-client';
+import type { InjectPreflightRequest } from './router/inject-preflight';
+import type { ModeService } from './router/mode-service';
 import type { Outcome, ProbeRouterOptions } from './router/rest-client';
 // `RotationService` (task 4): layanan rotasi interface Mode Tunggal, disuntik di sini SEPERTI `routerSync` (I/O
 // router nyata) -- `options`/`routerKey`/`bridgeName` semuanya parameter PER PANGGILAN (Catatan butir 2 task 6),
@@ -72,6 +87,7 @@ import type { RouterBackupInput } from './router/router-backup';
 // (`index.ts`, jalur silent-write) agar keduanya tak pernah menyimpang diam-diam. Lihat dokumentasinya di `router-sync.ts`.
 import { type RouterSyncOptions, routerSyncOptionsFromBundle } from './router/router-sync';
 import type { RouterService } from './router/service';
+import type { SetupService } from './router/setup-service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { DraftStore } from './store/draft-store';
@@ -145,9 +161,17 @@ export interface IpcDeps {
     readAndDiff(
       options: RouterSyncOptions,
     ): Promise<
-      | { ok: true; diff: RouterDiff; inventory: RouterInventory }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: true; diff: RouterDiff; files: RouterFilePlan; inventory: RouterInventory }
+      | { ok: false; outcome: RouterDiffOutcome }
     >;
+    /** Mengirim berkas `/temp` yang disetujui operator (`file-sync.ts`); tak pernah melempar. */
+    syncFiles(options: {
+      host: string;
+      username: string;
+      password: string;
+      files: BundleRouterFile[];
+      approved: RouterFilePlan;
+    }): Promise<RouterFileSyncResult>;
     applyPlan(
       options: ProbeRouterOptions,
       plan: ApplyStep[],
@@ -185,6 +209,22 @@ export interface IpcDeps {
    * `currentRouterOptions`/`currentBundleOptions` di bawah (kredensial router dapat berotasi kapan saja).
    */
   rotationService: RotationService;
+  /** Mode router Tunggal/Multi (jembatan v23). */
+  modeService: Pick<ModeService, 'status' | 'apply'>;
+  /** Opsi REST, identitas router, dan sasaran mode dari bundel aktif; `null` = tak ada atau router tak terbaca. */
+  currentModeOptions(
+    brandId: string,
+    mode: RouterMode,
+  ): Promise<{ options: ProbeRouterOptions; routerKey: string; goal: ModeGoal } | null>;
+  /** Setup router dari pabrik (jembatan v23). */
+  setupService: SetupService;
+  /** Sasaran setup dari bundel aktif, atau alasan tak dapat dihitung. */
+  currentSetupGoal(): SetupGoal | 'no-bundle' | 'unsupported-bundle';
+  /**
+   * Alasan inject tidak boleh jalan menurut keadaan router saat ini, atau `null`. `ip` = `null` saat Mulai Multi
+   * (belum ada perangkat). Inject Multi per perangkat diperiksa `multi/host.ts` lewat fungsi yang sama.
+   */
+  injectPreflight(request: InjectPreflightRequest): Promise<string | null>;
   /**
    * Opsi REST router dari bundel Country Lock AKTIF, TANPA Merk (dipakai HANYA `routerRotationInterfaces`,
    * daftar interface fisik tak bergantung profil Merk). `null` = tak ada bundel aktif ATAU router tak
@@ -576,6 +616,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   // diff/kredensial lama tak lagi berlaku untuk router yang sama).
   let lastRouterSync: {
     diff: RouterDiff;
+    /** Rencana berkas yang ditinjau dan berkas bundel asalnya. */
+    filePlan: RouterFilePlan;
+    files: BundleRouterFile[];
     inventory: RouterInventory;
     host: string;
     username: string;
@@ -603,8 +646,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           diff: RouterDiff;
           actual: RouterInventory;
           blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+          files: RouterFilePlan;
         }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: false; outcome: RouterDiffOutcome }
     > => {
       parseArgs(BRIDGE_ARGS.routerSyncReadDiff, args);
       // Menulis/membaca konfigurasi router bersamaan dengan inject (tunggal atau Multi, termasuk sesi Multi yang
@@ -638,6 +682,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // respons `ok:true` ini, jadi cache tak boleh menyimpan seolah-olah ia menerimanya.
       lastRouterSync = {
         diff: result.diff,
+        filePlan: result.files,
+        files: options.files,
         inventory: result.inventory,
         host: options.host,
         username: options.username,
@@ -650,12 +696,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         diff: result.diff,
         actual: result.inventory,
         blockedBySelfConnection,
+        files: result.files,
       };
     },
   );
 
   handle(BRIDGE_CHANNELS.routerSyncBackupAndApply, async (_event, ...args) => {
-    const [steps] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
+    const [steps, approvedFiles] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
     // Sama seperti `routerSyncReadDiff`: menulis konfigurasi router sementara inject (tunggal atau Multi, termasuk
     // Multi yang RUNNING tetapi idle di antara perangkat) atau apply lain memakai jaringan router yang sama
     // berisiko, dan K1 (tanpa rollback otomatis) membuat kegagalan apply di tengah jalan memperparah itu.
@@ -704,6 +751,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
         throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
       }
+      if (
+        approvedFiles !== undefined &&
+        JSON.stringify(approvedFiles) !==
+          JSON.stringify(RouterFilePlanSchema.parse(cached.filePlan))
+      ) {
+        throw new IpcError('Rencana berkas router tidak cocok dengan yang ditinjau');
+      }
       const { path } = await deps.routerSync.writeBackup({
         userDataDir: deps.routerSync.userDataDir,
         routerIdentity: cached.routerHash,
@@ -712,6 +766,25 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         operator: deps.auth.status().email ?? '',
         at: new Date().toISOString(),
       });
+      // Berkas lebih dulu: perubahan alamat atau bridge sesudahnya dapat memutus SSH di tengah kiriman.
+      let files: RouterFileSyncResult | undefined;
+      if (approvedFiles !== undefined && !cached.filePlan.clean) {
+        files = await deps.routerSync.syncFiles({
+          host: cached.host,
+          username: cached.username,
+          password: cached.password,
+          files: cached.files,
+          approved: cached.filePlan,
+        });
+        if (!files.ok) {
+          return { completed: [], failedAt: null, remaining: steps, files, backupPath: path };
+        }
+      }
+      // Rencana berkas tidak ikut disetujui (UI lama): jawab apa adanya, jangan tampak seolah berkasnya terkirim.
+      if (approvedFiles === undefined && !cached.filePlan.clean) {
+        files = { ok: false, sent: 0, removed: 0, reason: 'drift', path: null };
+      }
+      const filesSynced = cached.filePlan.clean || files?.ok === true;
       const result = await deps.routerSync.applyPlan(
         // Kredensial dari CACHE `readDiff` ini (bukan dibaca ulang dari `deps.bundles.peek()` saat ini), konsisten
         // dengan `host`/`routerHash` yang sudah dicache: penjaga nomor bundel di atas sudah membuat ini aman untuk
@@ -726,7 +799,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // lihat `applyPlan`) DAN tanpa langkah yang sengaja diblokir self-connection (K5c) yang berarti router belum
       // benar-benar sepenuhnya sinkron dengan `routerDesired` walau seluruh `steps` yang DIKIRIM sukses. Separuh
       // jadi atau ada yang diblokir = penanda TETAP seperti sebelumnya (tak disentuh sama sekali).
-      if (result.failedAt === null && expectedPlan.blockedBySelfConnection.length === 0) {
+      // Berkas `/temp` yang masih berbeda juga menahan penanda: `routerHash` mencakup berkas itu.
+      if (
+        filesSynced &&
+        result.failedAt === null &&
+        expectedPlan.blockedBySelfConnection.length === 0
+      ) {
         // Kegagalan APA PUN di sini (mode-detection maupun writeMarker sendiri, baik `ok:false` maupun melempar)
         // TIDAK PERNAH mengubah respons `routerSyncBackupAndApply` ke renderer -- apply itu sendiri SUDAH sukses;
         // penanda hanyalah pencatatan tambahan di router. Dicatat lewat `console.error` saja, tanpa `cached.password`
@@ -767,7 +845,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           );
         }
       }
-      return { ...result, backupPath: path };
+      return { ...result, ...(files ? { files } : {}), backupPath: path };
     } finally {
       // Penting #1 (putaran 3): `deps.onRouterApplyIdle?.()` kini dipanggil DI DALAM `releaseRouterWrite()`
       // sendiri (satu tempat dipakai kedua jalur) -- TIDAK dipanggil terpisah di sini lagi, supaya jalur manual
@@ -844,6 +922,67 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (!ctx) return null;
       const status = await deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName);
       return { ...status, routerKey: ctx.routerKey };
+    },
+  );
+
+  handle(
+    BRIDGE_CHANNELS.routerModeStatus,
+    async (_event, ...args): Promise<RouterModeStatus | null> => {
+      const [brandId, mode] = parseArgs(BRIDGE_ARGS.routerModeStatus, args);
+      const ctx = await deps.currentModeOptions(brandId, mode);
+      return ctx ? deps.modeService.status(ctx.options, ctx.routerKey, ctx.goal) : null;
+    },
+  );
+
+  handle(BRIDGE_CHANNELS.routerModeApply, async (_event, ...args): Promise<RouterModeResult> => {
+    const [brandId, mode, ports] = parseArgs(BRIDGE_ARGS.routerModeApply, args);
+    const ctx = await deps.currentModeOptions(brandId, mode);
+    if (!ctx) return { ok: false, outcome: 'unreachable' };
+    return deps.modeService.apply(ctx.options, ctx.routerKey, ctx.goal, ports);
+  });
+
+  // Sandi label hanya diteruskan ke layanan; hasilnya kode alasan dan fakta router, tak pernah sandi.
+  const withSetupGoal = async <T>(
+    work: (goal: SetupGoal) => Promise<T>,
+  ): Promise<T | Extract<RouterSetupResult, { ok: false }>> => {
+    const goal = deps.currentSetupGoal();
+    return typeof goal === 'string' ? { ok: false, reason: goal } : work(goal);
+  };
+  handle(
+    BRIDGE_CHANNELS.routerSetupInspect,
+    async (_event, ...args): Promise<RouterSetupInspection> => {
+      const [password] = parseArgs(BRIDGE_ARGS.routerSetupInspect, args);
+      return withSetupGoal((goal) => deps.setupService.inspect(goal, password));
+    },
+  );
+  handle(
+    BRIDGE_CHANNELS.routerSetupEnableAdvanced,
+    async (_event, ...args): Promise<RouterSetupResult> => {
+      const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupEnableAdvanced, args);
+      return withSetupGoal((goal) => deps.setupService.enableAdvanced(goal, password, serial));
+    },
+  );
+  handle(BRIDGE_CHANNELS.routerSetupRun, async (_event, ...args): Promise<RouterSetupResult> => {
+    const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupRun, args);
+    return withSetupGoal((goal) => deps.setupService.run(goal, password, serial));
+  });
+  // Dari kartu Router: router yang sudah memakai sandi bundel, jadi tanpa sandi dan nomor seri dari renderer.
+  handle(BRIDGE_CHANNELS.routerSetupDeviceMode, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.routerSetupDeviceMode, args);
+    const options = await deps.currentRouterOptions();
+    return options ? deps.setupService.deviceMode(options) : null;
+  });
+  handle(
+    BRIDGE_CHANNELS.routerSetupRequestAdvanced,
+    async (_event, ...args): Promise<RouterSetupResult> => {
+      parseArgs(BRIDGE_ARGS.routerSetupRequestAdvanced, args);
+      const options = await deps.currentRouterOptions();
+      return options
+        ? deps.setupService.requestAdvanced(options)
+        : {
+            ok: false,
+            reason: deps.currentSetupGoal() === 'no-bundle' ? 'no-bundle' : 'unreachable',
+          };
     },
   );
 
@@ -1110,6 +1249,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   for (const key of MULTI_CHANNEL_KEYS) {
     handle(BRIDGE_CHANNELS[key], async (_event, ...args) => {
       const parsed = parseArgs(BRIDGE_ARGS[key], args);
+      // Router dibaca SEBELUM penjaga di bawah, supaya penjaga itu dan `start` tetap satu langkah sinkron.
+      if (key === 'multiStart' && deps.network.heldReason() === null && !routerApplyInFlight) {
+        const { brandId } = (parsed as [{ brandId?: string }])[0];
+        const held = await deps.injectPreflight({ mode: 'multi', brandId, ip: null });
+        if (held !== null) throw new IpcError(held);
+      }
       // Memulai batch ditolak selama jaringan menahan (spek §5.5); Hentikan dan kanal lain tetap jalan.
       if (key === 'multiStart') {
         const networkHold = deps.network.heldReason();
@@ -1155,6 +1300,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     deps.onInjectStart?.();
     try {
       const { ip, username, password } = req.target;
+      const held = await deps.injectPreflight({
+        mode: 'single',
+        brandId: req.brandId,
+        driver: req.brand,
+        ip,
+      });
+      if (controller.signal.aborted) {
+        return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
+      }
+      if (held !== null) return { ok: false, stage: 'failed', message: held, held: true };
       const run = (cred: { username: string; password: string }): Promise<InjectResult> =>
         runner.run(
           {

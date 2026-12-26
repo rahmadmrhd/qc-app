@@ -10,6 +10,7 @@ import {
   hasControlChars,
   type InjectProgressDto,
   type RouterDiff,
+  type RouterFilePlan,
   type RouterInventory,
   type RouterStatus,
 } from '@countrylock/bridge-contract';
@@ -234,6 +235,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     // `overrides.routerSync`.
     routerSync: {
       readAndDiff: vi.fn(async () => ({ ok: false as const, outcome: 'unavailable' as const })),
+      syncFiles: vi.fn(async (_options: unknown) => ({ ok: true as const, sent: 0, removed: 0 })),
       applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
       writeBackup: vi.fn(async () => ({ path: join(tmp, 'router-backup.json') })),
       // Langkah 4 (G1): bawaan "tak ada bridge aktif ditemukan" dan "penanda sukses ditulis" -- aman karena
@@ -263,6 +265,20 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     },
     currentRouterOptions: vi.fn(async () => null),
     currentBundleOptions: vi.fn(async () => null),
+    modeService: {
+      status: vi.fn(async () => null),
+      apply: vi.fn(async () => ({ ok: true as const })),
+    },
+    currentModeOptions: vi.fn(async () => null),
+    setupService: {
+      inspect: vi.fn(async () => ({ ok: false as const, reason: 'unreachable' as const })),
+      enableAdvanced: vi.fn(async () => ({ ok: true as const })),
+      run: vi.fn(async () => ({ ok: true as const })),
+      deviceMode: vi.fn(async () => 'ready' as const),
+      requestAdvanced: vi.fn(async () => ({ ok: true as const })),
+    },
+    currentSetupGoal: () => 'no-bundle',
+    injectPreflight: vi.fn(async () => null),
     deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
@@ -1739,6 +1755,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       ok: false as const,
       outcome: 'unavailable' as const,
     })),
+    syncFiles: vi.fn(async (_options: unknown) => ({ ok: true as const, sent: 0, removed: 0 })),
     applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
     writeBackup: vi.fn(async (_input: unknown) => ({ path: 'router-backups/fake/at.json' })),
     // Langkah 4 (G1): bawaan "tak ada bridge aktif" dan "penanda sukses" -- tes yang menguji mode-detection/
@@ -1766,6 +1783,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       readAndDiff: vi.fn(async (_options: unknown) => ({
         ok: true as const,
         diff: diffFixture(),
+        files: { send: [], remove: [], clean: true },
         inventory: inventoryFixture(),
       })),
     });
@@ -1811,6 +1829,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       readAndDiff: vi.fn(async (_options: unknown) => ({
         ok: true as const,
         diff: diffFixture(),
+        files: { send: [], remove: [], clean: true },
         inventory: inventoryFixture(),
       })),
       applyPlan,
@@ -1882,6 +1901,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       readAndDiff: vi.fn(async (_options: unknown) => ({
         ok: true as const,
         diff: updateDiff(),
+        files: { send: [], remove: [], clean: true },
         inventory: updateInventory(),
       })),
       applyPlan,
@@ -1902,6 +1922,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       readAndDiff: vi.fn(async (_options: unknown) => ({
         ok: true as const,
         diff: diffFixture(),
+        files: { send: [], remove: [], clean: true },
         inventory: inventoryFixture(),
       })),
     });
@@ -1925,6 +1946,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       readAndDiff: vi.fn(async (_options: unknown) => ({
         ok: true as const,
         diff: diffFixture(),
+        files: { send: [], remove: [], clean: true },
         inventory: inventoryFixture(),
       })),
     });
@@ -1943,6 +1965,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       readAndDiff: vi.fn(async (_options: unknown) => ({
         ok: true as const,
         diff: diffFixture(),
+        files: { send: [], remove: [], clean: true },
         inventory: inventoryFixture(),
       })),
     });
@@ -1957,6 +1980,77 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
   // Langkah 4 (G1/N1), penanda `qc-state`: `writeMarker` HANYA dipanggil setelah penerapan sukses TOTAL --
   // `failedAt === null` (BUKAN `remaining.length === 0`, lihat tes "langkah TERAKHIR gagal" di bawah) DAN tanpa
   // langkah yang diblokir self-connection (K5c langkah 3).
+  describe('backupAndApply: berkas /temp (jembatan v22)', () => {
+    const PLAN: RouterFilePlan = {
+      send: [{ path: 'a.bin', sha256: 'a'.repeat(64), size: 1, replaces: null }],
+      remove: ['lama.bin'],
+      clean: false,
+    };
+    const start = async (patch: Partial<IpcDeps['routerSync']> = {}) => {
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: { ...diffFixture(), bridges: [], clean: true },
+          files: PLAN,
+          inventory: inventoryFixture(),
+        })),
+        ...patch,
+      });
+      const t = setup({ routerSync });
+      await t.call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      return { ...t, routerSync };
+    };
+
+    test('hanya berkas yang berbeda: dikirim sebelum konfigurasi, lalu penanda ditulis', async () => {
+      const { call, store, routerSync } = await start();
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [], PLAN);
+      expect(result).toMatchObject({ files: { ok: true }, failedAt: null });
+      expect(vi.mocked(routerSync.syncFiles).mock.calls[0]?.[0]).toMatchObject({ approved: PLAN });
+      expect(vi.mocked(routerSync.syncFiles).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(routerSync.applyPlan).mock.invocationCallOrder[0] ?? 0,
+      );
+      expect(routerSync.writeMarker).toHaveBeenCalledOnce();
+      store.close();
+    });
+
+    test('kiriman gagal: konfigurasi tidak diterapkan dan penanda tidak ditulis', async () => {
+      const { call, store, routerSync } = await start({
+        syncFiles: vi.fn(async (_options: unknown) => ({
+          ok: false as const,
+          sent: 0,
+          removed: 0,
+          reason: 'transfer' as const,
+          path: 'a.bin',
+        })),
+      });
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [], PLAN);
+      expect(result).toMatchObject({ files: { ok: false, reason: 'transfer' } });
+      expect(routerSync.applyPlan).not.toHaveBeenCalled();
+      expect(routerSync.writeMarker).not.toHaveBeenCalled();
+      store.close();
+    });
+
+    test('tanpa persetujuan berkas (UI lama): berkas tak dikirim dan penanda tidak ditulis', async () => {
+      const { call, store, routerSync } = await start();
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, []);
+      expect(result).toMatchObject({ files: { ok: false, reason: 'drift' } });
+      expect(routerSync.syncFiles).not.toHaveBeenCalled();
+      expect(routerSync.applyPlan).toHaveBeenCalledOnce();
+      expect(routerSync.writeMarker).not.toHaveBeenCalled();
+      store.close();
+    });
+
+    test('rencana berkas yang diubah renderer ditolak sebelum apa pun ditulis', async () => {
+      const { call, store, routerSync } = await start();
+      await expect(
+        call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [], { ...PLAN, remove: ['lain.bin'] }),
+      ).rejects.toThrow('tidak cocok');
+      expect(routerSync.writeBackup).not.toHaveBeenCalled();
+      expect(routerSync.syncFiles).not.toHaveBeenCalled();
+      store.close();
+    });
+  });
+
   describe('backupAndApply: penanda qc-state (langkah 4, G1/N1)', () => {
     // Satu bridge menampung alamat koneksi aplikasi sendiri (`192.168.88.2`, host bawaan `defaultSettings().router.ip`)
     // -- `buildApplyPlan` MEMBLOKIR address itu sendiri (K5c), menyisakan rencana KOSONG (steps: []) walau diff
@@ -2020,6 +2114,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: diffFixture(),
+          files: { send: [], remove: [], clean: true },
           inventory: inventoryFixture(),
         })),
         applyPlan,
@@ -2072,6 +2167,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: diffFixture(),
+          files: { send: [], remove: [], clean: true },
           inventory: inventoryFixture(),
         })),
         applyPlan,
@@ -2104,6 +2200,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: diffFixture(),
+          files: { send: [], remove: [], clean: true },
           inventory: inventoryFixture(),
         })),
         applyPlan,
@@ -2138,6 +2235,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: diffFixture(),
+          files: { send: [], remove: [], clean: true },
           inventory: inventoryFixture(),
         })),
         applyPlan,
@@ -2165,6 +2263,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: diffFixture(),
+          files: { send: [], remove: [], clean: true },
           inventory: inventoryFixture(),
         })),
         applyPlan,
@@ -2189,6 +2288,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: diffFixture(),
+          files: { send: [], remove: [], clean: true },
           inventory: inventoryFixture(),
         })),
         // Rencana satu langkah: langkah itu (satu-satunya, jadi juga TERAKHIR) gagal -- `remaining` KOSONG persis
@@ -2220,6 +2320,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readAndDiff: vi.fn(async (_options: unknown) => ({
           ok: true as const,
           diff: selfConnectionDiff(),
+          files: { send: [], remove: [], clean: true },
           inventory: selfConnectionInventory(),
         })),
         writeMarker,
@@ -2271,6 +2372,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async (_options: unknown) => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const routerSync = fakeRouterSync({ readAndDiff });
@@ -2298,6 +2400,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async (_options: unknown) => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const routerSync = fakeRouterSync({ readAndDiff });
@@ -2328,6 +2431,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async (_options: unknown) => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const routerSync = fakeRouterSync({ readAndDiff });
@@ -2357,6 +2461,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async (_options: unknown) => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(
@@ -2400,6 +2505,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async (_options: unknown) => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(async () => {
@@ -2428,6 +2534,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(async () => ({
@@ -2464,6 +2571,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(
@@ -2498,6 +2606,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const okPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
@@ -2568,6 +2677,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const onRouterApplyIdle = vi.fn(() => {
@@ -2619,6 +2729,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(
@@ -2663,6 +2774,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
@@ -2738,6 +2850,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
@@ -2823,6 +2936,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const readAndDiff = vi.fn(async () => ({
       ok: true as const,
       diff: diffFixture(),
+      files: { send: [], remove: [], clean: true },
       inventory: inventoryFixture(),
     }));
     const applyPlan = vi.fn(
@@ -3263,6 +3377,150 @@ describe('kanal network (jembatan v14)', () => {
     const result = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { ok: boolean };
     expect(result.ok).toBe(true);
     expect(deps.runInject).toHaveBeenCalledOnce();
+    store.close();
+  });
+});
+
+describe('mode router (jembatan v23)', () => {
+  const goal = {
+    mode: 'multi' as const,
+    bridge: 'BridgeAll',
+    dhcp: null,
+    managedDhcp: [],
+    profileBridges: ['BridgeAll'],
+  };
+  const ctx = { options: { host: 'h', username: 'u', password: 'p' }, routerKey: 'sn:1', goal };
+
+  test('sasaran dari proses utama; renderer hanya memilih Merk, mode, dan port', async () => {
+    const currentModeOptions = vi.fn(async () => ctx);
+    const { call, deps, store } = setup({ currentModeOptions });
+    await call(BRIDGE_CHANNELS.routerModeStatus, 'merk-1', 'multi');
+    expect(currentModeOptions).toHaveBeenCalledWith('merk-1', 'multi');
+    expect(deps.modeService.status).toHaveBeenCalledWith(ctx.options, 'sn:1', goal);
+    expect(await call(BRIDGE_CHANNELS.routerModeApply, 'merk-1', 'multi', ['ether1'])).toEqual({
+      ok: true,
+    });
+    expect(deps.modeService.apply).toHaveBeenCalledWith(ctx.options, 'sn:1', goal, ['ether1']);
+    for (const args of [
+      ['merk-1', 'lain', ['ether1']],
+      ['merk-1', 'multi'],
+      ['merk-1', 'multi', ['ether1; /system reset']],
+    ]) {
+      await expect(call(BRIDGE_CHANNELS.routerModeApply, ...args)).rejects.toThrow();
+    }
+    expect(deps.modeService.apply).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('setup pabrik: sasaran dari bundel aktif, argumen dibatasi, sandi tak kembali', async () => {
+    const goal = {
+      ip: '192.168.88.2',
+      address: '192.168.88.2/24',
+      bridge: 'B',
+      password: 'bundel',
+    };
+    const without = setup();
+    expect(await without.call(BRIDGE_CHANNELS.routerSetupRun, 'label', 'SN1')).toEqual({
+      ok: false,
+      reason: 'no-bundle',
+    });
+    expect(without.deps.setupService.run).not.toHaveBeenCalled();
+    without.store.close();
+
+    const { call, deps, store } = setup({ currentSetupGoal: () => goal });
+    await call(BRIDGE_CHANNELS.routerSetupInspect, 'label');
+    await call(BRIDGE_CHANNELS.routerSetupEnableAdvanced, 'label', 'SN1');
+    await call(BRIDGE_CHANNELS.routerSetupRun, '', 'SN1');
+    expect(deps.setupService.inspect).toHaveBeenCalledWith(goal, 'label');
+    expect(deps.setupService.enableAdvanced).toHaveBeenCalledWith(goal, 'label', 'SN1');
+    expect(deps.setupService.run).toHaveBeenCalledWith(goal, '', 'SN1');
+    for (const args of [
+      ['label'],
+      ['label', ''],
+      ['x'.repeat(129), 'SN1'],
+      ['label', 'SN1', goal],
+    ]) {
+      const failed = call(BRIDGE_CHANNELS.routerSetupRun, ...args);
+      await expect(failed).rejects.toThrow();
+      await expect(failed).rejects.not.toThrow(/label|xxx/);
+    }
+    store.close();
+  });
+
+  test('device-mode dari kartu: akun router dari proses utama, renderer tak mengirim apa pun', async () => {
+    const lost = setup();
+    expect(await lost.call(BRIDGE_CHANNELS.routerSetupDeviceMode)).toBeNull();
+    expect(await lost.call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({
+      ok: false,
+      reason: 'no-bundle',
+    });
+    const dead = setup({ currentSetupGoal: () => 'unsupported-bundle' });
+    expect(await dead.call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({
+      ok: false,
+      reason: 'unreachable',
+    });
+    dead.store.close();
+    expect(lost.deps.setupService.requestAdvanced).not.toHaveBeenCalled();
+    lost.store.close();
+
+    const options = { host: '192.168.88.2', username: 'admin', password: 'bundel' };
+    const { call, deps, store } = setup({ currentRouterOptions: async () => options });
+    expect(await call(BRIDGE_CHANNELS.routerSetupDeviceMode)).toBe('ready');
+    expect(await call(BRIDGE_CHANNELS.routerSetupRequestAdvanced)).toEqual({ ok: true });
+    expect(deps.setupService.requestAdvanced).toHaveBeenCalledWith(options);
+    await expect(call(BRIDGE_CHANNELS.routerSetupRequestAdvanced, 'x')).rejects.toThrow();
+    store.close();
+  });
+
+  test('router tak terbaca: status null, terapkan unreachable', async () => {
+    const { call, store } = setup();
+    expect(await call(BRIDGE_CHANNELS.routerModeStatus, 'merk-1', 'single')).toBeNull();
+    expect(await call(BRIDGE_CHANNELS.routerModeApply, 'merk-1', 'single', ['ether1'])).toEqual({
+      ok: false,
+      outcome: 'unreachable',
+    });
+    store.close();
+  });
+
+  test('pemeriksaan sebelum inject menahan Tunggal tanpa mengirim skrip, dan menahan Mulai Multi', async () => {
+    const { call, deps, store } = setup({ injectPreflight: vi.fn(async () => 'Mode salah') });
+    expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: 'Mode salah',
+      held: true,
+    });
+    expect(deps.runInject).not.toHaveBeenCalled();
+    await expect(
+      call(BRIDGE_CHANNELS.multiStart, {
+        firmwareCode: 'WA',
+        brandId: 'merk-1',
+        concurrency: 4,
+        autoInject: false,
+        target: {
+          itemId: 'i',
+          itemLabel: 'T',
+          buId: 'b',
+          buLabel: 'B',
+          locationId: 'l',
+          locationLabel: 'L',
+        },
+      }),
+    ).rejects.toThrow('Mode salah');
+    expect(deps.multi.handle).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('dibatalkan selagi router dibaca: skrip tidak dikirim', async () => {
+    let answer = (_: string | null): void => undefined;
+    const { call, deps, store } = setup({
+      injectPreflight: vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve))),
+    });
+    const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+    await call(BRIDGE_CHANNELS.injectCancel, injectReq().id);
+    answer(null);
+    expect(await running).toMatchObject({ ok: false, stage: 'cancelled' });
+    expect(deps.runInject).not.toHaveBeenCalled();
     store.close();
   });
 });

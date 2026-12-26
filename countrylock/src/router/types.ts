@@ -1,5 +1,7 @@
 // Tipe klien router hanya-baca (fase 5a). Hanya tipe, tanpa I/O.
 
+import type { ModeMismatch, RouterMode } from './mode-plan';
+
 /** Alasan gagal sebuah probe REST ke router. */
 export type RouterProbeOutcome =
   | 'unreachable'
@@ -9,6 +11,20 @@ export type RouterProbeOutcome =
   | 'unavailable'
   /** Dibatalkan pemanggil (pemeriksaan diganti/dihentikan): bukan keadaan router, tak pernah tampil di UI. */
   | 'cancelled';
+
+/** Alasan selisih router tak dapat dihitung. */
+export type RouterDiffOutcome =
+  | RouterProbeOutcome
+  /** Router terbaca, tetapi daftar berkas atau catatan `qc-files` tidak. */
+  | 'files-unreadable';
+
+/** Bahan pembanding berkas `/temp` (lihat `files.ts`). */
+export interface RouterFilesFacts {
+  /** `source` objek skrip `qc-files`; `null` = belum ada. */
+  record: string | null;
+  /** Nama menurut REST (mis. `temp/x.bin`); folder tanpa ukuran = `null`. */
+  listing: { name: string; size: number | null }[];
+}
 
 /** Fakta yang dibaca dari router lewat REST. */
 export interface RouterFacts {
@@ -22,6 +38,8 @@ export interface RouterFacts {
   deviceMode: Record<string, string> | null;
   /** `readable === false` = daftar skrip gagal dibaca; `readable` dengan `source === null` = objek qc-state tak ada. */
   marker: { readable: boolean; source: string | null };
+  /** Catatan berkas terkelola dan daftar berkas router; `null` = salah satunya gagal dibaca. */
+  files: RouterFilesFacts | null;
   /** Bridge yang punya DHCP Server tetapi semuanya nonaktif (perangkat tak mendapat IP); kosong bila tak terbaca. */
   idleDhcpBridges?: string[];
 }
@@ -205,6 +223,26 @@ export interface RotationJournal {
 export type RotationResult =
   | { ok: true; active: string }
   | { ok: false; outcome: 'busy' | 'unreachable' | 'verify-failed' };
+
+/** Keadaan router dibandingkan sasaran satu mode (Tunggal/Multi), untuk dialog dan peringatan di renderer. */
+export interface RouterModeStatus {
+  mode: RouterMode;
+  bridge: string;
+  /** Kosong = router sudah dalam mode ini. */
+  mismatches: ModeMismatch[];
+  /** Port ethernet yang boleh dipilih (tanpa port komputer dan port milik bridge di luar bundel). */
+  ports: { name: string; running: boolean; active: boolean }[];
+  /** Port yang akan aktif: usulan awal dialog (Tunggal), atau semuanya (Multi). */
+  suggested: string[];
+  /** DHCP Server yang akan menyala; `null` = DHCP tak berubah. */
+  dhcp: string | null;
+  /** Ganti ke mode ini pernah dimulai tetapi terputus. */
+  interrupted: boolean;
+}
+
+export type RouterModeResult =
+  | { ok: true }
+  | { ok: false; outcome: 'busy' | 'unreachable' | 'verify-failed' | 'invalid-ports' };
 
 /** Status rotasi lengkap untuk satu router+bridge, dikirim lewat jembatan (task 5) ke renderer. */
 export interface RotationStatus {

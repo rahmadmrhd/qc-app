@@ -1,7 +1,7 @@
 // Host mode Multi-Device di proses utama (spek 2026-11-19 §2): satu engine per aplikasi, perintah dari IPC (argumen SUDAH
 // divalidasi `BRIDGE_ARGS` oleh `ipc.ts`; host tidak mengurai ulang), saling-kecualikan dengan inject tunggal, dan
-// penerusan snapshot ke renderer. Kredensial dasar dibaca DI SINI dari profil ubiquiti di bundel aktif milik Merk yang
-// dipilih (`brandId`; tanpa itu profil pertama), dan renderer tak pernah mengirim sandi dasar. Galat yang sampai ke
+// penerusan snapshot ke renderer. Kredensial dasar dibaca DI SINI dari profil di bundel aktif milik Merk yang
+// dipilih (`brandId`; tanpa itu profil Ubiquiti pertama), dan renderer tak pernah mengirim sandi dasar. Galat yang sampai ke
 // renderer hanya `IpcError` berpesan buatan sendiri.
 
 import type { BRIDGE_CHANNELS } from '@countrylock/bridge-contract';
@@ -51,6 +51,8 @@ export interface MultiHostDeps {
    */
   isParallelTipe(itemId: string, batch: ParallelBatch): boolean;
   openExternal(url: string): Promise<void>;
+  /** Alasan inject ke `ip` tidak boleh jalan menurut keadaan router saat ini, atau `null`. */
+  preflight(brandId: string | undefined, ip: string): Promise<string | null>;
   /**
    * IP komputer operator menurut bundel aktif (`network.computerIp`), atau string kosong bila tak ada bundel. Lease dengan IP
    * ini dikecualikan dari perangkat Multi; renderer tak lagi mengirim IP dikecualikan (diabaikan bila masih dikirim).
@@ -105,6 +107,8 @@ export interface MultiHost {
 }
 
 const MSG_SINGLE_BUSY = 'Hentikan inject tunggal dulu';
+const MSG_MIKROTIK_SINGLE =
+  'Tipe Mikrotik ini belum dicentang "Boleh inject paralel" di Data Item. Pakai mode Tunggal.';
 const MSG_DRAINING = 'Inject yang dibatalkan masih ditutup. Tunggu sebentar lalu mulai lagi.';
 
 export function createMultiHost(deps: MultiHostDeps): MultiHost {
@@ -113,6 +117,9 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     // Arah sebaliknya dari penjaga `injectRun`: inject tunggal yang baru mulai saat Multi berjalan (diam) tak boleh
     // berbagi router dengan inject perangkat Multi (Auto Inject, Inject All, atau manual); perangkat ditandai gagal.
     async inject(req, signal, onProgress) {
+      const held = await deps.preflight(req.brandId, req.ip);
+      if (signal.aborted) return { ok: false, stage: 'cancelled', message: 'Dibatalkan' };
+      if (held !== null) return { ok: false, stage: 'failed', message: held };
       if (deps.isSingleInjecting()) {
         return { ok: false, stage: 'failed', message: MSG_SINGLE_BUSY };
       }
@@ -143,11 +150,13 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     }
   });
 
-  /** Profil ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
-  function resolveUbiquiti(firmwareCode: string, brandId: string | undefined) {
+  /** Profil Merk batch + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
+  function resolveProfile(firmwareCode: string, brandId: string | undefined) {
     try {
       const bundle = deps.ensureBundle();
-      const profile = findProfile(bundle, 'ubiquiti', brandId);
+      const driver =
+        bundle.settings.profiles.find((entry) => entry.brandId === brandId)?.driver ?? 'ubiquiti';
+      const profile = findProfile(bundle, driver, brandId);
       const firmware = bundle.firmwares.find(
         (entry) => entry.brandId === profile.brandId && entry.code === firmwareCode,
       );
@@ -183,7 +192,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     if (deps.isSingleInjecting()) throw new IpcError(MSG_SINGLE_BUSY);
     // Seluruhnya sinkron: bundel dimuat (dan bundel `ready` dipromosikan, karena belum ada yang sibuk) tepat sebelum
     // engine berjalan, jadi satu sesi Multi memakai satu bundel dan tak ada celah untuk inject tunggal menyelip.
-    const { profile, firmwares } = resolveUbiquiti(cfg.firmwareCode, cfg.brandId);
+    const { profile, firmwares } = resolveProfile(cfg.firmwareCode, cfg.brandId);
     // Diputuskan sekali saat mulai, berlaku sepanjang batch. Tipe yang disebut renderer harus cocok dengan Merk dan
     // firmware batch; selain itu diperlakukan tak paralel.
     const parallel = deps.isParallelTipe(cfg.target.itemId, {
@@ -191,6 +200,8 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       firmwareCode: cfg.firmwareCode,
       firmwares,
     });
+    // Mikrotik multi-port pabrik beralamat statis sama, jadi hanya Tipe yang sudah terbukti (dicentang) yang boleh.
+    if (profile.driver === 'mikrotik' && !parallel) throw new IpcError(MSG_MIKROTIK_SINGLE);
     // Satu per satu berlaku dua arah terhadap sesi batch sebelumnya yang belum tertutup: batch tak paralel tak boleh
     // mulai selagi ada sesi apa pun, dan tak ada batch yang boleh mulai selagi ada sesi dari batch tak paralel.
     if ((!parallel && engine.isBusy()) || engine.openSessions().serial > 0) {
@@ -204,6 +215,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       parallel,
       // Setiap inject memakai profil yang sama dengan kredensial dasar batch ini.
       brandId: profile.brandId,
+      brand: profile.driver,
       target: { ...cfg.target },
       base: { username: profile.username, password: profile.password },
     });

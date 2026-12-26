@@ -76,6 +76,8 @@ export interface FakeRouterData {
   /** Isi awal koleksi `/rest/ip/arp` (bawaan `[]`); fase 6, dipakai `clearArp` -- larik -> dikloning, bukan
    *  larik -> diteruskan apa adanya. */
   arp?: unknown;
+  /** Isi awal koleksi `/rest/ip/neighbor` (bawaan `[]`). */
+  neighbors?: unknown;
   /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa
    *  adanya (lihat `cloneSeed`). */
   bridges?: unknown;
@@ -90,6 +92,14 @@ export interface FakeRouterData {
   dhcpNetworks?: unknown;
   /** Isi awal koleksi `/rest/ip/firewall/nat` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   nat?: unknown;
+  /** Isi awal koleksi `/rest/ip/firewall/filter`, `/rest/ip/dhcp-client`, dan `/rest/user` (bawaan `[]`). */
+  filters?: unknown;
+  dhcpClients?: unknown;
+  users?: unknown;
+  /** Dipanggil untuk tiap `POST /rest/execute`. */
+  onExecute?: (body: unknown) => void;
+  /** Daftar `/rest/file` (dibaca tiap permintaan); bawaan `[]`. */
+  files?: () => unknown;
 }
 
 export interface FakeRouterRequest {
@@ -148,7 +158,11 @@ const COLLECTION_PATHS = [
   '/rest/ip/pool',
   '/rest/ip/dhcp-server',
   '/rest/ip/firewall/nat',
+  '/rest/ip/firewall/filter',
+  '/rest/ip/dhcp-client',
+  '/rest/user',
   '/rest/ip/arp',
+  '/rest/ip/neighbor',
   '/rest/system/script',
 ] as const;
 
@@ -223,7 +237,11 @@ export function startFakeRouterRest(
     '/rest/ip/dhcp-server': cloneSeed(data.dhcpServers),
     '/rest/ip/dhcp-server/network': cloneSeed(data.dhcpNetworks),
     '/rest/ip/firewall/nat': cloneSeed(data.nat),
+    '/rest/ip/firewall/filter': cloneSeed(data.filters),
+    '/rest/ip/dhcp-client': cloneSeed(data.dhcpClients),
+    '/rest/user': cloneSeed(data.users),
     '/rest/ip/arp': cloneSeed(data.arp),
+    '/rest/ip/neighbor': cloneSeed(data.neighbors),
     '/rest/system/script': cloneSeed(data.scripts),
   };
 
@@ -359,6 +377,7 @@ export function startFakeRouterRest(
     }
 
     const mode = handler(path) ?? 'ok';
+    if (path.startsWith('/rest/file?')) payloads[path] = data.files?.() ?? [];
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -413,6 +432,11 @@ export function startFakeRouterRest(
         setTimeout(() => res.socket?.destroy(), 20);
         return;
       default: {
+        if (path === '/rest/execute' && method === 'POST') {
+          data.onExecute?.(record.body);
+          json(200, { ret: '*126' });
+          return;
+        }
         const match = matchCollectionPath(path);
         if (match !== null) {
           handleCollection(match, method, record, json, res);

@@ -183,10 +183,6 @@ describe('BundleView: berkas router saat aktifkan ulang', () => {
       name: 'Jadikan versi aktif',
     }) as HTMLButtonElement;
     await userEvent.type(within(dialog).getByLabelText(/Catatan/), 'Kembali');
-    expect(confirm.disabled).toBe(true);
-    await userEvent.click(
-      within(dialog).getByRole('checkbox', { name: 'Sudah saya siapkan di router' }),
-    );
     await waitFor(() => expect(confirm.disabled).toBe(false));
     await userEvent.click(confirm);
     await waitFor(() =>

@@ -81,10 +81,12 @@ describe('probeRouter: sukses', () => {
         serialNumber: 'AB1234567890',
         deviceMode: { mode: 'enterprise', fetch: 'true', flagged: 'false' },
         marker: { readable: true, source: null },
+        files: { record: null, listing: [] },
         idleDhcpBridges: [],
       },
     });
     expect(server.requests.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
+      'GET /rest/file?.proplist=name,size,type',
       'GET /rest/ip/dhcp-server',
       'GET /rest/system/device-mode',
       'GET /rest/system/identity',

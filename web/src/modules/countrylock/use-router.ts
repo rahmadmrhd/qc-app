@@ -3,8 +3,9 @@
 // mengembalikan status kosong dan tak memanggil apa pun (kartu tak tampil). Sandi router tak pernah sampai ke sini.
 
 import { ROUTER_BRIDGE_VERSION } from '@countrylock/bridge-channels';
-import type { QcBridge, RouterStatus } from '@countrylock/bridge-contract';
+import type { QcBridge, RouterSetupFailure, RouterStatus } from '@countrylock/bridge-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CONFIRM_MS, POLL_MS, supportsRouterSetup } from './components/router-setup-dialog';
 
 export function supportsRouter(bridge: QcBridge | null): bridge is QcBridge {
   return (
@@ -18,8 +19,24 @@ export function supportsRouter(bridge: QcBridge | null): bridge is QcBridge {
 export interface UseRouter {
   supported: boolean;
   status: RouterStatus | null;
+  /** Sejak kapan router yang tadinya terbaca berhenti menjawab (`Date.now()`); `null` = tidak terputus. */
+  lostAt?: number | null;
   check(): Promise<void>;
+  /** Meminta device-mode advanced dari kartu; tak ada = jembatan lama. Disimpan di sini karena kartu dilepas saat Popover menutup. */
+  advanced?: {
+    phase: 'idle' | 'sending' | 'waiting';
+    error: RouterSetupFailure | null;
+    request(): Promise<void>;
+  };
 }
+
+/** Router tidak menjawab di alamatnya; verdict lain berarti ada yang menjawab atau belum selesai diperiksa. */
+const LOST: ReadonlySet<string> = new Set([
+  'not-found',
+  'found-elsewhere',
+  'unavailable',
+  'waiting-network',
+]);
 
 /**
  * Memuat status, berlangganan perubahan, dan memeriksa ulang saat halaman dibuka dan saat jendela fokus. Pengumuman dari
@@ -31,9 +48,19 @@ export function useRouter(bridge: QcBridge): UseRouter {
   const freshRef = useRef(0);
   const aliveRef = useRef(true);
 
+  const [lostAt, setLostAt] = useState<number | null>(null);
+  const seenRef = useRef(false);
   const accept = useCallback((next: RouterStatus) => {
     freshRef.current += 1;
-    if (aliveRef.current) setStatus(next);
+    if (!aliveRef.current) return;
+    setStatus(next);
+    if (next.verdict.kind === 'ok') {
+      seenRef.current = true;
+      setLostAt(null);
+    } else if (seenRef.current && LOST.has(next.verdict.kind)) {
+      seenRef.current = false;
+      setLostAt(Date.now());
+    }
   }, []);
 
   useEffect(() => {
@@ -44,7 +71,7 @@ export function useRouter(bridge: QcBridge): UseRouter {
     bridge.router
       .status()
       .then((next) => {
-        if (aliveRef.current && freshRef.current === 0) setStatus(next);
+        if (freshRef.current === 0) accept(next);
       })
       .catch(() => undefined);
 
@@ -84,5 +111,44 @@ export function useRouter(bridge: QcBridge): UseRouter {
     }
   }, [bridge, supported, accept]);
 
-  return { supported, status, check };
+  const [phase, setPhase] = useState<'idle' | 'sending' | 'waiting'>('idle');
+  const [error, setError] = useState<RouterSetupFailure | null>(null);
+  const request = useCallback(async () => {
+    setPhase('sending');
+    setError(null);
+    const result = await bridge.routerSetup
+      .requestAdvanced()
+      .catch(() => ({ ok: false as const, reason: 'busy' as const }));
+    if (!aliveRef.current) return;
+    const waiting = result.ok || result.reason === 'device-mode-pending';
+    setPhase(waiting ? 'waiting' : 'idle');
+    if (waiting) return;
+    setError(result.reason);
+    if (result.reason === 'device-mode-ready') await check();
+  }, [bridge, check]);
+
+  // Router mati sebentar lalu hidup lagi, jadi `null` dan galat selama menunggu diabaikan.
+  useEffect(() => {
+    if (phase !== 'waiting') return;
+    const until = Date.now() + CONFIRM_MS;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      const mode = await bridge.routerSetup.deviceMode().catch(() => null);
+      if (stopped) return;
+      if (mode === 'ready') {
+        await check();
+        if (!stopped) setPhase('idle');
+      } else if (Date.now() >= until) setPhase('idle');
+      else timer = setTimeout(poll, POLL_MS);
+    };
+    timer = setTimeout(poll, POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [bridge, check, phase]);
+
+  const advanced = supportsRouterSetup(bridge) ? { phase, error, request } : undefined;
+  return { supported, status, lostAt, check, advanced };
 }

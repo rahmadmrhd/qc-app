@@ -29,6 +29,7 @@ import {
   parseSettingsFile,
   pathKey,
   readRouterNetwork,
+  routerRecordProblem,
   routerUsedBy,
   SETTINGS_PATH,
   scriptDriversOf,
@@ -559,6 +560,8 @@ export async function reactivateClBundle(
   if ((sourceManifest.schema as number) !== MANIFEST_SCHEMA) {
     throw appError('CONFLICT', LEGACY_SCHEMA_MESSAGE);
   }
+  const recordProblem = routerRecordProblem(sourceManifest.files);
+  if (recordProblem !== null) throw appError('CONFLICT', recordProblem);
   await assertBundleScripts(env, sourceManifest);
   const sourceFileIds = await bundleFileIds(env.DB, source.id);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {

@@ -55,6 +55,9 @@ import { type UseRouterRotation, useRouterRotation } from './use-router-rotation
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
 export const AUTO_CLOSE_MS = 1000;
 
+/** Jeda sebelum Auto Inject mencoba lagi serial yang ditahan pemeriksaan router di proses utama. */
+export const HELD_RETRY_MS = 10_000;
+
 /** Interface hanya maju sendiri bila perangkat hidup lagi dalam waktu ini; lebih lama = operator sudah mengerjakan hal lain. */
 const REBOOT_ADVANCE_MS = 10 * 60_000;
 
@@ -198,6 +201,8 @@ export interface UseCountryLock {
    * disk). Dikonsumsi `SingleDeviceForm` (Task 7) untuk pesan "Perangkat di interface ini sudah selesai diinject".
    */
   completedInterfaces: ReadonlySet<string>;
+  /** Berapa kali proses utama menahan inject sebelum menyentuh perangkat (router tidak sesuai atau tidak terbaca). */
+  heldCount: number;
   actions: CountryLockActions;
 }
 
@@ -250,8 +255,8 @@ export function routerSyncBlockerOf(routerStatus: RouterStatus | null): string |
  * menonaktifkan Mulai Multi, jadi alasannya harus terlihat), lalu jaringan komputer (`held` dari proses utama, sudah
  * memperhitungkan pintasan), lalu router jump belum sinkron (G4, langkah 4 -- infrastruktur seperti jaringan, jadi
  * diletakkan SETELAH jaringan dan SEBELUM draft; urutan relatif router/jaringan tak berpengaruh fungsional, cuma
- * menjaga pengelompokan logis "kesiapan infrastruktur" lalu "integritas data lokal"), lalu draft. Ke mesin Multi
- * renderer hanya mendorong blokir draft + blokir router (lewat `extraBlocker`, lihat `routerSyncBlockerOf`); alasan
+ * menjaga pengelompokan logis "kesiapan infrastruktur" lalu "integritas data lokal"), lalu mode router, lalu draft. Ke
+ * mesin Multi renderer hanya mendorong blokir draft + blokir router (lewat `extraBlocker`, lihat `routerSyncBlockerOf`); alasan
  * unduhan dan jaringan dipasang proses utama sendiri.
  */
 export function blockerOf(
@@ -260,11 +265,13 @@ export function blockerOf(
   networkStatus: NetworkStatus | null = null,
   routerStatus: RouterStatus | null = null,
   rotationDrift: 'none' | 'half' | 'diverged' | null = null,
+  modeBlocker: string | null = null,
 ): string | null {
   return (
     bundleBlockerOf(bundleStatus) ??
     networkStatus?.held ??
     routerSyncBlockerOf(routerStatus) ??
+    modeBlocker ??
     rotationDriftBlockerOf(rotationDrift) ??
     draftBlockerOf(draft)
   );
@@ -302,6 +309,8 @@ export function useCountryLock(
   networkStatus: NetworkStatus | null = null,
   routerStatus: RouterStatus | null = null,
   mode: 'single' | 'multi' = 'single',
+  /** Router belum dalam mode layar (`routerModeBlockerOf`). */
+  modeBlocker: string | null = null,
 ): UseCountryLock {
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -372,7 +381,9 @@ export function useCountryLock(
     bundleStatus,
     networkStatus,
     routerStatus,
-    routerRotation.status?.drift ?? null,
+    // Drift = lebih dari satu port aktif, yang di Multi memang keadaan yang benar.
+    mode === 'single' ? (routerRotation.status?.drift ?? null) : null,
+    modeBlocker,
   );
   const injectBlockerRef = useRef<string | null>(injectBlocker);
   injectBlockerRef.current = injectBlocker;
@@ -410,6 +421,14 @@ export function useCountryLock(
   const injectedSerialsRef = useRef<Set<string>>(new Set());
   /** Auto inject hanya sekali per serial; dilepas saat serial kosong atau Auto Inject diganti. */
   const lastAutoSerialRef = useRef<string | null>(null);
+  const [heldCount, setHeldCount] = useState(0);
+  /** Naik saat serial yang tertahan boleh dicoba Auto Inject lagi. */
+  const [autoRetry, setAutoRetry] = useState(0);
+  const heldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Alasan tahan terakhir yang sudah diberitahukan; Auto Inject yang mencoba lagi tidak mengulang toast yang sama. */
+  const heldNoticeRef = useRef<string | null>(null);
+  /** Toast proses yang ditunda sampai inject benar-benar berjalan (percobaan sesudah ditahan). */
+  const pendingToastRef = useRef<(() => void) | null>(null);
   /** Satu pembacaan `readInfo` dalam-jalan pada satu waktu (penjaga antara loop ping dan percobaan ulang kredensial). */
   const readingInfoRef = useRef(false);
   /** Salinan `readInfo` loop ping terbaru; dipanggil ulang effect percobaan ulang kredensial di luar loop. */
@@ -433,6 +452,7 @@ export function useCountryLock(
     return () => {
       mountedRef.current = false;
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (heldTimerRef.current) clearTimeout(heldTimerRef.current);
     };
   }, []);
 
@@ -441,6 +461,9 @@ export function useCountryLock(
     () =>
       bridge.inject.onProgress((event) => {
         if (event.id !== injectIdRef.current) return;
+        // Pemeriksaan router selesai sebelum kemajuan pertama, jadi inject ini tidak ditahan.
+        pendingToastRef.current?.();
+        pendingToastRef.current = null;
         // Teks dari shell perangkat: dibersihkan lagi di sini dan hanya dirender sebagai teks.
         const line = safeLine(event.message, secretsRef.current);
         const target = injectDeviceRef.current;
@@ -920,12 +943,18 @@ export function useCountryLock(
       log: [...record.log, logLine('Proses inject dimulai')],
     }));
     const about = [device.model, serial].filter((part) => part !== '').join(' · ');
-    toast.loading('Proses inject', {
-      id: INJECT_TOAST,
-      description: about,
-      duration: Number.POSITIVE_INFINITY,
-      closeButton: true,
-    });
+    if (!start.autoInject) heldNoticeRef.current = null;
+    const showLoading = () => {
+      heldNoticeRef.current = null;
+      toast.loading('Proses inject', {
+        id: INJECT_TOAST,
+        description: about,
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+      });
+    };
+    pendingToastRef.current = heldNoticeRef.current === null ? null : showLoading;
+    if (pendingToastRef.current === null) showLoading();
     const reportDraft = (added: AddInjectedResult | null) => {
       if (added === 'added') {
         noteDevice(deviceRef(), 'Serial tercatat di draft');
@@ -1071,16 +1100,34 @@ export function useCountryLock(
     injectDeviceRef.current = null;
     setInjectDevice(null);
     const ended = { id: INJECT_TOAST, closeButton: true };
-    if (outcome === 'success') {
+    pendingToastRef.current = null;
+    const heldNotice = result.held ? `${about}: ${message}` : null;
+    const repeated = heldNotice !== null && heldNotice === heldNoticeRef.current;
+    heldNoticeRef.current = heldNotice;
+    if (repeated) {
+      // Keadaannya tetap tampil di Hasil inject.
+    } else if (outcome === 'success') {
       toast.success(summary, { ...ended, description: about, duration: 5_000 });
     } else if (outcome === 'cancelled') {
       toast.warning(summary, { ...ended, description: about, duration: 5_000 });
     } else {
-      toast.error('Inject gagal', {
+      toast.error(result.held ? 'Inject ditahan' : 'Inject gagal', {
         ...ended,
         description: `${about}: ${message}`,
         duration: 10_000,
       });
+    }
+
+    if (result.held && mountedRef.current) {
+      // Perangkat belum tersentuh: percobaan ini tidak menghabiskan jatah Auto Inject serial itu, tetapi diberi jeda agar
+      // router yang tidak terbaca tidak dihantam terus.
+      setHeldCount((count) => count + 1);
+      if (heldTimerRef.current) clearTimeout(heldTimerRef.current);
+      const key = normalizeSerial(serial);
+      heldTimerRef.current = setTimeout(() => {
+        if (lastAutoSerialRef.current === key) lastAutoSerialRef.current = null;
+        setAutoRetry((count) => count + 1);
+      }, HELD_RETRY_MS);
     }
 
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
@@ -1221,6 +1268,7 @@ export function useCountryLock(
   }, [info, state.injecting, draft, records, updateDevice, advanceInterface]);
 
   // --- Auto inject ------------------------------------------------------------------------
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `autoRetry` sengaja menjadi pemicu
   useEffect(() => {
     // Keadaan sudah diubah efek lain pada render ini (mis. bundel berganti): tunggu render berikutnya.
     if (state !== stateRef.current) return;
@@ -1242,7 +1290,15 @@ export function useCountryLock(
     if (injectedSerialsRef.current.has(key) || lastAutoSerialRef.current === key) return;
     lastAutoSerialRef.current = key;
     void injectSafely();
-  }, [state, draft, injectBlocker, formComplete, injectSafely, routerRotation.switching]);
+  }, [
+    state,
+    draft,
+    injectBlocker,
+    formComplete,
+    injectSafely,
+    routerRotation.switching,
+    autoRetry,
+  ]);
 
   // --- Aksi -------------------------------------------------------------------------------
   const select = useCallback(
@@ -1345,6 +1401,7 @@ export function useCountryLock(
     injectBlocker,
     routerRotation,
     completedInterfaces,
+    heldCount,
     actions: {
       select,
       selectTipe,

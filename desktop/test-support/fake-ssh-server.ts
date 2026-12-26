@@ -67,6 +67,8 @@ export interface FakeSshServer {
   hostKeyBase64: string;
   /** Berkas yang diunggah lewat SFTP (kunci = jalur SFTP, mis. `/temp/x.rsc`). */
   files: Map<string, Buffer>;
+  /** Folder yang ada (bawaan akar dan `/temp`); menulis ke folder lain ditolak. */
+  folders: Set<string>;
   /** Berkas pada perangkat BusyBox, mis. hasil `scp` (kunci = jalur). */
   localFiles: Map<string, Buffer>;
   /** Jumlah sambungan klien yang masih terbuka. */
@@ -247,7 +249,7 @@ async function serveExec(
 }
 
 /** SFTP dalam memori: cukup untuk put (open/write/close), rename, stat, dan hapus. */
-function serveSftp(sftp: SFTPWrapper, files: Map<string, Buffer>): void {
+function serveSftp(sftp: SFTPWrapper, files: Map<string, Buffer>, folders: Set<string>): void {
   const { OPEN_MODE, STATUS_CODE } = utils.sftp;
   const handles = new Map<string, string>();
   let counter = 0;
@@ -262,6 +264,10 @@ function serveSftp(sftp: SFTPWrapper, files: Map<string, Buffer>): void {
 
   sftp.on('OPEN', (reqid, filename, flags) => {
     if ((flags & OPEN_MODE.WRITE) !== 0) {
+      if (!folders.has(filename.slice(0, filename.lastIndexOf('/')))) {
+        sftp.status(reqid, STATUS_CODE.NO_SUCH_FILE);
+        return;
+      }
       if ((flags & OPEN_MODE.TRUNC) !== 0 || !files.has(filename)) {
         files.set(filename, Buffer.alloc(0));
       }
@@ -313,13 +319,13 @@ function serveSftp(sftp: SFTPWrapper, files: Map<string, Buffer>): void {
       sftp.status(reqid, STATUS_CODE.NO_SUCH_FILE);
       return;
     }
-    // SFTP v3 baku: rename ke nama yang sudah ada gagal (bukan menimpa).
-    if (files.has(newPath)) {
-      sftp.status(reqid, STATUS_CODE.FAILURE);
-      return;
-    }
+    // RouterOS 7.22.2 MENIMPA nama yang sudah ada (spek induk §5.11), beda dari SFTP v3 baku.
     files.delete(oldPath);
     files.set(newPath, data);
+    sftp.status(reqid, STATUS_CODE.OK);
+  });
+  sftp.on('MKDIR', (reqid, path) => {
+    folders.add(path);
     sftp.status(reqid, STATUS_CODE.OK);
   });
   sftp.on('REMOVE', (reqid, path) => {
@@ -385,6 +391,7 @@ function ignoreGlobalRequests(conn: unknown): void {
 export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshServer> {
   const hostKey = hostKeyFor(opts.hostKeyType ?? 'rsa');
   const files = new Map<string, Buffer>();
+  const folders = new Set(['', '/temp']);
   const localFiles = new Map<string, Buffer>();
   const busybox = { localFiles, scpSource: opts.scpSource };
   const connections = new Set<{ end(): void }>();
@@ -429,7 +436,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
             serveExec(stream, result, stdinClosed, () => conn.end()),
           );
         });
-        session.on('sftp', (accept) => serveSftp(accept(), files));
+        session.on('sftp', (accept) => serveSftp(accept(), files, folders));
       });
     });
   });
@@ -446,6 +453,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
         port: address.port,
         hostKeyBase64: hostKey.base64,
         files,
+        folders,
         localFiles,
         openConnections: () => connections.size,
         ptyRequests: () => ptyCount,

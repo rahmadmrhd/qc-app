@@ -3,7 +3,7 @@
 // peramban). TANPA `HeadroomBar`: judul "Country Lock" ada di breadcrumb/header web (route/AppShell), bukan di sini.
 // Kontrol ruang kerja (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot`.
 
-import type { DeviceWebTarget, QcBridge } from '@countrylock/bridge-contract';
+import type { DeviceWebTarget, QcBridge, RouterModeStatus } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { canInject } from '@countrylock/session-machine';
@@ -33,7 +33,7 @@ import { getSession, isAuthenticated } from '@/modules/auth/session';
 import { discardProofPhotos } from '@/modules/serial/queries';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
-import { driversOf, firmwaresOf, profileChoices, profileOf } from '../lib/bundle-profile';
+import { firmwaresOf, profileChoices, profileOf } from '../lib/bundle-profile';
 import { describeDataItemSync } from '../lib/data-item-sync';
 import {
   type BottomTab,
@@ -57,10 +57,11 @@ import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
-import { useMultiBrand } from '../use-multi-brand';
+import { multiChoices, useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRestoreSelection } from '../use-restore-selection';
 import { useRouter } from '../use-router';
+import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from '../use-router-mode';
 import { supportsBrandMove, supportsRouterRotation } from '../use-router-rotation';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
@@ -73,6 +74,8 @@ import { MultiPanel, multiRowOf } from './multi-panel';
 import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
+import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
+import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
@@ -151,6 +154,8 @@ export function CountryLockPage({
   const networkHold = network.status?.held ?? null;
   const router = useRouter(bridge);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
+  const [routerModeStatus, setRouterModeStatus] = useState<RouterModeStatus | null>(null);
+  const routerModeBlocker = routerModeBlockerOf(routerModeStatus);
   const {
     state,
     bundle,
@@ -169,8 +174,9 @@ export function CountryLockPage({
     injectBlocker,
     routerRotation,
     completedInterfaces,
+    heldCount,
     actions,
-  } = useCountryLock(bridge, draft, network.status, router.status, mode);
+  } = useCountryLock(bridge, draft, network.status, router.status, mode, routerModeBlocker);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   /** Baris draft yang langsung dibuka form ubahnya; dialog Catat menutup sendiri sesudahnya. */
@@ -179,6 +185,7 @@ export function CountryLockPage({
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
   // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
   // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
@@ -190,7 +197,7 @@ export function CountryLockPage({
   const multi = useMulti(
     bridge,
     draft,
-    routerSyncBlockerOf(router.status),
+    routerSyncBlockerOf(router.status) ?? routerModeBlocker,
     useCallback(
       (itemId: string) =>
         catalogItemsRef.current?.find((item) => item.id === itemId)?.serialCount === 2 ? 2 : 1,
@@ -216,8 +223,12 @@ export function CountryLockPage({
     });
   }
   const viewerFold = useViewerFold();
-  const multiAvailable =
-    multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
+  const multiBrandChoices = multiChoices(
+    bundle,
+    catalog.snapshot?.catalog.items ?? [],
+    supportsRouterMode(bridge),
+  );
+  const multiAvailable = multi.supported && multiBrandChoices.length > 0;
   const activeMode = multiAvailable ? mode : 'single';
   const modeLocked = multiRunning || state.injecting;
   // Batch hidup di proses utama: halaman yang dipasang ulang (muat ulang tampilan, pindah halaman) harus kembali ke Multi,
@@ -242,11 +253,18 @@ export function CountryLockPage({
     blocked: activeMode === 'multi' ? viewedDevice?.status === 'injecting' : state.injecting,
     onOpen: setViewTarget,
   });
-  const multiBrand = useMultiBrand(
-    bundle,
-    catalog.snapshot?.catalog ?? null,
-    activeMode === 'multi',
-  );
+  const multiBrand = useMultiBrand(bundle, multiBrandChoices, activeMode === 'multi');
+  const routerMode = useRouterMode({
+    bridge,
+    brandId: activeMode === 'multi' ? (multiBrand.brand?.brandId ?? null) : brandId,
+    mode: activeMode,
+    bundleNumber: bundle?.number ?? null,
+    ready: router.status?.verdict.kind === 'ok' && !router.status.busy,
+    switching: routerRotation.switching,
+    refreshKey: `${routerRotation.status?.activePort ?? ''}|${heldCount}|${multi.error ?? ''}`,
+    setStatus: setRouterModeStatus,
+    onApplied: routerRotation.reload,
+  });
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
   const showTarget = showTipe;
@@ -320,6 +338,7 @@ export function CountryLockPage({
     if (next !== activeMode) toast.success(`Mode ${next === 'multi' ? 'Multi' : 'Tunggal'} aktif`);
     if (next === 'multi' && state.autoInject) actions.toggleAuto(false);
     if (next === 'single') multiBrand.close();
+    if (next !== activeMode) routerMode.offer();
     setMode(next);
     setSelectedMac(null);
     setViewTarget(null);
@@ -499,9 +518,12 @@ export function CountryLockPage({
           merk: multiBrand,
           injectBlocker:
             draft.status === 'loading'
-              ? (bundleBlockerOf(bundleStatus) ?? networkHold)
+              ? (bundleBlockerOf(bundleStatus) ?? networkHold ?? routerModeBlocker)
               : injectBlocker,
-          startHeld: bundleBlockerOf(bundleStatus) !== null || networkHold !== null,
+          startHeld:
+            bundleBlockerOf(bundleStatus) !== null ||
+            networkHold !== null ||
+            routerModeBlocker !== null,
           selectedMac,
           onSelectRow: selectMultiRow,
           selection: multiSelection,
@@ -584,7 +606,17 @@ export function CountryLockPage({
   const controlPanel = bundle ? (
     <ControlPanel
       sections={{
-        target: activeMode === 'single' ? deviceCard : (multiParts?.target ?? null),
+        target: (
+          <>
+            <RouterModeAlert
+              status={routerModeStatus}
+              disabled={modeLocked || (activeMode === 'single' && brandSwitch.following)}
+              applying={routerMode.applying}
+              onApply={() => void routerMode.start()}
+            />
+            {activeMode === 'single' ? deviceCard : (multiParts?.target ?? null)}
+          </>
+        ),
         targetTitle: activeMode === 'single' ? 'Perangkat target' : 'Konfigurasi batch',
         credentials: (
           <CredentialSection
@@ -826,6 +858,7 @@ export function CountryLockPage({
       <RouterCard
         router={router}
         onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
+        onSetup={supportsRouterSetup(bridge) ? () => setSetupOpen(true) : undefined}
       />
     ) : undefined;
   const statusBar = (
@@ -983,6 +1016,30 @@ export function CountryLockPage({
       <BundleSyncDialog status={bundleStatus} network={network.status} quiet={modeLocked} />
 
       <RouterSyncDialog open={syncOpen} onOpenChange={setSyncOpen} bridge={bridge} />
+
+      {setupOpen ? (
+        <RouterSetupDialog
+          bridge={bridge}
+          onClose={() => {
+            setSetupOpen(false);
+            void router.check();
+          }}
+          onContinue={() => {
+            setSetupOpen(false);
+            void router.check();
+            setSyncOpen(true);
+          }}
+        />
+      ) : null}
+
+      {routerMode.dialogOpen && routerModeStatus !== null ? (
+        <RouterModeDialog
+          status={routerModeStatus}
+          onApply={routerMode.apply}
+          onApplied={routerRotation.reload}
+          onClose={() => routerMode.setDialogOpen(false)}
+        />
+      ) : null}
 
       <AlertDialog open={confirmAuto} onOpenChange={setConfirmAuto}>
         <AlertDialogContent>

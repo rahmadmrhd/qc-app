@@ -197,7 +197,7 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(21);
+    expect(BRIDGE_VERSION).toBe(23);
     expect(BUNDLE_APPLY_BRIDGE_VERSION).toBe(20);
     expect(ROUTER_ROTATION_BRIDGE_VERSION).toBe(19);
     expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
@@ -708,13 +708,17 @@ describe('kanal router (jembatan v15)', () => {
     expect(BRIDGE_CHANNELS.routerStatus).toBe('qc:router:status');
     expect(BRIDGE_CHANNELS.routerCheck).toBe('qc:router:check');
     expect(ROUTER_CHANGE_EVENT).toBe('qc:router:changed');
-    // `routerSync*` (jembatan v18) dan `routerRotation*` (jembatan v19, lihat describe block masing-masing)
+    // `routerSync*` (jembatan v18), `routerRotation*` (v19), dan `routerMode*` (v23)
     // sengaja dikecualikan: prefiksnya "router" juga, tetapi kanalnya beda grup ("routersync"/"routerrotation",
     // bukan "router").
     expect(
       Object.keys(BRIDGE_CHANNELS).filter(
         (k) =>
-          k.startsWith('router') && !k.startsWith('routerSync') && !k.startsWith('routerRotation'),
+          k.startsWith('router') &&
+          !k.startsWith('routerSync') &&
+          !k.startsWith('routerRotation') &&
+          !k.startsWith('routerMode') &&
+          !k.startsWith('routerSetup'),
       ),
     ).toHaveLength(2);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
@@ -807,7 +811,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('lima kanal qc:credentials:* (Task 15 menambah list/update/remove), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(21);
+    expect(BRIDGE_VERSION).toBe(23);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');

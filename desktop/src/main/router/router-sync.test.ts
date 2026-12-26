@@ -49,6 +49,7 @@ test('inventaris + probe sukses -> diff terhitung, marker dari hasil probe', asy
     password: 'x',
     timeoutMs: 2000,
     routerHash: 'a'.repeat(64),
+    files: [],
     routerDesired: {
       bridges: [{ name: 'bridge1' }],
       addresses: [],
@@ -95,6 +96,7 @@ test('inventaris gagal (dhcp-server 500), probe sukses -> ok:false dari inventar
     password: 'x',
     timeoutMs: 2000,
     routerHash: 'a'.repeat(64),
+    files: [],
     routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     nat: [],
     network: { computerIp: '10.0.0.5', prefixLength: 24 },
@@ -114,11 +116,32 @@ test('inventaris sukses, probe gagal (resource 500) -> ok:false dari probe', asy
     password: 'x',
     timeoutMs: 2000,
     routerHash: 'a'.repeat(64),
+    files: [],
     routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     nat: [],
     network: { computerIp: '10.0.0.5', prefixLength: 24 },
   });
   expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+});
+
+test('daftar berkas tak terbaca -> alasan khusus, bukan router tak terbaca', async () => {
+  const server = await startFakeRouterRest((path) =>
+    path.startsWith('/rest/file') ? 'error' : undefined,
+  );
+  servers.push(server);
+  const result = await readAndDiff({
+    host: '127.0.0.1',
+    port: server.port,
+    username: 'admin',
+    password: 'x',
+    timeoutMs: 2000,
+    routerHash: 'a'.repeat(64),
+    files: [],
+    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
+    nat: [],
+    network: { computerIp: '10.0.0.5', prefixLength: 24 },
+  });
+  expect(result).toEqual({ ok: false, outcome: 'files-unreadable' });
 });
 
 // Global Constraints: bila KEDUANYA gagal, outcome INVENTARIS yang menang (tie-break; inventaris adalah kebutuhan
@@ -138,6 +161,7 @@ test('inventaris DAN probe keduanya gagal -> outcome inventaris yang menang', as
     password: 'x',
     timeoutMs: 2000,
     routerHash: 'a'.repeat(64),
+    files: [],
     routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     nat: [],
     network: { computerIp: '10.0.0.5', prefixLength: 24 },
@@ -164,6 +188,7 @@ test('routerSyncOptionsFromBundle: field PERSIS field bundel (host/username/pass
       username: base.router.username,
       password: 'rahasia-router',
       routerHash: manifest.routerHash,
+      files: [],
       routerDesired: base.routerDesired,
       nat: base.profiles.map((profile) => profile.nat),
       network: base.network,

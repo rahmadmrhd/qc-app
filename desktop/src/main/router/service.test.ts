@@ -1,4 +1,5 @@
 import {
+  type BundleRouterFile,
   diffRouter,
   type MndpDevice,
   type MndpSearch,
@@ -66,6 +67,7 @@ const facts = (over: Partial<RouterFacts> = {}): RouterFacts => ({
   serialNumber: 'AB1234567890',
   deviceMode: { fetch: 'true', flagged: 'false' },
   marker: { readable: true, source: null },
+  files: { record: null, listing: [] },
   ...over,
 });
 const OK: RouterProbe = { ok: true, facts: facts() };
@@ -85,6 +87,7 @@ interface Bundle {
   username: string;
   password: string;
   routerHash: string;
+  files: BundleRouterFile[];
   number?: number;
 }
 
@@ -94,6 +97,7 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     username: 'admin',
     password: SENTINEL,
     routerHash: HASH,
+    files: [],
   };
   let ready = true;
   let injecting = false;
@@ -151,6 +155,7 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     username: 'admin',
     password: SENTINEL,
     routerHash: HASH,
+    files: [],
     routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     nat: [],
     network: { computerIp: '192.168.88.10', prefixLength: 24 },
@@ -453,7 +458,7 @@ describe('pemeriksaan', () => {
   test('routerIp kosong atau bukan IPv4 = unavailable tanpa memanggil probe', async () => {
     const t = setup();
     for (const routerIp of ['', 'abc', '999.1.1.1', 'localhost']) {
-      t.setBundle({ routerIp, username: 'admin', password: SENTINEL, routerHash: HASH });
+      t.setBundle({ routerIp, username: 'admin', password: SENTINEL, routerHash: HASH, files: [] });
       const status = await t.service.check();
       expect(status.verdict.kind).toBe('unavailable');
     }
@@ -463,7 +468,13 @@ describe('pemeriksaan', () => {
 
   test('alamat router tak sah: unavailable dengan pesan khusus', async () => {
     const t = setup();
-    t.setBundle({ routerIp: '', username: 'admin', password: SENTINEL, routerHash: HASH });
+    t.setBundle({
+      routerIp: '',
+      username: 'admin',
+      password: SENTINEL,
+      routerHash: HASH,
+      files: [],
+    });
     const status = await t.service.check();
     expect(status.verdict.kind).toBe('unavailable');
     expect(status.verdict.message).toBe(
@@ -1061,6 +1072,7 @@ describe('rotasi kredensial (langkah 4)', () => {
       username: 'admin',
       password: 'sandi-P1',
       routerHash: HASH,
+      files: [],
     };
     let routerCurrentPassword = 'sandi-P1'; // sandi SUNGGUHAN router (fake), bukan yang DIINGINKAN bundel
     const probe = vi.fn(
@@ -1211,6 +1223,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const status = await t.service.check();
@@ -1227,6 +1240,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     t.bridgePortsQueue.push(() => ({ ok: false, outcome: 'unavailable' }));
@@ -1252,6 +1266,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     t.writeMarkerQueue.push(() => ({ ok: false, outcome: 'unavailable' }));
@@ -1266,6 +1281,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     t.writeMarkerFake.mockImplementationOnce(async () => {
@@ -1274,6 +1290,32 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
     const status = await t.service.check();
     expect(status.verdict.kind).toBe('ok');
     expect(status.router?.marker).toBe('none');
+  });
+
+  test('berkas /temp berbeda dari bundel: status out-of-sync dan penanda tidak ditulis diam-diam', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.setBundle({ ...t.current(), files: [{ path: 'a.bin', sha256: 'a'.repeat(64), size: 1 }] });
+    t.probeQueue.push(async () => ({
+      ok: true,
+      facts: facts({
+        marker: {
+          readable: true,
+          source: JSON.stringify({
+            v: 1,
+            bundle: 1,
+            routerHash: HASH,
+            mode: 'single',
+            at: '2026-12-01T00:00:00.000Z',
+          }),
+        },
+        files: { record: null, listing: [{ name: 'temp/a.bin', size: 1 }] },
+      }),
+    }));
+    const status = await t.service.check();
+    expect(status.router?.marker).toBe('out-of-sync');
+    expect(t.readAndDiffFake).not.toHaveBeenCalled();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
   });
 
   test('marker SUDAH "in-sync" (tak menggerbang inject): tidak memicu readAndDiff sama sekali', async () => {
@@ -1318,6 +1360,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     });
     await done.catch(() => undefined);
@@ -1331,6 +1374,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const second = await t.service.check();
@@ -1346,6 +1390,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const status = await t.service.check();
@@ -1361,6 +1406,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const first = await t.service.check();
@@ -1375,6 +1421,7 @@ describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const second = await t.service.check();
@@ -1411,6 +1458,7 @@ describe('I-3a (re-review putaran 2): tabel 3 keadaan marker x diff bersih', () 
         ok: true,
         diff: diffFixture(true),
         marker: 'none',
+        files: { send: [], remove: [], clean: true },
         inventory: INVENTORY_FIXTURE,
       }));
       const status = await t.service.check();
@@ -1473,6 +1521,7 @@ describe('I-3b (re-review putaran 2): diff kotor KARENA extra-unknown secara spe
       ok: true,
       diff,
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const status = await t.service.check();
@@ -1582,6 +1631,7 @@ describe('Backoff (perbaikan final putaran whole-branch, review akhir): rotasi d
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const first = await t.service.check();
@@ -1595,6 +1645,7 @@ describe('Backoff (perbaikan final putaran whole-branch, review akhir): rotasi d
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     await t.service.check();
@@ -1760,6 +1811,7 @@ describe('Penting #2/Minor #1 (re-review putaran 2, putaran perbaikan 3): bypass
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const applied = await t.service.check({ bypassBackoff: true }); // bypass PERTAMA -- diff bersih, penanda sukses
@@ -1783,6 +1835,7 @@ describe('Penting #2/Minor #1 (re-review putaran 2, putaran perbaikan 3): bypass
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     await t.service.check({ bypassBackoff: true });
@@ -1809,6 +1862,7 @@ describe('Penting #2/Minor #1 (re-review putaran 2, putaran perbaikan 3): bypass
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const contended = await t.service.check({ bypassBackoff: true });
@@ -1825,6 +1879,7 @@ describe('Penting #2/Minor #1 (re-review putaran 2, putaran perbaikan 3): bypass
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const second = await t.service.check({ bypassBackoff: true });
@@ -1893,6 +1948,7 @@ describe('M-1 (re-review putaran 2): noteAttempt HANYA bila hasil masih relevan 
       ok: true,
       diff: diffFixture(false),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     });
     await done.catch(() => undefined);
@@ -1904,6 +1960,7 @@ describe('M-1 (re-review putaran 2): noteAttempt HANYA bila hasil masih relevan 
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const second = await t.service.check();
@@ -1927,6 +1984,7 @@ describe('Minor #5 (tambahan controller, putaran perbaikan 3): stale()/token dip
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     // `bridgePortsQueue` dideklarasikan sinkron (`() => {...}`, bukan `Promise<...>`) -- fake-nya SENDIRI
@@ -1975,6 +2033,7 @@ describe('Minor #5 (tambahan controller, putaran perbaikan 3): stale()/token dip
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     const slowBridgePorts = defer<{ ok: true; bridges: string[] }>();
@@ -2015,6 +2074,7 @@ describe('I-1 (re-review putaran 3, putaran perbaikan 4): reentrancy sinkron lew
       ok: true,
       diff: diffFixture(true),
       marker: 'none',
+      files: { send: [], remove: [], clean: true },
       inventory: INVENTORY_FIXTURE,
     }));
     let swapAt = -1;

@@ -8,6 +8,7 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { resetBusyForTests } from '@/app/pwa/busy';
 import { isSafeToReload } from '@/app/pwa/safe-reload';
@@ -1515,6 +1516,83 @@ describe('useCountryLock', () => {
     await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('inject yang ditahan proses utama dicoba lagi Auto Inject sesudah jeda, tanpa mencatat draft', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const toastError = vi.spyOn(toast, 'error');
+    const toastLoading = vi.spyOn(toast, 'loading');
+    const loadings = () =>
+      toastLoading.mock.calls.filter(([title]) => title === 'Proses inject').length;
+    const run = vi.fn(async (req: InjectRequest): Promise<InjectResult> => {
+      if (run.mock.calls.length <= 2) {
+        return { ok: false, stage: 'failed', message: 'Router tidak terbaca', held: true };
+      }
+      bridge.emitProgress({ stage: 'connecting', message: 'Menghubungkan' }, req.id);
+      return { ok: true, stage: 'completed', message: 'Inject selesai' };
+    });
+    const bridge = createFakeBridge({ inject: { run } });
+    const { result } = renderHook(() => useLockWithDraft(bridge));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
+    act(() => result.current.actions.toggleAuto(true));
+
+    await waitFor(() => expect(result.current.heldCount).toBe(1));
+    expect(result.current.draft.rows).toHaveLength(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)));
+    await waitFor(() => expect(result.current.heldCount).toBe(2));
+    // Alasan yang sama tidak diumumkan ulang tiap percobaan.
+    expect(toastError.mock.calls.filter(([title]) => title === 'Inject ditahan')).toHaveLength(1);
+    expect(loadings()).toBe(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
+    await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+    expect(run).toHaveBeenCalledTimes(3);
+    // Yang benar-benar berjalan tetap diumumkan.
+    expect(loadings()).toBe(2);
+  });
+});
+
+describe('Mode router di halaman', () => {
+  test('ganti ke Multi: langsung diterapkan ke semua port tanpa dialog; gagal = peringatan dan bisa diulang', async () => {
+    let applied = false;
+    let busy = true;
+    const apply = vi.fn(async () => {
+      if (busy) return { ok: false as const, outcome: 'busy' as const };
+      applied = true;
+      return { ok: true as const };
+    });
+    setup({
+      routerMode: {
+        status: async (_brandId, mode) => ({
+          mode,
+          bridge: 'BridgeAll',
+          mismatches: mode === 'multi' && !applied ? ['no-port'] : [],
+          ports: [{ name: 'ether2', running: true, active: applied }],
+          suggested: ['ether2'],
+          dhcp: null,
+          interrupted: false,
+        }),
+        apply,
+      },
+    });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Gagal: mode layar tetap Multi, peringatannya menetap, dan tidak diulang sendiri.
+    expect(screen.getByText('Konfigurasi batch')).toBeInTheDocument();
+    expect(await screen.findByText('Inject ditahan sampai mode diterapkan.')).toBeInTheDocument();
+
+    busy = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan mode' }));
+    await waitFor(() => expect(screen.queryByText(/Router belum dalam mode/)).toBeNull());
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledWith(expect.any(String), 'multi', []);
   });
 });
 

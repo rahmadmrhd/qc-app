@@ -287,6 +287,21 @@ describe('RouterCard: tombol Terapkan konfigurasi (langkah 3)', () => {
     expect(onApply).toHaveBeenCalledOnce();
   });
 
+  test('setup dari pabrik hanya ditawarkan saat router tak ada di alamatnya atau sandinya lain', () => {
+    const onSetup = vi.fn();
+    const name = 'Siapkan router dari pabrik…';
+    for (const kind of ['not-found', 'found-elsewhere', 'auth-failed'] as const) {
+      const { unmount } = render(<RouterCard router={router(statusOf(kind))} onSetup={onSetup} />);
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      unmount();
+    }
+    for (const status of [statusOf('ok'), statusOf('not-found', { paused: true })]) {
+      const { unmount } = render(<RouterCard router={router(status)} onSetup={onSetup} />);
+      expect(screen.queryByRole('button', { name })).toBeNull();
+      unmount();
+    }
+  });
+
   test('tanpa onApply: tombol tidak tampil walau verdict ok', () => {
     render(<RouterCard router={router(statusOf('ok'))} />);
     expect(screen.queryByRole('button', { name: 'Terapkan konfigurasi…' })).toBeNull();
@@ -300,5 +315,45 @@ describe('RouterCard: tombol Terapkan konfigurasi (langkah 3)', () => {
   test('paused: tombol tidak tampil walau verdict ok dan onApply ada', () => {
     render(<RouterCard router={router(statusOf('ok', { paused: true }))} onApply={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Terapkan konfigurasi…' })).toBeNull();
+  });
+});
+
+describe('RouterCard: device-mode', () => {
+  const request = vi.fn(async () => undefined);
+  const advanced = (phase: 'idle' | 'waiting') => ({ phase, error: null, request });
+
+  test('tombol hanya saat device-mode membatasi dan tidak ditunda inject', async () => {
+    const card = (status: RouterStatus) => (
+      <RouterCard router={router(status, { advanced: advanced('idle') })} />
+    );
+    const name = 'Minta device-mode advanced';
+    const { rerender } = render(card(statusOf('device-restricted')));
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(request).toHaveBeenCalledOnce();
+    rerender(card(statusOf('device-restricted', { paused: true })));
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    rerender(card(statusOf('ok')));
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  test('galat permintaan hanya tampil selama device-mode masih membatasi', () => {
+    const card = (status: RouterStatus) => (
+      <RouterCard
+        router={router(status, {
+          advanced: { phase: 'idle', error: 'device-mode-attempts', request },
+        })}
+      />
+    );
+    const { rerender } = render(card(statusOf('device-restricted')));
+    expect(screen.getByText(/sudah tiga kali diminta/)).toBeInTheDocument();
+    rerender(card(statusOf('ok')));
+    expect(screen.queryByText(/sudah tiga kali diminta/)).toBeNull();
+  });
+
+  test('panduan cabut daya tetap tampil saat router mati', () => {
+    render(
+      <RouterCard router={router(statusOf('not-found'), { advanced: advanced('waiting') })} />,
+    );
+    expect(screen.getByText('Cabut daya router sekarang')).toBeInTheDocument();
   });
 });

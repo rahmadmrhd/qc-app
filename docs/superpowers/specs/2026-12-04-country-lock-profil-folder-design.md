@@ -67,7 +67,9 @@ system.cfg                   →   /temp/system.cfg
 - Tombol "Unggah" pada rujukan yang belum ada mengisi folder dan nama dari rujukan itu.
 - Catatan untuk fase 5 (ditulis ke spek bundel §5.8): folder dibuat tingkat demi tingkat dengan `type=directory` sebelum berkas dikirim; `scp` dari folder bertingkat dan mkdir lewat SFTP diuji di perangkat; bila `/temp` berada di RAM, sinkron harus dapat membangun ulang folder dan berkas setelah reboot; folder kosong tidak dikirim ke router.
 
-### 6.1 Selama sinkron router belum ada (sebelum fase 5) [Pemilik, disetujui 2026-12-04]
+### 6.1 Selama sinkron router belum ada (sebelum fase 5) [Pemilik, disetujui 2026-12-04; berakhir 2026-12-26]
+
+**Berakhir 2026-12-26** (keputusan pemilik produk; alasan: aplikasi desktop kini mengirim berkas router dan memeriksanya sebelum inject): centang "Sudah saya siapkan di router" dan saran urutan salin manual dihapus. Terbitkan dan Aktifkan ulang tetap menampilkan perubahan berkas router (butir 2), hanya sebagai keterangan yang tak pernah menahan penerbitan, juga bila bundel pembandingnya gagal dimuat. Sisa bagian ini adalah catatan sejarah.
 
 Berkas di router disusun **manual**. Web hanya mengubah rujukan di skrip, sehingga Terbitkan bisa lolos walau router belum disusun sama dan inject gagal di tengah jalan. Pengamannya:
 
@@ -76,7 +78,7 @@ Berkas di router disusun **manual**. Web hanya mengubah rujukan di skrip, sehing
 3. Dialog yang sama menyarankan urutan aman: salin dulu ke tempat baru (yang lama dibiarkan), terbitkan, lalu hapus yang lama setelah semua komputer memakai bundel baru.
 4. Sebelum berkas router pertama kali dipindah ke folder pada pemakaian nyata, `scp` (Ubiquiti) dan `/tool fetch src-path` (Mikrotik) dari dalam folder diuji di satu perangkat; masuk checklist E2E.
 
-Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
+Pengaman 2 dan 3 sudah ditinjau ulang saat fase 5 dibangun: lihat awal bagian ini.
 
 ## 7. Folder, pindah, rename, hapus
 

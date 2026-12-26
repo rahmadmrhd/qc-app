@@ -177,7 +177,7 @@ describe('ping dan readInfo', () => {
     expect(await ports.ping('192.168.88.10')).toBe(true);
     expect(ping).toHaveBeenCalledWith('192.168.88.10', 1000);
     const cred = { username: 'ubnt', password: DEVICE_PASSWORD };
-    expect(await ports.readInfo('192.168.88.10', cred)).toEqual({
+    expect(await ports.readInfo('192.168.88.10', cred, 'ubiquiti')).toEqual({
       ok: true,
       model: 'NS',
       serial: 'SN9',
@@ -190,7 +190,7 @@ describe('ping dan readInfo', () => {
     });
 
     read.mockResolvedValueOnce({ ok: false as never, error: 'PERMISSION_DENIED' } as never);
-    expect(await ports.readInfo('192.168.88.10', cred)).toEqual({
+    expect(await ports.readInfo('192.168.88.10', cred, 'ubiquiti')).toEqual({
       ok: false,
       error: 'PERMISSION_DENIED',
     });
@@ -215,6 +215,7 @@ describe('inject', () => {
         ip: '192.168.88.10',
         cred: { username: 'ubnt', password: DEVICE_PASSWORD },
         firmwareCode: 'WA',
+        brand: 'ubiquiti',
       },
       controller.signal,
       (m) => progress.push(m),
@@ -244,6 +245,7 @@ describe('inject', () => {
         cred: { username: 'ubnt', password: DEVICE_PASSWORD },
         firmwareCode: 'WA',
         brandId: 'brand-ubiquiti-kedua',
+        brand: 'ubiquiti',
       },
       new AbortController().signal,
       () => undefined,

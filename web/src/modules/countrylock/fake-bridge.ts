@@ -34,6 +34,8 @@ export type FakeOverrides = {
   router?: Partial<QcBridge['router']>;
   routerSync?: Partial<QcBridge['routerSync']>;
   routerRotation?: Partial<QcBridge['routerRotation']>;
+  routerMode?: Partial<QcBridge['routerMode']>;
+  routerSetup?: Partial<QcBridge['routerSetup']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -490,6 +492,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         diff: FAKE_ROUTER_DIFF,
         actual: FAKE_ROUTER_INVENTORY,
         blockedBySelfConnection: [],
+        files: { send: [], remove: [], clean: true },
       }),
       backupAndApply: async () => ({
         completed: [],
@@ -501,6 +504,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         backupPath: 'router-backups/fake-router/fake.json',
       }),
       onProgress: () => () => undefined,
+      onFileProgress: () => () => undefined,
       ...overrides.routerSync,
     },
     // Bawaan: router sudah di target yang diminta (tanpa drift, tanpa jurnal) -- cukup bagi pratinjau web untuk
@@ -518,6 +522,20 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         journal: null,
       }),
       ...overrides.routerRotation,
+    },
+    // Bawaan: router tak terbaca = tanpa peringatan mode dan tanpa penahan.
+    routerMode: {
+      status: async () => null,
+      apply: async () => ({ ok: true as const }),
+      ...overrides.routerMode,
+    },
+    routerSetup: {
+      inspect: async () => ({ ok: false as const, reason: 'unreachable' as const }),
+      enableAdvanced: async () => ({ ok: true as const }),
+      run: async () => ({ ok: true as const }),
+      deviceMode: async () => null,
+      requestAdvanced: async () => ({ ok: true as const }),
+      ...overrides.routerSetup,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.

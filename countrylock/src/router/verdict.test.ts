@@ -19,6 +19,7 @@ function facts(over: Partial<RouterFacts> = {}): RouterFacts {
     serialNumber: 'AB1234567890',
     deviceMode: { fetch: 'true', flagged: 'false' },
     marker: { readable: true, source: null },
+    files: { record: null, listing: [] },
     ...over,
   };
 }
@@ -50,6 +51,7 @@ function input(over: Partial<JudgeRouterInput> = {}): JudgeRouterInput {
     searching: false,
     routerIp: ROUTER_IP,
     bundleRouterHash: HASH,
+    bundleRouterFiles: [],
     probe: okProbe(),
     search: null,
     ...over,

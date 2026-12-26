@@ -17,9 +17,11 @@
  * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v20: `bundle.apply` (tombol Terapkan
  * untuk bundel yang diunduh selama inject); jembatan lama mengganti bundel sendiri, `UI_MIN_BRIDGE_VERSION` tidak naik.
  * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
- * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik. v22: berkas router `/temp`. v23: `routerMode`
+ * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
+ * `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 21;
+export const BRIDGE_VERSION = 23;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -107,6 +109,13 @@ export const BRIDGE_CHANNELS = {
   routerRotationSwitchTo: 'qc:routerrotation:switchTo',
   routerRotationMoveTo: 'qc:routerrotation:moveTo',
   routerRotationStatus: 'qc:routerrotation:status',
+  routerModeStatus: 'qc:routermode:status',
+  routerModeApply: 'qc:routermode:apply',
+  routerSetupInspect: 'qc:routersetup:inspect',
+  routerSetupEnableAdvanced: 'qc:routersetup:enableAdvanced',
+  routerSetupRun: 'qc:routersetup:run',
+  routerSetupDeviceMode: 'qc:routersetup:deviceMode',
+  routerSetupRequestAdvanced: 'qc:routersetup:requestAdvanced',
 } as const satisfies Record<string, string>;
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */
@@ -240,3 +249,9 @@ export const ROUTER_SYNC_BRIDGE_VERSION = 18;
 export const ROUTER_ROTATION_BRIDGE_VERSION = 19;
 /** Jembatan paling rendah yang punya `routerRotation.moveTo` (pindah port perangkat ke bridge Merk lain). */
 export const ROUTER_BRAND_MOVE_BRIDGE_VERSION = 21;
+/** Kemajuan kiriman berkas `/temp` (proses utama -> renderer); isinya `RouterFileSyncProgress`. */
+export const ROUTER_FILES_PROGRESS_EVENT = 'qc:routersync:files';
+/** Jembatan paling rendah yang mengirim berkas router (`routerSync.readDiff().files`, `onFileProgress`). */
+export const ROUTER_FILES_BRIDGE_VERSION = 22;
+/** Jembatan paling rendah yang punya `routerMode` dan `routerSetup`. */
+export const ROUTER_MODE_BRIDGE_VERSION = 23;

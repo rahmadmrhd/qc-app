@@ -1,7 +1,10 @@
 import type { MarkerState, RotationOutcome, RouterStatus } from '@countrylock/bridge-contract';
 import { Router } from 'lucide-react';
+import { BusyLabel } from '@/components/spinner';
 import { Button } from '@/components/ui/button';
+import { formatStamp } from '@/lib/format-stamp';
 import type { UseRouter } from '../use-router';
+import { FAILURE, PowerCycleAlert } from './router-setup-dialog';
 import { StatusSection } from './status-section';
 
 type AlertColor = 'info' | 'success' | 'warning' | 'destructive';
@@ -21,6 +24,9 @@ const COLOR_OF: Record<RouterStatus['verdict']['kind'], AlertColor> = {
   'device-restricted': 'warning',
   unavailable: 'warning',
 };
+
+/** Keadaan yang dapat berarti router masih dari pabrik: tak ada di alamat bundel, atau sandinya lain. */
+const SETUP_KINDS: ReadonlySet<string> = new Set(['not-found', 'found-elsewhere', 'auth-failed']);
 
 const UNKNOWN_MESSAGE =
   'Status router belum dikenali aplikasi. Tekan Periksa lagi, atau perbarui aplikasi.';
@@ -79,11 +85,21 @@ const ROTATION_COLOR: Partial<Record<RotationOutcome, string>> = {
  * Popover menutup, padahal proses utama tetap menulis ke router di baliknya. Pemanggil memiliki `open`/`onOpenChange`
  * dan merender `RouterSyncDialog` sebagai SAUDARA (bukan anak) Popover.
  */
-export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: () => void }) {
+export function RouterCard({
+  router,
+  onApply,
+  onSetup,
+}: {
+  router: UseRouter;
+  onApply?: () => void;
+  /** Membuka setup dari pabrik; dialognya milik pemanggil, sama dengan `onApply`. */
+  onSetup?: () => void;
+}) {
   const { status } = router;
   if (!router.supported || status === null || status.verdict.kind === 'no-bundle') return null;
 
   const { verdict } = status;
+  const { advanced } = router;
   // Jenis dari aplikasi/versi lain: hanya kunci milik sendiri yang dikenal (kunci prototipe seperti "toString" bukan jenis).
   const known = Object.hasOwn(COLOR_OF, verdict.kind);
   const color = known ? COLOR_OF[verdict.kind] : 'warning';
@@ -95,6 +111,11 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
   return (
     <StatusSection icon={<Router />} title="Router jump" tone={color} summary={message}>
       <div className="space-y-3">
+        {typeof router.lostAt === 'number' ? (
+          <p role="status" className="text-sm text-warning-text">
+            Terputus sejak {formatStamp(new Date(router.lostAt).toISOString())}
+          </p>
+        ) : null}
         {details !== null ? (
           <>
             <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
@@ -168,6 +189,13 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
           </p>
         ) : null}
 
+        {advanced?.phase === 'waiting' ? <PowerCycleAlert /> : null}
+        {advanced?.error && verdict.kind === 'device-restricted' ? (
+          <p role="alert" className="text-sm text-destructive-text">
+            {FAILURE[advanced.error] ?? FAILURE.unreachable}
+          </p>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -182,6 +210,26 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
           {onApply && verdict.kind === 'ok' && !status.paused ? (
             <Button type="button" onClick={onApply}>
               Terapkan konfigurasi…
+            </Button>
+          ) : null}
+          {advanced && verdict.kind === 'device-restricted' && !status.paused ? (
+            <Button
+              type="button"
+              disabled={advanced.phase !== 'idle'}
+              onClick={() => void advanced.request()}
+            >
+              {advanced.phase === 'idle' ? (
+                'Minta device-mode advanced'
+              ) : (
+                <BusyLabel>
+                  {advanced.phase === 'waiting' ? 'Menunggu router…' : 'Mengirim…'}
+                </BusyLabel>
+              )}
+            </Button>
+          ) : null}
+          {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
+            <Button type="button" variant="outline" color="primary" onClick={onSetup}>
+              Siapkan router dari pabrik…
             </Button>
           ) : null}
         </div>

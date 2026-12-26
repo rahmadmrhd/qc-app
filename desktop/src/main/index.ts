@@ -21,6 +21,7 @@ import {
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
+  ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
@@ -29,6 +30,7 @@ import {
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
 // entri `listBridgeHosts`.
 import { macKey } from '@countrylock/network';
+import { modeGoalOf, type RouterMode, setupGoalOf } from '@countrylock/router';
 import { BUILD_ID_FILE } from '@shared/build-id';
 import {
   app,
@@ -71,6 +73,7 @@ import { forwardBundleHold } from './multi/bundle-hold-forward';
 import { createMultiHost } from './multi/host';
 import { createMultiPorts } from './multi/ports';
 import { applyIp } from './network/apply';
+import { readArp } from './network/arp';
 import { readNetwork } from './network/read';
 import { createNetworkService, type NetworkService } from './network/service';
 import {
@@ -85,7 +88,10 @@ import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
 import { attemptCredentialRotation } from './router/credential-rotation';
+import { syncRouterFiles } from './router/file-sync';
+import { createInjectPreflight, type InjectPreflightRequest } from './router/inject-preflight';
 import { listenMndp } from './router/mndp-listener';
+import { createModeService } from './router/mode-service';
 import { networkInputKey } from './router/network-key';
 import {
   addBridgePort,
@@ -101,8 +107,9 @@ import { createRotationService } from './router/rotation-service';
 import { openRotationStore } from './router/rotation-store';
 import { writeRouterBackup } from './router/router-backup';
 import { createRouterCredentialStore } from './router/router-credential-store';
-import { readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
+import { bundleRouterFiles, readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
+import { createSetupService } from './router/setup-service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
@@ -666,6 +673,16 @@ function runApp(): void {
         }
       },
     });
+    /** Sandi yang terbukti dipakai router didahulukan dari sandi bundel (bisa belum dirotasi). */
+    const routerOptionsOf = (loaded: LoadedBundle): ProbeRouterOptions => {
+      const base = routerSyncOptionsFromBundle(loaded);
+      const known = routerCredentials.get(loaded.settings.router.ip);
+      return known ? { ...base, password: known.password } : base;
+    };
+    // Layanan mode router dibuat sesudah jaringan dan Multi; sebelum itu tak ada inject yang dapat dimulai.
+    let preflightWith: ReturnType<typeof createInjectPreflight> | null = null;
+    const injectPreflight = async (request: InjectPreflightRequest): Promise<string | null> =>
+      preflightWith?.(request) ?? null;
     const multiHost = createMultiHost({
       ports: createMultiPorts({
         ensureBundle: () => clBundles.ensure(),
@@ -689,6 +706,7 @@ function runApp(): void {
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
       excludeIp: () => clBundles.peek()?.settings.network.computerIp ?? '',
       openExternal: (url) => shell.openExternal(url),
+      preflight: (brandId, ip) => injectPreflight({ mode: 'multi', brandId, ip }),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),
       onStopped: () => {
@@ -741,6 +759,7 @@ function runApp(): void {
               username: loaded.settings.router.username,
               password: loaded.settings.router.password,
               routerHash: loaded.manifest.routerHash,
+              files: bundleRouterFiles(loaded.manifest),
               number: loaded.number,
             }
           : null;
@@ -813,6 +832,17 @@ function runApp(): void {
         close: () => undefined,
       };
     }
+    // G3: cocokkan tiap entri `listBridgeHosts` dengan MAC adaptor Ethernet AKTIF komputer dari
+    // `networkService.status().verdict.adapterMac` (SUDAH dibaca fase 3 -- JANGAN membaca ulang dari OS di
+    // sini). Tak ketemu/gagal baca/tanpa adaptor terkonfirmasi -> null.
+    const computerPort = async (options: ProbeRouterOptions): Promise<string | null> => {
+      const mac = networkService.status().verdict.adapterMac;
+      if (!mac) return null;
+      const result = await listBridgeHosts(options);
+      if (!result.ok) return null;
+      const found = result.hosts.find((host) => macKey(host.mac) === macKey(mac));
+      return found?.interface ?? null;
+    };
     const rotationService = createRotationService({
       rest: {
         listInterfaces,
@@ -828,17 +858,27 @@ function runApp(): void {
       // seperti `acquireRouterWrite`/`releaseRouterWrite` di atas -- hanya saat FUNGSI ini dipanggil belakangan.
       tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
       release: () => ipcHandle?.releaseRouterWrite(),
-      // G3: cocokkan tiap entri `listBridgeHosts` dengan MAC adaptor Ethernet AKTIF komputer dari
-      // `networkService.status().verdict.adapterMac` (SUDAH dibaca fase 3 -- JANGAN membaca ulang dari OS di
-      // sini). Tak ketemu/gagal baca/tanpa adaptor terkonfirmasi -> null.
-      computerPort: async (options) => {
-        const mac = networkService.status().verdict.adapterMac;
-        if (!mac) return null;
-        const result = await listBridgeHosts(options);
-        if (!result.ok) return null;
-        const found = result.hosts.find((host) => macKey(host.mac) === macKey(mac));
-        return found?.interface ?? null;
-      },
+      computerPort,
+    });
+    const modeService = createModeService({
+      store: rotationStore,
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+      computerPort,
+      computerArp: readArp,
+    });
+    const setupService = createSetupService({
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+    });
+    const currentSetupGoal = () => {
+      const loaded = clBundles.peek();
+      return loaded ? (setupGoalOf(loaded.settings) ?? 'unsupported-bundle') : 'no-bundle';
+    };
+    preflightWith = createInjectPreflight({
+      bundle: () => clBundles.peek(),
+      optionsOf: routerOptionsOf,
+      preflight: modeService.preflight,
     });
 
     // `resolveRouterKey` (keputusan pemilik 2026-12-14, mengoreksi "Catatan Implementer butir 3" 2026-12-13):
@@ -863,9 +903,7 @@ function runApp(): void {
     const resolveOptions = async (
       loaded: LoadedBundle,
     ): Promise<{ options: ProbeRouterOptions; routerKey: string } | null> => {
-      const base = routerSyncOptionsFromBundle(loaded);
-      const known = routerCredentials.get(loaded.settings.router.ip);
-      const options = known ? { ...base, password: known.password } : base;
+      const options = routerOptionsOf(loaded);
       const routerKey = await resolveRouterKey(options);
       return routerKey ? { options, routerKey } : null;
     };
@@ -884,6 +922,14 @@ function runApp(): void {
       if (!profile) return null;
       const resolved = await resolveOptions(loaded);
       return resolved ? { ...resolved, bridgeName: profile.modes.single.interfaceBridge } : null;
+    };
+
+    const currentModeOptions = async (brandId: string, mode: RouterMode) => {
+      const loaded = clBundles.peek();
+      const goal = loaded && modeGoalOf(loaded.settings, brandId, mode);
+      if (!goal) return null;
+      const resolved = await resolveOptions(loaded);
+      return resolved ? { ...resolved, goal } : null;
     };
 
     // Penampil halaman web perangkat di dalam jendela utama. URL SELALU dari sini (bundel aktif atau snapshot Multi) lewat
@@ -948,6 +994,16 @@ function runApp(): void {
       // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
       routerSync: {
         readAndDiff,
+        syncFiles: (options) =>
+          syncRouterFiles({
+            ...options,
+            readBlob: (sha256) => clStore.readBlob(sha256),
+            onProgress: (progress) => {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send(ROUTER_FILES_PROGRESS_EVENT, progress);
+              }
+            },
+          }),
         applyPlan,
         writeBackup: writeRouterBackup,
         // Langkah 4 (G1): mode-detection (`readBridgePortBridges`) dan penulisan penanda `qc-state`
@@ -965,6 +1021,11 @@ function runApp(): void {
       rotationService,
       currentRouterOptions,
       currentBundleOptions,
+      modeService,
+      currentModeOptions,
+      setupService,
+      currentSetupGoal,
+      injectPreflight,
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,

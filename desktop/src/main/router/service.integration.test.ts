@@ -43,6 +43,7 @@ describe('layanan router + klien REST nyata', () => {
         username: 'admin',
         password: SENTINEL,
         routerHash: hash,
+        files: [],
         number,
       }),
       networkReady: () => true,
@@ -91,7 +92,7 @@ describe('layanan router + klien REST nyata', () => {
     expect(paths.filter((p) => p === '/rest/system/script')).toHaveLength(1);
     expect(paths.filter((p) => p === '/rest/system/routerboard')).toHaveLength(1);
     expect(paths.filter((p) => p === '/rest/ip/dhcp-server')).toHaveLength(1);
-    expect(fake.requests).toHaveLength(7);
+    expect(fake.requests).toHaveLength(8);
     const status = service.status();
     expect(status.verdict.kind).toBe('ok');
     expect(JSON.stringify(status)).not.toContain(SENTINEL);
