@@ -5,10 +5,12 @@ import { canActOnAllBus } from '@shared/business-units';
 import type {
   ArrivalItemOptionDto,
   ArrivalItemOptionsPageDto,
+  ArrivalTypeOptionsPageDto,
   ListArrivalItemOptionsInput,
+  ListArrivalTypeOptionsInput,
 } from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
-import { assertArrivalBu } from './access';
+import { arrivalBuIds, assertArrivalBu } from './access';
 import { placeholders } from './repo';
 import { ARRIVAL_ITEM_OPTIONS_DEFAULT_LIMIT } from './validate';
 
@@ -99,5 +101,49 @@ export async function listArrivalItemOptions(
   return {
     items,
     nextCursor: !byIds && res.results.length > limit && last ? last.key : null,
+  };
+}
+
+/**
+ * Pilihan filter Tipe daftar Barang Masuk (`arrivals.typeOptions`): item hidup yang muncul di entry aktif pada BU
+ * `arrival: view` pemanggil. Tidak mengungkap item di luar yang sudah terlihat di daftar.
+ */
+export async function listArrivalTypeOptions(
+  env: Env,
+  user: UserContext,
+  input: ListArrivalTypeOptionsInput,
+): Promise<ArrivalTypeOptionsPageDto> {
+  const buIds = arrivalBuIds(user, 'view');
+  if (buIds.length === 0) return { items: [], nextCursor: null };
+  const where: string[] = [];
+  const binds: unknown[] = [...buIds];
+  if (input.ids !== undefined) {
+    where.push(`i.id IN (${placeholders(input.ids.length)})`);
+    binds.push(...input.ids);
+  } else {
+    const q = normalizeModelKey(input.query ?? '');
+    if (q !== '') {
+      where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
+      binds.push(q, q);
+    }
+    if (input.cursor !== undefined) {
+      where.push('i.`key` > ?');
+      binds.push(input.cursor);
+    }
+  }
+  const limit = input.ids?.length ?? input.limit ?? ARRIVAL_ITEM_OPTIONS_DEFAULT_LIMIT;
+  const res = await env.DB.prepare(
+    `SELECT i.id, i.model, b.name AS brand_name, i.\`key\` FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND EXISTS (SELECT 1 FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id WHERE r.item_id = i.id AND e.status = 'active' AND ${liveWhere('e')} AND e.bu_id IN (${placeholders(buIds.length)}))${where.map((w) => ` AND ${w}`).join('')} ORDER BY i.\`key\` ASC, i.id ASC LIMIT ?`,
+  )
+    .bind(...binds, limit + 1)
+    .all<{ id: string; model: string; brand_name: string | null; key: string }>();
+  const page = res.results.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((row) => ({
+      id: row.id.trim(),
+      label: `${(row.brand_name ?? '').trim()} ${row.model.trim()}`.trim(),
+    })),
+    nextCursor: input.ids === undefined && res.results.length > limit && last ? last.key : null,
   };
 }

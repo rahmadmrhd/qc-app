@@ -176,3 +176,17 @@ test('rute unduhan diberi batas diam yang lebih panjang daripada batas waktu und
   expect(timeouts).toEqual([SHEET_IDLE_SECONDS]);
   expect(API_ROUTES['serials.fetchSheet'].path).toBe(SHEET_REQUEST_PATH.replace('/api/v1', ''));
 });
+
+test('pengimpor Barang Masuk tanpa izin serial boleh mengambil; arrival view saja ditolak', async () => {
+  await seedRole(env, { id: 'r-arr', name: 'Arr edit', permissions: { arrival: 'edit' } });
+  await seedRole(env, { id: 'r-arrv', name: 'Arr view', permissions: { arrival: 'view' } });
+  for (const [id, email, role] of [
+    ['u-arr', 'masuk@gmail.com', 'r-arr'],
+    ['u-arrv', 'lihatmasuk@gmail.com', 'r-arrv'],
+  ] as const) {
+    await seedUser(env, { id, email, buAssignments: [{ buId: 'bu-a', roleIds: [role] }] });
+  }
+  expect((await post(LINK, 'lihatmasuk@gmail.com')).status).toBe(403);
+  replies = [ok()];
+  expect((await post(LINK, 'masuk@gmail.com')).status).toBe(200);
+});

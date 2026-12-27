@@ -186,3 +186,76 @@ describe('arrivals.serials', () => {
     expect((after.data as { items: unknown[] }).items).toHaveLength(0);
   });
 });
+
+describe('arrivals.serialGroups dan arrivals.typeOptions', () => {
+  type Groups = {
+    items: Array<{ id: string; label: string; count: number }>;
+    nextCursor: string | null;
+  };
+  async function call(method: 'arrivals.serialGroups', input: Record<string, unknown>) {
+    const res = await restCall(env, 'arr@gmail.com', method, input);
+    if (!res.ok) throw new Error(JSON.stringify(res));
+    return res.data as Groups;
+  }
+  const brief = (g: Groups) => g.items.map((i) => [i.id, i.count]);
+
+  test('dua urutan grup, anak, filter Tipe dan pencarian konsisten, kursor', async () => {
+    expect(brief(await call('arrivals.serialGroups', {}))).toEqual([
+      ['e2', 1],
+      ['e1', 2],
+    ]);
+    expect(brief(await call('arrivals.serialGroups', { parentId: 'e1' }))).toEqual([['i-a', 2]]);
+    expect(brief(await call('arrivals.serialGroups', { groupBy: 'item-entry' }))).toEqual([
+      ['i-a', 2],
+      ['i-b', 1],
+    ]);
+    expect(
+      brief(await call('arrivals.serialGroups', { groupBy: 'item-entry', parentId: 'i-a' })),
+    ).toEqual([['e1', 2]]);
+    expect(brief(await call('arrivals.serialGroups', { itemIds: ['i-b'] }))).toEqual([['e2', 1]]);
+    expect(brief(await call('arrivals.serialGroups', { q: 'sn2' }))).toEqual([['e1', 1]]);
+    // Induk di luar filter Tipe = kosong, bukan mengganti filter.
+    expect(
+      brief(
+        await call('arrivals.serialGroups', {
+          groupBy: 'item-entry',
+          parentId: 'i-a',
+          itemIds: ['i-b'],
+        }),
+      ),
+    ).toEqual([]);
+    const first = await call('arrivals.serialGroups', { limit: 1 });
+    expect(first.nextCursor).toBe('1');
+    expect(brief(await call('arrivals.serialGroups', { limit: 1, cursor: '1' }))).toEqual([
+      ['e1', 2],
+    ]);
+    const leaf = await restCall(env, 'arr@gmail.com', 'arrivals.serials', {
+      entryId: 'e1',
+      itemIds: ['i-a'],
+    });
+    if (!leaf.ok) throw new Error('gagal');
+    expect((leaf.data as { items: unknown[] }).items).toHaveLength(2);
+  });
+
+  test('opsi Tipe dan filter daftar entry, terbatas BU yang boleh dibaca', async () => {
+    await seedRole(env, { id: 'r-arr-b', name: 'Arr B', permissions: { arrival: 'view' } });
+    await seedUser(env, {
+      id: 'u-a-only2',
+      email: 'bonly@gmail.com',
+      buAssignments: [{ buId: 'bu-b', roleIds: ['r-arr-b'] }],
+    });
+    const options = await restCall(env, 'bonly@gmail.com', 'arrivals.typeOptions', {});
+    if (!options.ok) throw new Error(JSON.stringify(options));
+    expect((options.data as { items: Array<{ id: string }> }).items.map((i) => i.id)).toEqual([
+      'i-b',
+    ]);
+    const groups = await restCall(env, 'bonly@gmail.com', 'arrivals.serialGroups', {
+      parentId: 'e1',
+    });
+    if (!groups.ok) throw new Error('gagal');
+    expect((groups.data as Groups).items).toEqual([]);
+    const list = await restCall(env, 'arr@gmail.com', 'arrivals.list', { itemIds: ['i-a'] });
+    if (!list.ok) throw new Error('gagal');
+    expect((list.data as { items: Array<{ id: string }> }).items.map((i) => i.id)).toEqual(['e1']);
+  });
+});

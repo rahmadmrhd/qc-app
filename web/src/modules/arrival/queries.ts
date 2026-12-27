@@ -12,6 +12,7 @@ import { serialKeys } from '@/modules/serial/keys';
 import {
   type ArrivalListFilter,
   type ArrivalRowsFilter,
+  type ArrivalSerialGroupsFilter,
   type ArrivalSerialsFilter,
   arrivalKeys,
 } from './keys';
@@ -46,6 +47,37 @@ export function arrivalSerialsQueryOptions(filter: ArrivalSerialsFilter = {}, en
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
     enabled,
+  });
+}
+
+/** Grup tampilan Per Serial (tingkat 1, atau anak bila `parentId` diisi), berhitungan dari server. */
+export function arrivalSerialGroupsQueryOptions(
+  filter: ArrivalSerialGroupsFilter = {},
+  enabled = true,
+) {
+  return infiniteQueryOptions({
+    queryKey: arrivalKeys.serialGroups(filter),
+    queryFn: ({ pageParam }) =>
+      api('arrivals.serialGroups', {
+        ...filter,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled,
+  });
+}
+
+/** Pilihan filter Tipe daftar (`query` = pencarian di server; `ids` = nama tipe terpilih). */
+export function arrivalTypeOptionsQueryOptions(query: string, ids: readonly string[] = []) {
+  return queryOptions({
+    queryKey: arrivalKeys.typeOptions(query, ids),
+    queryFn: () =>
+      api('arrivals.typeOptions', {
+        ...(query === '' ? {} : { query }),
+        ...(ids.length === 0 ? {} : { ids: [...ids] }),
+      }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -85,7 +117,7 @@ export function useUpdateArrival() {
     mutationFn: (input: UpdateArrivalInput) => api('arrivals.update', input),
     onSuccess: (entry) => {
       queryClient.setQueryData(arrivalKeys.one(entry.id), entry);
-      markStale(queryClient, arrivalKeys.listRoot, serialKeys.all);
+      markStale(queryClient, arrivalKeys.listRoot, arrivalKeys.serialsRoot, serialKeys.all);
     },
   });
 }

@@ -164,5 +164,5 @@ export function arrivalWarnItemsQueryOptions(
 /** Pasang hasil entry baru ke cache detail dan tandai daftar Barang Masuk + serial sebagai basi. */
 export function applyImportedArrivalToCache(queryClient: QueryClient, entry: ArrivalDto): void {
   queryClient.setQueryData(arrivalKeys.one(entry.id), entry);
-  markStale(queryClient, arrivalKeys.listRoot, serialKeys.all);
+  markStale(queryClient, arrivalKeys.listRoot, arrivalKeys.serialsRoot, serialKeys.all);
 }

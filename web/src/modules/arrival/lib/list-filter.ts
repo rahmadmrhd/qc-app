@@ -7,6 +7,7 @@ export const arrivalsSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
   brandIds: z.array(z.string().max(100)).max(FILTER_LIST_MAX).optional().catch(undefined),
   buIds: z.array(z.string().max(100)).max(FILTER_LIST_MAX).optional().catch(undefined),
+  itemIds: z.array(z.string().max(100)).max(FILTER_LIST_MAX).optional().catch(undefined),
   status: z.enum(['live', 'deleted']).optional().catch(undefined),
   /** Tampilan daftar: per entry (bawaan) atau per serial lintas entry. */
   view: z.enum(['entry', 'serial']).optional().catch(undefined),
@@ -23,6 +24,7 @@ export function arrivalFilterOfSearch(search: ArrivalsSearch, canEdit: boolean):
   if (q) filter.q = q;
   if (search.brandIds && search.brandIds.length > 0) filter.brandIds = search.brandIds;
   if (search.buIds && search.buIds.length > 0) filter.buIds = search.buIds;
+  if (search.itemIds && search.itemIds.length > 0) filter.itemIds = search.itemIds;
   if (search.status === 'deleted' && canEdit) filter.status = 'deleted';
   return filter;
 }

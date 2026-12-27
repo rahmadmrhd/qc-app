@@ -1,6 +1,7 @@
 import type { ArrivalsPageDto, BrandDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -81,41 +82,23 @@ describe('ArrivalsPage', () => {
     expect(await screen.findByRole('button', { name: /Brand/i })).toBeInTheDocument();
   });
 
-  test('tampilan Per Serial memanggil arrivals.serials dengan groupBy dan mengelompokkan menurut urutan pilihan', async () => {
-    const serialCalls: unknown[] = [];
-    apiMock.mockImplementation(async (id: string, input: unknown) => {
+  test('tampilan Per Serial: pohon mulai tertutup, anak dan serial dimuat saat dibuka', async () => {
+    const calls: [string, unknown][] = [];
+    apiMock.mockImplementation(async (id: string, input: { parentId?: string }) => {
       if (id === 'brands.list') return brands;
-      if (id === 'arrivals.serials') {
-        serialCalls.push(input);
+      if (id === 'arrivals.typeOptions') return { items: [], nextCursor: null };
+      calls.push([id, input]);
+      if (id === 'arrivals.serialGroups') {
         return {
-          items: [
-            {
-              id: 'r1',
-              serial: 'SN1',
-              sku: 'U-A',
-              itemId: 'i-a',
-              itemName: 'U-A',
-              cartonId: 'C1',
-              serialId: null,
-              entryId: 'e1',
-              entryNumber: 'BM/UNF/2612-0001',
-              arrivedOn: '2026-12-18',
-              buCode: 'UNF',
-            },
-            {
-              id: 'r2',
-              serial: 'SN2',
-              sku: 'U-A',
-              itemId: 'i-a',
-              itemName: 'U-A',
-              cartonId: 'C2',
-              serialId: null,
-              entryId: 'e2',
-              entryNumber: 'BM/UNF/2612-0002',
-              arrivedOn: '2026-12-19',
-              buCode: 'UNF',
-            },
-          ],
+          items: input.parentId
+            ? [{ id: 'e1', kind: 'entry', label: 'BM/UNF/2612-0001', count: 1 }]
+            : [{ id: 'i-a', kind: 'item', label: 'U-A', count: 7 }],
+          nextCursor: null,
+        };
+      }
+      if (id === 'arrivals.serials') {
+        return {
+          items: [{ id: 'r1', serial: 'SN1', sku: 'U-A', cartonId: 'C1', serialId: null }],
           nextCursor: null,
         };
       }
@@ -154,11 +137,15 @@ describe('ArrivalsPage', () => {
         </QueryClientProvider>,
       );
     });
+    await userEvent.click(await screen.findByRole('button', { name: 'Buka U-A' }));
+    expect(screen.getByText('(7)')).toBeInTheDocument();
+    expect(screen.queryByText('SN1')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Buka BM/UNF/2612-0001' }));
     expect(await screen.findByText('SN1')).toBeInTheDocument();
-    expect(serialCalls[0]).toEqual({ groupBy: 'item-entry' });
-    // Tipe -> Kode BM: satu judul tipe, lalu dua judul entry.
-    expect(screen.getAllByText('U-A').length).toBeGreaterThan(0);
-    expect(screen.getByText(/BM\/UNF\/2612-0001/)).toBeInTheDocument();
-    expect(screen.getByText(/BM\/UNF\/2612-0002/)).toBeInTheDocument();
+    expect(calls).toEqual([
+      ['arrivals.serialGroups', { groupBy: 'item-entry' }],
+      ['arrivals.serialGroups', { groupBy: 'item-entry', parentId: 'i-a' }],
+      ['arrivals.serials', { groupBy: 'item-entry', entryId: 'e1', itemIds: ['i-a'], limit: 100 }],
+    ]);
   });
 });
