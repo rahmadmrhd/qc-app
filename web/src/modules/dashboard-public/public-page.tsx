@@ -55,8 +55,9 @@ function Shell({ children }: { children: ReactNode }) {
   const signedIn = isAuthenticated();
   return (
     <div className="min-h-svh bg-background p-4">
-      <div className="mx-auto flex max-w-7xl justify-end">
-        <Button asChild variant="outline" color="primary" size="sm">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
+        <img src="/favicon.svg" alt="QC App" className="size-9" />
+        <Button asChild color="primary" size="sm">
           <a href={signedIn ? '/' : '/login'}>
             <LogIn aria-hidden />
             {signedIn ? 'Buka aplikasi' : 'Masuk'}

@@ -311,6 +311,20 @@ describe('GET /handovers (board: bawaan 20, maks. 50)', () => {
     };
   };
 
+  test('from/to = hari WIB tanggal dibuat (inklusif) dan total ikut; tanggal tak sah ditolak', async () => {
+    // 2026-10-15 23:59 WIB dan 2026-10-16 00:00 WIB.
+    await env.DB.prepare(
+      "UPDATE handovers SET created_at = IF(id = 'n0', '2026-10-15T16:59:59.999Z', '2026-10-15T17:00:00.000Z')",
+    ).run();
+    expect((await page('&from=2026-10-16')).total).toBe(56);
+    expect((await page('&to=2026-10-15')).total).toBe(1);
+    expect((await page('&from=2026-10-15&to=2026-10-16')).total).toBe(57);
+    const bad = await rest.get(`/handovers?${LOC}&status=new&from=2026-02-30`, {
+      email: 'wh@gmail.com',
+    });
+    expect(bad.status).toBe(422);
+  });
+
   test('tanpa limit = 20 per halaman; total = jumlah kolom', async () => {
     const first = await page('');
     expect(first.items).toHaveLength(20);

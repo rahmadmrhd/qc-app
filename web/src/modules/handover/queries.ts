@@ -23,6 +23,7 @@ import { customerKeys } from '@/modules/customer/queries';
 import {
   BOARD_KEY,
   type BoardColumnFilter,
+  type BoardDateRange,
   type BoardSeed,
   boardColumnKey,
   removeHandoverFromBoards,
@@ -49,15 +50,18 @@ export function handoverColumnQueryOptions(
   status: HandoverStatus,
   customerIds?: readonly string[],
   deleted?: boolean,
+  range: BoardDateRange = {},
 ) {
   return infiniteQueryOptions({
-    queryKey: handoverKeys.column(locationIds, status, customerIds, deleted),
+    queryKey: handoverKeys.column(locationIds, status, customerIds, deleted, range),
     queryFn: ({ pageParam }) =>
       api('handovers.board', {
         locationIds: [...locationIds],
         status,
         ...(customerIds && customerIds.length > 0 ? { customerIds: [...customerIds] } : {}),
         ...(deleted ? { deleted: true } : {}),
+        ...(range.from ? { from: range.from } : {}),
+        ...(range.to ? { to: range.to } : {}),
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
     initialPageParam: undefined as string | undefined,
@@ -81,16 +85,15 @@ export function useHandoverBoard(
   locationIds: readonly string[],
   customerIds?: readonly string[],
   deleted?: boolean,
+  range: BoardDateRange = {},
 ) {
+  const options = (status: HandoverStatus) =>
+    handoverColumnQueryOptions(locationIds, status, customerIds, deleted, range);
   const byStatus = {
-    new: useInfiniteQuery(handoverColumnQueryOptions(locationIds, 'new', customerIds, deleted)),
-    in_progress: useInfiniteQuery(
-      handoverColumnQueryOptions(locationIds, 'in_progress', customerIds, deleted),
-    ),
-    done: useInfiniteQuery(handoverColumnQueryOptions(locationIds, 'done', customerIds, deleted)),
-    cancelled: useInfiniteQuery(
-      handoverColumnQueryOptions(locationIds, 'cancelled', customerIds, deleted),
-    ),
+    new: useInfiniteQuery(options('new')),
+    in_progress: useInfiniteQuery(options('in_progress')),
+    done: useInfiniteQuery(options('done')),
+    cancelled: useInfiniteQuery(options('cancelled')),
   };
   const all = BOARD_STATUSES.map((status) => byStatus[status]);
   const columns = Object.fromEntries(

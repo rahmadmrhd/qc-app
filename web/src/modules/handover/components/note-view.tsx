@@ -291,8 +291,7 @@ export function NoteView({
         <Button
           type="button"
           size="sm"
-          variant="soft"
-          color="secondary"
+          color="primary"
           tabIndex={0}
           className="absolute z-10 shadow-md"
           style={{ top: pending.top, left: pending.left }}
