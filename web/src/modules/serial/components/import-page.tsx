@@ -552,6 +552,11 @@ export function SerialImportPage() {
                   disabled={locked}
                   onChange={(event) => setNote(event.target.value)}
                 />
+                {mode === 'recheck' ? (
+                  <p className="text-muted-foreground text-xs">
+                    Catatan yang terisi menggantikan catatan tersimpan.
+                  </p>
+                ) : null}
               </div>
               <Label className="flex items-center gap-2">
                 <Checkbox
