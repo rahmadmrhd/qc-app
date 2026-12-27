@@ -135,3 +135,7 @@ Perbaikan dari review akhir (2026-12-06), semuanya sesuai bagian 5: hasil pemeri
 ## 10. Diserahkan ke builder
 
 Nama berkas dan fungsi di dalam folder yang disebut; angka batas waktu dan ukuran di atas bila ada alasan teknis berbeda (catat di rencana); bentuk teks pesan selama menjaga makna dan nada "santai" UI; susunan fixture uji; cara tes UDP loopback menghindari bentrok port (port acak untuk `bind`, port 5678 hanya di perangkat nyata).
+
+## Catatan 2026-12-27: port router tanpa alamat IP
+
+Laporan pemilik produk: komputer dicolok ke port router di luar bridge, kartu menulis "Router tidak ditemukan" padahal "Siapkan router baru" menemukannya. Pendengar MNDP kartu kini menerima paket tanpa IPv4, dan kartu (verdict `found-elsewhere`) menyebut port itu beserta langkahnya.

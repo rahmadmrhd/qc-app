@@ -116,8 +116,8 @@ export async function listenMndp(options: ListenMndpOptions): Promise<MndpSearch
     ...options,
     bind: options.bind ?? '0.0.0.0',
     // Router asli mengirim dari alamat yang sama dengan IPv4 di TLV-nya; yang berbeda (disiarkan/dipalsukan pihak lain,
-    // atau lewat NAT) dibuang dan tidak dihitung ke batas paket.
-    accept: (packet, sender) => packet.ipv4 !== undefined && packet.ipv4 === sender,
+    // atau lewat NAT) dibuang dan tidak dihitung ke batas paket. Tanpa IPv4 = port router belum beralamat.
+    accept: (packet, sender) => packet.ipv4 === undefined || packet.ipv4 === sender,
   });
   return { listening, devices: groupMndpDevices(packets) };
 }

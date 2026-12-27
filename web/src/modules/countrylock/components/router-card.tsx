@@ -167,7 +167,7 @@ export function RouterCard({
                 <li key={`${device.identity}|${device.addresses.join(',')}`} className="font-mono">
                   {device.identity === '' ? 'Tanpa nama' : device.identity}
                   {device.board === '' ? '' : ` · ${device.board}`}
-                  {` · ${device.addresses.join(', ')}`}
+                  {` · ${device.addresses.join(', ') || 'tanpa alamat IP'}`}
                 </li>
               ))}
             </ul>

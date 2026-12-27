@@ -70,6 +70,8 @@ export interface MndpDevice {
   board: string;
   version: string;
   addresses: string[];
+  /** Port router yang mengirim tanpa IPv4 (belum beralamat/di luar bridge). */
+  port?: string;
 }
 
 export interface MndpSearch {

@@ -144,9 +144,12 @@ export function parseMndp(packet: Uint8Array): MndpPacket {
  * Kunci = `softwareId`, cadangan `identity|board`.
  */
 export function groupMndpDevices(packets: MndpPacket[]): MndpDevice[] {
-  const groups = new Map<string, { first: MndpPacket; addresses: Set<string> }>();
+  const groups = new Map<
+    string,
+    { first: MndpPacket; addresses: Set<string>; port: string | null }
+  >();
   for (const packet of packets) {
-    if (packet.platform !== 'MikroTik' || packet.ipv4 === undefined) continue;
+    if (packet.platform !== 'MikroTik') continue;
     // Tanpa penanda apa pun (softwareId, identity, board) tak ada dasar menyatakan itu satu perangkat.
     if (!packet.softwareId && !packet.identity && !packet.board) continue;
     const key = packet.softwareId
@@ -154,10 +157,12 @@ export function groupMndpDevices(packets: MndpPacket[]): MndpDevice[] {
       : `${packet.identity ?? ''}|${packet.board ?? ''}`;
     let group = groups.get(key);
     if (group === undefined) {
-      group = { first: packet, addresses: new Set() };
+      group = { first: packet, addresses: new Set(), port: null };
       groups.set(key, group);
     }
-    group.addresses.add(packet.ipv4);
+    if (packet.ipv4 !== undefined) group.addresses.add(packet.ipv4);
+    // Port yang sudah masuk bridge dilaporkan sebagai `bridge/port`.
+    else group.port ??= packet.interfaceName?.split('/').pop() || null;
   }
   return [...groups].map(([key, group]) => ({
     key,
@@ -165,6 +170,7 @@ export function groupMndpDevices(packets: MndpPacket[]): MndpDevice[] {
     board: group.first.board ?? '',
     version: group.first.version ?? '',
     addresses: [...group.addresses].sort(),
+    ...(group.port === null ? {} : { port: group.port }),
   }));
 }
 

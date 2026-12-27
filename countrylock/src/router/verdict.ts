@@ -118,6 +118,15 @@ function unreachable(routerIp: string, search: MndpSearch | null): RouterVerdict
       { found: mine },
     );
   }
+  const bare = search.devices.find((device) => device.addresses.length === 0);
+  if (bare) {
+    const port = bare.port === undefined ? 'sebuah port' : `port ${bare.port}`;
+    return result(
+      'found-elsewhere',
+      `Router terdengar lewat ${port}, tetapi port itu belum punya alamat IP. Router lama: pindahkan kabel ke port yang masuk bridge. Router baru: tekan "Siapkan router baru".`,
+      { found: search.devices },
+    );
+  }
   return result('found-elsewhere', foundElsewhereMessage(routerIp, search.devices), {
     found: search.devices,
   });
