@@ -38,6 +38,8 @@ export interface SerialQcPublicDto {
   photos: SerialQcPhotoDto[];
   /** True bila berkas PDF sudah siap diunduh lewat rute publik `.../pdf` (bukan URL). */
   pdfAvailable: boolean;
+  /** True bila BU pemegang hasil punya logo, diunduh lewat rute publik `.../logo`. */
+  hasLogo: boolean;
 }
 
 /** Bentuk token publik: 16 byte acak, base64url tanpa padding. Diperiksa SEBELUM kueri basis data. */

@@ -1033,7 +1033,12 @@ function runApp(): void {
       runInject: runInjectDetailed,
       pending,
       draft,
-      auth: { status: () => flow.status(), start: () => flow.start(), logout: () => flow.logout() },
+      auth: {
+        status: () => flow.status(),
+        start: () => flow.start(),
+        logout: () => flow.logout(),
+        requestAccess: () => flow.requestAccess(),
+      },
       emitProgress: (event) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);

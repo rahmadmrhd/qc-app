@@ -21,7 +21,7 @@
  * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
  * `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 23;
+export const BRIDGE_VERSION = 24;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -39,6 +39,7 @@ export const BRIDGE_CHANNELS = {
   authStatus: 'qc:auth:status',
   authLogin: 'qc:auth:login',
   authLogout: 'qc:auth:logout',
+  authRequestAccess: 'qc:auth:requestAccess',
   uiReload: 'qc:ui:reload',
   catalogGet: 'qc:catalog:get',
   catalogRefresh: 'qc:catalog:refresh',
@@ -147,6 +148,11 @@ export const MULTI_BRIDGE_VERSION = 9;
  * `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan (UI yang lebih baru tetap jalan di aplikasi lama, hanya tanpa layar itu).
  */
 export const APP_BRIDGE_VERSION = 10;
+/**
+ * Jembatan v24: `auth.requestAccess` dan `AuthStatus.accessRequest` (permintaan akses dari halaman login). Di jembatan
+ * lama tombolnya tidak muncul, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ */
+export const ACCESS_REQUEST_BRIDGE_VERSION = 24;
 /**
  * Jembatan paling rendah yang mengisi `AuthStatus.error` (login ditolak server: `LOGIN_FAILED` atau `NOT_WHITELISTED`,
  * 2026-11-24). UI yang lebih baru tetap jalan di jembatan lama dengan pesan login gagal yang umum (field `undefined`);

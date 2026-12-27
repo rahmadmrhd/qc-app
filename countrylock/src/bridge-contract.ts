@@ -46,6 +46,7 @@ import type {
 import type { Brand } from './script-template';
 
 export {
+  ACCESS_REQUEST_BRIDGE_VERSION,
   APP_BRIDGE_VERSION,
   AUTH_CHANGE_EVENT,
   AUTH_ERROR_BRIDGE_VERSION,
@@ -242,7 +243,12 @@ export interface AuthStatus {
   email: string | null;
   serverUrl: string;
   error?: AuthErrorCode;
+  /** Jembatan v24 (`ACCESS_REQUEST_BRIDGE_VERSION`): login terakhir ditolak dan akses dapat diminta untuk email ini. */
+  accessRequest?: { email: string };
 }
+
+/** Hasil `auth.requestAccess`: `expired` = bukti login habis, masuk lagi. */
+export type AccessRequestResult = 'sent' | 'cooldown' | 'expired' | 'failed';
 
 /** Pemberitahuan bundel UI baru siap diterapkan (tanpa isi bundel). */
 export interface UiUpdateInfo {
@@ -495,6 +501,8 @@ export interface QcBridge {
   };
   auth: {
     status(): Promise<AuthStatus>;
+    /** Jembatan v24; hanya dipanggil bila `AuthStatus.accessRequest` ada. */
+    requestAccess(): Promise<AccessRequestResult>;
     /** Membuka peramban sistem untuk login; hasilnya datang lewat `onChange`. */
     login(): Promise<void>;
     logout(): Promise<void>;
@@ -897,6 +905,7 @@ export const BRIDGE_ARGS = {
   authStatus: z.tuple([]),
   authLogin: z.tuple([]),
   authLogout: z.tuple([]),
+  authRequestAccess: z.tuple([]),
   uiReload: z.tuple([]),
   catalogGet: z.tuple([]),
   catalogRefresh: z.tuple([]),

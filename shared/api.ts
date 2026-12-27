@@ -74,6 +74,9 @@ export interface ApiDownload {
 
 export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'auth.me': { verb: 'GET', path: '/me' },
+  'access.requests.list': { verb: 'GET', path: '/access-requests' },
+  'access.requests.approve': { verb: 'POST', path: '/access-requests/{id}/approve' },
+  'access.requests.reject': { verb: 'POST', path: '/access-requests/{id}/reject' },
   'access.users.list': { verb: 'GET', path: '/users', query: { status: 'string' } },
   'access.users.get': { verb: 'GET', path: '/users/{id}', etag: 'updatedAt' },
   'access.users.save': {
@@ -329,6 +332,8 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       customerId: 'string',
       customerIds: 'list',
       deleted: 'boolean',
+      from: 'string',
+      to: 'string',
     },
   },
   'handovers.get': {
@@ -827,6 +832,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       q: 'string',
       brandIds: 'list',
       buIds: 'list',
+      itemIds: 'list',
       status: 'string',
       cursor: 'string',
       limit: 'number',
@@ -837,7 +843,33 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'arrivals.serials': {
     verb: 'GET',
     path: '/arrivals/serials',
-    query: { q: 'string', groupBy: 'string', buIds: 'list', cursor: 'string', limit: 'number' },
+    query: {
+      q: 'string',
+      groupBy: 'string',
+      buIds: 'list',
+      itemIds: 'list',
+      entryId: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.serialGroups': {
+    verb: 'GET',
+    path: '/arrivals/serial-groups',
+    query: {
+      q: 'string',
+      groupBy: 'string',
+      buIds: 'list',
+      itemIds: 'list',
+      parentId: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.typeOptions': {
+    verb: 'GET',
+    path: '/arrivals/type-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
   },
   'arrivals.itemOptions': {
     verb: 'GET',

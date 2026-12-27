@@ -2,6 +2,11 @@ import type { RouteTable } from '@server/core/router';
 import { validateIdBatch, validateStatusBatch } from '@server/core/soft-delete';
 import { expectNull } from '@server/core/validate';
 import {
+  approveAccessRequest,
+  listAccessRequests,
+  rejectAccessRequest,
+} from './access-request-service';
+import {
   getBusinessUnitDto,
   listBusinessUnitDtos,
   listBusinessUnitOptions,
@@ -44,6 +49,7 @@ import {
   setUserStatusBatch,
 } from './service';
 import {
+  validateApproveAccessRequest,
   validateDeleteRole,
   validateIdInput,
   validateListAudit,
@@ -58,6 +64,9 @@ import {
 } from './validate';
 
 type AccessMethod =
+  | 'access.requests.list'
+  | 'access.requests.approve'
+  | 'access.requests.reject'
   | 'access.users.list'
   | 'access.users.get'
   | 'access.users.save'
@@ -97,6 +106,21 @@ type AccessMethod =
 
 export function accessRoutes(): Pick<RouteTable, AccessMethod> {
   return {
+    'access.requests.list': {
+      permission: { module: 'access', level: 'view' },
+      validate: expectNull,
+      handler: (_input, ctx) => listAccessRequests(ctx.env, ctx.user),
+    },
+    'access.requests.approve': {
+      permission: { module: 'access', level: 'manage' },
+      validate: validateApproveAccessRequest,
+      handler: (input, ctx) => approveAccessRequest(ctx.env, input, ctx.user),
+    },
+    'access.requests.reject': {
+      permission: { module: 'access', level: 'manage' },
+      validate: validateIdInput,
+      handler: (input, ctx) => rejectAccessRequest(ctx.env, input, ctx.user),
+    },
     'access.users.list': {
       permission: { module: 'access', level: 'view' },
       validate: validateListWithStatus,

@@ -7,8 +7,8 @@
 // log, atau galat). Hanya SATU login berjalan; callback kedua/asing diabaikan.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { AuthStatus } from '@countrylock/bridge-contract';
-import { type AuthErrorCode, parseQcUrl } from '../qc-url';
+import type { AccessRequestResult, AuthStatus } from '@countrylock/bridge-contract';
+import { type AuthErrorCode, type AuthFailure, parseQcUrl } from '../qc-url';
 import type { Settings } from '../settings';
 import type { Loopback } from './loopback';
 import type { TokenStore } from './token-store';
@@ -24,7 +24,7 @@ export interface LoginFlowDeps {
    */
   startLoopback?(
     onCallback: (code: string, state: string) => Promise<boolean>,
-    onError?: (error: AuthErrorCode, state: string) => Promise<boolean>,
+    onError?: (error: AuthErrorCode, state: string, proof?: string) => Promise<boolean>,
   ): Promise<Loopback>;
   fetchImpl?: typeof fetch;
   random?(n: number): Uint8Array;
@@ -40,6 +40,8 @@ export interface LoginFlow {
    */
   handleCallback(url: string): Promise<boolean>;
   status(): AuthStatus;
+  /** Mengirim permintaan akses dengan bukti yang dipegang proses utama. */
+  requestAccess(): Promise<AccessRequestResult>;
   logout(): void;
   /** Menutup penerima loopback (keluar aplikasi). */
   dispose(): void;
@@ -65,6 +67,20 @@ function sameString(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+/** Sama dengan masa bukti di server (`server/src/modules/auth/access-proof.ts`). */
+const ACCESS_PROOF_TTL_MS = 15 * 60 * 1000;
+
+/** Email dari muatan bukti, HANYA untuk ditampilkan; keabsahannya diperiksa server. */
+function proofEmail(proof: string): string | null {
+  try {
+    const body = JSON.parse(Buffer.from(proof.split('.')[0] ?? '', 'base64url').toString('utf8'));
+    const email = (body as { email?: unknown } | null)?.email;
+    return typeof email === 'string' && email !== '' && email.length <= 254 ? email : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
   const doFetch = deps.fetchImpl ?? fetch;
   const random = deps.random ?? ((n: number) => randomBytes(n));
@@ -74,6 +90,9 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
   // Penolakan login terakhir dari server (`error=<kode>`); hanya bermakna selama belum masuk. Dibersihkan saat login
   // baru dimulai, login sukses, dan keluar.
   let lastError: AuthErrorCode | null = null;
+  // Bukti permintaan akses dari penolakan terakhir: hanya di memori, terikat ke server login itu, tak pernah ke renderer.
+  let access: { proof: string; email: string; serverUrl: string; expiresAt: number } | null = null;
+  const liveAccess = () => (access && now() < access.expiresAt ? access : null);
   const closeLoopback = (): void => {
     loopback?.close();
     loopback = null;
@@ -81,12 +100,14 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
 
   const status = (): AuthStatus => {
     const stored = deps.tokens.get();
+    const held = liveAccess();
     return {
       signedIn: stored !== null,
       email: stored ? stored.email : null,
       serverUrl: deps.settings().serverUrl,
       // Hanya `error` dari daftar tetap, dan hanya saat belum masuk (sesi sah dari jalur lain menimpanya).
       ...(stored === null && lastError !== null ? { error: lastError } : {}),
+      ...(stored === null && held ? { accessRequest: { email: held.email } } : {}),
     };
   };
   const notify = (): void => {
@@ -158,11 +179,21 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
    * bila `state` cocok dengan login yang berjalan (login dihabiskan, UI diberi tahu); selain itu diabaikan diam-diam
    * seperti callback asing.
    */
-  function handleAuthError(failure: { error: AuthErrorCode; state: string }): boolean {
+  function handleAuthError(failure: AuthFailure): boolean {
     const login = pending;
     if (!login || !sameString(failure.state, login.state)) return false;
     pending = null;
     lastError = failure.error;
+    const email = failure.proof ? proofEmail(failure.proof) : null;
+    access =
+      failure.proof && email
+        ? {
+            proof: failure.proof,
+            email,
+            serverUrl: login.serverUrl,
+            expiresAt: now() + ACCESS_PROOF_TTL_MS,
+          }
+        : null;
     closeLoopback();
     notify();
     return true;
@@ -172,6 +203,7 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
     async start() {
       closeLoopback();
       lastError = null;
+      access = null;
       // Urutan acak: verifier dahulu, lalu state. Login baru menggantikan yang lama.
       const verifier = b64url(random(32));
       const state = b64url(random(16));
@@ -180,12 +212,20 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
       const url = new URL(`${serverUrl}/auth/desktop/start`);
       url.searchParams.set('challenge', challenge);
       url.searchParams.set('state', state);
+      // Opt-in: server lama mengabaikannya; server baru menyertakan bukti permintaan akses pada penolakan.
+      url.searchParams.set('proof', '1');
       if (deps.startLoopback) {
         try {
           loopback = await deps.startLoopback(
             (code, callbackState) => handleAuth({ code, state: callbackState }),
-            (error, callbackState) =>
-              Promise.resolve(handleAuthError({ error, state: callbackState })),
+            (error, callbackState, proof) =>
+              Promise.resolve(
+                handleAuthError({
+                  error,
+                  state: callbackState,
+                  ...(proof === undefined ? {} : { proof }),
+                }),
+              ),
           );
           url.searchParams.set('port', String(loopback.port));
         } catch {
@@ -213,9 +253,35 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
 
     status,
 
+    async requestAccess() {
+      const held = liveAccess();
+      if (!held) return 'expired';
+      try {
+        const response = await doFetch(`${held.serverUrl}/auth/access-request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'qc' },
+          body: JSON.stringify({ proof: held.proof }),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
+        });
+        if (response.status === 401) {
+          access = null;
+          return 'expired';
+        }
+        if (response.status !== 200) return 'failed';
+        const body = (await response.json()) as { status?: unknown };
+        if (body.status !== 'sent' && body.status !== 'cooldown') return 'failed';
+        access = null;
+        return body.status;
+      } catch {
+        return 'failed';
+      }
+    },
+
     logout() {
       pending = null;
       lastError = null;
+      access = null;
       closeLoopback();
       deps.tokens.clear();
       notify();
@@ -223,6 +289,7 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
 
     dispose() {
       pending = null;
+      access = null;
       closeLoopback();
     },
   };

@@ -13,6 +13,7 @@ import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dia
 import { statusFilterOptions } from '@/components/soft-delete/status-filter';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api/describe-error';
+import { AccessRequests } from '@/modules/access/components/access-requests';
 import { UserFormDialog } from '@/modules/access/components/user-form-dialog';
 import { UsersTable } from '@/modules/access/components/users-table';
 import { filterUsers } from '@/modules/access/lib/filter-users';
@@ -220,6 +221,7 @@ function UsersPage() {
           ) : null
         }
       >
+        <AccessRequests canManage={canManage} references={references.formProps} />
         <UsersTable
           users={visible}
           labels={references.labels}
