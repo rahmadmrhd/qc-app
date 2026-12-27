@@ -143,15 +143,21 @@ test('GridView: kosong karena filter dan kosong dengan ajakan aksi; tanpa teks k
   expect(screen.getByRole('button', { name: 'Unggah' })).toBeInTheDocument();
 });
 
-test('Fab: tombol ikon 48 px dengan aria-label label aksi', async () => {
+test('Fab: tombol ikon bulat yang meneruskan props', async () => {
   const onClick = vi.fn();
-  render(<Fab label="Tambah merk" onClick={onClick} />);
+  render(<Fab aria-label="Tambah merk" onClick={onClick} />);
   const fab = screen.getByRole('button', { name: 'Tambah merk' });
   expect(fab.className).toContain('size-14');
-  expect(fab.className).toContain('fixed');
   await userEvent.click(fab);
   expect(onClick).toHaveBeenCalled();
 });
+
+function scrollElement(element: Element, top: number) {
+  Object.defineProperty(element, 'scrollTop', { value: top, configurable: true });
+  act(() => {
+    element.dispatchEvent(new Event('scroll'));
+  });
+}
 
 test('ScrollToTop: muncul setelah gulir jauh dan menggulir ke atas', async () => {
   const scrollTo = vi.fn();
@@ -167,13 +173,33 @@ test('ScrollToTop: muncul setelah gulir jauh dan menggulir ke atas', async () =>
   });
   await userEvent.click(screen.getByRole('button', { name: 'Ke atas' }));
   expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+  Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
 });
 
-test('ListPage ponsel: hitungan hasil di samping judul, FAB Tambah, dan tombol ke atas di atas FAB', () => {
-  Object.defineProperty(window, 'scrollY', {
-    value: SCROLL_TOP_THRESHOLD + 100,
-    configurable: true,
-  });
+test('ScrollToTop: mengikuti pembungkus tabel, mengabaikan penggulir di dalam dialog', async () => {
+  render(
+    <>
+      <div data-slot="table-scroller" data-testid="table" />
+      <div role="dialog">
+        <div data-slot="table-scroller" data-testid="dialog-table" />
+      </div>
+      <ScrollToTop />
+    </>,
+  );
+  scrollElement(screen.getByTestId('dialog-table'), SCROLL_TOP_THRESHOLD + 1);
+  expect(screen.queryByRole('button', { name: 'Ke atas' })).toBeNull();
+  const table = screen.getByTestId('table');
+  const scrollTo = vi.fn();
+  table.scrollTo = scrollTo as unknown as typeof table.scrollTo;
+  scrollElement(table, SCROLL_TOP_THRESHOLD + 1);
+  await userEvent.click(screen.getByRole('button', { name: 'Ke atas' }));
+  expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+  scrollElement(table, 0);
+  expect(screen.queryByRole('button', { name: 'Ke atas' })).toBeNull();
+});
+
+test('ListPage ponsel: hitungan hasil di samping judul dan satu aksi = tombol mengambang', () => {
+  mockMatchMedia(false);
   render(
     <TooltipProvider>
       <ListPage
@@ -186,10 +212,34 @@ test('ListPage ponsel: hitungan hasil di samping judul, FAB Tambah, dan tombol k
     </TooltipProvider>,
   );
   expect(screen.getByRole('status')).toHaveTextContent('12 merk');
-  expect(screen.getByRole('button', { name: 'Tambah merk' }).className).toContain('fixed');
-  expect(screen.getByRole('button', { name: 'Ke atas' }).className).toContain(
-    'bottom-[calc(5.5rem',
+  expect(screen.getByRole('button', { name: 'Tambah merk' }).closest('.fixed')).not.toBeNull();
+  Reflect.deleteProperty(window, 'matchMedia');
+});
+
+test('ListPage ponsel: aksi header pindah ke laci, aksi utama paling bawah', async () => {
+  mockMatchMedia(false);
+  render(
+    <TooltipProvider>
+      <ListPage
+        title="Merk"
+        actions={<button type="button">Impor</button>}
+        createAction={{ label: 'Tambah merk', onClick: () => undefined, tour: 'merk-baru' }}
+      >
+        <p>isi</p>
+      </ListPage>
+    </TooltipProvider>,
   );
+  expect(screen.queryByRole('button', { name: 'Impor' })).toBeNull();
+  // Laci tertutup: target panduan tetap ada, di pemicu.
+  expect(document.querySelector('[data-tour="merk-baru"]')).toBe(
+    screen.getByRole('button', { name: 'Aksi lainnya' }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Aksi lainnya' }));
+  const names = within(await screen.findByRole('dialog'))
+    .getAllByRole('button')
+    .map((button) => button.textContent);
+  expect(names).toEqual(['Impor', 'Tambah merk']);
+  Reflect.deleteProperty(window, 'matchMedia');
 });
 
 test('idempoten: ActionButton dengan onClick async hanya memicu satu kiriman walau diketuk dua kali', async () => {

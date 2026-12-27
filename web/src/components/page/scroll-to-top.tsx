@@ -5,19 +5,42 @@ import { Button } from '@/components/ui/button';
 /** Jarak gulir (px) sebelum tombol "ke atas" muncul. */
 export const SCROLL_TOP_THRESHOLD = 800;
 
+/** Penggulir dalam halaman yang dihitung (selain jendela): tabel, kolom kanban, dan yang menandai diri. */
+const SCROLLERS = '[data-slot="table-scroller"],[data-slot="column-cards"],[data-scroll-top]';
+/** Penggulir di dalam dialog tak dihitung. */
+const DIALOGS = '[role="dialog"],[role="alertdialog"]';
+
+const offsetOf = (target: Window | Element) =>
+  target instanceof Element ? target.scrollTop : target.scrollY;
+
 /**
- * Tombol "ke atas" untuk daftar panjang di ponsel: muncul setelah menggulir jauh, kecil dan mengambang di kanan bawah
- * (di atas FAB bila ada, lewat `aboveFab`). Menggulir mulus ke atas halaman; `prefers-reduced-motion` = lompat.
+ * Tombol "ke atas" global (dipasang sekali di rute akar): muncul setelah halaman atau penggulir di dalamnya digulir
+ * jauh. Letaknya di atas bar aksi bawah, tombol aksi mengambang, dan bilah status. `prefers-reduced-motion` = lompat.
  */
-export function ScrollToTop({ aboveFab = false }: { aboveFab?: boolean }) {
-  const [visible, setVisible] = useState(false);
+export function ScrollToTop() {
+  const [target, setTarget] = useState<Window | Element | null>(null);
   useEffect(() => {
-    const update = () => setVisible(window.scrollY > SCROLL_TOP_THRESHOLD);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
+    const track = (next: Window | Element) =>
+      setTarget((current) =>
+        offsetOf(next) > SCROLL_TOP_THRESHOLD ? next : current === next ? null : current,
+      );
+    // Peristiwa `scroll` elemen tak menggelembung: ditangkap di `document`.
+    const onScroll = (event: Event) => {
+      const source = event.target;
+      if (source instanceof Element && source !== document.documentElement) {
+        if (source.matches(SCROLLERS) && !source.closest(DIALOGS)) track(source);
+      } else track(window);
+    };
+    track(window);
+    const options = { capture: true, passive: true };
+    document.addEventListener('scroll', onScroll, options);
+    window.addEventListener('scroll', onScroll, options);
+    return () => {
+      document.removeEventListener('scroll', onScroll, options);
+      window.removeEventListener('scroll', onScroll, options);
+    };
   }, []);
-  if (!visible) return null;
+  if (!target || (target instanceof Element && !target.isConnected)) return null;
   return (
     <Button
       type="button"
@@ -30,13 +53,9 @@ export function ScrollToTop({ aboveFab = false }: { aboveFab?: boolean }) {
         const reduce =
           typeof window.matchMedia === 'function' &&
           window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+        target.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
       }}
-      className={
-        aboveFab
-          ? 'fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 size-12 touch:size-12 rounded-full bg-background shadow-md'
-          : 'fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-12 touch:size-12 rounded-full bg-background shadow-md'
-      }
+      className="fixed right-4 bottom-[calc(1rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)))] z-30 size-12 touch:size-12 rounded-full bg-background shadow-md [html:has([data-slot=fab])_&]:right-5 [html:has([data-slot=fab])_&]:bottom-[calc(5.5rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)))] [html:has([data-slot=workbench-status-bar])_&]:bottom-12"
     >
       <ArrowUp aria-hidden />
     </Button>
