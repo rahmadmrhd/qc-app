@@ -290,9 +290,9 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
           <LinkMultiField
             maxSelected={FILTER_LIST_MAX}
             id="serial-filter-item"
-            label="Filter item"
+            label="Filter tipe"
             hideLabel
-            placeholder="Semua item"
+            placeholder="Semua tipe"
             value={lists.itemIds}
             labelOf={itemLabel}
             options={itemOptions}

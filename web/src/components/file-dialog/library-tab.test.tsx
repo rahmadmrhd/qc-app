@@ -394,7 +394,7 @@ test('kartu menampilkan "Dipakai n item" hanya untuk gambar terpakai', async () 
   renderTab(source);
   await screen.findByText('Gambar a');
   expect(screen.getAllByText(/^Dipakai \d+ tipe$/).map((node) => node.textContent)).toEqual([
-    'Dipakai 3 item',
+    'Dipakai 3 tipe',
   ]);
 });
 
@@ -413,7 +413,7 @@ test('hapus ditolak server karena masih dipakai: pesan ramah, gambar tetap, daft
   );
   await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
   expect(String(toastError.mock.calls[0]?.[0])).toContain('Gambar masih dipakai');
-  expect(String(toastError.mock.calls[0]?.[0])).toContain('item');
+  expect(String(toastError.mock.calls[0]?.[0])).toContain('tipe');
   expect(screen.getByText('Gambar a')).toBeInTheDocument();
   await waitFor(() => expect(list(source).mock.calls.length).toBeGreaterThan(calls));
 });

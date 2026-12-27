@@ -44,7 +44,7 @@ export function classifyForExport(design: QrDesignDto): BulkExportPlan {
   if (design.deleted) return skip('incomplete', 'Konfigurasi sudah dihapus');
   if (design.overflow) return skip('incomplete', 'Isi label tidak muat di kanvas 3 × 3 cm');
   if (design.name.trim() === '') return skip('incomplete', 'Belum bernama');
-  if (liveItemCount(design) === 0) return skip('incomplete', 'Belum punya item');
+  if (liveItemCount(design) === 0) return skip('incomplete', 'Belum punya tipe');
   if (design.exportStatus === 'current') {
     if (design.stickerVersion > 0) return skip('current', 'Sudah terbaru');
     // Diekspor sebelum 4a: belum punya stiker Manual Book. Diekspor ulang sebagai versi pertama (tanpa alasan).

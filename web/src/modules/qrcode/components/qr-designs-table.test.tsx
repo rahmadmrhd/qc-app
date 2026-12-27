@@ -185,14 +185,14 @@ test('kolom Item (jumlah dan nama pertama) dan Versi stiker dengan badge status'
   expect(screen.getByRole('columnheader', { name: 'Tipe' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Versi stiker' })).toBeInTheDocument();
   const rows = screen.getAllByRole('row');
-  expect(rows[1]).toHaveTextContent('3 item');
+  expect(rows[1]).toHaveTextContent('3 tipe');
   expect(rows[1]).toHaveTextContent('PBE M5-400');
   expect(rows[1]).toHaveTextContent('v2');
   expect(rows[2]).toHaveTextContent('v1');
   expect(rows[2]).toHaveTextContent('Usang');
   expect(rows[3]).toHaveTextContent('v3');
   expect(rows[3]).toHaveTextContent('Nonaktif');
-  expect(rows[4]).toHaveTextContent('Belum ada item');
+  expect(rows[4]).toHaveTextContent('Belum ada tipe');
   expect(rows[4]).toHaveTextContent('—');
 });
 

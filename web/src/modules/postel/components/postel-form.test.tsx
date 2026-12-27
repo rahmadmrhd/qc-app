@@ -118,7 +118,7 @@ test('kirim tanpa item dan hiddenCount 0 ditolak', async () => {
   const props = renderForm();
   await fillNewRow();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
-  expect(await screen.findByText('Pilih minimal satu item')).toBeInTheDocument();
+  expect(await screen.findByText('Pilih minimal satu tipe')).toBeInTheDocument();
   expect(props.onSubmit).not.toHaveBeenCalled();
 });
 

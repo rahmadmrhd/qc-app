@@ -39,7 +39,7 @@ export const QRCODE_DASAR: GuideEntry = {
     {
       target: 'qr-header',
       route: '/qrcode',
-      text: 'Di sini kamu mengelola QR Code label. Satu konfigurasi sama dengan satu Manual Book: item-item yang digabung ke dalamnya memakai satu QR dan satu stiker Manual Book.',
+      text: 'Di sini kamu mengelola QR Code label. Satu konfigurasi sama dengan satu Manual Book: tipe yang digabung ke dalamnya memakai satu QR dan satu stiker Manual Book.',
       advance: 'next',
     },
     {

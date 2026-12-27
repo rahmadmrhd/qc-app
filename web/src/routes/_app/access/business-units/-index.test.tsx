@@ -100,7 +100,7 @@ test('menonaktifkan BU yang masih dipakai dari baris meminta konfirmasi dengan j
   await mount();
   await userEvent.click(screen.getByRole('button', { name: 'Nonaktifkan BU a' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Nonaktifkan BU BU a?' });
-  expect(dialog).toHaveTextContent('12 item');
+  expect(dialog).toHaveTextContent('12 tipe');
   expect(dialog).toHaveTextContent('3 user');
   expect(callsOf('access.businessUnits.setStatus')).toHaveLength(0);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Nonaktifkan' }));

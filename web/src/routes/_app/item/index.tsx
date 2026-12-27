@@ -123,6 +123,7 @@ function ItemsPage() {
   const activate = useBulkAction({
     selection,
     verb: 'diaktifkan',
+    subject: 'tipe',
     eligible: (id) => manageableWith(id, 'inactive'),
     send: (ids) => statusBatch.mutateAsync({ ids, status: 'active' }).then((r) => r.items),
     undo: {
@@ -134,6 +135,7 @@ function ItemsPage() {
   const deactivate = useBulkAction({
     selection,
     verb: 'dinonaktifkan',
+    subject: 'tipe',
     eligible: (id) => manageableWith(id, 'active'),
     send: (ids) => statusBatch.mutateAsync({ ids, status: 'inactive' }).then((r) => r.items),
     undo: {
@@ -145,6 +147,7 @@ function ItemsPage() {
   const remove = useBulkAction({
     selection,
     verb: 'dihapus',
+    subject: 'tipe',
     eligible: (id) => manageableWith(id, 'inactive'),
     send: (ids) => removeItems.mutateAsync({ ids }).then((r) => r.ids),
     undo: {
@@ -156,6 +159,7 @@ function ItemsPage() {
   const restore = useBulkAction({
     selection,
     verb: 'dipulihkan',
+    subject: 'tipe',
     eligible: (id) => manageableWith(id),
     send: (ids) => restoreItems.mutateAsync({ ids }).then((r) => r.items),
     reload,
@@ -220,7 +224,7 @@ function ItemsPage() {
     filter.buIds.length > 0;
   const countLabel =
     list.isSuccess && (visible.length > 0 || filtered)
-      ? `${visible.length}${list.hasNextPage ? '+' : ''} item`
+      ? `${visible.length}${list.hasNextPage ? '+' : ''} tipe`
       : undefined;
 
   return (
@@ -230,7 +234,7 @@ function ItemsPage() {
         count={countLabel}
         createAction={
           canCreate
-            ? { label: 'Tambah item', onClick: () => void navigate({ to: '/item/new' }) }
+            ? { label: 'Tambah tipe', onClick: () => void navigate({ to: '/item/new' }) }
             : undefined
         }
         filters={
@@ -239,7 +243,7 @@ function ItemsPage() {
               value: text,
               onChange: setText,
               placeholder: 'Cari merk, tipe, atau nama lain',
-              label: 'Cari item',
+              label: 'Cari tipe',
             }}
           >
             <FilterChip
@@ -353,7 +357,7 @@ function ItemsPage() {
           if (!open) setDeleteTarget(null);
         }}
         count={deleteTarget?.kind === 'bulk' ? remove.eligibleCount : 1}
-        subject="item"
+        subject="tipe"
         onConfirm={confirmDelete}
         busy={remove.busy || removeItems.isPending}
       />

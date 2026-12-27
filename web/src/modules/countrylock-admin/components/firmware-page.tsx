@@ -59,7 +59,7 @@ export function FirmwarePage() {
       id: 'inUse',
       header: 'Dipakai',
       align: 'right',
-      cell: (firmware) => `${firmware.inUseCount} item`,
+      cell: (firmware) => `${firmware.inUseCount} tipe`,
     },
   ];
 
@@ -134,7 +134,7 @@ export function FirmwarePage() {
         usage={
           deleteTarget
             ? deleteTarget.inUseCount > 0
-              ? `Dipakai ${deleteTarget.inUseCount} item.`
+              ? `Dipakai ${deleteTarget.inUseCount} tipe.`
               : 'Tidak dipakai tipe mana pun.'
             : undefined
         }

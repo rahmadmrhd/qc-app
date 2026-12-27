@@ -29,7 +29,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'brand.delete': 'Merk dihapus',
   'brand.restore': 'Merk dipulihkan',
   'brand.sync.conflict': 'Konflik sinkronisasi merk',
-  'item.sync.conflict': 'Konflik sinkronisasi item',
+  'item.sync.conflict': 'Konflik sinkronisasi tipe',
   'customer.create': 'Customer dibuat',
   'customer.rename': 'Customer diganti nama',
   'customer.activate': 'Customer diaktifkan',

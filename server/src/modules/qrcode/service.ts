@@ -915,7 +915,7 @@ async function saveQrDesignNow(
   const hasVersions = existing ? await designHasVersions(env.DB, existing.id) : false;
   if (!existing || hasVersions || namePlacement !== '') {
     if (input.name === '') throw fieldFail('name', 'Nama Manual Book wajib diisi');
-    if (liveFinalCount === 0) throw fieldFail('itemIds', 'Pilih minimal satu item');
+    if (liveFinalCount === 0) throw fieldFail('itemIds', 'Pilih minimal satu tipe');
   }
   // Nama Manual Book unik antar konfigurasi (tanpa beda huruf besar, seperti kunci nama stiker `<nama> vN`).
   if (input.name !== '') {

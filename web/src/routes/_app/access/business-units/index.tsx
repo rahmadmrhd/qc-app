@@ -165,14 +165,14 @@ function BusinessUnitsPage() {
     if (deleteTarget?.kind === 'row') {
       const { itemCount, userCount } = deleteTarget.businessUnit;
       return itemCount > 0 || userCount > 0
-        ? `Dipakai ${itemCount} item, ${userCount} pengguna`
+        ? `Dipakai ${itemCount} tipe, ${userCount} pengguna`
         : undefined;
     }
     if (deleteTarget?.kind === 'bulk') {
       const doomed = selected.filter((bu) => bulk.isEligible.remove(bu.id));
       const items = doomed.reduce((sum, bu) => sum + bu.itemCount, 0);
       const users = doomed.reduce((sum, bu) => sum + bu.userCount, 0);
-      return items > 0 || users > 0 ? `Dipakai ${items} item, ${users} pengguna` : undefined;
+      return items > 0 || users > 0 ? `Dipakai ${items} tipe, ${users} pengguna` : undefined;
     }
     return undefined;
   })();

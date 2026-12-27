@@ -125,7 +125,7 @@ export function PostelView({
         <DetailList
           items={[
             { label: 'Nama', value: postel.name },
-            { label: 'Jumlah item', value: String(postel.itemCount) },
+            { label: 'Jumlah tipe', value: String(postel.itemCount) },
             {
               label: 'Catatan',
               value:

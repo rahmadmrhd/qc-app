@@ -575,7 +575,7 @@ export async function savePostel(
   const finalItemCount =
     hiddenOwned.filter((item) => !item.deleted).length +
     requested.filter((id) => !fetched.get(id)?.deleted).length;
-  if (finalItemCount === 0) throw fieldFail('itemIds', 'Pilih minimal satu item');
+  if (finalItemCount === 0) throw fieldFail('itemIds', 'Pilih minimal satu tipe');
   if (finalItemCount > POSTEL_LIMITS.itemsMax) {
     throw fieldFail('itemIds', `Maksimal ${POSTEL_LIMITS.itemsMax} tipe per catatan`);
   }

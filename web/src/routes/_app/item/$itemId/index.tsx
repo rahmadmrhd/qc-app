@@ -142,7 +142,7 @@ function ItemDetailPage() {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         count={1}
-        subject="item"
+        subject="tipe"
         onConfirm={remove}
         busy={removeItems.isPending}
       />

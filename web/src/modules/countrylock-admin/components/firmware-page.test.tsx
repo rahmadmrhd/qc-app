@@ -116,7 +116,7 @@ describe('FirmwarePage', () => {
     expect(screen.getAllByText('Mikrotik').length).toBeGreaterThan(0);
     expect(screen.getByText('MIKROTIK/AC.txt')).toBeTruthy();
     expect(screen.getByText('Belum ada skrip')).toBeTruthy();
-    expect(screen.getByText('3 item')).toBeTruthy();
+    expect(screen.getByText('3 tipe')).toBeTruthy();
     expect(screen.queryByText('Paralel')).toBeNull();
   });
 
@@ -130,7 +130,7 @@ describe('FirmwarePage', () => {
     await page();
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AC' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/Dipakai 3 item/)).toBeTruthy();
+    expect(within(dialog).getByText(/Dipakai 3 tipe/)).toBeTruthy();
     expect(within(dialog).getByText(/pindahkan atau ubah firmware tipe itu dulu/i)).toBeTruthy();
     expect(
       (within(dialog).getByRole('button', { name: 'Hapus' }) as HTMLButtonElement).disabled,
@@ -143,7 +143,7 @@ describe('FirmwarePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AX' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/Tidak dipakai tipe mana pun/)).toBeTruthy();
-    expect(within(dialog).queryByText(/Dipakai 0 item/)).toBeNull();
+    expect(within(dialog).queryByText(/Dipakai 0 tipe/)).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clFirmwares.remove', { id: 'f2' }));
   });

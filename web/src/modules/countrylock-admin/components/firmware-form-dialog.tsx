@@ -143,7 +143,7 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
           />
           {identityLocked ? (
             <p className="text-xs text-muted-foreground">
-              Merk dan kode terkunci selama masih dipakai {firmware?.inUseCount} item.
+              Merk dan kode terkunci selama masih dipakai {firmware?.inUseCount} tipe.
             </p>
           ) : null}
         </div>

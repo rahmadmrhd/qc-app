@@ -144,7 +144,7 @@ async function mount({
       </QueryClientProvider>,
     );
   });
-  await screen.findByRole('table', { name: 'Daftar item' });
+  await screen.findByRole('table', { name: 'Daftar tipe' });
   return { router, client };
 }
 
@@ -287,7 +287,7 @@ test('tampilan Terhapus: bar massal hanya Pulihkan dan memanggil items.restoreBa
 
 test('tombol Tambah item tampil bagi yang boleh membuat, tanpa "Kelola merk"', async () => {
   await mount();
-  expect(screen.getByRole('button', { name: 'Tambah item' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tambah tipe' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Kelola merk' })).toBeNull();
 });
 

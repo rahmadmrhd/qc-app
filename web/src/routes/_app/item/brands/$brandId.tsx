@@ -154,7 +154,7 @@ function BrandDetailPage() {
             onOpenChange={setConfirmDelete}
             count={1}
             subject="merk"
-            {...(brand.itemCount > 0 ? { usage: `Dipakai ${brand.itemCount} item` } : {})}
+            {...(brand.itemCount > 0 ? { usage: `Dipakai ${brand.itemCount} tipe` } : {})}
             onConfirm={remove}
             busy={removeBrands.isPending}
           />

@@ -392,7 +392,7 @@ export function LibraryTab({
               </div>
               {inUse ? (
                 <p className="px-2 pt-1.5 text-xs text-muted-foreground">
-                  Dipakai {item.usageCount} item
+                  Dipakai {item.usageCount} tipe
                 </p>
               ) : null}
               <div className="flex items-center gap-1 p-2 text-sm">

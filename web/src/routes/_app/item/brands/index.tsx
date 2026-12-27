@@ -319,7 +319,7 @@ function BrandsPage() {
         }}
         count={deleteTarget?.kind === 'bulk' ? remove.eligibleCount : 1}
         subject="merk"
-        {...(usedItems > 0 ? { usage: `Dipakai ${usedItems} item` } : {})}
+        {...(usedItems > 0 ? { usage: `Dipakai ${usedItems} tipe` } : {})}
         onConfirm={confirmDelete}
         busy={remove.busy || removeBrands.isPending}
       />

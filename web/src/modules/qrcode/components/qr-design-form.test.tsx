@@ -531,7 +531,7 @@ test('ubah tanpa item tak terlihat: menghapus semua item ditolak', async () => {
   await openTab('Isi label');
   await userEvent.type(screen.getByLabelText('Title'), 'x');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
-  expect(await screen.findByText('Pilih minimal satu item')).toBeInTheDocument();
+  expect(await screen.findByText('Pilih minimal satu tipe')).toBeInTheDocument();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 

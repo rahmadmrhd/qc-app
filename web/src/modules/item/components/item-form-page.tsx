@@ -39,7 +39,7 @@ export function ItemFormPage(props: { mode: 'create' } | { mode: 'edit'; item: I
   return (
     <FormPage
       formId={ITEM_FORM_ID}
-      title={item ? `Ubah tipe: ${item.brand} ${item.model}` : 'Tambah item'}
+      title={item ? `Ubah tipe: ${item.brand} ${item.model}` : 'Tambah tipe'}
       onCancel={cancel}
       submitting={submitting}
       submitDisabled={blocking}

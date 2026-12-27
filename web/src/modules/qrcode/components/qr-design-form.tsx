@@ -423,7 +423,7 @@ export function useQrDesignFormTabs({
               // Item yang tak terlihat tetap terpasang (spek 4a §3 butir 18): daftar terlihat boleh kosong.
               onSubmit: ({ value }) =>
                 requireItems && value.length === 0 && (edit?.hiddenItemCount ?? 0) === 0
-                  ? 'Pilih minimal satu item'
+                  ? 'Pilih minimal satu tipe'
                   : undefined,
             }}
           >

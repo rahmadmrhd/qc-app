@@ -90,7 +90,7 @@ describe('AppSidebar titik panduan', () => {
   test('titik muncul pada item yang punya panduan belum selesai, tidak pada item lain', () => {
     state.offers = [offer('item-dasar', '/item')];
     renderSidebar();
-    const dataItem = screen.getByRole('link', { name: /Daftar Item/ });
+    const dataItem = screen.getByRole('link', { name: /Daftar Tipe/ });
     expect(within(dataItem).getByLabelText('Ada panduan')).toBeInTheDocument();
     const merk = screen.getByRole('link', { name: /Merk/ });
     expect(within(merk).queryByLabelText('Ada panduan')).toBeNull();
@@ -173,7 +173,7 @@ describe('AppSidebar submenu', () => {
   test('titik panduan pada induk bila salah satu anak punya panduan', () => {
     state.offers = [offer('item-dasar', '/item/brands')];
     renderSidebar();
-    const parent = screen.getByRole('button', { name: /Item/ });
+    const parent = screen.getByRole('button', { name: /Tipe/ });
     expect(within(parent).getByLabelText('Ada panduan')).toBeInTheDocument();
   });
 });

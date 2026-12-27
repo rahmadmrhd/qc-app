@@ -35,7 +35,7 @@ const LABEL_MAX = 120;
 const MAX_ID_LENGTH = 100;
 const STALE_MESSAGE = 'Firmware sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Firmware tidak ditemukan';
-const IN_USE_MESSAGE = 'Firmware masih dipakai item';
+const IN_USE_MESSAGE = 'Firmware masih dipakai tipe';
 const BRAND_NOT_FOUND_MESSAGE = 'Merk tidak ditemukan';
 
 // --- Validasi ----------------------------------------------------------------------------------------------------
@@ -276,7 +276,7 @@ export async function saveClFirmware(
     }
     const inUse = await countItemsUsingFirmware(tx, existing.brandId, existing.code);
     if ((input.code !== existing.code || input.brandId !== existing.brandId) && inUse > 0) {
-      const message = 'Kode dan Merk firmware tidak dapat diubah selama dipakai item';
+      const message = 'Kode dan Merk firmware tidak dapat diubah selama dipakai tipe';
       throw appError('CONFLICT', message, { code: message });
     }
     await tx

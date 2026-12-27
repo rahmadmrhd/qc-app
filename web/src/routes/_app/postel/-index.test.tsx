@@ -212,7 +212,7 @@ test('pilih semua lalu Hapus: konfirmasi menyebut jumlah item, postels.removeBat
   expect(within(bar).getByText('2 dipilih')).toBeInTheDocument();
   await userEvent.click(within(bar).getByRole('button', { name: 'Hapus' }));
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Memuat 4 item');
+  expect(dialog).toHaveTextContent('Memuat 4 tipe');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('postels.removeBatch')).toHaveLength(1));
   expect(callsOf('postels.removeBatch')[0]?.input).toEqual({ ids: ['p1', 'p2'] });

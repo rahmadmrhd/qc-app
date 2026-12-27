@@ -58,7 +58,7 @@ function ItemsCell({
   const rest = design.items.length - shown.length;
   return (
     <div className="space-y-0.5 text-sm">
-      <div>{total} item</div>
+      <div>{total} tipe</div>
       <ul className="space-y-0.5 text-xs">
         {shown.map((item) => {
           const label = `${item.brand} ${item.model}`;

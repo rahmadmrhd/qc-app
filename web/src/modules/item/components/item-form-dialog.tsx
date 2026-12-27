@@ -50,7 +50,7 @@ function OpenItemFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       formId={ITEM_FORM_DIALOG_ID}
-      title="Tambah item"
+      title="Tambah tipe"
       size="lg"
       submitting={submitting}
       submitDisabled={blocking}

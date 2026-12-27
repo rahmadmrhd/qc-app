@@ -236,7 +236,7 @@ export function ItemsTable({
       rows={items}
       rowKey={(item) => item.id}
       columns={columns}
-      label="Daftar item"
+      label="Daftar tipe"
       rowTo={(item) => ({ to: '/item/$itemId', params: { itemId: item.id } })}
       selectLabel={itemLabel}
       selection={selection}

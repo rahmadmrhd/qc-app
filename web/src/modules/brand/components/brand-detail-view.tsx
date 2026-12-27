@@ -149,7 +149,7 @@ export function BrandDetailView({
                 ),
             },
             {
-              label: 'Jumlah item',
+              label: 'Jumlah tipe',
               value:
                 brand.itemCount === 0 ? (
                   0

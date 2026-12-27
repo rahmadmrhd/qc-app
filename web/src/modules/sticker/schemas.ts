@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const STICKER_RULE_LABEL: Record<StickerRule, string> = {
   bu: 'Menurut BU',
   none: 'Tanpa syarat',
-  group: 'Menurut kelompok item',
+  group: 'Menurut kelompok tipe',
 };
 
 export const STICKER_RULE_HINT: Record<StickerRule, string> = {

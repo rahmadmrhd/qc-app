@@ -226,7 +226,7 @@ const BRAND_RENAME_CONFLICTS = {
   },
 };
 
-const RENAME_ALIAS_MESSAGE = 'Nama baru bentrok dengan nama lain item';
+const RENAME_ALIAS_MESSAGE = 'Nama baru bentrok dengan nama lain tipe';
 const NAME_TAKEN_MESSAGE = 'Nama merk sudah dipakai';
 
 /** True bila salah satu kunci dipegang sebagai nama lain (alias) item mana pun (dibaca di dalam transaksi). */
