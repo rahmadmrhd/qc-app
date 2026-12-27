@@ -706,6 +706,7 @@ function runApp(): void {
         logError: (scope, error) => console.error(`[${scope}]`, error),
         credentialStore: credentialPool.store,
         remembered: rememberedCredentials,
+        computerArp: readArp,
       }),
       ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
@@ -1014,6 +1015,7 @@ function runApp(): void {
       bundleSync: clSync,
       multi: multiHost,
       remembered: rememberedCredentials,
+      computerArp: readArp,
       credentials: {
         add: (cred) => multiHost.addCredential(cred),
         count: () => credentialPool.count(),

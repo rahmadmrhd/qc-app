@@ -12,7 +12,7 @@ import { abortError } from '@countrylock/multi/scheduler';
 import type { LoadedBundle } from '../bundle/bundle-session';
 import { readDeviceInfo as realReadDeviceInfo } from '../device/info';
 import { pingOnce } from '../device/ping';
-import type { RememberedCredentials } from '../device/remembered-credentials';
+import { deviceMac, type RememberedCredentials } from '../device/remembered-credentials';
 import type { InjectRunner } from '../inject-runner';
 import { execCommands } from '../ssh/exec';
 import type { MultiEventStore } from '../store/multi-event-store';
@@ -35,6 +35,7 @@ export interface MultiPortsDeps {
   credentialStore?: CredentialStore;
   /** Kredensial perangkat yang pernah berhasil, sama dengan jalur Tunggal (keputusan pemilik 2026-12-28). */
   remembered?: RememberedCredentials;
+  computerArp?(ip: string): Promise<string | null>;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -62,6 +63,14 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
     deps.credentialStore
       ?.entries()
       .some((e) => e.username === cred.username && e.password === cred.password) ?? false;
+
+  const macOf = async (ip: string) => {
+    try {
+      return await deviceMac(deps.ensureBundle().settings, ip, deps.computerArp);
+    } catch {
+      return undefined; // Tanpa bundel: cocokkan menurut alamat saja.
+    }
+  };
 
   return {
     now: () => Date.now(),
@@ -106,14 +115,16 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
         // Hanya entri kolam: sandi bawaan profil tidak ikut disimpan, sama dengan jalur Tunggal.
         if (serial !== '' && pooled(cred)) {
           const { username, password } = cred;
-          deps.remembered?.add({ serial, host: ip, username, password });
+          const mac = await macOf(ip);
+          deps.remembered?.add({ serial, host: ip, username, password, ...(mac ? { mac } : {}) });
         }
         return { ok: true, model, serial, country };
       }
       if (result.error === 'PERMISSION_DENIED') {
         // Masuk kolam agar mesin mencobanya berikutnya dan inject memakainya. Yang sudah di kolam dilewati:
         // `add` menyegarkan masa berlaku, padahal penolakan tak boleh memperpanjang.
-        for (const { username, password } of deps.remembered?.forHost(ip) ?? []) {
+        const mac = await macOf(ip);
+        for (const { username, password } of deps.remembered?.forHost(ip, undefined, mac) ?? []) {
           if (!pooled({ username, password })) {
             deps.credentialStore?.add({ username, password }, Date.now());
           }

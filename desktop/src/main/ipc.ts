@@ -65,7 +65,7 @@ import {
 } from './bundle/bundle-session';
 import type { BundleSync } from './bundle/bundle-sync';
 import type { CredentialAttempt } from './credentials/pool';
-import type { RememberedCredentials } from './device/remembered-credentials';
+import { deviceMac, type RememberedCredentials } from './device/remembered-credentials';
 import type { DeviceWebHost } from './device-web/host';
 import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
@@ -132,6 +132,8 @@ export interface IpcDeps {
    */
   /** Kredensial terbukti dari sesi mana pun (terenkripsi di disk); tanpa ini tak ada yang diingat. */
   remembered?: RememberedCredentials;
+  /** MAC dari tabel ARP komputer, untuk mengingat sandi per perangkat. */
+  computerArp?(ip: string): Promise<string | null>;
   credentials: {
     add(cred: { username: string; password: string }): void;
     count(): number;
@@ -1115,7 +1117,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     // Tanpa kredensial: bawaan profil Merk, antrean, lalu yang pernah berhasil di alamat ini; ditolak
     // (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
     const pooled = deps.credentials.candidates(baseCredential(req.brand));
-    const remembered = (deps.remembered?.forHost(req.host) ?? [])
+    const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
+    const remembered = (deps.remembered?.forHost(req.host, req.port, mac) ?? [])
       .filter((r) => !pooled.some((p) => p.username === r.username && p.password === r.password))
       .map((r) => ({ id: -1, username: r.username, password: r.password }));
     for (const attempt of [...pooled, ...remembered]) {
@@ -1137,7 +1140,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
             .find((c) => c.username === attempt.username && c.password === attempt.password);
           id = added?.id ?? id;
         }
-        if (attempt.id !== 0) remember(req.host, result.info.serial, attempt);
+        if (attempt.id !== 0) remember({ ...req, mac }, result.info.serial, attempt);
         return { ...result, credential: { id, username: attempt.username } };
       }
     }
@@ -1145,9 +1148,15 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return { ok: false, error: 'PERMISSION_DENIED' } satisfies DeviceInfoResult;
   });
 
-  function remember(host: string, serial: string, cred: { username: string; password: string }) {
+  function remember(
+    { host, port, mac }: { host: string; port?: string | undefined; mac?: string | undefined },
+    serial: string,
+    cred: { username: string; password: string },
+  ) {
     if (serial === '') return;
-    deps.remembered?.add({ serial, host, username: cred.username, password: cred.password });
+    const { username, password } = cred;
+    const hints = { ...(port ? { port } : {}), ...(mac ? { mac } : {}) };
+    deps.remembered?.add({ serial, host, username, password, ...hints });
   }
 
   handle(BRIDGE_CHANNELS.routerPortInspect, async (_event, ...args) => {
@@ -1166,7 +1175,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const result = await deps.readDeviceInfo(req.brand, { host: req.host, ...cred });
     if (!result.ok) return result;
     deps.credentials.add(cred);
-    remember(req.host, result.info.serial, cred);
+    const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
+    remember({ ...req, mac }, result.info.serial, cred);
     return result;
   });
 

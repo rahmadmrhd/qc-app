@@ -675,7 +675,9 @@ export function useCountryLock(
           // pernah mengetik atau mengirimnya untuk perangkat ini.
           let result: Awaited<ReturnType<QcBridge['device']['readInfo']>>;
           try {
-            result = await bridge.device.readInfo({ brand, host });
+            // Proses utama mengingat sandi per interface; jembatan lama menolak field ini.
+            const port = canTryCredential ? routerRotationRef.current.status?.activePort : null;
+            result = await bridge.device.readInfo({ brand, host, ...(port ? { port } : {}) });
           } catch {
             return; // dicoba lagi pada ping berikutnya
           }
@@ -1382,8 +1384,9 @@ export function useCountryLock(
         if (tryingRef.current) return;
         tryingRef.current = true;
         dismissedRef.current = false;
+        const port = routerRotationRef.current.status?.activePort;
         void bridge.credentials
-          .tryDevice({ ...target, username, password })
+          .tryDevice({ ...target, username, password, ...(port ? { port } : {}) })
           .catch(() => ({ ok: false as const, error: 'UNAVAILABLE' as const }))
           .then((result) => {
             tryingRef.current = false;

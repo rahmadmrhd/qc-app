@@ -629,6 +629,8 @@ export const CredentialTrySchema = z.strictObject({
   host: HostSchema,
   username: UsernameSchema,
   password: PasswordSchema,
+  /** Interface router aktif (mode Tunggal), untuk mengingat sandi per interface. */
+  port: z.string().regex(SAFE_INTERFACE_NAME).optional(),
 });
 export type CredentialTryDto = z.infer<typeof CredentialTrySchema>;
 
@@ -674,6 +676,7 @@ export const DeviceRequestSchema = z
     host: HostSchema,
     username: UsernameSchema.optional(),
     password: PasswordSchema.optional(),
+    port: z.string().regex(SAFE_INTERFACE_NAME).optional(),
   })
   .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE);
 

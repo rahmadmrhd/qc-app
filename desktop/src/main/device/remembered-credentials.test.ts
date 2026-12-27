@@ -22,6 +22,20 @@ afterEach(async () => {
 });
 
 describe('createRememberedCredentials', () => {
+  test('MAC lebih dulu, lalu interface; pembacaan tanpa keduanya tidak menghapusnya', () => {
+    const store = createRememberedCredentials('tak-dipakai', null);
+    const base = { host: '192.168.1.20', username: 'u' };
+    store.add({ ...base, serial: 'A', port: 'ether2', mac: 'aa', password: 'a' });
+    store.add({ ...base, serial: 'B', port: 'ether3', mac: 'bb', password: 'b' });
+    store.add({ ...base, serial: 'A', password: 'a2' });
+    const found = (port?: string, mac?: string) =>
+      store.forHost(base.host, port, mac).map((e) => e.password);
+    expect(found('ether2')).toEqual(['a2']);
+    expect(found('ether4')).toEqual([]);
+    expect(found('ether3', 'aa')).toEqual(['a2', 'b']);
+    expect(found()).toHaveLength(2);
+  });
+
   test('tersimpan terenkripsi dan terbaca lagi, terbaru dulu per host', async () => {
     const file = await fileIn();
     const store = createRememberedCredentials(file, crypto);

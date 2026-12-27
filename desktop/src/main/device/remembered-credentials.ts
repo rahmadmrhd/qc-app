@@ -1,22 +1,32 @@
 // Kredensial perangkat target yang SUDAH TERBUKTI berhasil, diingat antar sesi agar operator tak mengetik ulang
 // (keputusan pemilik 2026-12-28). Pola `router/router-credential-store.ts`: hanya di proses utama, di disk selalu
-// terenkripsi (`safeStorage`); enkripsi tak tersedia = hanya di memori. Kunci = serial; host dipakai memilih kandidat
-// karena serial belum diketahui sebelum login.
+// terenkripsi (`safeStorage`); enkripsi tak tersedia = hanya di memori. Kunci = serial. Serial belum diketahui sebelum
+// login, jadi kandidat dipilih menurut MAC (tabel ARP komputer), lalu interface router (mode Tunggal, alamat perangkat
+// selalu sama) atau alamat (Multi).
 
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { isDirectTarget } from '@countrylock/router';
+import type { ClSettings } from '@shared/countrylock-bundle';
 import type { RouterCredentialCrypto } from '../router/router-credential-store';
 
 export interface RememberedCredential {
   serial: string;
   host: string;
+  /** Interface router tempat perangkat terpasang; hanya diketahui di mode Tunggal. */
+  port?: string;
+  /** MAC perangkat menurut tabel ARP komputer. */
+  mac?: string;
   username: string;
   password: string;
 }
 
 export interface RememberedCredentials {
-  /** Terbaru dulu, paling banyak `PER_HOST_MAX` agar perangkat tidak dihujani percobaan login. */
-  forHost(host: string): RememberedCredential[];
+  /**
+   * Yang cocok `mac` lebih dulu, lalu menurut `port` bila diberikan, selain itu menurut alamat. Terbaru dulu, paling
+   * banyak `PER_HOST_MAX` agar perangkat tidak dihujani percobaan login.
+   */
+  forHost(host: string, port?: string, mac?: string): RememberedCredential[];
   add(entry: RememberedCredential): void;
   /** Membuang semua entri dengan pasangan itu; melempar bila sandinya tak bisa dibuang dari disk. */
   remove(username: string, password: string): void;
@@ -25,9 +35,21 @@ export interface RememberedCredentials {
 export const REMEMBERED_MAX = 200;
 export const PER_HOST_MAX = 5;
 
+/** MAC perangkat di `host`; `undefined` = tak diketahui, atau alamat lewat NAT (yang menjawab ARP adalah router). */
+export async function deviceMac(
+  settings: ClSettings | null | undefined,
+  host: string,
+  arp: ((ip: string) => Promise<string | null>) | undefined,
+): Promise<string | undefined> {
+  if (!settings || !arp || !isDirectTarget(settings, host)) return undefined;
+  return (await arp(host)) ?? undefined;
+}
+
 const isEntry = (value: unknown): value is RememberedCredential => {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
+  if (['port', 'mac'].some((key) => v[key] !== undefined && typeof v[key] !== 'string'))
+    return false;
   return ['serial', 'host', 'username', 'password'].every((key) => typeof v[key] === 'string');
 };
 
@@ -60,8 +82,17 @@ export function createRememberedCredentials(
   };
 
   return {
-    forHost: (host) => entries.filter((e) => e.host === host).slice(0, PER_HOST_MAX),
-    add(entry) {
+    forHost(host, port, mac) {
+      const byMac = mac ? entries.filter((e) => e.mac === mac) : [];
+      const byPlace = entries.filter((e) => (port ? e.port === port : e.host === host));
+      return [...new Set([...byMac, ...byPlace])].slice(0, PER_HOST_MAX);
+    },
+    add(input) {
+      // Pembacaan tanpa interface (Multi) atau tanpa MAC tidak menghapus yang sudah diingat.
+      const previous = entries.find((e) => e.serial === input.serial);
+      const port = input.port ?? previous?.port;
+      const mac = input.mac ?? previous?.mac;
+      const entry = { ...input, ...(port ? { port } : {}), ...(mac ? { mac } : {}) };
       const [first] = entries;
       if (first && JSON.stringify(first) === JSON.stringify(entry)) return;
       entries = [entry, ...entries.filter((e) => e.serial !== entry.serial)].slice(
