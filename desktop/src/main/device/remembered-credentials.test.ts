@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { removeTempDir } from '../../../../server/test-support/safe-rm';
+import { removeTempDir } from '../../../test-support/safe-rm';
 import { createRememberedCredentials } from './remembered-credentials';
 
 const crypto = {
