@@ -197,6 +197,11 @@ export function RouterCard({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
+          {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
+            <Button type="button" variant="outline" color="primary" onClick={onSetup}>
+              Siapkan router dari pabrik…
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -225,11 +230,6 @@ export function RouterCard({
                   {advanced.phase === 'waiting' ? 'Menunggu router…' : 'Mengirim…'}
                 </BusyLabel>
               )}
-            </Button>
-          ) : null}
-          {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
-            <Button type="button" variant="outline" color="primary" onClick={onSetup}>
-              Siapkan router dari pabrik…
             </Button>
           ) : null}
         </div>

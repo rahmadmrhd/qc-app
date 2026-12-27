@@ -1023,9 +1023,6 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
                   dikunci sampai selesai.
                 </span>
                 <span className="flex gap-2">
-                  <Button type="button" size="sm" onClick={resume}>
-                    Lanjutkan
-                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -1034,6 +1031,9 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
                     onClick={discardSubmission}
                   >
                     Batalkan kiriman
+                  </Button>
+                  <Button type="button" size="sm" onClick={resume}>
+                    Lanjutkan
                   </Button>
                 </span>
               </AlertDescription>
