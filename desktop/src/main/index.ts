@@ -303,7 +303,8 @@ const ROOT_FILLED_SCRIPT = "(document.getElementById('app')?.childElementCount ?
 function runApp(): void {
   // Identitas aplikasi untuk notifikasi Windows (harus sama dengan `appId` electron-builder agar toast tampil
   // dengan nama/ikon QC App dan kliknya sampai ke proses ini).
-  app.setAppUserModelId('id.my.rhd.qc-app');
+  // Mode dev memakai ID lain: Electron membuat `Electron.lnk` untuk ID itu, yang menimpa nama/ikon aplikasi terpasang.
+  app.setAppUserModelId(app.isPackaged ? 'id.my.rhd.qc-app' : 'id.my.rhd.qc-app.dev');
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
