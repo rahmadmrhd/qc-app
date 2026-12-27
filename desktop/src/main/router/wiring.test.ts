@@ -8,7 +8,7 @@ describe('index.ts: layanan router', () => {
   test('createRouterService dibuat dengan probe, listen, dan bundel aktif', () => {
     expect(source).toContain('createRouterService({');
     expect(source).toContain('probe: probeRouter');
-    expect(source).toContain('listen: listenMndp');
+    expect(source).toContain('return listenMndp({');
     expect(source).toContain('clBundles.peek()');
   });
 

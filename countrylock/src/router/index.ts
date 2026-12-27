@@ -60,6 +60,7 @@ export {
   modeMismatchMessage,
   planMode,
 } from './mode-plan';
+export { defaultCandidates, type PortConfigKind, portConflicts } from './port-usage';
 export type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
 export { diffRouter } from './reconcile';
 export type { RotationStep } from './rotation-plan';

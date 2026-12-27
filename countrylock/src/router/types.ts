@@ -194,6 +194,8 @@ export interface RouterInterface {
    *  plan: mencentang interface semacam itu akan ditolak RouterOS saat `addBridgePort`, hasilnya `unreachable`
    *  yang menyesatkan -- lihat task 7 step 15). */
   bridge: string | null;
+  /** Terisi = port punya konfigurasi sendiri (`portConflicts`) dan tak boleh dipakai; teksnya untuk operator. */
+  blocked?: string;
 }
 
 /** Satu baris `/rest/interface/bridge/port` -- entri keanggotaan interface di sebuah bridge. */

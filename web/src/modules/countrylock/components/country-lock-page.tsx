@@ -48,7 +48,11 @@ import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
 import { followHeld, useBrandSwitch } from '../use-brand-switch';
 import { useCatalog } from '../use-catalog';
-import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
+import {
+  CREDENTIALS_EXHAUSTED_MESSAGE,
+  routerSyncBlockerOf,
+  useCountryLock,
+} from '../use-country-lock';
 import {
   useDismissMultiToast,
   useMultiToasts,
@@ -76,6 +80,7 @@ import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
 import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
+import { RouterPortDialog, supportsRouterPort } from './router-port-dialog';
 import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
 import { UpdateAppButton } from './update-app-button';
@@ -170,6 +175,8 @@ export function CountryLockPage({
     loading,
     progress,
     credentialPrompt,
+    credentialsExhausted,
+    canTestCredential,
     credentialQueue,
     injectBlocker,
     routerRotation,
@@ -186,6 +193,7 @@ export function CountryLockPage({
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [portOpen, setPortOpen] = useState(false);
   // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
   // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
   // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
@@ -380,11 +388,18 @@ export function CountryLockPage({
    *  jalan operator mengubah kredensial di jembatan lama (sebelumnya regresi: tombol itu hanya membuka bagian yang
    *  tak berguna, operator tak dapat lagi mengisi kredensial sama sekali). */
   function openCredentials() {
-    if (!credentialQueue.supported) {
+    // Ada perangkat yang bisa diuji (atau jembatan lama): dialog. Selain itu tampilkan antrean dan fokuskan judulnya,
+    // karena bagiannya bisa sudah terbuka sehingga klik tanpa ini tidak mengubah apa pun.
+    if (activeMode === 'single' && (canTestCredential || !credentialQueue.supported)) {
       actions.openCredentials();
       return;
     }
     setCredentialsOpen(true);
+    requestAnimationFrame(() => {
+      const header = document.getElementById('control-panel-credentials');
+      header?.scrollIntoView?.({ block: 'nearest' });
+      header?.focus();
+    });
     if (wide) {
       if (!layout.prefs.showPanel) layout.setFlag('showPanel', true);
     } else {
@@ -604,6 +619,12 @@ export function CountryLockPage({
               applying={routerMode.applying}
               onApply={() => void routerMode.start()}
             />
+            {activeMode === 'single' && credentialsExhausted ? (
+              <Alert color="destructive">
+                <TriangleAlert aria-hidden />
+                <AlertDescription>{CREDENTIALS_EXHAUSTED_MESSAGE}</AlertDescription>
+              </Alert>
+            ) : null}
             {activeMode === 'single' ? deviceCard : (multiParts?.target ?? null)}
           </>
         ),
@@ -852,6 +873,7 @@ export function CountryLockPage({
         router={router}
         onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
         onSetup={supportsRouterSetup(bridge) ? () => setSetupOpen(true) : undefined}
+        onAddPort={supportsRouterPort(bridge) ? () => setPortOpen(true) : undefined}
       />
     ) : undefined;
   const statusBar = (
@@ -1009,6 +1031,17 @@ export function CountryLockPage({
       <BundleSyncDialog status={bundleStatus} network={network.status} quiet={modeLocked} />
 
       <RouterSyncDialog open={syncOpen} onOpenChange={setSyncOpen} bridge={bridge} />
+
+      {portOpen ? (
+        <RouterPortDialog
+          bridge={bridge}
+          onClose={() => {
+            setPortOpen(false);
+            routerRotation.reload();
+            void router.check();
+          }}
+        />
+      ) : null}
 
       {setupOpen ? (
         <RouterSetupDialog

@@ -95,6 +95,12 @@ describe('mode router', () => {
     });
   });
 
+  test('port berkonfigurasi sendiri tak ditawarkan (keputusan pemilik 2026-12-27)', async () => {
+    const { service, options } = await setup({ addresses: [{ '.id': '*1', interface: 'ether2' }] });
+    const status = await service.status(options, KEY, multi);
+    expect(status?.ports.map((port) => port.name)).toEqual(['ether1']);
+  });
+
   test('terapkan Multi: port dipindah dan ditambah, DHCP diganti, objek asing tak disentuh', async () => {
     const { rest, service, options, members, store, release } = await setup();
     store.journal.set(`${KEY}\u001fUBNTSingle`, {

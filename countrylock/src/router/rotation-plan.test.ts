@@ -18,6 +18,18 @@ describe('planSwitch', () => {
     expect(steps.some((s) => s.op !== 'clear-arp' && s.interface === 'ether1')).toBe(false);
   });
 
+  test('target anggota bridge lain: keanggotaan lama dilepas sebelum ditambahkan', () => {
+    const current = [
+      { id: '*1', bridge: 'lan2', interface: 'ether3' },
+      { id: '*2', bridge: 'BridgeAll', interface: 'ether5' },
+    ];
+    expect(planSwitch('ether3', current, 'ether5', 'BridgeAll')).toEqual([
+      { op: 'remove', interface: 'ether3', id: '*1', bridge: 'lan2' },
+      { op: 'add', interface: 'ether3', bridge: 'BridgeAll' },
+      { op: 'clear-arp' },
+    ]);
+  });
+
   test('tak ada entri lain untuk dihapus', () => {
     const current = [{ id: '*1', bridge: 'BridgeAll', interface: 'ether5' }]; // hanya port komputer
     const steps = planSwitch('ether3', current, 'ether5', 'BridgeAll');

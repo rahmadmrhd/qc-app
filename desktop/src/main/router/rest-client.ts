@@ -13,6 +13,8 @@ import {
   type BridgePortEntry,
   FILES_SCRIPT_NAME,
   MARKER_SCRIPT_NAME,
+  type PortConfigKind,
+  portConflicts,
   type RouterFacts,
   type RouterInterface,
   type RouterProbe,
@@ -547,6 +549,51 @@ export async function listInterfaces(
       }
     }
     return { ok: true, interfaces };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+const PORT_CONFIG_PATHS: Record<PortConfigKind, string> = {
+  address: '/rest/ip/address',
+  dhcpClient: '/rest/ip/dhcp-client',
+  dhcpServer: PATH_DHCP_SERVERS,
+  pppoeClient: '/rest/interface/pppoe-client',
+  pppoeServer: '/rest/interface/pppoe-server/server',
+  vlan: '/rest/interface/vlan',
+};
+
+/**
+ * Port yang punya konfigurasi sendiri beserta alasannya (`portConflicts`). Satu menu tak terbaca = gagal: port tak boleh
+ * dianggap bebas hanya karena konfigurasinya tak terlihat. Tak pernah melempar.
+ */
+export async function listPortConflicts(
+  options: ProbeRouterOptions,
+): Promise<{ ok: true; blocked: Map<string, string> } | { ok: false; outcome: Outcome }> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const lists = await Promise.all(
+      Object.entries(PORT_CONFIG_PATHS).map(async ([kind, path]) => {
+        const result = await writeSend(resolved.ctx, path, 'GET');
+        if (!result.ok) return result;
+        if (!Array.isArray(result.json)) return { ok: false as const, outcome: 'bad-response' };
+        return {
+          ok: true as const,
+          used: result.json.flatMap((entry) =>
+            isRecord(entry) && typeof entry.interface === 'string'
+              ? [{ kind: kind as PortConfigKind, interface: entry.interface }]
+              : [],
+          ),
+        };
+      }),
+    );
+    const used: { kind: PortConfigKind; interface: string }[] = [];
+    for (const list of lists) {
+      if (!list.ok) return { ok: false, outcome: list.outcome as Outcome };
+      used.push(...list.used);
+    }
+    return { ok: true, blocked: portConflicts(used) };
   } catch {
     return { ok: false, outcome: 'unavailable' };
   }

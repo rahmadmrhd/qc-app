@@ -64,6 +64,7 @@ import { isParallelTipe } from './catalog/parallel-tipe';
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
+import { createRememberedCredentials } from './device/remembered-credentials';
 import { createElectronDeviceView } from './device-web/electron-view';
 import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
 import { resolveDeviceTarget } from './device-web/target';
@@ -94,12 +95,14 @@ import { runMacTelnet } from './router/mactelnet-client';
 import { discoverBlank, listenMndp } from './router/mndp-listener';
 import { createModeService } from './router/mode-service';
 import { networkInputKey } from './router/network-key';
+import { createPortSetup } from './router/port-setup';
 import {
   addBridgePort,
   clearArp,
   listBridgeHosts,
   listBridgePorts,
   listInterfaces,
+  listPortConflicts,
   type ProbeRouterOptions,
   probeRouter,
   removeBridgePort,
@@ -400,6 +403,16 @@ function runApp(): void {
     // saling menimpa tanpa pernah melihat perubahan satu sama lain (lihat Task 2, `router-credential-store.ts`).
     const routerCredentials = createRouterCredentialStore(
       join(userData, 'router-credentials.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+    );
+    // Kredensial perangkat target yang terbukti berhasil: terenkripsi, sama dengan sandi router di atas.
+    const rememberedCredentials = createRememberedCredentials(
+      join(userData, 'device-credentials.json'),
       safeStorage.isEncryptionAvailable()
         ? {
             encrypt: (plain) => safeStorage.encryptString(plain),
@@ -752,7 +765,14 @@ function runApp(): void {
     // header `Authorization`; ke renderer hanya `RouterStatus` (tanpa sandi).
     const routerService = createRouterService({
       probe: probeRouter,
-      listen: listenMndp,
+      // Adapter QC siap = minta penemuan lewat adapter itu (cepat); belum = dengar pasif.
+      listen: (options) => {
+        const adapter = networkService.adapter();
+        return listenMndp({
+          ...options,
+          ...(adapter ? { discover: { bindAddress: adapter.ip } } : {}),
+        });
+      },
       bundle: () => {
         const loaded = clBundles.peek();
         return loaded
@@ -848,6 +868,7 @@ function runApp(): void {
     const rotationService = createRotationService({
       rest: {
         listInterfaces,
+        listPortConflicts,
         listBridgePorts,
         addBridgePort,
         removeBridgePort,
@@ -877,6 +898,14 @@ function runApp(): void {
         discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
         macTelnet: runMacTelnet,
       },
+    });
+    const portSetup = createPortSetup({
+      adapter: () => networkService.adapter(),
+      discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
+      macTelnet: runMacTelnet,
+      router: () => clBundles.peek()?.settings.router ?? null,
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
     });
     const currentSetupGoal = () => {
       const loaded = clBundles.peek();
@@ -983,6 +1012,7 @@ function runApp(): void {
       bundles: clBundles,
       bundleSync: clSync,
       multi: multiHost,
+      remembered: rememberedCredentials,
       credentials: {
         add: (cred) => multiHost.addCredential(cred),
         count: () => credentialPool.count(),
@@ -1032,6 +1062,7 @@ function runApp(): void {
       currentModeOptions,
       setupService,
       currentSetupGoal,
+      portSetup,
       injectPreflight,
       ping: pingOnce,
       readDeviceInfo,

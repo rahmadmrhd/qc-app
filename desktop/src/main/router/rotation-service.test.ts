@@ -62,6 +62,7 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
         })),
       };
     },
+    listPortConflicts: async () => ({ ok: true as const, blocked: new Map<string, string>() }),
     listBridgePorts: async () => {
       requests += 1;
       listCalls += 1;
@@ -465,6 +466,28 @@ describe('createRotationService: status', () => {
 });
 
 describe('createRotationService: candidates', () => {
+  test('belum pernah disimpan: semua port ethernet selain port komputer menjadi kandidat (sama dengan usulan dialog)', async () => {
+    const store = openRotationStore(tmpFile());
+    const service = createRotationService(
+      deps(createFakeRotationRest(), store, { computerPort: async () => 'ether5' }),
+    );
+    const result = await service.candidates(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
+    expect(result.selected).toEqual(['ether1', 'ether2', 'ether3', 'ether4']);
+    // Usulan tidak disimpan: hanya tombol Simpan operator yang menyimpan.
+    expect(store.candidates.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
+    store.close();
+  });
+
+  test('port komputer tak diketahui: tidak ada kandidat bawaan', async () => {
+    const store = openRotationStore(tmpFile());
+    const service = createRotationService(
+      deps(createFakeRotationRest(), store, { computerPort: async () => null }),
+    );
+    const result = await service.candidates(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
+    expect(result.selected).toEqual([]);
+    store.close();
+  });
+
   test('dua pasangan (routerKey, bridgeName) BERBEDA yang jika digabung dengan separator ":" menghasilkan string sama PERSIS, tetap TIDAK saling menimpa kandidat (Minor, review akhir: collision storeKey -- routerKey cadangan "ib:<identity>::<board>" masih memuat ":" untuk router tanpa serial number)', async () => {
     const store = openRotationStore(tmpFile());
     const service = createRotationService(

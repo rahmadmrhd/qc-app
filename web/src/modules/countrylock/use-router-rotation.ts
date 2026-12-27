@@ -164,6 +164,8 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
           if (aliveRef.current) setMovedTo(result.active);
           if (aliveRef.current)
             setStatus((prev) => (prev ? { ...prev, activePort: result.active } : prev));
+          // Port dapat berpindah bridge: daftar port dibaca ulang.
+          loadInterfaces();
         } else {
           toast.error(`Interface belum pindah ke ${target}`, {
             description:
@@ -175,12 +177,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
           // lama dan baru sama-sama aktif, lihat `switchTo` layanan task 4) yang tidak bisa ditebak dari hasil
           // `{ok:false}` saja. Baca ulang `status()` dari router, bukan membiarkan state lama (yang sudah basi)
           // tetap tampil seolah tak terjadi apa-apa.
-          bridge.routerRotation
-            .status(brandId)
-            .then((next) => {
-              if (aliveRef.current) setStatus(next);
-            })
-            .catch(() => undefined);
+          reload();
         }
         return result;
       } finally {
@@ -188,7 +185,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
         if (aliveRef.current) setSwitching(false);
       }
     },
-    [bridge, supported, brandId],
+    [bridge, supported, brandId, reload, loadInterfaces],
   );
 
   const moveTo = useCallback(

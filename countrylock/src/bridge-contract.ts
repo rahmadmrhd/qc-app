@@ -27,6 +27,7 @@ import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply
 import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 import type { RouterMode } from './router/mode-plan';
+import type { PortConfigKind } from './router/port-usage';
 import type { RouterDiff } from './router/reconcile';
 import type {
   RouterSetupInspection,
@@ -185,11 +186,9 @@ export interface InjectResult {
   stage: 'completed' | 'failed' | 'cancelled';
   message: string;
   /**
-   * Model/serial/negara perangkat (tahap `verifying`, mode tunggal saja): berasal dari `knownInfo` pra-skrip
-   * (butir 70) begitu tahap itu dimulai, atau dari bacaan verifikasi pasca-skrip bila itu juga berhasil. Dapat
-   * terisi WALAU `ok: false` (verifikasi pasca-skrip gagal/time-out, mis. perangkat reboot) — SN tetap diketahui
-   * dari `knownInfo`, hanya ditandai "perlu dicek ulang" oleh pemanggil, bukan dibuang. Kosong bila tak pernah
-   * diketahui sama sekali (tanpa `knownInfo` dan bacaan baru pun gagal).
+   * Model/serial/negara dari bacaan SESUDAH skrip saja (mode tunggal). `ok` ditentukan hanya oleh skrip (keputusan
+   * pemilik 2026-12-27): kosong = perangkat belum terbaca ulang (mis. sedang reboot), pemanggil menandai baris
+   * "perlu dicek ulang" dan memakai SN dari `InjectProgressDto.info` tahap `verifying`.
    */
   info?: { model: string; serial: string; country: string };
   /** Ditahan pemeriksaan router sebelum skrip dikirim: perangkat belum tersentuh, jadi boleh dicoba lagi. */
@@ -487,6 +486,13 @@ export interface QcBridge {
     list(): Promise<CredentialListDto[]>;
     update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
+    /** Jembatan v25: menguji login perangkat; hanya yang berhasil masuk antrean dan diingat. */
+    tryDevice(req: CredentialTryDto): Promise<DeviceInfoResult>;
+  };
+  /** Jembatan v25: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
+  routerPort: {
+    inspect(): Promise<RouterPortInspectDto>;
+    add(request: RouterPortAddDto['request']): Promise<RouterPortAddDto['result']>;
   };
   inject: {
     run(req: InjectRequest): Promise<InjectResult>;
@@ -617,6 +623,45 @@ export const RouterDeviceRequestSchema = z.strictObject({
   username: UsernameSchema,
   password: PasswordSchema,
 });
+
+export const CredentialTrySchema = z.strictObject({
+  brand: BrandSchema,
+  host: HostSchema,
+  username: UsernameSchema,
+  password: PasswordSchema,
+});
+export type CredentialTryDto = z.infer<typeof CredentialTrySchema>;
+
+const RouterNameSchema = z.string().regex(/^[A-Za-z0-9._ -]{1,64}$/);
+export const RouterPortAddSchema = z.strictObject({
+  serial: plain(64, 0),
+  port: RouterNameSchema,
+  toBridge: RouterNameSchema,
+  fromBridge: RouterNameSchema.nullable(),
+});
+
+export type RouterPortReason =
+  | 'no-bundle'
+  | 'no-adapter'
+  | 'not-found'
+  | 'many'
+  | 'auth-failed'
+  | 'mactelnet-failed'
+  | 'not-router'
+  | 'port-configured'
+  | 'busy'
+  | 'changed'
+  | 'write-failed'
+  | 'unverified';
+
+export type RouterPortInspectDto =
+  | { ok: true; serial: string; port: string; toBridge: string; fromBridge: string | null }
+  | { ok: false; reason: RouterPortReason; port?: string; conflicts?: PortConfigKind[] };
+
+export interface RouterPortAddDto {
+  request: z.infer<typeof RouterPortAddSchema>;
+  result: { ok: true } | { ok: false; reason: RouterPortReason };
+}
 
 /** Username dan password dikirim bersamaan atau tidak sama sekali (jembatan v17). */
 const credentialsTogether = (value: { username?: string; password?: string }): boolean =>
@@ -954,6 +999,9 @@ export const BRIDGE_ARGS = {
   credentialList: z.tuple([]),
   credentialUpdate: z.tuple([CredentialUpdateSchema]),
   credentialRemove: z.tuple([CredentialIdSchema]),
+  credentialTry: z.tuple([CredentialTrySchema]),
+  routerPortInspect: z.tuple([]),
+  routerPortAdd: z.tuple([RouterPortAddSchema]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),

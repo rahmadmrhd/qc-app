@@ -89,11 +89,14 @@ export function RouterCard({
   router,
   onApply,
   onSetup,
+  onAddPort,
 }: {
   router: UseRouter;
   onApply?: () => void;
   /** Membuka setup dari pabrik; dialognya milik pemanggil, sama dengan `onApply`. */
   onSetup?: () => void;
+  /** Membuka konfirmasi memasukkan port tanpa IP ke bridge komputer. */
+  onAddPort?: () => void;
 }) {
   const { status } = router;
   if (!router.supported || status === null || status.verdict.kind === 'no-bundle') return null;
@@ -225,6 +228,14 @@ export function RouterCard({
                   {advanced.phase === 'waiting' ? 'Menunggu router…' : 'Mengirim…'}
                 </BusyLabel>
               )}
+            </Button>
+          ) : null}
+          {onAddPort &&
+          verdict.kind === 'found-elsewhere' &&
+          status.found.some((device) => device.addresses.length === 0) &&
+          !status.paused ? (
+            <Button type="button" onClick={onAddPort}>
+              Masukkan port ke bridge komputer…
             </Button>
           ) : null}
           {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (

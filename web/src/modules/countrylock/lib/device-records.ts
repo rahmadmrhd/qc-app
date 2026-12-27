@@ -117,8 +117,8 @@ export function withSerialHistory(records: DeviceRecords, record: DeviceRecord):
 }
 
 /**
- * Catatan yang menunggu perangkat hidup lagi: skrip inject terakhirnya selesai (`last.info` terisi) tetapi perangkat belum
- * menjawab. Hanya inject TERBARU serial itu yang dihitung, di interface mana pun ia dijalankan.
+ * Catatan yang menunggu verifikasi: skrip inject terakhirnya selesai (`last.info` terisi) tetapi negaranya belum terbaca
+ * Indonesia. Hanya inject TERBARU serial itu yang dihitung, di interface mana pun ia dijalankan.
  */
 export function awaitingReboot(records: DeviceRecords, serial: string): DeviceRecord | null {
   const key = normalizeSerial(serial);
@@ -128,7 +128,7 @@ export function awaitingReboot(records: DeviceRecords, serial: string): DeviceRe
     .sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0))[0];
   const last = latest?.last;
   return latest &&
-    last?.outcome === 'failed' &&
+    (last?.outcome === 'failed' || last?.unverified) &&
     last.info &&
     normalizeSerial(last.info.serial) === key
     ? latest
@@ -174,7 +174,7 @@ function readLast(value: unknown): InjectLastResult | null {
       ? { device: { ...device, address: text(value.device.address) } }
       : {}),
     ...(info ? { info } : {}),
-    ...(typeof value.scriptAt === 'number' ? { scriptAt: value.scriptAt } : {}),
+    ...(value.unverified === true ? { unverified: true as const } : {}),
     ...(typeof value.brandId === 'string' ? { brandId: value.brandId } : {}),
   };
 }
@@ -216,6 +216,10 @@ export function saveRecords(records: DeviceRecords): void {
     // Penyimpanan penuh atau diblokir: data tetap ada di memori sampai halaman ditutup.
   }
 }
+
+/** Keputusan pemilik 2026-12-27: inject baru terverifikasi bila perangkat terbaca lagi dengan negara Indonesia. */
+export const isIndonesia = (country: string): boolean =>
+  country.trim().toLowerCase().startsWith('indonesia');
 
 /** Nama negara dari perangkat ("indonesia", "united states") untuk ditampilkan. */
 export function countryLabel(country: string): string {

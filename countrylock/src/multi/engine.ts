@@ -1290,6 +1290,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       r.sessionMacs.add(d.mac);
       r.sessionSerials.add(serialKey(d.serial));
       d.injectedThisSession = true;
+      // Negara pra-skrip bukan bukti: kosongkan, diisi lagi hanya oleh pembacaan sesudah inject (`refreshInfo`).
+      d.country = '';
       // Sukses mengalahkan pembatalan yang terlambat; inject ulang otomatis tetap dijaga himpunan sesi di atas.
       r.cancelledMacs.delete(d.mac);
       // Ditulis SEBELUM status `success` terlihat, jadi renderer tak pernah melihat "Selesai" tanpa peristiwanya.

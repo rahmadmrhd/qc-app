@@ -22,6 +22,7 @@ import {
   listBridgePorts,
   listInterfaces,
   listObjects,
+  listPortConflicts,
   PATH_DHCP_SERVERS,
   PATH_NEIGHBORS,
   type ProbeRouterOptions,
@@ -108,11 +109,18 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     return state === null || computerPort === null ? null : { ...state, computerPort };
   }
 
-  function selectable(goal: ModeGoal, snapshot: ModeSnapshot, interfaces: RouterInterface[]) {
+  /** Port berkonfigurasi sendiri (IP, DHCP, PPPoE, VLAN) tak ditawarkan, sama dengan daftar rotasi (2026-12-27). */
+  function selectable(
+    goal: ModeGoal,
+    snapshot: ModeSnapshot,
+    interfaces: RouterInterface[],
+    blocked: ReadonlyMap<string, string>,
+  ) {
     return interfaces.filter((iface) => {
       const member = snapshot.ports.find((port) => port.interface === iface.name);
       return (
         iface.name !== snapshot.computerPort &&
+        !blocked.has(iface.name) &&
         SAFE_INTERFACE_NAME.test(iface.name) &&
         (member === undefined || goal.profileBridges.includes(member.bridge))
       );
@@ -124,13 +132,14 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     routerKey: string,
     goal: ModeGoal,
   ): Promise<RouterModeStatus | null> {
-    const [snapshot, interfaces] = await Promise.all([
+    const [snapshot, interfaces, conflicts] = await Promise.all([
       readSnapshot(options),
       listInterfaces(options),
+      listPortConflicts(options),
     ]);
-    if (snapshot === null || !interfaces.ok) return null;
+    if (snapshot === null || !interfaces.ok || !conflicts.ok) return null;
     const active = devicePortsOf(goal, snapshot);
-    const ports = selectable(goal, snapshot, interfaces.interfaces);
+    const ports = selectable(goal, snapshot, interfaces.interfaces, conflicts.blocked);
     const names = ports.map((port) => port.name);
     const mismatches = modeMismatches(goal, snapshot, names);
     const live = ports.filter((port) => port.running).map((port) => port.name);
@@ -184,12 +193,17 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     if (!deps.tryAcquire()) return { ok: false, outcome: 'busy' };
     shared = null;
     try {
-      const [snapshot, interfaces] = await Promise.all([
+      const [snapshot, interfaces, conflicts] = await Promise.all([
         readSnapshot(options),
         listInterfaces(options),
+        listPortConflicts(options),
       ]);
-      if (snapshot === null || !interfaces.ok) return { ok: false, outcome: 'unreachable' };
-      const names = selectable(goal, snapshot, interfaces.interfaces).map((port) => port.name);
+      if (snapshot === null || !interfaces.ok || !conflicts.ok) {
+        return { ok: false, outcome: 'unreachable' };
+      }
+      const names = selectable(goal, snapshot, interfaces.interfaces, conflicts.blocked).map(
+        (port) => port.name,
+      );
       // Multi selalu memakai semua port (keputusan pemilik 2026-12-26), apa pun yang dikirim renderer.
       const targets = goal.mode === 'multi' ? names : selected;
       const plan = targets.every((name) => names.includes(name))

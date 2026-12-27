@@ -357,7 +357,7 @@ describe('CountryLockPage', () => {
     // Baris log satu `<div>` berisi "[jam] host: pesan" sebagai SATU blok teks (bukan elemen terpisah per bagian),
     // jadi dicocokkan lewat substring, bukan teks persis.
     expect(
-      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Inject berhasil/),
+      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Country berhasil Indonesia/),
     ).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'Log' })).not.toHaveTextContent('Skrip berjalan');
 

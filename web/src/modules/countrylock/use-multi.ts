@@ -15,6 +15,7 @@ import type {
 import { injectText, normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { countryLabel, isIndonesia } from './lib/device-records';
 import { safeLine } from './lib/safe-text';
 import { draftBlockerOf } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
@@ -278,6 +279,24 @@ export function useMulti(
     triggerKeyRef.current = key;
     if (changed || retryRef.current) void processEvents();
   }, [supported, processEvents, snapshot, successCount, injectedSeq, draftStatus, draftFull]);
+
+  // Negara Indonesia yang terbaca sesudah inject memverifikasi baris draftnya (keputusan pemilik 2026-12-27).
+  const draftRows = draft.rows;
+  useEffect(() => {
+    if (draftStatus !== 'ready') return;
+    for (const device of snapshot?.devices ?? []) {
+      // `ready` + `injectedThisSession`: perangkat hilang lebih lama dari masa tenggang lalu muncul lagi sesudah reboot.
+      const injected =
+        device.status === 'success' || (device.status === 'ready' && device.injectedThisSession);
+      if (!injected || !isIndonesia(device.country)) continue;
+      const key = normalizeSerial(device.serial);
+      const inject = draftRows.find((row) => row.serial === key)?.inject;
+      if (inject?.outcome !== 'success' || isIndonesia(inject.country)) continue;
+      void draftRef.current
+        .recordInject(key, { ...inject, country: injectText(countryLabel(device.country)) })
+        .catch(() => undefined);
+    }
+  }, [snapshot, draftRows, draftStatus]);
 
   // --- Perintah -----------------------------------------------------------------------------
   const run = useCallback(async (work: () => Promise<unknown>): Promise<void> => {

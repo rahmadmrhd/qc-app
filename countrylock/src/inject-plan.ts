@@ -123,7 +123,9 @@ export function blocksInjectForSync(marker: MarkerState): boolean {
 export type PingKind = 'success' | 'unreachable' | 'timeout' | 'error';
 
 /** Jeda sebelum ping berikutnya (inventaris §1.3): sukses 800, tak terjangkau/galat 500, timeout 200. */
-export function nextPingDelayMs(kind: PingKind): number {
+export function nextPingDelayMs(kind: PingKind, awaitingInfo = false): number {
+  // Perangkat menjawab tetapi infonya belum terbaca (SSH belum siap): coba lagi segera.
+  if (kind === 'success' && awaitingInfo) return 200;
   switch (kind) {
     case 'success':
       return 800;

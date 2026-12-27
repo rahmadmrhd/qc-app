@@ -1,0 +1,49 @@
+# Country Lock: router lebih cepat, port di luar bridge, hasil inject, dan kredensial perangkat
+
+Keputusan pemilik produk, 2026-12-27 dan 2026-12-28. Dokumen ini menggantikan butir spek lama yang disebut di tiap bagian. Jembatan menjadi **v25**; `UI_MIN_BRIDGE_VERSION` tetap 12 (jembatan lama = tombol baru tidak tampil). Belum diuji di perangkat nyata (`docs/e2e-checklist-desktop.md` bagian X).
+
+## 1. Kecepatan
+
+- Perangkat yang sudah menjawab ping tetapi infonya belum terbaca di-ping ulang setelah 200 ms (sebelumnya 800 ms). Batas waktu ping tidak diturunkan.
+- Sambungan TCP untuk membaca info dibatasi 1,5 detik; batas seluruh pembacaan tetap.
+- MNDP: bila adapter Ethernet QC siap, aplikasi mengirim permintaan penemuan lewat adapter itu dan selesai lebih cepat; tanpa adapter tetap mendengar pasif 65 detik. Menggantikan "hanya mendengar, tak pernah mengirim" (spek fase 5a, spek bundel §9 butir 39). Penilaian kartu Router dan penolakan paket palsu tidak berubah.
+
+## 2. Daftar port rotasi dan mode router
+
+Alasan: port di luar bridge komputer tidak bisa dipakai tanpa mengatur router manual.
+
+- Port ethernet yang punya konfigurasi sendiri (alamat IP, DHCP Client, DHCP Server, PPPoE Client, PPPoE Server, VLAN) tidak ditawarkan; dialog kandidat menyebut alasannya. Berlaku untuk rotasi Mode Tunggal dan daftar port mode router. Satu menu konfigurasi tak terbaca = tidak ada port yang ditawarkan.
+- Port anggota bridge lain tetap ditawarkan untuk rotasi dengan peringatan, dan dipindahkan ke bridge komputer saat dipakai (lepas lalu tambah; gagal tambah = dikembalikan). Mode router tetap hanya menawarkan port bebas atau di bridge profil [pilihan implementer, menunggu konfirmasi pemilik].
+- Port di luar bridge tetap ditawarkan. Port komputer tidak pernah menjadi sasaran.
+- Pilihan kandidat bawaan (belum pernah disimpan) = semua port tanpa konfigurasi sendiri selain port komputer, dan langsung dipakai tombol panah tanpa menekan "Terapkan".
+- Daftar port dibaca ulang sesudah port ditambah atau dipindah.
+
+## 3. Masukkan port tanpa IP ke bridge komputer
+
+Alasan: router yang tersambung lewat port tanpa alamat IP tidak bisa dijangkau lewat IPv4. Mengubah butir "bukan tujuan" spek `2026-12-26-country-lock-router-kosong-design.md`.
+
+- Kartu Router menampilkan tombol "Masukkan port ke bridge komputer…" bila MNDP menemukan router di port tanpa alamat. Tidak pernah otomatis: dialog konfirmasi menyebut port, bridge asal dan tujuan, serta peringatan bahwa port yang sengaja dipisahkan akan bergabung.
+- Jalur: MAC-Telnet dengan username dan sandi router dari bundel. Aplikasi hanya melanjutkan bila router itu memegang alamat router bundel, nama port aman (`SAFE_INTERFACE_NAME`) dan port ethernet fisik, serta tanpa konfigurasi sendiri.
+- Perubahan hanya keanggotaan bridge port itu (anggota bridge lain dilepas lalu ditambahkan; gagal tambah = dikembalikan). Sudah anggota bridge komputer = tidak ada yang ditulis.
+- Ditolak selagi inject atau sinkron router berjalan. Hasil dibaca ulang lewat REST; belum terbukti = dilaporkan "belum bisa dipastikan".
+- Sandi tidak masuk log, galat, atau renderer.
+- Batas yang diterima: MAC-Telnet tidak membuktikan identitas router (protokolnya tak punya); port komputer lama tetap di bridge, sehingga Mode Tunggal dapat menampilkan keadaan "setengah", yang MENAHAN inject sampai operator memilih interface.
+
+## 4. Hasil inject
+
+Alasan: pembacaan ulang yang gagal (perangkat memulai ulang) bukan kegagalan inject.
+
+- Berhasil bila semua baris skrip terkirim dan jalan tanpa galat. Gagal hanya bila ada baris yang galat atau sambungan putus sebelum baris terakhir.
+- Pembacaan ulang gagal = berhasil dengan status "perlu dicek ulang" sampai perangkat dengan SN yang sama terbaca dengan negara Indonesia. Interface tidak maju otomatis selama itu. Berlaku untuk Tunggal dan Multi.
+- Menggantikan: spek workbench 2026-12-07 ("sukses skrip lalu baca-ulang gagal = `failed`") dan aturan bukti pergerakan ping 2026-12-24. Bukti yang dipakai kini hanya negara Indonesia pada SN yang sama.
+- Terbuka: batas waktu pada baris terakhir (Mikrotik tanpa keepalive) masih dihitung gagal.
+
+## 5. Kredensial perangkat target
+
+Alasan: operator tidak perlu mengetik ulang.
+
+- Login ditolak dan tak ada kredensial antrean yang cocok: Mode Tunggal menampilkan pesan dan membuka dialog kredensial sekali per perangkat (ditutup operator = tidak dibuka lagi untuk perangkat itu); Mode Multi hanya pesan pada baris.
+- Kredensial dari dialog diuji ke perangkat dulu; hanya yang berhasil masuk antrean dan diingat. Gagal = dialog tetap terbuka dengan pesan.
+- Kredensial yang terbukti berhasil disimpan di disk, terenkripsi `safeStorage` di proses utama (`device-credentials.json`), dikunci nomor seri dengan alamat sebagai petunjuk (maksimum 5 per alamat, 200 seluruhnya [pilihan implementer]). Enkripsi tak tersedia = hanya memori. Tanpa sandi di `localStorage`, log, atau galat.
+- Menggantikan, khusus kredensial yang terbukti berhasil, aturan "kredensial tambahan hanya di memori" (spek Multi-Device dan bundel §9). Masa berlaku 30 menit kolam di memori tidak berubah; kredensial tersimpan masuk lagi ke kolam saat terbukti cocok.
+- Tombol "Kredensial" di panel kontrol kini membuka dialog, atau menggulir ke daftar kredensial bila tak ada perangkat yang bisa diuji.

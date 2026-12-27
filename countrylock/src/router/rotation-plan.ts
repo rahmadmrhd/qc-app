@@ -27,6 +27,14 @@ export function planSwitch(
   const alreadyActive = filtered.some((entry) => entry.interface === target);
 
   const steps: RotationStep[] = [];
+  // Target anggota bridge lain dipindahkan (keputusan pemilik 2026-12-27): RouterOS hanya mengizinkan satu bridge per
+  // port, jadi keanggotaan lamanya dilepas dulu. Port aktif bridge ini belum disentuh.
+  const elsewhere = current.find(
+    (entry) => entry.interface === target && entry.bridge !== bridgeName,
+  );
+  if (!alreadyActive && elsewhere) {
+    steps.push({ op: 'remove', interface: target, id: elsewhere.id, bridge: elsewhere.bridge });
+  }
   if (!alreadyActive) {
     steps.push({ op: 'add', interface: target, bridge: bridgeName });
   }

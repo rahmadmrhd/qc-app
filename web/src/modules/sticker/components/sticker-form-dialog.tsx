@@ -571,8 +571,8 @@ export function StickerForm({
         />
         {companion === 'postel' ? (
           <p className="text-xs text-muted-foreground">
-            Nama stiker Postel mengikuti nama Postel (dari tipe yang dipilih di tab Tipe);
-            tidak diisi di sini.
+            Nama stiker Postel mengikuti nama Postel (dari tipe yang dipilih di tab Tipe); tidak
+            diisi di sini.
           </p>
         ) : null}
         {systemLocked ? (

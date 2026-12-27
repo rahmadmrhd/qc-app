@@ -65,6 +65,7 @@ import {
 } from './bundle/bundle-session';
 import type { BundleSync } from './bundle/bundle-sync';
 import type { CredentialAttempt } from './credentials/pool';
+import type { RememberedCredentials } from './device/remembered-credentials';
 import type { DeviceWebHost } from './device-web/host';
 import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
@@ -76,6 +77,7 @@ import type { NetworkService } from './network/service';
 import { resolveActiveMode } from './router/apply-client';
 import type { InjectPreflightRequest } from './router/inject-preflight';
 import type { ModeService } from './router/mode-service';
+import type { PortSetup } from './router/port-setup';
 import type { Outcome, ProbeRouterOptions } from './router/rest-client';
 // `RotationService` (task 4): layanan rotasi interface Mode Tunggal, disuntik di sini SEPERTI `routerSync` (I/O
 // router nyata) -- `options`/`routerKey`/`bridgeName` semuanya parameter PER PANGGILAN (Catatan butir 2 task 6),
@@ -128,6 +130,8 @@ export interface IpcDeps {
    * (butir 71) ditandai di sekeliling SETIAP percobaan kredensial jalur Tunggal (satu per waktu, berurutan) di
    * `runInjectRequest` di bawah.
    */
+  /** Kredensial terbukti dari sesi mana pun (terenkripsi di disk); tanpa ini tak ada yang diingat. */
+  remembered?: RememberedCredentials;
   credentials: {
     add(cred: { username: string; password: string }): void;
     count(): number;
@@ -220,6 +224,8 @@ export interface IpcDeps {
   setupService: SetupService;
   /** Sasaran setup dari bundel aktif, atau alasan tak dapat dihitung. */
   currentSetupGoal(): SetupGoal | 'no-bundle' | 'unsupported-bundle';
+  /** Port tanpa alamat IP -> bridge komputer (jembatan v25). */
+  portSetup: PortSetup;
   /**
    * Alasan inject tidak boleh jalan menurut keadaan router saat ini, atau `null`. `ip` = `null` saat Mulai Multi
    * (belum ada perangkat). Inject Multi per perangkat diperiksa `multi/host.ts` lewat fungsi yang sama.
@@ -1089,8 +1095,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         password: req.password,
       });
     }
-    // Tanpa kredensial: bawaan profil Merk lalu antrean; ditolak (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
-    for (const attempt of deps.credentials.candidates(baseCredential(req.brand))) {
+    // Tanpa kredensial: bawaan profil Merk, antrean, lalu yang pernah berhasil di alamat ini; ditolak
+    // (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
+    const pooled = deps.credentials.candidates(baseCredential(req.brand));
+    const remembered = (deps.remembered?.forHost(req.host) ?? [])
+      .filter((r) => !pooled.some((p) => p.username === r.username && p.password === r.password))
+      .map((r) => ({ id: -1, username: r.username, password: r.password }));
+    for (const attempt of [...pooled, ...remembered]) {
       const result = await deps.readDeviceInfo(req.brand, {
         host: req.host,
         username: attempt.username,
@@ -1098,13 +1109,40 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       });
       if (result.ok || result.error !== 'PERMISSION_DENIED') {
         deps.credentials.touch(attempt.id);
-        return result.ok
-          ? { ...result, credential: { id: attempt.id, username: attempt.username } }
-          : result;
+        if (!result.ok) return result;
+        // Masuk antrean agar inject dan Multi ikut memakainya.
+        if (attempt.id === -1) deps.credentials.add(attempt);
+        if (attempt.id !== 0) remember(req.host, result.info.serial, attempt);
+        return { ...result, credential: { id: attempt.id, username: attempt.username } };
       }
     }
     // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.
     return { ok: false, error: 'PERMISSION_DENIED' } satisfies DeviceInfoResult;
+  });
+
+  function remember(host: string, serial: string, cred: { username: string; password: string }) {
+    if (serial === '') return;
+    deps.remembered?.add({ serial, host, username: cred.username, password: cred.password });
+  }
+
+  handle(BRIDGE_CHANNELS.routerPortInspect, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.routerPortInspect, args);
+    return deps.portSetup.inspect();
+  });
+  handle(BRIDGE_CHANNELS.routerPortAdd, async (_event, ...args) => {
+    const [request] = parseArgs(BRIDGE_ARGS.routerPortAdd, args);
+    return deps.portSetup.add(request);
+  });
+
+  // Kredensial dari dialog diuji dulu; hanya yang berhasil masuk antrean dan diingat (keputusan pemilik 2026-12-28).
+  handle(BRIDGE_CHANNELS.credentialTry, async (_event, ...args) => {
+    const [req] = parseArgs(BRIDGE_ARGS.credentialTry, args);
+    const cred = { username: req.username, password: req.password };
+    const result = await deps.readDeviceInfo(req.brand, { host: req.host, ...cred });
+    if (!result.ok) return result;
+    deps.credentials.add(cred);
+    remember(req.host, result.info.serial, cred);
+    return result;
   });
 
   handle(BRIDGE_CHANNELS.deviceReadRouterInfo, async (_event, ...args) => {

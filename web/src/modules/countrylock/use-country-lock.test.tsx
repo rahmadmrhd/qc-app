@@ -279,7 +279,7 @@ describe('Task 13: antrean kredensial untuk mode Tunggal', () => {
     }
   });
 
-  test('PERMISSION_DENIED dengan kolam kredensial menandai credentialsExhausted tanpa membuka dialog kredensial lama', async () => {
+  test('PERMISSION_DENIED dengan kolam kredensial menandai credentialsExhausted dan membuka dialog uji', async () => {
     const bridge = createFakeBridge({
       device: {
         readInfo: async () => ({ ok: false as const, error: 'PERMISSION_DENIED' as const }),
@@ -289,7 +289,7 @@ describe('Task 13: antrean kredensial untuk mode Tunggal', () => {
     await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
     act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
     await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(true));
-    expect(hook.result.current.credentialPrompt).toBeNull();
+    expect(hook.result.current.credentialPrompt?.reason).toContain('menolak');
     expect(hook.result.current.state.serial).toBe('');
   });
 
@@ -452,11 +452,10 @@ describe('Task 9: SN-lebih-awal (butir 64)', () => {
   });
 });
 
-describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-24)', () => {
+describe('verifikasi inject sesudah perangkat memulai ulang (keputusan pemilik 2026-12-27)', () => {
   const BEFORE = { model: 'RB941', serial: 'ABC123', country: 'united states' };
-  const REBOOT_FAILED = 'Perangkat tidak menjawab setelah skrip berjalan';
 
-  /** Skrip selesai, lalu perangkat memulai ulang: `run` gagal membawa info lama dan ping putus sampai `boot`. */
+  /** Skrip selesai, lalu perangkat memulai ulang: hasil berhasil tanpa bacaan baru dan ping putus sampai `boot`. */
   async function injectThenReboot(
     options: {
       scriptDone?: boolean;
@@ -496,7 +495,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
             { stage: 'verifying', message: 'Memverifikasi...', info: BEFORE },
             req.id,
           );
-          return { ok: false, stage: 'failed', message: REBOOT_FAILED, info: BEFORE };
+          return { ok: true, stage: 'completed', message: 'Inject selesai' };
         },
       },
       ...(options.rotation ? { routerRotation: options.rotation } : {}),
@@ -521,7 +520,11 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
       );
     }
     act(() => hook.result.current.lock.actions.inject());
-    await waitFor(() => expect(hook.result.current.lock.lastResult?.outcome).toBe('failed'));
+    await waitFor(() =>
+      expect(hook.result.current.lock.lastResult?.outcome).toBe(
+        options.scriptDone === false ? 'failed' : 'success',
+      ),
+    );
     page.mode = options.mode ?? 'single';
     hook.rerender();
     return {
@@ -545,7 +548,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
     act(() => result.current.lock.actions.toggleAuto(true));
     boot({ ...BEFORE, country: 'indonesia' });
-    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+    await waitFor(() => expect(result.current.lock.lastResult?.unverified).toBeUndefined(), {
       timeout: 8000,
     });
     expect(result.current.lock.lastResult?.info?.country).toBe('indonesia');
@@ -562,14 +565,14 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     expect(injects()).toBe(1);
   }, 15_000);
 
-  test('perangkat lain yang tersambung (SN berbeda) tidak mengubah hasil gagal', async () => {
+  test('perangkat lain yang tersambung (SN berbeda) tidak memverifikasi hasil', async () => {
     const { result, boot } = await injectThenReboot();
     boot({ ...BEFORE, serial: 'XYZ999', country: 'indonesia' });
     await waitFor(() => expect(result.current.lock.state.serial).toBe('XYZ999'), {
       timeout: 8000,
     });
     expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
-    expect(result.current.draft.rows[0]?.inject?.outcome).toBe('failed');
+    expect(result.current.draft.rows[0]?.inject).toMatchObject({ outcome: 'success', country: '' });
   }, 15_000);
 
   test('skrip tidak selesai: SN sama yang hidup lagi sesudah memulai ulang tetap gagal', async () => {
@@ -589,7 +592,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     const second = first.mount();
     await first.select(second);
     first.boot({ ...BEFORE, country: 'indonesia' });
-    await waitFor(() => expect(second.result.current.lock.lastResult?.outcome).toBe('success'), {
+    await waitFor(() => expect(second.result.current.lock.lastResult?.unverified).toBeUndefined(), {
       timeout: 8000,
     });
     await waitFor(() =>
@@ -597,26 +600,23 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     );
   }, 15_000);
 
-  test('negara tidak berubah tetapi perangkat sempat terputus: berhasil', async () => {
-    const { result, boot } = await injectThenReboot();
-    await waitFor(() => expect(result.current.lock.state.devicePingable).toBe(false), {
-      timeout: 8000,
-    });
-    boot(BEFORE);
-    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
-      timeout: 8000,
-    });
-  }, 20_000);
-
-  test('perangkat tidak pernah terputus dan negaranya sama: tetap perlu dicek ulang', async () => {
-    const { result } = await injectThenReboot({ staysUp: true });
-    await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), { timeout: 8000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(result.current.lock.lastResult?.outcome).toBe('failed');
-    expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
-  }, 15_000);
+  test.each(['united states', ''])(
+    'terbaca lagi dengan negara "%s": tetap perlu dicek ulang',
+    async (country) => {
+      const { result, boot } = await injectThenReboot();
+      await waitFor(() => expect(result.current.lock.state.serial).toBe(''), { timeout: 8000 });
+      boot({ ...BEFORE, country });
+      await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), {
+        timeout: 8000,
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+      expect(result.current.lock.lastResult?.unverified).toBe(true);
+      expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
+    },
+    20_000,
+  );
 
   /** Router dua kandidat; port aktif dapat dipindah dari luar lewat `port`. */
   function twoPorts() {
@@ -639,90 +639,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     return { port, switchCalls, rotation };
   }
 
-  test('negara tidak terbaca bukan bukti negara berubah', async () => {
-    const { result, boot } = await injectThenReboot({ staysUp: true });
-    boot({ ...BEFORE, country: '' });
-    await waitFor(() => expect(result.current.lock.info?.country).toBe(''), { timeout: 8000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(result.current.lock.lastResult?.outcome).toBe('failed');
-  }, 15_000);
-
-  test('ping putus di interface lain bukan bukti perangkat ini memulai ulang', async () => {
-    const { switchCalls, rotation } = twoPorts();
-    const { result, setUp, failedPings } = await injectThenReboot({ staysUp: true, rotation });
-    const moveTo = async (target: string) => {
-      await act(async () => {
-        await result.current.lock.routerRotation.switchTo(target);
-      });
-    };
-    await moveTo('ether3');
-    setUp(false);
-    await waitFor(() => expect(failedPings()).toBeGreaterThan(1), { timeout: 8000 });
-    await moveTo('ether2');
-    setUp(true);
-    await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), { timeout: 8000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(result.current.lock.lastResult?.outcome).toBe('failed');
-    expect(switchCalls).toEqual(['ether3', 'ether2']);
-  }, 25_000);
-
-  test('ping gagal sesaat sesudah port kembali bukan bukti memulai ulang', async () => {
-    const { rotation } = twoPorts();
-    const { result, setUp, failedPings } = await injectThenReboot({ staysUp: true, rotation });
-    for (const target of ['ether3', 'ether2']) {
-      if (target === 'ether2') setUp(false);
-      await act(async () => {
-        await result.current.lock.routerRotation.switchTo(target);
-      });
-    }
-    // Sambungan belum pulih: beberapa ping gagal di port yang benar.
-    const before = failedPings();
-    await waitFor(() => expect(failedPings()).toBeGreaterThan(before + 1), { timeout: 8000 });
-    setUp(true);
-    await waitFor(() => expect(result.current.lock.info?.serial).toBe('ABC123'), { timeout: 8000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(result.current.lock.lastResult?.outcome).toBe('failed');
-  }, 25_000);
-
-  test('interface baru diketahui sesudah inject: ping putus tetap dikenali', async () => {
-    const { port, rotation } = twoPorts();
-    let known = false;
-    const { result, boot, failedPings } = await injectThenReboot({
-      rotation: {
-        ...rotation,
-        status: async () => ({
-          activePort: known ? port.active : null,
-          switching: false,
-          drift: 'none',
-          journal: null,
-        }),
-      },
-      unknownPort: true,
-      staysUp: true,
-    });
-    known = true;
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-    await waitFor(() =>
-      expect(result.current.lock.routerRotation.status?.activePort).toBe('ether2'),
-    );
-    const before = failedPings();
-    boot(BEFORE, false);
-    await waitFor(() => expect(failedPings()).toBeGreaterThan(before + 1), { timeout: 8000 });
-    boot(BEFORE);
-    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
-      timeout: 8000,
-    });
-  }, 25_000);
-
-  test('draft gagal disimpan: catatan tetap gagal agar dipastikan lagi pada bacaan berikutnya', async () => {
+  test('draft gagal disimpan: catatan tetap belum terverifikasi agar dipastikan lagi pada bacaan berikutnya', async () => {
     let broken = false;
     let saves = 0;
     const { result, boot, setUp } = await injectThenReboot({
@@ -740,13 +657,13 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
-    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+    expect(result.current.lock.lastResult?.unverified).toBe(true);
     expect(saves).toBe(before + 1); // tidak mengulang tanpa henti
     broken = false;
     setUp(false);
     await waitFor(() => expect(result.current.lock.state.serial).toBe(''), { timeout: 8000 });
     setUp(true);
-    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+    await waitFor(() => expect(result.current.lock.lastResult?.unverified).toBeUndefined(), {
       timeout: 8000,
     });
   }, 25_000);
@@ -763,7 +680,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     );
     boot({ ...BEFORE, country: 'indonesia' });
     await waitFor(() => expect(result.current.draft.needsRecheck.size).toBe(0), { timeout: 8000 });
-    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'));
+    await waitFor(() => expect(result.current.lock.lastResult?.unverified).toBeUndefined());
     expect(result.current.lock.device?.interface).toBe('ether3');
     expect(result.current.lock.device?.log.at(-1)?.text).toBe('Country berhasil Indonesia');
     expect(switchCalls).toEqual([]);
@@ -773,7 +690,7 @@ describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-
     const { switchCalls, rotation } = twoPorts();
     const { result, boot } = await injectThenReboot({ rotation, mode: 'multi' });
     boot({ ...BEFORE, country: 'indonesia' });
-    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+    await waitFor(() => expect(result.current.lock.lastResult?.unverified).toBeUndefined(), {
       timeout: 8000,
     });
     await act(async () => {
@@ -1168,4 +1085,94 @@ describe('data perangkat per interface dan serial (keputusan pemilik 2026-12-24)
     });
     expect(result.current.device).toMatchObject({ interface: 'ether2', serial: 'ABC123' });
   }, 20_000);
+});
+
+describe('kredensial perangkat ditolak (keputusan pemilik 2026-12-28)', () => {
+  test('dialog terbuka sendiri sekali; gagal tetap terbuka; berhasil menutup dan info terbaca', async () => {
+    let good = false;
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async () =>
+          good
+            ? {
+                ok: true as const,
+                info: { model: 'M', serial: 'SN-LABEL', country: 'indonesia' },
+              }
+            : { ok: false as const, error: 'PERMISSION_DENIED' as const },
+      },
+      credentials: {
+        tryDevice: async (req) => {
+          if (req.password !== 'label') return { ok: false, error: 'PERMISSION_DENIED' };
+          good = true;
+          return { ok: true, info: { model: 'M', serial: 'SN-LABEL', country: 'indonesia' } };
+        },
+      },
+    });
+    const { result } = renderHook(() => useCountryLock(bridge, useDraftRows(bridge)));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(result.current.credentialPrompt).not.toBeNull());
+    act(() => result.current.actions.dismissCredentials());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(result.current.credentialPrompt).toBeNull(); // tidak muncul lagi sesudah ditutup
+    // Tombol "Kredensial": perangkat terhubung, jadi dialog uji terbuka.
+    expect(result.current.canTestCredential).toBe(true);
+    act(() => result.current.actions.openCredentials());
+    act(() => result.current.actions.submitCredentials('admin', 'salah'));
+    await waitFor(() =>
+      expect(result.current.credentialPrompt?.reason).toBe(
+        'Login ditolak. Periksa username dan password.',
+      ),
+    );
+    act(() => result.current.actions.submitCredentials('admin', 'label'));
+    await waitFor(() => expect(result.current.credentialPrompt).toBeNull());
+    await waitFor(() => expect(result.current.info?.serial).toBe('SN-LABEL'), { timeout: 8000 });
+  }, 20_000);
+
+  test('perangkat yang tidak ditolak tetap bisa diuji lewat tombol; perangkat berikutnya ditanya lagi', async () => {
+    let up = true;
+    let reject = false;
+    const tried: string[] = [];
+    const bridge = createFakeBridge({
+      device: {
+        ping: async () => ({ ok: up, kind: up ? ('success' as const) : ('timeout' as const) }),
+        readInfo: async () =>
+          reject
+            ? { ok: false as const, error: 'PERMISSION_DENIED' as const }
+            : { ok: true as const, info: { model: 'M', serial: 'SN1', country: '' } },
+      },
+      credentials: {
+        tryDevice: async (req) => {
+          tried.push(req.password);
+          return { ok: false, error: 'PERMISSION_DENIED' };
+        },
+      },
+    });
+    const { result } = renderHook(() => useCountryLock(bridge, useDraftRows(bridge)));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(result.current.info?.serial).toBe('SN1'), { timeout: 8000 });
+    act(() => {
+      result.current.actions.openCredentials();
+    });
+    act(() => result.current.actions.submitCredentials('admin', 'x'));
+    await waitFor(() => expect(tried).toEqual(['x']));
+    act(() => result.current.actions.dismissCredentials());
+    // Dua perangkat berturut-turut di alamat yang sama: keduanya ditanya.
+    reject = true;
+    for (const _round of [1, 2]) {
+      up = false;
+      await waitFor(() => expect(result.current.state.devicePingable).toBe(false), {
+        timeout: 8000,
+      });
+      up = true;
+      await waitFor(() => expect(result.current.credentialPrompt).not.toBeNull(), {
+        timeout: 8000,
+      });
+      expect(result.current.credentialsExhausted).toBe(true);
+      act(() => result.current.actions.dismissCredentials());
+    }
+  }, 30_000);
 });

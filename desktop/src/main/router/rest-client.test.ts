@@ -12,6 +12,7 @@ import {
   listBridgeHosts,
   listBridgePorts,
   listInterfaces,
+  listPortConflicts,
   PATH_ARP,
   PATH_BRIDGE_PORTS,
   probeRouter,
@@ -661,5 +662,22 @@ describe('sentinel sandi: metode tulis baru tak pernah membocorkan password ke h
   test('listBridgeHosts', async () => {
     const server = await start({ '/rest/interface/bridge/host': 'error' });
     expectNoSecret(await listBridgeHosts(opts(server, { password: SENTINEL })));
+  });
+});
+
+describe('listPortConflicts', () => {
+  const options = (port: number) => ({ host: HOST, port, username: 'admin', password: SENTINEL });
+
+  test('port berkonfigurasi dikembalikan beserta alasannya', async () => {
+    const server = await start({}, { addresses: [{ '.id': '*1', interface: 'ether3' }] });
+    const result = await listPortConflicts(options(server.port));
+    expect(result.ok && [...result.blocked]).toEqual([['ether3', 'Punya alamat IP']]);
+  });
+
+  test('satu menu tak terbaca = gagal, tanpa sandi di hasil', async () => {
+    const server = await start({ '/rest/interface/vlan': 'error' });
+    const result = await listPortConflicts(options(server.port));
+    expect(result.ok).toBe(false);
+    expectNoSecret(result);
   });
 });

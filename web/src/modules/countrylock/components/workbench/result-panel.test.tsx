@@ -144,3 +144,14 @@ test('message opsional ditampilkan bila diberikan', () => {
   );
   expect(screen.getByText('Batch berhenti.')).toBeInTheDocument();
 });
+
+test('hasil berhasil yang belum terverifikasi tetap "perlu dicek ulang"', () => {
+  const last: InjectLastResult = {
+    outcome: 'success',
+    at: Date.now(),
+    message: '',
+    unverified: true,
+  };
+  render(<ResultPanel mode="single" progress={null} last={last} onCancel={vi.fn()} />);
+  expect(screen.getByText(/perlu dicek ulang/i)).toBeInTheDocument();
+});

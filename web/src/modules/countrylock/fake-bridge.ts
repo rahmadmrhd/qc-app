@@ -36,6 +36,7 @@ export type FakeOverrides = {
   routerRotation?: Partial<QcBridge['routerRotation']>;
   routerMode?: Partial<QcBridge['routerMode']>;
   routerSetup?: Partial<QcBridge['routerSetup']>;
+  routerPort?: Partial<QcBridge['routerPort']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -403,7 +404,13 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const defaultRun = async (req: InjectRequest): Promise<InjectResult> => {
     emit({ id: req.id, stage: 'connecting', message: 'Menghubungkan ke perangkat' });
     emit({ id: req.id, stage: 'running', message: 'Skrip berjalan' });
-    return { ok: true, stage: 'completed', message: 'Inject selesai' };
+    return {
+      ok: true,
+      stage: 'completed',
+      message: 'Inject selesai',
+      // Bacaan sesudah skrip (mode tunggal): negara Indonesia = terverifikasi.
+      info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+    };
   };
   const run = overrides.inject?.run ?? defaultRun;
 
@@ -693,6 +700,17 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       ...overrides.multi,
     },
+    routerPort: {
+      inspect: async () => ({
+        ok: true as const,
+        serial: 'SN-R',
+        port: 'ether3',
+        toBridge: 'bridge',
+        fromBridge: null,
+      }),
+      add: async () => ({ ok: true as const }),
+      ...overrides.routerPort,
+    },
     credentials: {
       add: async (cred) => {
         credentialAdds.push({ ...cred });
@@ -701,6 +719,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       status: async () => ({ count: credentialCount }),
       list: async () => credentialEntries.map((e) => ({ ...e })),
+      tryDevice: async () => ({
+        ok: true as const,
+        info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+      }),
       update: async (id, cred) => {
         const at = credentialEntries.findIndex((e) => e.id === id);
         if (at < 0) return false;

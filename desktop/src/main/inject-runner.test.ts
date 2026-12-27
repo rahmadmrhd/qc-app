@@ -24,7 +24,7 @@ import {
   findProfile,
   type InjectRunnerDeps,
   REASON_MESSAGES,
-  VERIFY_FAILED_MESSAGE,
+  UNVERIFIED_MESSAGE,
   VERIFYING_MESSAGE,
 } from './inject-runner';
 import { HostKeyError } from './ssh/host-key';
@@ -577,53 +577,33 @@ describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () 
   // `shared/countrylock-inject-lines.ts`), sehingga `readDeviceInfo` SUNGGUHAN (`DeviceInfoResult` di
   // `bridge-contract.ts`) mengembalikan `{ ok: false, error: 'UNAVAILABLE' }` (time-out), bukan melempar —
   // `ok:false` di sini mensimulasikan tepat skenario itu.
-  test('butir 70 (CRITICAL): readDeviceInfo ok:false (UNAVAILABLE/time-out, simulasi reboot) — info tetap terisi dari knownInfo, hasil akhir failed DENGAN info (bukan tanpa)', async () => {
-    installBundle();
-    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
-    const { runner } = setup({ readDeviceInfo });
-    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
-    expect(result).toEqual({
-      ok: false,
-      stage: 'failed',
-      message: VERIFY_FAILED_MESSAGE,
-      info: KNOWN_INFO,
-    });
-  });
+  const UNVERIFIED = {
+    ok: true,
+    stage: 'completed',
+    message: `Inject selesai. ${UNVERIFIED_MESSAGE}`,
+  };
 
-  test('butir 70: knownInfo dengan model/serial kosong diperlakukan sama dengan tak ada (hasil tanpa info bila bacaan baru juga gagal)', async () => {
-    installBundle();
-    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
-    const { runner } = setup({ readDeviceInfo });
-    const result = await runner.run(
-      input({ knownInfo: { model: '', serial: '', country: '' } }),
-      new AbortController().signal,
-    );
-    expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
-  });
-
-  test('sukses lalu readDeviceInfo gagal (ok:false), TANPA knownInfo: hasil akhir failed TANPA info (SN tak pernah diketahui)', async () => {
-    installBundle();
-    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
-    const { runner } = setup({ readDeviceInfo });
-    const result = await runner.run(input(), new AbortController().signal);
-    expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
-  });
-
-  test('readDeviceInfo sukses tapi model/serial kosong, dengan knownInfo: hasil akhir tetap info dari knownInfo (verifikasi tambahan gagal)', async () => {
-    installBundle();
-    const readDeviceInfo = vi.fn(async () => ({
-      ok: true as const,
-      info: { model: '', serial: '', country: '' },
-    }));
-    const { runner } = setup({ readDeviceInfo });
-    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
-    expect(result).toEqual({
-      ok: false,
-      stage: 'failed',
-      message: VERIFY_FAILED_MESSAGE,
-      info: KNOWN_INFO,
-    });
-  });
+  // Keputusan pemilik 2026-12-27: baris terakhir sering me-reboot perangkat; itu bukan kegagalan inject. Tanpa `info`
+  // di hasil akhir, sehingga negara pra-skrip tak pernah dianggap bukti.
+  test.each([
+    ['time-out (ok:false)', async () => ({ ok: false as const })],
+    ['melempar', async () => Promise.reject(new Error('putus'))],
+    [
+      'model/serial kosong',
+      async () => ({ ok: true as const, info: { model: '', serial: '', country: '' } }),
+    ],
+  ])(
+    'skrip sukses, baca-ulang %s: tetap berhasil, ditandai belum terbaca ulang',
+    async (_nama, read) => {
+      installBundle();
+      const { runner } = setup({ readDeviceInfo: vi.fn(read) });
+      const result = await runner.run(
+        input({ knownInfo: KNOWN_INFO }),
+        new AbortController().signal,
+      );
+      expect(result).toEqual(UNVERIFIED);
+    },
+  );
 
   test('skrip gagal sebelum baca-ulang: readDeviceInfo tak dipanggil, hasil sama seperti sebelum Task 16 (regresi)', async () => {
     installBundle();
@@ -652,8 +632,8 @@ describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () 
     expect(readDeviceInfo).not.toHaveBeenCalled();
   });
 
-  test('VERIFY_FAILED_MESSAGE bukan galat kredensial (tak memicu retry kredensial ganda di ipc.ts)', () => {
-    expect(isCredentialFailure(VERIFY_FAILED_MESSAGE)).toBe(false);
+  test('UNVERIFIED_MESSAGE bukan galat kredensial (tak memicu retry kredensial ganda di ipc.ts)', () => {
+    expect(isCredentialFailure(UNVERIFIED_MESSAGE)).toBe(false);
   });
 
   test('profil connectVia Server: baca-ulang verifikasi tetap menyambung LANGSUNG ke perangkat, bukan lewat router', async () => {

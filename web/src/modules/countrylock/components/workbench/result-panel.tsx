@@ -104,7 +104,9 @@ export function ResultPanel(p: {
   // (`progress.running`), bukan untuk sekadar `progress !== null`, kalau tidak hasil akhir tak pernah tampil.
   const running = p.progress?.running ?? false;
   const status = p.last ? OUTCOME_STATUS[p.last.outcome] : null;
-  const needsRecheck = p.last !== null && p.last.outcome !== 'success' && p.last.info !== undefined;
+  const needsRecheck =
+    p.last !== null &&
+    (p.last.unverified || (p.last.outcome !== 'success' && p.last.info !== undefined));
 
   return (
     <section aria-label="Status inject" className="flex flex-col gap-3 border-b p-3">

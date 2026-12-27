@@ -18,8 +18,8 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 - G3. Sesudah router punya IP, alur yang ada (REST IPv4, ganti sandi paling akhir, dialog sinkron) yang melanjutkan.
 
 **Bukan tujuan**
-- MAC-Telnet untuk hal lain (inject, berkas, terminal untuk operator, membaca konfigurasi di luar satu baris pemeriksaan §5.3).
-- Memperbaiki router yang sudah punya konfigurasi tetapi tak terjangkau. Itu ditolak.
+- MAC-Telnet untuk hal lain (selain port di `2026-12-27-country-lock-port-kredensial-inject-design.md` §3; inject, berkas, terminal untuk operator, membaca konfigurasi di luar satu baris pemeriksaan §5.3).
+- Memperbaiki router yang sudah punya konfigurasi tetapi tak terjangkau: ditolak di jalur setup. **Diubah 2026-12-27 (disetujui pemilik produk)**: satu pengecualian, memasukkan satu port tanpa IP ke bridge komputer lewat MAC-Telnet sesudah konfirmasi operator (`2026-12-27-country-lock-port-kredensial-inject-design.md` §3), karena router di port itu tak bisa dijangkau lewat IPv4.
 - Paralel Mikrotik multi-port (ditunda sampai OCR selesai [Pemilik, 2026-12-26]).
 
 **Gagal walau "jalan"**: router yang sedang dipakai orang ikut ditulisi; sandi label terkirim ke perangkat yang salah lalu tersimpan atau tercatat; router tertinggal setengah jadi yang tak bisa dilanjutkan tanpa reset.
@@ -54,7 +54,7 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 
 ### 5.1 Menemukan router kosong
 - Pengurai MNDP membaca TLV 15 (IPv6). Paket tanpa IPv4 (dari sumber `0.0.0.0`) diterima **di jalur setup**; paket ber-IPv4 yang berbeda dari alamat pengirimnya tetap dibuang. Kartu Router dan penilaiannya tidak berubah.
-- Saat dialog setup memeriksa, aplikasi mengirim satu permintaan penemuan lewat adapter Ethernet QC dan mendengar 6 detik [Pilihan perancang; fase 5a hanya mendengar, ini pengecualian di jalur setup].
+- Saat dialog setup memeriksa, aplikasi mengirim satu permintaan penemuan lewat adapter Ethernet QC dan mendengar 6 detik [Pilihan perancang; sejak 2026-12-27 pendengar fase 5a juga boleh mengirim permintaan].
 - Hanya `platform` MikroTik tanpa IPv4, atau ber-IPv4 persis `router.ip` (setengah jadi, §5.3) [Pilihan perancang, 2026-12-26]. Dihitung per `softwareId`, bukan per paket atau MAC. **Lebih dari satu router kosong terdengar = berhenti** dan minta operator menyisakan satu.
 - Satu `softwareId` yang membawa **dua IPv6 link-local berbeda** dihitung lebih dari satu router: berhenti tanpa mengirim sandi [Pemilik, 2026-12-27]. Alasan: `softwareId` di MNDP dapat ditiru perangkat lain di segmen yang sama, yang lalu menerima sandi label di IPv6-nya sendiri sebelum operator mengonfirmasi nomor seri. Paket tanpa IPv6 tetap digabung. Risiko yang diketahui: router asli yang mengumumkan dua interface ke segmen itu ikut ditolak; cabut kabel selain kabel komputer.
 - Port komputer (dari MNDP) tidak ada, atau namanya tidak aman disisipkan ke script = ditolak sebagai tidak kosong, sebelum sandi dikirim.

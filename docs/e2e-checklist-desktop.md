@@ -319,7 +319,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji 
 | N1 | Buka halaman Country Lock dengan router uji yang terhubung dan bundel aktif | Kartu Router menampilkan versi, board, identitas, dan penanda "belum ada" (belum pernah disinkron) | Lolos |
 | N2 | Ubah sandi router di pengaturan menjadi salah, lalu "Periksa lagi" | Pesan "Kredensial router ditolak"; tidak ada sandi yang tampil | Lolos |
 | N3 | Cabut kabel Ethernet komputer, lalu "Periksa lagi" | Kartu menunggu jaringan ("Menunggu jaringan komputer") tanpa mencoba menghubungi router | Lolos |
-| N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | Lolos |
+| N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik (lebih cepat bila adapter QC siap) | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | Lolos |
 | N5 | Pindahkan router ke IP lain (bukan `router.ip` bundel), lalu periksa | Kartu menyatakan "Perangkat MikroTik terdengar di <alamat> (<identitas>), tetapi tidak ada yang beralamat <router.ip>." (`found-elsewhere`), tanpa menyebutnya router kita | Lolos |
 | N6 | Pada kabel langsung, router yang dimatikan menurunkan tautan Ethernet komputer, sehingga yang tampil kartu Jaringan "kabel tidak tersambung" dan kartu Router menunggu (sama dengan N3; ini perilaku yang benar). Untuk menguji `not-found`: biarkan kabel tersambung, di router jalankan `/ip neighbor discovery-settings set discover-interface-list=none` (catat nilai semula dengan `print` dulu) dan matikan `www`, lalu periksa. Kembalikan nilai semula sesudahnya | Kartu menyatakan `not-found` dan menyebut kabel, daya, Windows Firewall, dan UDP 5678 | Lolos |
 | N7 | Jalankan build kemas. Periksa pertama kali pencarian MNDP | Dialog Windows Firewall muncul; setelah diizinkan (Private), MNDP tetap terdengar dan router ditemukan | Lolos |
@@ -368,7 +368,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
 | P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Hasil inject di panel bawah | Kolom Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
 | P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
-| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu perangkat terbaca lagi (U10) | |
+| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu SN yang sama terbaca bernegara Indonesia; skrip yang selesai tidak dihitung gagal | |
 | P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
 | P9 | Status bar | Label "Data Item" tampil dan mengikuti pilihan yang sedang aktif | |
 | P10 | Buka penampil pada perangkat dengan halaman yang memuat teks sertifikat | Penampil tidak menampilkan teks sertifikat (hanya halaman perangkat dan keterangan galat yang sudah ada) | |
@@ -385,7 +385,7 @@ Jangan menandai hasil sebelum diuji di router nyata (gerbang spek §6 sebelum fi
 | Q2 | Ambil respons `/rest/interface/bridge/host` dari router nyata saat komputer tersambung, dan catat bentuk JSON persisnya (field `local`, `external`, `on-interface`, `mac-address`) | Bentuk jawaban sesuai asumsi deteksi port komputer G3 (spike §5.11); catat di spek fase-6 §5.11/[Builder] bila berbeda dari yang diasumsikan | |
 | Q3 | Setelah rotasi ke interface baru, periksa tabel ARP router | `clearArp` berhasil menghapus entri ARP lama lewat REST (pola sama dengan task 2), tanpa entri tersisa yang membuat perangkat lama masih terlihat "online" di interface sebelumnya | |
 | Q4 | Inject tunggal sukses di perangkat Ubiquiti NYATA, Mode Tunggal, dengan >= 2 kandidat interface | Rotasi otomatis (G6) berjalan ke kandidat berikutnya; baris Interface menampilkan port baru sebagai aktif; perangkat berikutnya dapat diinject tanpa colok-cabut kabel | |
-| Q5 | Router baru yang belum pernah dilihat aplikasi | Checklist kandidat menyajikan semua interface ethernet selain port komputer, dan pilihan tersimpan terkunci ke `routerKey` (serial number routerboard, `sn:<serial>`; cadangan `ib:<identity>::<board>` hanya untuk router tanpa serial) router itu, bukan ke komputer | |
+| Q5 | Router baru yang belum pernah dilihat aplikasi | Checklist kandidat menyajikan semua interface ethernet tanpa konfigurasi sendiri selain port komputer, dan pilihan tersimpan terkunci ke `routerKey` (serial number routerboard, `sn:<serial>`; cadangan `ib:<identity>::<board>` hanya untuk router tanpa serial) router itu, bukan ke komputer | |
 | Q6 | Mulai inject (tunggal atau Multi), lalu selama inject berjalan coba memutar interface lewat ◀/▶/dropdown | Permintaan rotasi DITOLAK `busy` (lihat `canWriteRouter()`) -- bukan diam-diam menunggu antre, dan bukan menulis router di tengah transaksi inject | |
 
 ## R. Serial pair pada Country Lock (2026-12-13; spek `2026-12-13-tipe-serupa-serial-pair-aturan-stiker-design.md` bagian 3)
@@ -448,9 +448,9 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
 | U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
 | U9 | Batch Multi beberapa perangkat, salah satunya gagal | Satu toast batch dengan jumlah, satu toast untuk yang gagal; pilih baris untuk melihat log SSH-nya | |
-| U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil awalnya gagal dan "Perlu dicek ulang", lalu menjadi berhasil dengan negara yang baru; penanda di draft hilang; interface maju bila ada kandidat lain | |
-| U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap gagal; berubah hanya saat perangkat pertama terbaca lagi | |
-| U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft menjadi berhasil; port router tidak dipindah | |
+| U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil berhasil berstatus "Perlu dicek ulang", lalu terverifikasi saat negara terbaca Indonesia; penanda di draft hilang; interface tidak maju selama belum terverifikasi | |
+| U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap "Perlu dicek ulang"; berubah hanya saat perangkat pertama terbaca lagi | |
+| U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft terverifikasi; port router tidak dipindah | |
 | U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon logo QC dengan bilah jendela biru bertiga titik di atasnya; PWA berikon logo QC yang sama tanpa bilah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
@@ -489,6 +489,21 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | W5 | Putuskan sambungan sesudah bridge atau alamat dibuat, lalu Siapkan lagi | Dilanjutkan sampai selesai tanpa reset | |
 | W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
 | W7 | Router kosong dengan dua kabel ke jaringan komputer (dua port mengumumkan IPv6 berbeda, mis. lewat switch) | Ditolak "lebih dari satu router kosong"; sandi tidak dikirim. Cabut kabel lain, lalu berhasil | |
+
+## X. Router cepat, port di luar bridge, hasil inject, kredensial (2026-12-28; BELUM diuji di perangkat nyata)
+
+| No | Langkah | Hasil yang diharapkan | Status |
+|---|---|---|---|
+| X1 | Colok perangkat di Mode Tunggal | Info tampil segera sesudah menjawab ping | |
+| X2 | Buka aplikasi, jangan tekan "Terapkan", tekan panah interface | Rotasi jalan di semua port bawaan | |
+| X3 | Cabut alamat router dari jangkauan IPv4 (router tetap di kabel) | Kartu Router menemukan router jauh lebih cepat dari 65 detik | |
+| X4 | Beri satu port alamat IP, buka dialog kandidat dan dialog mode | Port itu tidak ditawarkan; alasannya tampil | |
+| X5 | Colok komputer ke port tanpa IP di luar bridge, tekan "Masukkan port ke bridge komputer…" | Konfirmasi menyebut port dan bridge; sesudahnya router terjangkau | |
+| X6 | Ulangi X5 dengan port anggota bridge lain | Peringatan menyebut bridge asal dan tujuan; port dipindahkan | |
+| X7 | Inject perangkat yang memulai ulang sesudah skrip | Hasil "perlu dicek ulang", bukan gagal; hilang saat terbaca negara Indonesia | |
+| X8 | Colok perangkat bersandi label | Dialog kredensial terbuka sendiri; sandi salah ditahan di dialog | |
+| X9 | Tutup aplikasi, buka lagi, colok perangkat X8 | Terbaca tanpa mengetik ulang | |
+| X10 | Tekan tombol "Kredensial" di panel kontrol | Dialog atau daftar kredensial muncul | |
 
 ## Pengisian hasil
 
