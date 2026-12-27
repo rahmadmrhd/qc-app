@@ -69,7 +69,7 @@ export function validateListSerialItemOptions(raw: unknown): ListSerialItemOptio
       itemIdsRaw.length > SERIAL_ITEM_IDS_MAX ||
       !itemIdsRaw.every((id) => isText(id, 100))
     ) {
-      reader.fail('itemIds', `Maksimal ${SERIAL_ITEM_IDS_MAX} id item yang valid`);
+      reader.fail('itemIds', `Maksimal ${SERIAL_ITEM_IDS_MAX} id tipe yang valid`);
     }
     reader.done();
     return { itemIds: [...new Set(itemIdsRaw as string[])] };
@@ -217,7 +217,7 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
     if (serial2 === serial) return fail(SAME_SERIAL_MESSAGE);
   }
   if (!isText(source.itemId, 100) || !isText(source.buId, 100) || !isText(source.locationId, 100)) {
-    return fail('Item, BU, atau lokasi tidak valid');
+    return fail('Tipe, BU, atau lokasi tidak valid');
   }
   if (typeof source.testDate !== 'string' || !isIsoDate(source.testDate)) {
     return fail('Tanggal uji tidak valid');

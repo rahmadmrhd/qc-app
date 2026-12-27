@@ -14,7 +14,7 @@ import {
 
 const defaults: Defaults = {
   itemId: 'i1',
-  itemLabel: 'Item',
+  itemLabel: 'Tipe',
   buId: 'b1',
   buLabel: 'BU1',
   testDate: '2026-11-12',

@@ -138,7 +138,7 @@ test('360 px: kartu berjudul kode, badge status, meta Nama/Item/User; aksi lewat
   expect(within(card).getByText('Aktif')).toBeInTheDocument();
   expect(within(card).getByText('Nama')).toBeInTheDocument();
   expect(within(card).getByText('Retail')).toBeInTheDocument();
-  expect(within(card).getByText('Item')).toBeInTheDocument();
+  expect(within(card).getByText('Tipe')).toBeInTheDocument();
   await userEvent.click(within(card).getByRole('button', { name: 'Aksi Retail' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Ubah' }));
   expect(onEdit).toHaveBeenCalled();

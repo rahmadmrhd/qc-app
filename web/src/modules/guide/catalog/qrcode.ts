@@ -44,7 +44,7 @@ export const QRCODE_DASAR: GuideEntry = {
     },
     {
       target: 'qr-table',
-      text: 'Daftar konfigurasi memuat item yang tergabung, versi stiker (v1, v2, dan seterusnya), serta status ekspornya. Dari sini kamu bisa mengubah, mengekspor ulang, atau mengunduh PDF dan PNG-nya, sesuai akses kamu.',
+      text: 'Daftar konfigurasi memuat tipe yang tergabung, versi stiker (v1, v2, dan seterusnya), serta status ekspornya. Dari sini kamu bisa mengubah, mengekspor ulang, atau mengunduh PDF dan PNG-nya, sesuai akses kamu.',
       advance: 'next',
     },
     {
@@ -70,19 +70,19 @@ export const QRCODE_BUAT: GuideEntry = {
     {
       target: 'qr-items',
       route: '/qrcode/new',
-      text: 'Mulai dari item. Cari lalu pilih satu atau beberapa item yang berbagi satu Manual Book. Item yang sudah punya Manual Book lain tampil nonaktif: keluarkan dulu dari sana. Panduan tidak mengisi apa pun, jadi pilih sendiri ya. Setelah itu tombol Lanjut aktif.',
+      text: 'Mulai dari tipe. Cari lalu pilih satu atau beberapa tipe yang berbagi satu Manual Book. Tipe yang sudah punya Manual Book lain tampil nonaktif: keluarkan dulu dari sana. Panduan tidak mengisi apa pun, jadi pilih sendiri ya. Setelah itu tombol Lanjut aktif.',
       advance: 'wait',
       waitFor: 'qr-preset',
     },
     {
       target: 'qr-preset',
-      text: 'Konfigurasi default ditarik dari BU item, dan isinya langsung mengisi formulir di bawah (tetap bisa kamu ubah). Kalau item berlainan BU, atau BU-nya belum punya konfigurasi default, kamu diminta memilih sendiri di sini. Lanjut aktif setelah formulir lengkap muncul.',
+      text: 'Konfigurasi default ditarik dari BU tipe, dan isinya langsung mengisi formulir di bawah (tetap bisa kamu ubah). Kalau tipe berlainan BU, atau BU-nya belum punya konfigurasi default, kamu diminta memilih sendiri di sini. Lanjut aktif setelah formulir lengkap muncul.',
       advance: 'wait',
       waitFor: 'qr-name',
     },
     {
       target: 'qr-name',
-      text: 'Nama Manual Book dibuat otomatis dari tipe item, dan boleh kamu edit. Namanya harus unik. Saat QR pertama kali diekspor, nama ini jadi nama stiker "MB - nama vN".',
+      text: 'Nama Manual Book dibuat otomatis dari tipe, dan boleh kamu edit. Namanya harus unik. Saat QR pertama kali diekspor, nama ini jadi nama stiker "MB - nama vN".',
       advance: 'next',
     },
     {

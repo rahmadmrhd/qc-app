@@ -78,7 +78,7 @@ export function CopyMarksDialog({
       const item = await queryClient.fetchQuery(itemQueryOptions(itemId));
       const photo = item.stickerPhotos.find((candidate) => candidate.guideId === guideId);
       if (!photo || photo.marks.length === 0) {
-        setError('Item itu tidak memiliki penanda pada gambar ini.');
+        setError('Tipe itu tidak memiliki penanda pada gambar ini.');
         return;
       }
       const marks = copyMarks(photo.marks.slice(0, INSTRUCTION_LIMITS.marks));
@@ -103,9 +103,9 @@ export function CopyMarksDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Salin penanda dari item lain</DialogTitle>
+          <DialogTitle>Salin penanda dari tipe lain</DialogTitle>
           <DialogDescription>
-            Gambar “{guideName}” sudah dipakai item lain. Salin penandanya sebagai titik awal;
+            Gambar “{guideName}” sudah dipakai tipe lain. Salin penandanya sebagai titik awal;
             catatan foto tidak ikut disalin dan semuanya dapat diubah.
           </DialogDescription>
         </DialogHeader>
@@ -131,7 +131,7 @@ export function CopyMarksDialog({
             </ol>
             <p role="status" className="text-sm text-warning-text">
               {inactiveCount} penanda bersasaran nonaktif. Simpan akan menolak sasaran nonaktif yang
-              baru bagi item ini; ganti sasarannya setelah disalin.
+              baru bagi tipe ini; ganti sasarannya setelah disalin.
             </p>
           </div>
         ) : usages.isError ? (

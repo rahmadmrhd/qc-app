@@ -148,11 +148,11 @@ test('View: tab Detail, Item, dan Versi stiker; klik tab mengganti search param 
   const { router } = await mount();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     'Detail',
-    'Item',
+    'Tipe',
     'Versi stiker',
   ]);
   const before = router.history.length;
-  await userEvent.click(screen.getByRole('tab', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'Tipe' }));
   await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'item' }));
   expect(router.history.length).toBe(before);
   expect(screen.getByRole('link', { name: 'PBE M5-400' })).toHaveAttribute('href', '/item/i1');

@@ -38,7 +38,7 @@ beforeEach(async () => {
   await seedRole(env, { id: 'r-view', name: 'Lihat', permissions: { item: 'view' } });
   await seedRole(env, {
     id: 'r-both',
-    name: 'Lihat Item dan Stiker',
+    name: 'Lihat Tipe dan Stiker',
     permissions: { item: 'view', sticker: 'view' },
   });
   // hanya izin item pada BU A: tanpa `sticker: view`

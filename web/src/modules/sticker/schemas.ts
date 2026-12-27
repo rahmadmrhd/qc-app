@@ -11,7 +11,7 @@ export const STICKER_RULE_LABEL: Record<StickerRule, string> = {
 export const STICKER_RULE_HINT: Record<StickerRule, string> = {
   bu: 'Stiker pada jenis ini ditautkan ke satu atau lebih BU.',
   none: 'Stiker pada jenis ini berlaku tanpa tautan BU.',
-  group: 'Stiker pada jenis ini berlaku menurut kelompok item (dikelola aplikasi).',
+  group: 'Stiker pada jenis ini berlaku menurut kelompok tipe (dikelola aplikasi).',
 };
 
 /** Form jenis stiker (batas yang sama dengan server). */

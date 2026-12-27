@@ -82,7 +82,7 @@ describe('buildCommands', () => {
     byLabel(commands, 'Sinkron bundel').run();
     expect(actions.syncBundle).toHaveBeenCalledTimes(1);
 
-    byLabel(commands, 'Sinkron Data Item').run();
+    byLabel(commands, 'Sinkron Data Tipe').run();
     expect(actions.syncCatalog).toHaveBeenCalledTimes(1);
 
     byLabel(commands, 'Cek ulang jaringan').run();

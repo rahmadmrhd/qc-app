@@ -75,7 +75,7 @@ describe('items.list: brandIds, buIds, typeIds', () => {
     env.clock.set(Date.parse('2026-11-22T03:00:00.000Z'));
     await seedBusinessUnit(env, { id: 'bu-a', code: 'AAA' });
     await seedBusinessUnit(env, { id: 'bu-b', code: 'BBB' });
-    await seedRole(env, { id: 'r-iv', name: 'Item view', permissions: { item: 'view' } });
+    await seedRole(env, { id: 'r-iv', name: 'Tipe view', permissions: { item: 'view' } });
     await seedUser(env, { id: 'u-all', email: 'all@gmail.com', roleIds: ['r-iv'] });
     await seedUser(env, {
       id: 'u-a',

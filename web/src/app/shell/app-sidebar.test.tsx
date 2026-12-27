@@ -117,8 +117,8 @@ describe('AppSidebar submenu', () => {
   test('klik induk membuka submenu sementara dan TIDAK menyimpannya ke qc.sidebar', async () => {
     renderSidebar();
     expect(screen.queryByRole('link', { name: 'Merk' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Item' }));
-    expect(await screen.findByRole('link', { name: 'Daftar Item' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Tipe' }));
+    expect(await screen.findByRole('link', { name: 'Daftar Tipe' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Merk' })).toBeInTheDocument();
     expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBeNull();
   });
@@ -133,7 +133,7 @@ describe('AppSidebar submenu', () => {
   test('induk yang dibuka pengguna menutup lagi saat rute berubah; hanya induk aktif yang terbuka', async () => {
     state.path = '/';
     const view = renderSidebar();
-    await userEvent.click(screen.getByRole('button', { name: 'Item' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tipe' }));
     expect(await screen.findByRole('link', { name: 'Merk' })).toBeInTheDocument();
     // Pindah ke rute yang BUKAN di bawah Item: submenu Item yang dibuka sementara menutup lagi.
     state.path = '/serial';
@@ -143,8 +143,8 @@ describe('AppSidebar submenu', () => {
 
   test('butir induk bukan tautan (tanpa href)', () => {
     renderSidebar();
-    expect(screen.queryByRole('link', { name: 'Item' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Item' })).not.toHaveAttribute('href');
+    expect(screen.queryByRole('link', { name: 'Tipe' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tipe' })).not.toHaveAttribute('href');
   });
 
   test('mode ikon: Enter pada induk membuka menu anak, Escape menutupnya', async () => {

@@ -97,10 +97,10 @@ export function rowStatus(
   if (row.result === 'invalid' || row.result === 'error') {
     return { tone: 'error', text: row.message || 'Gagal disimpan' };
   }
-  if (row.itemId === '') return { tone: 'warn', text: 'Item belum dipilih' };
+  if (row.itemId === '') return { tone: 'warn', text: 'Tipe belum dipilih' };
   if (isIncomplete(row)) return { tone: 'warn', text: 'SN ke-2 belum diisi' };
   if ((row.serial2 ?? '') !== '' && row.serialCount !== 2) {
-    return { tone: 'error', text: 'Item ini bernomor satu: kosongkan SN 2 atau ganti item' };
+    return { tone: 'error', text: 'Tipe ini bernomor satu: kosongkan SN 2 atau ganti item' };
   }
   const buProblem = existingBuProblem(row);
   if (buProblem !== null) return { tone: 'error', text: buProblem };
@@ -625,7 +625,7 @@ export function StagingTable({
               Serial
             </th>
             <th scope="col" className="px-2 py-2 font-medium">
-              Item
+              Tipe
             </th>
             {showQc ? (
               <th scope="col" className="px-2 py-2 font-medium">

@@ -96,7 +96,7 @@ test.each([
   ['nama kosong', { name: '  ' }, 'Belum bernama'],
   ['tanpa item', { items: [], hiddenItemCount: 0 }, 'Belum punya item'],
   [
-    'hanya item terhapus',
+    'hanya tipe terhapus',
     { items: [{ id: 'i', brand: 'B', model: 'M', deleted: true }] },
     'Belum punya item',
   ],

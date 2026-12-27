@@ -21,7 +21,7 @@ export const POSTEL_FORM_TABS = ['item', 'nomor', 'catatan'] as const;
 export type PostelFormTab = (typeof POSTEL_FORM_TABS)[number];
 
 const TAB_LABEL: Record<PostelFormTab, string> = {
-  item: 'Item',
+  item: 'Tipe',
   nomor: 'Nomor sertifikat',
   catatan: 'Catatan dan lampiran',
 };
@@ -144,7 +144,7 @@ export function usePostelFormTabs({
 
   const content: Record<PostelFormTab, ReactNode> = {
     item: (
-      <FormSection title="Item" columns={1}>
+      <FormSection title="Tipe" columns={1}>
         <form.Field name="items">
           {(field) => (
             <PostelItemPicker

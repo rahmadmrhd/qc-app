@@ -19,7 +19,7 @@ vi.mock('@/modules/item/components/item-form-dialog', () => ({
   }) =>
     open ? (
       <button type="button" onClick={() => onCreated({ id: 'new', brand: 'Baru', model: 'X1' })}>
-        Simpan item stub
+        Simpan tipe stub
       </button>
     ) : null,
 }));
@@ -55,7 +55,7 @@ beforeEach(() => {
 
 test('opsi berasal dari postels.itemOptions dan memilih memanggil onChange', async () => {
   const props = renderPicker();
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await userEvent.click(await screen.findByRole('option', { name: /PBE M5-400/ }));
   expect(apiMock).toHaveBeenCalledWith('postels.itemOptions', { limit: 20 });
   expect(props.onChange).toHaveBeenCalledWith([{ id: 'i1', brand: 'PBE', model: 'M5-400' }]);
@@ -63,7 +63,7 @@ test('opsi berasal dari postels.itemOptions dan memilih memanggil onChange', asy
 
 test('item milik Postel lain nonaktif dengan deskripsi nomor Aktif', async () => {
   renderPicker();
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   const taken = await screen.findByRole('option', { name: /PBE M5-200/ });
   expect(taken).toHaveAttribute('aria-disabled', 'true');
   expect(taken).toHaveTextContent('Sudah tergabung ke Postel "AB-1"');
@@ -75,7 +75,7 @@ test('item milik Postel lain nonaktif dengan deskripsi nomor Aktif', async () =>
 
 test('item milik catatan ini sendiri (ownedIds) tetap dapat dipilih', async () => {
   renderPicker({ ownedIds: new Set(['i2']) });
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   expect(await screen.findByRole('option', { name: /PBE M5-200/ })).not.toHaveAttribute(
     'aria-disabled',
     'true',
@@ -94,7 +94,7 @@ test('item terpilih tampil sebagai chip; jumlah item tersembunyi tampil', () => 
   expect(screen.getByText('PBE M5-400')).toBeInTheDocument();
   expect(
     screen.getByText(
-      '3 item lain tergabung di sini tetapi tidak terlihat oleh Anda; tetap terpasang.',
+      '3 tipe lain tergabung di sini tetapi tidak terlihat oleh Anda; tetap terpasang.',
     ),
   ).toBeInTheDocument();
 });
@@ -117,7 +117,7 @@ test('mengetik memanggil postels.itemOptions dengan query setelah 200 ms; chip t
     ),
   );
   renderPicker({ selected: [{ id: 'i1', brand: 'PBE', model: 'M5-400' }] });
-  await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'zz');
+  await userEvent.type(screen.getByRole('combobox', { name: 'Tipe' }), 'zz');
   await waitFor(() =>
     expect(apiMock).toHaveBeenCalledWith('postels.itemOptions', { query: 'zz', limit: 20 }),
   );
@@ -128,17 +128,17 @@ test('mengetik memanggil postels.itemOptions dengan query setelah 200 ms; chip t
 
 test('baris "Tambah Item" hanya bila canCreateItem; item baru dari dialog langsung terpilih', async () => {
   const first = renderPicker();
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await screen.findByRole('option', { name: /PBE M5-400/ });
-  expect(screen.queryByRole('option', { name: 'Tambah Item' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Tambah Tipe' })).toBeNull();
   cleanup();
   const props = renderPicker({
     canCreateItem: true,
     selected: [{ id: 'i1', brand: 'PBE', model: 'M5-400' }],
   });
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Tambah Item' }));
-  const stub = await screen.findByRole('button', { name: 'Simpan item stub' });
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Tambah Tipe' }));
+  const stub = await screen.findByRole('button', { name: 'Simpan tipe stub' });
   // Aturan proyek: dialog Tambah dirender di luar pohon <form> induk (bukan hanya di luar DOM-nya).
   expect(stub.closest('form')).toBeNull();
   await userEvent.click(stub);
@@ -154,7 +154,7 @@ test('item terpilih yang terhapus tampil bertanda Terhapus dan tetap terbawa saa
     selected: [{ id: 'gone', brand: 'PBE', model: 'Lawas', deleted: true }],
   });
   expect(screen.getByRole('button', { name: 'Hapus PBE Lawas — Terhapus' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await userEvent.click(await screen.findByRole('option', { name: /PBE M5-400/ }));
   expect(props.onChange).toHaveBeenCalledWith([
     { id: 'gone', brand: 'PBE', model: 'Lawas', deleted: true },

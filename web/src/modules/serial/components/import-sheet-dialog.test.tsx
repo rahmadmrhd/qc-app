@@ -131,7 +131,7 @@ test('Tipe tak dikenal menahan impor sampai Itemnya dipilih', async () => {
     tabs: [{ sheetName: '2', header: ['Serial', 'Tipe'], rows: [['sn1', 'XYZ']] }],
   });
   const onImport = await open();
-  const pick = await screen.findByRole('button', { name: /Pakai Item Default .* untuk 1 tipe/ });
+  const pick = await screen.findByRole('button', { name: /Pakai Tipe Default .* untuk 1 tipe/ });
   const add = screen.getByRole('button', { name: 'Tambahkan 1 baris' });
   expect(add).toBeDisabled();
   await userEvent.click(pick);

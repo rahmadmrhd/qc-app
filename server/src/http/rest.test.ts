@@ -110,7 +110,7 @@ describe('pemetaan galat (RFC 9457)', () => {
     'items.save': {
       validate: (raw: unknown) => raw,
       handler: () => {
-        throw staleError('Item sudah diubah orang lain');
+        throw staleError('Tipe sudah diubah orang lain');
       },
     },
     'brands.save': {

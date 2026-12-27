@@ -50,7 +50,7 @@ test('usersOfRole: pengguna yang memakai role pada lokasi atau BU', () => {
 test('tab Izin menampilkan matriks baca-saja per modul', async () => {
   await renderView();
   expect(screen.getByRole('heading', { level: 1, name: 'QC Staff' })).toBeInTheDocument();
-  expect(screen.getByText('Data Item')).toBeInTheDocument();
+  expect(screen.getByText('Data Tipe')).toBeInTheDocument();
   expect(screen.getByText('Petugas QC')).toBeInTheDocument();
 });
 

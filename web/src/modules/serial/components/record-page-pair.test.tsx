@@ -117,7 +117,7 @@ function renderPage() {
 const scanField = () => screen.getByLabelText('Scan atau tempel serial (satu per baris)');
 
 async function pickDefaults(item: string) {
-  await pickLink(screen, 'Item', item);
+  await pickLink(screen, 'Tipe', item);
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
 }
@@ -132,7 +132,7 @@ test('pilihan cara scan serial pair hanya muncul untuk item berpasangan', async 
   renderPage();
   await pickDefaults('Cisco C9200');
   expect(screen.queryByText('Cara scan serial pair')).toBeNull();
-  await pickLink(screen, 'Item', 'Router Pair');
+  await pickLink(screen, 'Tipe', 'Router Pair');
   expect(await screen.findByText('Berikutnya: baris baru, SN 1')).toBeInTheDocument();
 });
 

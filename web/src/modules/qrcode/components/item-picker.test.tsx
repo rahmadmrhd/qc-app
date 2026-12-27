@@ -69,22 +69,22 @@ beforeEach(() => {
 
 test('memilih beberapa item; label opsi = merk + tipe; hasil memuat BU item untuk penarikan preset', async () => {
   renderPicker();
-  await pickLink(screen, 'Item', 'Brand PBE M5-400');
-  await pickLink(screen, 'Item', 'Brand PBE M5-200');
+  await pickLink(screen, 'Tipe', 'Brand PBE M5-400');
+  await pickLink(screen, 'Tipe', 'Brand PBE M5-200');
   expect(screen.getByLabelText('dipilih')).toHaveTextContent('i1,i2');
   expect(screen.getByRole('button', { name: 'Hapus Brand PBE M5-400' })).toBeInTheDocument();
 });
 
 test('item yang sudah tergabung ke konfigurasi ini sendiri tetap dapat dipilih walau ber-Manual Book', async () => {
   renderPicker({ ownedIds: ['i3'] });
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   const row = await screen.findByRole('option', { name: /U6-XG/ });
   expect(row).not.toHaveAttribute('aria-disabled');
 });
 
 test('item tergabung ke Manual Book lain tidak dapat dipilih', async () => {
   renderPicker();
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   const row = await screen.findByRole('option', { name: /U6-XG/ });
   expect(row).toHaveAttribute('aria-disabled', 'true');
   expect(row).toHaveTextContent('U6 Lama');
@@ -92,7 +92,7 @@ test('item tergabung ke Manual Book lain tidak dapat dipilih', async () => {
 
 test('mengetik mencari lewat qrcodes.itemOptions dengan query', async () => {
   renderPicker();
-  await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'pbe');
+  await userEvent.type(screen.getByRole('combobox', { name: 'Tipe' }), 'pbe');
   await waitFor(() =>
     expect(apiMock).toHaveBeenCalledWith(
       'qrcodes.itemOptions',
@@ -103,14 +103,14 @@ test('mengetik mencari lewat qrcodes.itemOptions dengan query', async () => {
 
 test('baris "Tambah Item" hanya ada bila onCreate diberikan dan memanggilnya', async () => {
   const first = renderPicker();
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await screen.findByRole('option', { name: /PBE M5-400/ });
-  expect(screen.queryByRole('option', { name: 'Tambah Item' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Tambah Tipe' })).toBeNull();
   first.unmount();
   const onCreate = vi.fn();
   renderPicker({ onCreate });
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Tambah Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Tambah Tipe' }));
   expect(onCreate).toHaveBeenCalledTimes(1);
 });
 

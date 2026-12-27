@@ -52,7 +52,7 @@ test('menampilkan nama, status, BU bawaan tautan, jumlah item tautan, dan Diubah
     '/access/business-units/bu-a',
   );
   expect(screen.getByRole('link', { name: '3' })).toHaveAttribute('href', '/item?brandId=b1');
-  expect(screen.getByRole('link', { name: 'Lihat item merk ini' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Lihat tipe merk ini' })).toBeInTheDocument();
   expect(screen.getByText('Diubah')).toBeInTheDocument();
   // DTO merk tidak memuat pembuat: baris "Dibuat" tidak tampil.
   expect(screen.queryByText('Dibuat')).toBeNull();

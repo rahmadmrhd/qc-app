@@ -33,7 +33,7 @@ beforeEach(async () => {
   await seedSerialWorld(env);
   await seedRole(env, {
     id: 'r-item-manage',
-    name: 'Item manage',
+    name: 'Tipe manage',
     permissions: { item: 'manage' },
   });
   await seedRole(env, { id: 'r-sticker', name: 'Stiker view', permissions: { sticker: 'view' } });

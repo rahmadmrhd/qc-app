@@ -479,7 +479,7 @@ export function RowEditDialog({
           <DialogHeader>
             <DialogTitle>Ubah baris {row.serial}</DialogTitle>
             <DialogDescription>
-              Serial, item, lokasi, stiker, dan foto bukti baris ini. Stok stiker dipotong sebanyak
+              Serial, tipe, lokasi, stiker, dan foto bukti baris ini. Stok stiker dipotong sebanyak
               jumlah yang dicentang saat disimpan.
             </DialogDescription>
           </DialogHeader>
@@ -546,7 +546,7 @@ export function RowEditDialog({
                   {formatBuLabel({ code: existing.buCode, name: existing.buName })}.{' '}
                   {recheckFailLock
                     ? 'Hasil Tidak lolos akan dibuatkan laporan rusak di BU saat ini; pindah BU hanya untuk hasil Lolos.'
-                    : 'Entri ini menjadi kejadian cek ulang lolos pada catatan yang sama; item mengikuti catatan itu.'}
+                    : 'Entri ini menjadi kejadian cek ulang lolos pada catatan yang sama; tipe mengikuti catatan itu.'}
                 </p>
                 {blocked !== null ? (
                   <p role="alert" className="text-sm text-destructive-text">
@@ -554,7 +554,7 @@ export function RowEditDialog({
                   </p>
                 ) : null}
                 <div className="space-y-1.5">
-                  <Label htmlFor="detail-item">Item baris</Label>
+                  <Label htmlFor="detail-item">Tipe baris</Label>
                   <Input id="detail-item" readOnly value={row.itemLabel} />
                 </div>
                 {recheckFailLock ? (
@@ -586,7 +586,7 @@ export function RowEditDialog({
             ) : (
               <ItemBuField
                 idPrefix="detail"
-                label="Item baris"
+                label="Tipe baris"
                 buFieldLabel="Business Unit baris"
                 required
                 value={item}

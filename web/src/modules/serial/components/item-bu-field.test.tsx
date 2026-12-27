@@ -36,7 +36,7 @@ vi.mock('@/modules/item/components/item-form-dialog', () => ({
           })
         }
       >
-        Simpan item stub
+        Simpan tipe stub
       </button>
     ) : null;
   },
@@ -89,7 +89,7 @@ function Harness({ initial = EMPTY_ITEM_BU }: { initial?: ItemBuValue }) {
   return (
     <ItemBuField
       idPrefix="t"
-      label="Item"
+      label="Tipe"
       buFieldLabel="Business Unit"
       value={value}
       onChange={setValue}
@@ -127,7 +127,7 @@ test('field BU selalu tampil, juga sebelum item dipilih, dengan semua BU tulis',
 
 test('item dengan tepat satu BU tulis: BU terisi otomatis dan tetap dapat diganti ke BU mana pun', async () => {
   renderField();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await waitFor(() => expect(buField()).toHaveValue('BU1 - Business Unit 1'));
   // Tidak lagi terbatas pada BU item: BU3 bukan BU item tetapi boleh dipilih.
   await pickLink(screen, 'Business Unit', 'BU3 - Business Unit 3');
@@ -137,20 +137,20 @@ test('item dengan tepat satu BU tulis: BU terisi otomatis dan tetap dapat digant
 
 test('item dengan beberapa BU tulis: BU kosong sampai dipilih; pilihan sebelumnya dipertahankan bila salah satu BU item', async () => {
   const view = renderField();
-  await pickLink(screen, 'Item', 'Dua BU');
+  await pickLink(screen, 'Tipe', 'Dua BU');
   expect(buField()).toHaveValue('');
   expect(latest.buId).toBe('');
   view.unmount();
 
   // BU dipilih lebih dulu (BU2), lalu item dua-BU dipilih: BU2 dipertahankan.
   renderField({ ...EMPTY_ITEM_BU, buId: 'b2', buLabel: 'BU2' });
-  await pickLink(screen, 'Item', 'Dua BU');
+  await pickLink(screen, 'Tipe', 'Dua BU');
   expect(buField()).toHaveValue('BU2 - Business Unit 2');
 });
 
 test('item beberapa BU dan BU sebelumnya bukan salah satunya: dikosongkan sampai dipilih', async () => {
   renderField({ ...EMPTY_ITEM_BU, buId: 'b3', buLabel: 'BU3 - Business Unit 3' });
-  await pickLink(screen, 'Item', 'Dua BU');
+  await pickLink(screen, 'Tipe', 'Dua BU');
   expect(buField()).toHaveValue('');
 });
 
@@ -159,7 +159,7 @@ test('hanya BU item yang termasuk daftar BU tulis yang menjadi bawaan; item tanp
   // Tunggu daftar BU tulis termuat dulu agar penyaringan BU item berlaku.
   await linkOptionNames(screen, 'Business Unit');
   await userEvent.keyboard('{Escape}');
-  await pickLink(screen, 'Item', 'Campuran');
+  await pickLink(screen, 'Tipe', 'Campuran');
   // BU9 bukan BU tulis: tinggal BU1, jadi terisi otomatis.
   await waitFor(() => expect(buField()).toHaveValue('BU1 - Business Unit 1'));
   view.unmount();
@@ -167,17 +167,17 @@ test('hanya BU item yang termasuk daftar BU tulis yang menjadi bawaan; item tanp
   renderField({ ...EMPTY_ITEM_BU, buId: 'b2', buLabel: 'BU2 - Business Unit 2' });
   await linkOptionNames(screen, 'Business Unit');
   await userEvent.keyboard('{Escape}');
-  await pickLink(screen, 'Item', 'BU asing');
+  await pickLink(screen, 'Tipe', 'BU asing');
   expect(buField()).toHaveValue('BU2 - Business Unit 2');
 });
 
 test('mengosongkan item tidak mengosongkan BU; mengosongkan BU tidak mengosongkan item', async () => {
   renderField();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await waitFor(() => expect(buField()).toHaveValue('BU1 - Business Unit 1'));
-  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Item' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Tipe' }));
   expect(latest).toMatchObject({ itemId: '', buId: 'b1' });
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Business Unit' }));
   expect(latest).toMatchObject({ itemId: 'i1', buId: '' });
 });
@@ -185,7 +185,7 @@ test('mengosongkan item tidak mengosongkan BU; mengosongkan BU tidak mengosongka
 test('daftar BU tulis gagal dimuat: pilihan BU sementara = BU item yang dipilih', async () => {
   buList = () => Promise.reject(new Error('gagal'));
   renderField();
-  await pickLink(screen, 'Item', 'Dua BU');
+  await pickLink(screen, 'Tipe', 'Dua BU');
   expect(await linkOptionNames(screen, 'Business Unit')).toEqual([
     'BU1 - Business Unit 1',
     'BU2 - Business Unit 2',
@@ -194,7 +194,7 @@ test('daftar BU tulis gagal dimuat: pilihan BU sementara = BU item yang dipilih'
 
 test('tidak ada elemen select bawaan', async () => {
   const view = renderField();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   expect(view.container.querySelector('select')).toBeNull();
 });
 
@@ -230,25 +230,25 @@ function meWithBus(...bus: [string, 'edit' | 'view', 'edit' | 'view'][]) {
 
 test('tanpa irisan BU item edit dan serial edit: tidak ada baris Tambah item', async () => {
   renderField(undefined, meWithBus(['b1', 'edit', 'view'], ['b2', 'view', 'edit']));
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await screen.findByRole('option', { name: 'Cisco C9200' });
-  expect(screen.queryByRole('option', { name: 'Tambah Item' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Tambah Tipe' })).toBeNull();
 });
 
 test('dengan irisan: baris Tambah item memberi dialog hanya BU irisan; item baru langsung terpilih dan muncul di pilihan', async () => {
   renderField(undefined, meWithBus(['b1', 'edit', 'edit'], ['b2', 'edit', 'view']));
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Tambah Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Tambah Tipe' }));
   expect(dialogProps.last?.allowedBuIds).toEqual(['b1']);
-  const stub = await screen.findByRole('button', { name: 'Simpan item stub' });
+  const stub = await screen.findByRole('button', { name: 'Simpan tipe stub' });
   // Aturan proyek: dialog Tambah dirender di luar pohon <form> induk (bukan hanya di luar DOM-nya).
   expect(stub.closest('form')).toBeNull();
   await userEvent.click(stub);
   await waitFor(() => expect(latest).toMatchObject({ itemId: 'new', itemLabel: 'Baru X1' }));
   // BU yang tak berhak (b9) tak ikut; tersisa satu BU irisan = terisi otomatis.
   await waitFor(() => expect(buField()).toHaveValue('BU1 - BU 1'));
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
-  expect(await linkOptionNames(screen, 'Item')).toContain('Baru X1');
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
+  expect(await linkOptionNames(screen, 'Tipe')).toContain('Baru X1');
 });
 
 test('field item nonaktif (disabled) tidak menawarkan Tambah item', async () => {
@@ -258,7 +258,7 @@ test('field item nonaktif (disabled) tidak menawarkan Tambah item', async () => 
     <QueryClientProvider client={client}>
       <ItemBuField
         idPrefix="t"
-        label="Item"
+        label="Tipe"
         buFieldLabel="Business Unit"
         value={EMPTY_ITEM_BU}
         onChange={() => {}}
@@ -266,7 +266,7 @@ test('field item nonaktif (disabled) tidak menawarkan Tambah item', async () => 
       />
     </QueryClientProvider>,
   );
-  expect(screen.getByRole('combobox', { name: 'Item' })).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'Tipe' })).toBeDisabled();
 });
 
 const FILLED: ItemBuValue = {
@@ -279,7 +279,7 @@ const FILLED: ItemBuValue = {
 
 test('Buka: Item ke View Item (item: view) dan BU ke View BU (access: view) hanya bila berhak', async () => {
   renderField(FILLED, makeMe({ itemLevel: 'view', permissions: { access: 'view' } }));
-  expect(await screen.findByRole('link', { name: 'Buka Item' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: 'Buka Tipe' })).toHaveAttribute(
     'href',
     '/item/i1',
   );
@@ -291,8 +291,8 @@ test('Buka: Item ke View Item (item: view) dan BU ke View BU (access: view) hany
 
 test('tanpa hak lihat: tidak ada tautan Buka untuk Item maupun BU', async () => {
   renderField(FILLED, makeMe({ itemLevel: 'none', permissions: { access: 'none' } }));
-  expect(await screen.findByRole('combobox', { name: 'Item' })).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Buka Item' })).toBeNull();
+  expect(await screen.findByRole('combobox', { name: 'Tipe' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Buka Tipe' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Buka Business Unit' })).toBeNull();
 });
 
@@ -300,8 +300,8 @@ test('di aplikasi desktop (jendela baru ditolak cangkang): tautan Buka disembuny
   window.qcBridge = { version: 9 } as unknown as typeof window.qcBridge;
   try {
     renderField(FILLED, makeMe({ itemLevel: 'view', permissions: { access: 'view' } }));
-    expect(await screen.findByRole('combobox', { name: 'Item' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Buka Item' })).toBeNull();
+    expect(await screen.findByRole('combobox', { name: 'Tipe' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Buka Tipe' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Buka Business Unit' })).toBeNull();
   } finally {
     window.qcBridge = undefined;

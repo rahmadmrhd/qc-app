@@ -392,7 +392,7 @@ export function ItemDetailView({
               canViewSerial
                 ? [
                     {
-                      label: 'Lihat Serial Number item ini',
+                      label: 'Lihat Serial Number tipe ini',
                       to: '/serial',
                       search: { item: item.id, itemLabel: `${item.brand} ${item.model}` },
                     },

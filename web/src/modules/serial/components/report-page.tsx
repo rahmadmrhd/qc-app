@@ -687,7 +687,7 @@ export function ReportPage({
             </h2>
             {hasIncompleteUnit ? (
               <span className="text-xs text-warning-text">
-                Lengkapi Item dan Lokasi pada Serial Number berstatus Baru.
+                Lengkapi Tipe dan Lokasi pada Serial Number berstatus Baru.
               </span>
             ) : null}
           </div>

@@ -267,7 +267,7 @@ test('offline dengan katalog tersinkron: Tipe berform memakai QcFormDialog dan m
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
-  await pickLink(screen, 'Item', 'Ubiquiti AF-5XHD');
+  await pickLink(screen, 'Tipe', 'Ubiquiti AF-5XHD');
   // Satu-satunya lokasi di katalog (QC-A) terisi dan terkunci otomatis oleh RecordPage.
   const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
   await waitFor(() => expect(scan).toBeEnabled());
@@ -312,7 +312,7 @@ test('offline tanpa katalog tersinkron: Tipe berform tidak tersedia sehingga tid
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
-  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Tipe' }));
   expect(screen.queryByRole('option', { name: 'Ubiquiti AF-5XHD' })).toBeNull();
   expect(within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)')).toBeDisabled();
 });
@@ -343,7 +343,7 @@ test('G3: onlineManager offline tidak menggantung lookupMany sehingga dialog For
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
-  await pickLink(screen, 'Item', 'Ubiquiti AF-5XHD');
+  await pickLink(screen, 'Tipe', 'Ubiquiti AF-5XHD');
   const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
   await waitFor(() => expect(scan).toBeEnabled());
   await userEvent.type(scan, 'OFFNET01{Enter}');
@@ -422,7 +422,7 @@ test('K4: offline dengan Tipe wajib foto di katalog menerapkan proofMin (menahan
   expect(apiMock).not.toHaveBeenCalledWith('serials.saveBatch', expect.anything());
 
   // Scan baru pada Tipe wajib foto + berform di mode offline juga menahan langkah Foto bukti.
-  await pickLink(screen, 'Item', 'Ubiquiti AF-Proof');
+  await pickLink(screen, 'Tipe', 'Ubiquiti AF-Proof');
   const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
   await waitFor(() => expect(scan).toBeEnabled());
   await userEvent.type(scan, 'PROOFSCAN1{Enter}');

@@ -241,7 +241,7 @@ export function ItemsTable({
       selectLabel={itemLabel}
       selection={selection}
       actions={actions}
-      empty="Belum ada item."
+      empty="Belum ada tipe."
       filtered={filtered}
       onClearFilters={onClearFilters}
       emptyAction={emptyAction}

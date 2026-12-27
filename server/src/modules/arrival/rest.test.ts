@@ -27,7 +27,7 @@ beforeEach(async () => {
   await seedRole(env, { id: 'r-view', name: 'Arrival view', permissions: { arrival: 'view' } });
   await seedRole(env, {
     id: 'r-both',
-    name: 'Arrival + item edit',
+    name: 'Arrival + tipe edit',
     permissions: { arrival: 'edit', item: 'edit' },
   });
   await seedRole(env, { id: 'r-none', name: 'Tanpa arrival', permissions: { item: 'view' } });

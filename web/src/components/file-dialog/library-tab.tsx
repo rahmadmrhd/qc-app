@@ -211,7 +211,7 @@ export function LibraryTab({
       if (error instanceof ApiError && error.code === 'CONFLICT') {
         // Dipakai item lain (mis. baru dipasang setelah daftar dimuat): jelaskan dan segarkan jumlah pemakaiannya.
         toast.error(
-          `${errorText(error)}. Lepaskan gambar dari item yang memakainya lebih dulu, lalu coba lagi.`,
+          `${errorText(error)}. Lepaskan gambar dari tipe yang memakainya lebih dulu, lalu coba lagi.`,
         );
         void queryClient.invalidateQueries({ queryKey: [source.key] });
       } else {
@@ -406,7 +406,7 @@ export function LibraryTab({
                 {item.canRemove ? (
                   <span
                     title={
-                      inUse ? `Dipakai ${item.usageCount} item, tidak dapat dihapus` : undefined
+                      inUse ? `Dipakai ${item.usageCount} tipe, tidak dapat dihapus` : undefined
                     }
                     className="shrink-0"
                   >

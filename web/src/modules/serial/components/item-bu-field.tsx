@@ -171,7 +171,7 @@ export function ItemBuField({
           id={`${idPrefix}-item`}
           label={label}
           required={required}
-          placeholder="Cari merk atau tipe item…"
+          placeholder="Cari merk atau tipe…"
           value={value.itemId === '' ? null : value.itemId}
           labelOf={(id) => (id === value.itemId ? value.itemLabel : (known.get(id)?.label ?? id))}
           options={options}

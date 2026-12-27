@@ -50,7 +50,7 @@ describe('jalur cek ulang melewati syarat item aktif/terlihat', () => {
 });
 
 describe('penolakan: perilaku lama (NOT_FOUND) dengan jawaban seragam', () => {
-  const NOT_FOUND = { code: 'NOT_FOUND', message: 'Item tidak ditemukan' };
+  const NOT_FOUND = { code: 'NOT_FOUND', message: 'Tipe tidak ditemukan' };
   const expectRejected = (out: CallOut) => {
     expect(out.ok).toBe(false);
     expect({ code: out.error?.code, message: out.error?.message }).toEqual(NOT_FOUND);

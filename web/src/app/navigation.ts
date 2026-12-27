@@ -224,11 +224,11 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         id: 'item',
-        label: 'Item',
+        label: 'Tipe',
         icon: Package,
         children: [
           {
-            label: 'Daftar Item',
+            label: 'Daftar Tipe',
             to: '/item',
             icon: Package,
             excludes: ['/item/brands'],

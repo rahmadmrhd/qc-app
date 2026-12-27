@@ -126,7 +126,7 @@ test('lencana: status bermasalah, jumlah foto, Sample, stiker, catatan; atribut 
   ];
   renderCards(rows);
   const card = screen.getByRole('listitem');
-  expect(within(card).getByText('Item belum dipilih')).toBeInTheDocument();
+  expect(within(card).getByText('Tipe belum dipilih')).toBeInTheDocument();
   expect(within(card).getByText('2 foto')).toBeInTheDocument();
   expect(within(card).getByText('Sample')).toBeInTheDocument();
   expect(within(card).getByText('Stiker A ×2')).toBeInTheDocument();

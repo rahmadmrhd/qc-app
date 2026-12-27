@@ -79,7 +79,7 @@ export async function uploadFile(
   input: UploadFileInput,
   actor: UserContext,
   /** Pesan batas unggahan tertunda yang sesuai formulir pemanggil (bawaan: pesan gambar item). */
-  limitMessage = 'Terlalu banyak gambar yang belum dipakai. Simpan item yang sedang diedit terlebih dulu.',
+  limitMessage = 'Terlalu banyak gambar yang belum dipakai. Simpan tipe yang sedang diedit terlebih dulu.',
 ): Promise<FileDto> {
   // Batas berkas yatim per user: yang belum ditautkan ke entitas tidak boleh menumpuk tanpa batas.
   if ((await countUnattached(env, actor.email)) >= MAX_UNATTACHED_UPLOADS) {

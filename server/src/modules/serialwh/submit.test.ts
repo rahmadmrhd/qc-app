@@ -326,7 +326,7 @@ describe('submit Keluar Gudang', () => {
       header: { buId: 'bu-b', itemId: 'i-a1' },
     });
     expect(out.ok).toBe(false);
-    expect(out.error.fields.itemId).toBe('Item tidak ditemukan atau tidak bisa dipakai');
+    expect(out.error.fields.itemId).toBe('Tipe tidak ditemukan atau tidak bisa dipakai');
     expect(await count("SELECT COUNT(*) AS n FROM serials WHERE serial = 'XBU-2'")).toBe(0);
   });
 

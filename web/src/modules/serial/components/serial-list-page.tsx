@@ -307,7 +307,7 @@ export function SerialListPage({
     },
     {
       id: 'item',
-      header: 'Item',
+      header: 'Tipe',
       cell: (serial) =>
         itemAccess.openItemHref ? (
           <LinkCell to="/item/$itemId" params={{ itemId: serial.itemId }}>

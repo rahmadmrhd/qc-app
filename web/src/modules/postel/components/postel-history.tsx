@@ -94,7 +94,7 @@ function summarize(entry: AuditEntryDto): { title: string; details: string[] } {
     details.push(...diffNumbers(before.numbers, after.numbers));
     if (before.note !== after.note) details.push('Catatan diubah');
     if (before.items !== null && after.items !== null && before.items !== after.items)
-      details.push(`Item: ${before.items} → ${after.items}`);
+      details.push(`Tipe: ${before.items} → ${after.items}`);
     if (
       before.attachments !== null &&
       after.attachments !== null &&

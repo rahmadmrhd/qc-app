@@ -181,7 +181,7 @@ function EditDispatchBody({ onOpenChange, dispatch }: EditDispatchDialogProps) {
             {...(touched && errors.bu ? { error: errors.bu } : {})}
           />
           <p className="text-xs text-muted-foreground">
-            BU riwayat tidak dapat diubah. Item harus tercatat pada BU tersebut.
+            BU riwayat tidak dapat diubah. Tipe harus tercatat pada BU tersebut.
           </p>
         </div>
 

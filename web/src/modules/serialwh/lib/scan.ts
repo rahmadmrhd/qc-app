@@ -93,7 +93,7 @@ export function scanMessage(
     case 'error_type':
       return `${serial} beda Tipe`;
     case 'confirm_switch_item':
-      return `${serial} beda Tipe dari Item`;
+      return `${serial} beda dari Tipe yang dipilih`;
     case 'missing_defaults':
       return `${serial} ditahan`;
   }

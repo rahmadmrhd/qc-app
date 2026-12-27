@@ -177,7 +177,7 @@ describe('merk', () => {
       saveBrand(env, { id: 'brand-ab', name: 'A b', businessUnitIds: [] }, admin),
     );
     expect(error.code).toBe('CONFLICT');
-    expect(error.fields?.name).toBe('Nama baru membuat merk dan tipe dua item bentrok');
+    expect(error.fields?.name).toBe('Nama baru membuat merk dan tipe dua tipe bentrok');
     expect((await brandRow('brand-ab'))?.name).toBe('Ab');
     expect((await itemRow('i1'))?.key).toBe('ab c d');
     expect(await auditCount()).toBe(before);

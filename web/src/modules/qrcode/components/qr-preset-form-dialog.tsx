@@ -62,7 +62,7 @@ export function QrPresetFormDialog({
       onOpenChange={onOpenChange}
       formId={PRESET_DIALOG_FORM_ID}
       title="Tambah konfigurasi default"
-      description="Konfigurasi default milik satu Business Unit; QR baru dari item BU itu terisi darinya."
+      description="Konfigurasi default milik satu Business Unit; QR baru dari tipe BU itu terisi darinya."
       submitting={ui.submitting}
       submitDisabled={ui.blocked}
       submitLabel="Simpan default"

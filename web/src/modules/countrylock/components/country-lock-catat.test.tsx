@@ -177,7 +177,7 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     const bridge = renderPage(createFakeBridge(), { canRecord: true });
     const dialog = await openRecordDialog();
     await within(dialog).findByRole('region', { name: 'Default' });
-    await pickLink(screen, 'Item', 'Cisco C9200');
+    await pickLink(screen, 'Tipe', 'Cisco C9200');
     await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
     const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
     await waitFor(() => expect(scan).toBeEnabled());
@@ -327,7 +327,7 @@ describe('Form QC offline di Country Lock', () => {
     );
     const bridge = renderPage(bridgeWithFormCatalog(), { canRecord: true });
     const dialog = await openRecordDialog();
-    await pickLink(screen, 'Item', 'Mikrotik RB-750');
+    await pickLink(screen, 'Tipe', 'Mikrotik RB-750');
     // Satu-satunya lokasi di katalog (QC-A) terisi dan terkunci otomatis oleh RecordPage.
     const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
     await waitFor(() => expect(scan).toBeEnabled());

@@ -59,7 +59,7 @@ describe('runPostelBatch', () => {
     expect(error.code).toBe('CONFLICT');
     expect(error.stale).toBeUndefined();
     expect(error.fields?.itemIds).toBe(
-      'Item "PBE M5-200" sudah tergabung ke Postel "OTHER-NEW"; keluarkan dulu dari sana',
+      'Tipe "PBE M5-200" sudah tergabung ke Postel "OTHER-NEW"; keluarkan dulu dari sana',
     );
     expect(await ownerOf('i2')).toBe('p-other');
   });
@@ -86,7 +86,7 @@ describe('runPostelBatch', () => {
     );
     expect(error.code).toBe('VALIDATION');
     expect(error.stale).toBeUndefined();
-    expect(error.fields?.itemIds).toBe('Item tidak ditemukan');
+    expect(error.fields?.itemIds).toBe('Tipe tidak ditemukan');
     expect(await ownerOf('i-off')).toBe('');
   });
 

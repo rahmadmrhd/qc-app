@@ -886,7 +886,7 @@ async function saveQrDesignNow(
     // Item tak ada dan item di luar BU penyimpan dijawab sama (keberadaan item BU lain tidak bocor).
     // Item terhapus hanya sah bila sudah terpasang di konfigurasi ini (rujukan tersimpan); tak boleh dipilih baru.
     if (!item || !visible.has(id) || (item.deleted && !ownedIds.has(id))) {
-      throw fieldFail('itemIds', 'Item tidak ditemukan');
+      throw fieldFail('itemIds', 'Tipe tidak ditemukan');
     }
     // Item yang menunjuk konfigurasi TERHAPUS dihitung bebas (rujukan terhapus ditimpa oleh pemasangan baru).
     if (item.designId !== '' && !item.designDeleted && item.designId !== existing?.id) {
@@ -895,7 +895,7 @@ async function saveQrDesignNow(
     if (!ownedIds.has(id) && item.status !== 'active') {
       throw fieldFail(
         'itemIds',
-        `Item "${item.brand} ${item.model}" nonaktif dan tidak dapat dipilih`,
+        `Tipe "${item.brand} ${item.model}" nonaktif dan tidak dapat dipilih`,
       );
     }
   }
@@ -1050,7 +1050,7 @@ function itemTakenMessage(
   item: { brand: string; model: string },
   designName: string | undefined,
 ): string {
-  return `Item "${item.brand} ${item.model}" sudah tergabung ke Manual Book "${designName ?? 'lain'}"; keluarkan dulu dari sana`;
+  return `Tipe "${item.brand} ${item.model}" sudah tergabung ke Manual Book "${designName ?? 'lain'}"; keluarkan dulu dari sana`;
 }
 
 /**

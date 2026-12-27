@@ -112,7 +112,7 @@ function Summary({ serial, events }: { serial: SerialDto; events: readonly Seria
     <section aria-label="Ringkasan">
       <DetailList
         items={[
-          { label: 'Item', value: serial.itemLabel },
+          { label: 'Tipe', value: serial.itemLabel },
           {
             label: 'Business Unit',
             value: (

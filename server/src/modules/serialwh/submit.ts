@@ -82,7 +82,7 @@ import {
 } from './repo';
 
 const MAX_ATTEMPTS = 3;
-const ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
+const ITEM_MESSAGE = 'Tipe tidak ditemukan atau tidak bisa dipakai';
 const ORDER_TAKEN_MESSAGE = 'No SO sudah dipakai';
 const RACE_MESSAGE = 'Data berubah saat disimpan. Coba lagi';
 
@@ -496,13 +496,13 @@ async function submitOnce(
     if (pairItem && !row.serial2) {
       throw fieldError(
         `rows.${index}`,
-        `Item ini berpasangan: isi serial ke-2 untuk ${row.serial}`,
+        `Tipe ini berpasangan: isi serial ke-2 untuk ${row.serial}`,
       );
     }
     if (!pairItem && row.serial2) {
       throw fieldError(
         `rows.${index}`,
-        `Item ini tidak berpasangan: serial ke-2 ${row.serial2} tidak berlaku`,
+        `Tipe ini tidak berpasangan: serial ke-2 ${row.serial2} tidak berlaku`,
       );
     }
   }
@@ -679,7 +679,7 @@ async function submitOnce(
     stickers = await applicableStickersOf(env, header.itemId, buId);
     const allowedIds = new Set(stickers.map((s) => s.id));
     if (explicitStickers.some((pick) => !allowedIds.has(pick.stickerId))) {
-      throw fieldError('stickers', 'Ada stiker yang tidak berlaku bagi item ini');
+      throw fieldError('stickers', 'Ada stiker yang tidak berlaku bagi tipe ini');
     }
   }
   if (plans.some((plan) => plan.createdNew)) {

@@ -17,7 +17,7 @@ test('250 id dikirim tiga tahap berurutan (100, 100, 50)', async () => {
   expect(outcome.failedIds).toEqual([]);
   expect(batchSummary(outcome, 'dinonaktifkan')).toEqual({
     kind: 'success',
-    message: '250 item dinonaktifkan',
+    message: '250 tipe dinonaktifkan',
   });
 });
 

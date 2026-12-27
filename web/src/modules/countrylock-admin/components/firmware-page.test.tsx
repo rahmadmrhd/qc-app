@@ -131,7 +131,7 @@ describe('FirmwarePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AC' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/Dipakai 3 item/)).toBeTruthy();
-    expect(within(dialog).getByText(/pindahkan atau ubah firmware item itu dulu/i)).toBeTruthy();
+    expect(within(dialog).getByText(/pindahkan atau ubah firmware tipe itu dulu/i)).toBeTruthy();
     expect(
       (within(dialog).getByRole('button', { name: 'Hapus' }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -142,7 +142,7 @@ describe('FirmwarePage', () => {
     await page();
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AX' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/Tidak dipakai item mana pun/)).toBeTruthy();
+    expect(within(dialog).getByText(/Tidak dipakai tipe mana pun/)).toBeTruthy();
     expect(within(dialog).queryByText(/Dipakai 0 item/)).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clFirmwares.remove', { id: 'f2' }));

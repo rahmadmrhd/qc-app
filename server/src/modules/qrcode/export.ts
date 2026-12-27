@@ -122,7 +122,7 @@ export async function requestQrExport(
   await assertManualBookNameFree(env, design.name, design.id);
   const items = await listAttachedItemsOf(env.DB, design.id);
   if (items.length === 0) {
-    throw fieldError('itemIds', 'Konfigurasi belum punya item; pilih minimal satu item lewat Ubah');
+    throw fieldError('itemIds', 'Konfigurasi belum punya tipe; pilih minimal satu tipe lewat Ubah');
   }
   const latest = (await listManualBookVersions(env, design.id))[0];
   const hash = qrContentHash(qrDesignContent(design, await qrDocumentMap(env)));

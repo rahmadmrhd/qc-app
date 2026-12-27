@@ -125,7 +125,7 @@ async function checkQuota(env: Env): Promise<AlertState> {
   if (percent <= threshold) return 'ok';
   return sendThrottled(env, SETTING_QUOTA_ALERT_AT, {
     subject: '[QC App] Peringatan: kuota Google Drive hampir penuh',
-    text: `Pemakaian Drive service account ${gib(quota.usage)} GB dari ${gib(quota.limit)} GB (${percent.toFixed(1)}%), melewati ambang ${threshold}%.\n\nKuota dipakai bersama gambar item, PDF QR, ekspor, dan cadangan. Hapus berkas yang tak dipakai atau kurangi retensi sebelum penuh.`,
+    text: `Pemakaian Drive service account ${gib(quota.usage)} GB dari ${gib(quota.limit)} GB (${percent.toFixed(1)}%), melewati ambang ${threshold}%.\n\nKuota dipakai bersama gambar tipe, PDF QR, ekspor, dan cadangan. Hapus berkas yang tak dipakai atau kurangi retensi sebelum penuh.`,
   });
 }
 

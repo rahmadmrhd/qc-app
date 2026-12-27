@@ -121,11 +121,11 @@ test('ViewMeta menampilkan Dibuat bila DTO punya createdBy dan tautan tanpa angk
     <ViewMeta
       createdBy="ani@qc.local"
       createdAt="2026-11-01T03:00:00.000Z"
-      links={[{ label: 'Lihat Serial Number item ini', to: '/item' as never }]}
+      links={[{ label: 'Lihat Serial Number tipe ini', to: '/item' as never }]}
     />,
   );
   expect(screen.getByText(/oleh ani@qc.local/)).toBeInTheDocument();
-  const link = await screen.findByRole('link', { name: 'Lihat Serial Number item ini' });
+  const link = await screen.findByRole('link', { name: 'Lihat Serial Number tipe ini' });
   expect(link).toHaveAttribute('href', '/item');
   expect(within(link.closest('ul') as HTMLElement).queryByText(/\d/)).toBeNull();
 });
@@ -416,7 +416,7 @@ test('tanpa actionsTour tak ada atribut data-tour pada pembungkus aksi', () => {
 test('R15: kerangka bleed ke tepi main (wide:), isi dan bar dipusatkan dengan PageContent, panel samping di tepi kanan', () => {
   mockMatchMedia(true);
   const { container } = render(
-    <ViewPage title="Item" aside={<p>samping</p>} actionItems={ITEMS(vi.fn(), vi.fn())}>
+    <ViewPage title="Tipe" aside={<p>samping</p>} actionItems={ITEMS(vi.fn(), vi.fn())}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -445,7 +445,7 @@ test('R15: bar tab mengisi lebar kolom kiri, tab pertama sejajar dengan isi terp
   mockMatchMedia(true);
   render(
     <ViewPage
-      title="Item"
+      title="Tipe"
       aside={<p>samping</p>}
       tabs={[
         { id: 'detail', label: 'Detail', content: <p>isi detail</p> },
@@ -468,7 +468,7 @@ test('R15: lebar bergantung pageWidth: konten View memakai batas rute (narrow = 
   mockMatchMedia(true);
   render(
     <PageContainer width="narrow">
-      <ViewPage title="Item">
+      <ViewPage title="Tipe">
         <p>isi sempit</p>
       </ViewPage>
     </PageContainer>,
@@ -488,7 +488,7 @@ test('tinggi minimum badan dikurangi tinggi spanduk aplikasi (--banner-h), bukan
     .mockReturnValue({ height: 36 } as DOMRect);
   try {
     const { container } = render(
-      <ViewPage title="Item" aside={<p>samping</p>}>
+      <ViewPage title="Tipe" aside={<p>samping</p>}>
         <p>isi</p>
       </ViewPage>,
     );
@@ -504,7 +504,7 @@ test('tinggi minimum badan dikurangi tinggi spanduk aplikasi (--banner-h), bukan
 test('tanpa spanduk --banner-h = 0px', () => {
   mockMatchMedia(true);
   const { container } = render(
-    <ViewPage title="Item" aside={<p>samping</p>}>
+    <ViewPage title="Tipe" aside={<p>samping</p>}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -515,7 +515,7 @@ test('tanpa spanduk --banner-h = 0px', () => {
 test('banner tampil di atas isi, di dalam kolom kiri', () => {
   mockMatchMedia(true);
   render(
-    <ViewPage title="Item" banner={<div>Dihapus</div>} aside={<p>samping</p>}>
+    <ViewPage title="Tipe" banner={<div>Dihapus</div>} aside={<p>samping</p>}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -529,7 +529,7 @@ test('K9: bar judul selebar penuh dan ber-border, daftar tab setinggi 40 px, pan
   mockMatchMedia(true);
   const { container } = render(
     <ViewPage
-      title="Item"
+      title="Tipe"
       aside={<p>samping</p>}
       tabs={[
         { id: 'a', label: 'A', content: <p>isi a</p> },
@@ -540,7 +540,7 @@ test('K9: bar judul selebar penuh dan ber-border, daftar tab setinggi 40 px, pan
   const frame = container.querySelector('[data-headroom-frame]') as HTMLElement;
   expect(frame.className).toContain('min-[1921px]:[--aside-w:24rem]');
   const bar = screen
-    .getByRole('heading', { level: 1, name: 'Item' })
+    .getByRole('heading', { level: 1, name: 'Tipe' })
     .closest('.sticky') as HTMLElement;
   expect(bar.className).toContain('border-b');
   expect(bar.className).not.toContain('wide:border-b');
@@ -554,7 +554,7 @@ test('ponsel: aside pindah ke bottom sheet dengan tombol pemicu di header halama
   window.innerWidth = 360;
   mockMatchMedia(false);
   const { container, rerender } = render(
-    <ViewPage title="Item" aside={<p>info samping</p>}>
+    <ViewPage title="Tipe" aside={<p>info samping</p>}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -573,7 +573,7 @@ test('ponsel: aside pindah ke bottom sheet dengan tombol pemicu di header halama
 
   // Tanpa aside: tombol Info halaman tidak tampil.
   rerender(
-    <ViewPage title="Item">
+    <ViewPage title="Tipe">
       <p>isi</p>
     </ViewPage>,
   );

@@ -297,7 +297,7 @@ function ConfirmBody({
                 {needsPhotoBanner ? (
                   <Alert color="warning">
                     <AlertDescription>
-                      Serial baru untuk item tersebut wajib foto bukti. Ingatkan tim QC untuk
+                      Serial baru untuk tipe tersebut wajib foto bukti. Ingatkan tim QC untuk
                       melampirkan foto bukti QC.
                     </AlertDescription>
                   </Alert>
@@ -475,7 +475,7 @@ function ConfirmBody({
                   />
                   {uncheckedIds.length > 0 ? (
                     <p className="text-xs text-warning-text" role="status">
-                      Task asal belum diperiksa kecocokannya dengan Item (daftar belum memuat task
+                      Task asal belum diperiksa kecocokannya dengan Tipe (daftar belum memuat task
                       ini).
                     </p>
                   ) : null}
@@ -550,7 +550,7 @@ function ConfirmSummary({
           </dd>
           <dt className="text-muted-foreground">BU</dt>
           <dd>{buLabel || '-'}</dd>
-          <dt className="text-muted-foreground">Item</dt>
+          <dt className="text-muted-foreground">Tipe</dt>
           <dd>{itemLabel || '-'}</dd>
           <dt className="text-muted-foreground">Lokasi</dt>
           <dd>{locationLabel || '-'}</dd>
@@ -561,9 +561,9 @@ function ConfirmSummary({
         </dl>
         {mismatch.length > 0 ? (
           <div className="space-y-3">
-            <p className="font-medium">Apakah daftar permintaan item ini sudah sesuai?</p>
+            <p className="font-medium">Apakah daftar permintaan tipe ini sudah sesuai?</p>
             <p className="text-sm text-muted-foreground">
-              {item ? `Item: ${item.label}. ` : ''}Periksa task di bawah sebelum disimpan.
+              {item ? `Tipe: ${item.label}. ` : ''}Periksa task di bawah sebelum disimpan.
             </p>
             <MarkLegend />
             <ul className="space-y-3" aria-label="Task yang perlu diperiksa">
@@ -575,12 +575,12 @@ function ConfirmSummary({
                   </div>
                   {candidate.mentionsItem ? null : (
                     <p className="text-sm text-warning-text">
-                      Catatan task ini tidak menyebut Item ini.
+                      Catatan task ini tidak menyebut Tipe ini.
                     </p>
                   )}
                   {candidate.mismatchLines.length > 0 ? (
                     <p className="text-sm text-warning-text">
-                      Ada baris yang mungkin tidak cocok (menyebut Item lain).
+                      Ada baris yang mungkin tidak cocok (menyebut Tipe lain).
                     </p>
                   ) : null}
                   <CandidateNote candidate={candidate} className="max-h-60" />

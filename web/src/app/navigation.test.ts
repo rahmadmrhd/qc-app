@@ -62,7 +62,7 @@ test('item berlingkup lokasi mengikuti lokasi aktif yang dipilih', () => {
       label: 'Modul',
       items: [
         {
-          label: 'Item',
+          label: 'Tipe',
           to: '/',
           icon: House,
           permission: { module: 'handover', level: 'view', scope: 'location' },
@@ -216,8 +216,8 @@ test('hanya item view: Data Master memuat induk Item (dua anak) dan Customer, ta
   const master = groups.find((group) => group.label === 'Data Master');
   const parent = master?.items.find(isNavParent);
   expect(parent?.id).toBe('item');
-  expect(parent?.children.map((child) => child.label)).toEqual(['Daftar Item', 'Merk']);
-  expect(master?.items.map((entry) => entry.label)).toEqual(['Item', 'Customer']);
+  expect(parent?.children.map((child) => child.label)).toEqual(['Daftar Tipe', 'Merk']);
+  expect(master?.items.map((entry) => entry.label)).toEqual(['Tipe', 'Customer']);
   expect(groups.map((group) => group.label)).not.toContain('Pengaturan');
 });
 

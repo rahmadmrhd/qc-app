@@ -214,7 +214,7 @@ const existingBerform = (): SerialExistingDto => ({
 test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog versi terbaru dengan nilai awal terbawa, penanda "dari cek terakhir", Alert isian gugur, dan verdict bawaan Lolos', async () => {
   found = [existingBerform()];
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
+  await pickLink(screen, 'Tipe', 'Cisco Polos');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('OLD001');
@@ -263,7 +263,7 @@ test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog
 test('A2: scan langsung serial lama pada Default Tipe berform membuka QcFormDialog membawa nilai cek terakhir', async () => {
   found = [existingBerform()];
   renderPage();
-  await pickLink(screen, 'Item', 'Zyra Berform');
+  await pickLink(screen, 'Tipe', 'Zyra Berform');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('OLD001');
@@ -398,7 +398,7 @@ test('C2: impor .qcsn lama tanpa qcForm pada Tipe berform ditandai "Form belum d
 
 test('C3: Ubah massal ke Tipe berform menandai "Form belum diisi", menahan Simpan, dan membuka baris memanggil QcFormDialog', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
+  await pickLink(screen, 'Tipe', 'Cisco Polos');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('BLK001');
@@ -407,7 +407,7 @@ test('C3: Ubah massal ke Tipe berform menandai "Form belum diisi", menahan Simpa
   await userEvent.click(await screen.findByLabelText('Pilih baris BLK001'));
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
   const bulk = await screen.findByRole('dialog', { name: 'Ubah 1 baris' });
-  await pickLink(within(bulk), 'Item (ubah massal)', 'Zyra Berform');
+  await pickLink(within(bulk), 'Tipe (ubah massal)', 'Zyra Berform');
   await userEvent.click(within(bulk).getByRole('button', { name: 'Terapkan ke 1 baris' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
@@ -439,7 +439,7 @@ test('StagingCards menampilkan badge "Form berubah, isi ulang" dan "Form belum d
 test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari definisi lookupMany', async () => {
   const hiddenForm: SerialItemQcFormDto = {
     formId: 'f-hidden',
-    name: 'Form Item Tersembunyi',
+    name: 'Form Tipe Tersembunyi',
     versionId: 'vh-4',
     version: 4,
     fields: [
@@ -460,7 +460,7 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
       serial: 'HID001',
       id: 'sn-hid',
       itemId: 'i-hidden',
-      itemLabel: 'Item Nonaktif Lama',
+      itemLabel: 'Tipe Nonaktif Lama',
       buId: 'b1',
       buCode: 'BU1',
       buName: 'Business Unit 1',
@@ -481,7 +481,7 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
   ];
 
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
+  await pickLink(screen, 'Tipe', 'Cisco Polos');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('HID001');
@@ -494,7 +494,7 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
   // Membuka baris memakai definisi cadangan dari lookupMany beserta nilai awal cek terakhir.
   await userEvent.click(screen.getByRole('button', { name: 'Detail HID001' }));
   const dialog = await screen.findByRole('dialog');
-  expect(dialog).toHaveTextContent('Form Item Tersembunyi v4');
+  expect(dialog).toHaveTextContent('Form Tipe Tersembunyi v4');
   expect(within(dialog).getByLabelText(/Pemeriksaan khusus/)).toHaveValue('nilai lama');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Lolos' }));
@@ -521,7 +521,7 @@ test('O5: definisi form dari serials.itemOptions tetap menang atas cadangan dari
   };
   found = [{ ...existingBerform(), qcForm: olderLookupForm }];
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
+  await pickLink(screen, 'Tipe', 'Cisco Polos');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('OLD001');

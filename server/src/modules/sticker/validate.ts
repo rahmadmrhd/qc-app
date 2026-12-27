@@ -56,7 +56,7 @@ export function validateSaveStickerType(raw: unknown): SaveStickerTypeInput {
       : readQtyField(rawDefault, reader, 'defaultMinQty', 'Minimum stok bawaan');
   const rawAll = reader.raw('appliesToAllItems');
   if (rawAll !== undefined && rawAll !== null && typeof rawAll !== 'boolean') {
-    reader.fail('appliesToAllItems', 'Penanda berlaku untuk semua item tidak valid');
+    reader.fail('appliesToAllItems', 'Penanda berlaku untuk semua tipe tidak valid');
   }
   const rawFilter = reader.raw('itemFilter');
   let itemFilter: ItemFilter | undefined;

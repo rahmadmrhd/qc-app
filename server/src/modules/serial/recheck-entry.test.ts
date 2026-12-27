@@ -350,7 +350,7 @@ describe('penolakan', () => {
     const out = await save(W, [row({ itemId: 'i-a2' })]);
     expect(resultsOf(out)[0]).toMatchObject({
       result: 'invalid',
-      message: 'Item ini wajib foto bukti minimal 2',
+      message: 'Tipe ini wajib foto bukti minimal 2',
     });
     expect(await count('serial_events')).toBe(1);
   });
@@ -359,7 +359,7 @@ describe('penolakan', () => {
     const out = await save(W, [row({ itemId: 'i-a2', buId: 'bu-b' })]);
     expect(resultsOf(out)[0]).toMatchObject({
       result: 'invalid',
-      message: 'Item tidak ditemukan atau tidak bisa dipakai',
+      message: 'Tipe tidak ditemukan atau tidak bisa dipakai',
     });
     expect(await count('serial_events')).toBe(1);
   });

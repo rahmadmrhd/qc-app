@@ -33,7 +33,7 @@ export function ItemSuggestList({ state }: { state: ItemSuggestState | null }) {
   const list = (
     <div
       role="listbox"
-      aria-label="Saran Item"
+      aria-label="Saran Tipe"
       onMouseDown={(event) => event.preventDefault()}
       className={cn(
         'z-50 overflow-auto border border-border bg-popover text-popover-foreground shadow-md',

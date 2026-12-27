@@ -199,10 +199,10 @@ test('foto kedaluwarsa: baris tetap di draft dengan pesan server, foto dibuang d
 
 test('galat penyimpanan lain: foto tetap melekat pada baris', async () => {
   seedDraft([{ serial: 'AAA111', photos: ['p1'] }]);
-  respond = () => ({ result: 'invalid', message: 'Item tidak ditemukan' });
+  respond = () => ({ result: 'invalid', message: 'Tipe tidak ditemukan' });
   renderPage();
   await clickSaveRow(/^Simpan 1 serial/);
-  expect(await screen.findByText('Item tidak ditemukan')).toBeInTheDocument();
+  expect(await screen.findByText('Tipe tidak ditemukan')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Foto (1), AAA111' })).toBeInTheDocument();
 });
 

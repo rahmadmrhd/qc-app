@@ -175,7 +175,7 @@ test('serial baru pada Item yang bukan milik BU tujuan boleh disimpan (lintas BU
 test('banner foto muncul hanya bila ada serial baru milik item wajib foto', async () => {
   setup([newRow('N1')], { item: whItem({ proofRequired: true, proofMin: 2 }) });
   expect(
-    await screen.findByText(/Serial baru untuk item tersebut wajib foto bukti/),
+    await screen.findByText(/Serial baru untuk tipe tersebut wajib foto bukti/),
   ).toBeInTheDocument();
 });
 
@@ -292,9 +292,9 @@ test('konfirmasi kecocokan: task yang tak menyebut Item menahan simpan sampai di
   // Klik pertama hanya membuka ringkasan; ketidaksesuaian tampil di langkah yang sama, belum menyimpan.
   await userEvent.click(await screen.findByRole('button', { name: 'Simpan & salin' }));
   expect(
-    await screen.findByText('Apakah daftar permintaan item ini sudah sesuai?'),
+    await screen.findByText('Apakah daftar permintaan tipe ini sudah sesuai?'),
   ).toBeInTheDocument();
-  expect(screen.getByText('Catatan task ini tidak menyebut Item ini.')).toBeInTheDocument();
+  expect(screen.getByText('Catatan task ini tidak menyebut Tipe ini.')).toBeInTheDocument();
   expect(props.onConfirm).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Kembali' }));
   expect(props.onConfirm).not.toHaveBeenCalled();
@@ -322,7 +322,7 @@ test('konfirmasi kecocokan: task yang menyebut Item (ada baris hijau) langsung d
   });
   await clickSave();
   expect(props.onConfirm).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText('Apakah daftar permintaan item ini sudah sesuai?')).toBeNull();
+  expect(screen.queryByText('Apakah daftar permintaan tipe ini sudah sesuai?')).toBeNull();
 });
 
 test('konfirmasi kecocokan: cukup satu task hijau dari beberapa task terpilih untuk melewati dialog', async () => {
@@ -352,7 +352,7 @@ test('konfirmasi kecocokan: task yang cocok langsung disimpan tanpa dialog', asy
   });
   await clickSave();
   expect(props.onConfirm).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText('Apakah daftar permintaan item ini sudah sesuai?')).toBeNull();
+  expect(screen.queryByText('Apakah daftar permintaan tipe ini sudah sesuai?')).toBeNull();
 });
 
 test('konfirmasi kecocokan: task yang DTO-nya tak dikenal dilewati', async () => {

@@ -244,7 +244,7 @@ export function BrandFormDialog({
       title={brand ? `Ubah merk ${brand.name}` : 'Tambah merk'}
       description={
         brand
-          ? 'Mengganti nama berlaku untuk semua item merk ini.'
+          ? 'Mengganti nama berlaku untuk semua tipe merk ini.'
           : 'Merk baru langsung dapat dipilih.'
       }
       submitting={busy}

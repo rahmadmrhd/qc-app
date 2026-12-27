@@ -874,7 +874,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
               </p>
             ) : stickerRows.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Tidak ada stiker yang berlaku bagi item ini.
+                Tidak ada stiker yang berlaku bagi tipe ini.
               </p>
             ) : (
               <RecheckStickerList

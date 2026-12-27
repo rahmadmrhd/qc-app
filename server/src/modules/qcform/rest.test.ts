@@ -43,7 +43,7 @@ beforeEach(async () => {
     name: 'Manager',
     permissions: { qcform: 'manage', item: 'edit' },
   });
-  await seedRole(env, { id: 'r-none', name: 'Item saja', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-none', name: 'Tipe saja', permissions: { item: 'view' } });
   await seedUser(env, {
     id: 'u-edit',
     email: EDITOR,

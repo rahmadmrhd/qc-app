@@ -222,7 +222,7 @@ const BRAND_RENAME_CONFLICTS = {
   ...BRAND_CONFLICTS,
   items_key: {
     field: 'name',
-    message: 'Nama baru membuat merk dan tipe dua item bentrok',
+    message: 'Nama baru membuat merk dan tipe dua tipe bentrok',
   },
 };
 

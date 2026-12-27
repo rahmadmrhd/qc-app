@@ -536,15 +536,15 @@ test('galat per field dari server tampil di bawah field terkait dan galat umum s
     fieldErrors: {
       brandId: 'Merk tidak ditemukan',
       businessUnitIds: 'BU tidak dikenal',
-      model: 'Merk dan tipe sama dengan nama lain item lain',
-      aliases: 'Nama lain "ES24" sudah dipakai item lain',
+      model: 'Merk dan tipe sama dengan nama lain tipe lain',
+      aliases: 'Nama lain "ES24" sudah dipakai tipe lain',
     },
     submitError: 'Terjadi kesalahan',
   });
   expect(screen.getByText('Merk tidak ditemukan')).toBeInTheDocument();
   expect(screen.getByText('BU tidak dikenal')).toBeInTheDocument();
-  expect(screen.getByText('Merk dan tipe sama dengan nama lain item lain')).toBeInTheDocument();
-  expect(screen.getByText('Nama lain "ES24" sudah dipakai item lain')).toBeInTheDocument();
+  expect(screen.getByText('Merk dan tipe sama dengan nama lain tipe lain')).toBeInTheDocument();
+  expect(screen.getByText('Nama lain "ES24" sudah dipakai tipe lain')).toBeInTheDocument();
   expect(screen.getAllByRole('alert').map((node) => node.textContent)).toContain(
     'Terjadi kesalahan',
   );
@@ -578,14 +578,14 @@ test('galat server pada sebuah field hilang begitu user mengoreksi field itu; fi
   renderForm({
     defaultValues: { ...toItemFormDefaults(), brandId: 'b1', model: 'ES 24' },
     fieldErrors: {
-      model: 'Merk dan tipe sama dengan nama lain item lain',
+      model: 'Merk dan tipe sama dengan nama lain tipe lain',
       brandId: 'Merk tidak ditemukan',
       aliases: 'Nama lain bentrok',
     },
   });
-  expect(screen.getByText('Merk dan tipe sama dengan nama lain item lain')).toBeInTheDocument();
+  expect(screen.getByText('Merk dan tipe sama dengan nama lain tipe lain')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Tipe'), ' V2');
-  expect(screen.queryByText('Merk dan tipe sama dengan nama lain item lain')).toBeNull();
+  expect(screen.queryByText('Merk dan tipe sama dengan nama lain tipe lain')).toBeNull();
   expect(screen.getByText('Nama lain bentrok')).toBeInTheDocument();
   await pickBrand('Mikrotik');
   expect(screen.queryByText('Merk tidak ditemukan')).toBeNull();

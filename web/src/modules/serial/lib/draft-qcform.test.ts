@@ -155,7 +155,7 @@ describe('lookupMany dan fromQcsnRows dengan qcForm', () => {
     serial: 'SN1',
     id: 'sn-1',
     itemId: 'i2',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'bu1',
     buCode: 'NET',
     status: 'good',

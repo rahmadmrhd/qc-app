@@ -74,7 +74,7 @@ test('urutan field Default: Lokasi, Tanggal uji, Item, BU, Sample, Stiker yang d
 
 test('Item, BU, dan Lokasi memakai LinkField; tidak ada elemen select bawaan', async () => {
   const { container } = renderPage();
-  for (const name of ['Item', 'Business Unit', 'Lokasi']) {
+  for (const name of ['Tipe', 'Business Unit', 'Lokasi']) {
     expect(await screen.findByRole('combobox', { name })).toBeInTheDocument();
   }
   expect(container.querySelector('select')).toBeNull();
@@ -91,7 +91,7 @@ test('BU selalu tampil sebelum item dipilih dan menawarkan semua BU tulis', asyn
 
 test('item satu BU mengisi BU otomatis; BU boleh diganti ke BU lain dan gerbang tetap terpenuhi', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: 'Business Unit' })).toHaveValue(
       'BU1 - Business Unit 1',
@@ -109,7 +109,7 @@ test('item satu BU mengisi BU otomatis; BU boleh diganti ke BU lain dan gerbang 
 
 test('BU dikosongkan: gerbang menyebut Business Unit (BU kosong = belum lengkap)', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() =>
     expect(screen.getByLabelText('Scan atau tempel serial (satu per baris)')).toBeEnabled(),
@@ -131,7 +131,7 @@ test('Catatan memakai editor Markdown (kotak teks kaya), bukan input teks biasa'
 test('Default Catat Serial: Lokasi, Tanggal uji, Item, BU wajib; Catatan opsional', () => {
   renderPage();
   const region = defaults();
-  for (const name of ['Lokasi', 'Tanggal uji', 'Item', 'Business Unit']) {
+  for (const name of ['Lokasi', 'Tanggal uji', 'Tipe', 'Business Unit']) {
     expect(within(region).getByLabelText(name)).toHaveAttribute('aria-required', 'true');
   }
   expect(within(region).getByLabelText('Catatan')).not.toHaveAttribute('aria-required');

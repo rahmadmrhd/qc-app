@@ -83,7 +83,7 @@ async function fillNewRow(number = 'AB-1', date = '2027-06-01') {
 }
 
 async function pickItem(name: RegExp) {
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await userEvent.click(await screen.findByRole('option', { name }));
 }
 
@@ -105,11 +105,11 @@ beforeEach(() => {
 test('mode tambah: tiga tab (Item dibuka lebih dulu) dan satu baris nomor kosong', async () => {
   renderForm();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-    'Item',
+    'Tipe',
     'Nomor sertifikat',
     'Catatan dan lampiran',
   ]);
-  expect(screen.getByRole('tab', { name: 'Item' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', { name: 'Tipe' })).toHaveAttribute('aria-selected', 'true');
   await openTab('Nomor sertifikat');
   expect(screen.getAllByRole('row').slice(1)).toHaveLength(1);
 });
@@ -221,12 +221,12 @@ test('galat server per field tampil pada field terkait dan hilang saat field dik
   renderForm({
     postel: existing,
     fieldErrors: {
-      itemIds: 'Item "PBE M5-400" sudah tergabung ke Postel lain',
+      itemIds: 'Tipe "PBE M5-400" sudah tergabung ke Postel lain',
       numbers: 'Nomor 2: nomor sertifikat kembar',
       attachmentIds: 'Lampiran tidak dikenal',
     },
   });
-  expect(screen.getByText('Item "PBE M5-400" sudah tergabung ke Postel lain')).toBeInTheDocument();
+  expect(screen.getByText('Tipe "PBE M5-400" sudah tergabung ke Postel lain')).toBeInTheDocument();
   expect(screen.getByText('Nomor 2: nomor sertifikat kembar')).toBeInTheDocument();
   expect(screen.getByLabelText('Nomor sertifikat 2')).toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByText('Lampiran tidak dikenal')).toBeInTheDocument();
@@ -251,7 +251,7 @@ test('hanya satu baris Hapus lampiran memengaruhi lampiran, bukan nomor', async 
 
 test('Item dan nomor wajib (aria-required); Catatan opsional', () => {
   renderForm();
-  expect(screen.getByRole('combobox', { name: 'Item' })).toHaveAttribute('aria-required', 'true');
+  expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveAttribute('aria-required', 'true');
   expect(screen.getByLabelText('Nomor sertifikat 1')).toHaveAttribute('aria-required', 'true');
   expect(screen.getByLabelText('Tanggal habis 1')).toHaveAttribute('aria-required', 'true');
   expect(screen.getByLabelText('Tautan 1')).not.toHaveAttribute('aria-required');
@@ -270,16 +270,16 @@ test('simpan gagal validasi: tab bergalat pertama terbuka dan bertitik galat, ta
   );
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   await waitFor(() =>
-    expect(screen.getByRole('tab', { name: 'Item' })).toHaveAttribute('aria-selected', 'true'),
+    expect(screen.getByRole('tab', { name: 'Tipe' })).toHaveAttribute('aria-selected', 'true'),
   );
-  expect(errorDot('Item')).not.toBeNull();
+  expect(errorDot('Tipe')).not.toBeNull();
   expect(errorDot('Nomor sertifikat')).toBeNull();
   expect(errorDot('Catatan dan lampiran')).toBeNull();
   expect(props.onSubmit).not.toHaveBeenCalled();
 });
 
 test.each([
-  ['itemIds', 'Item'],
+  ['itemIds', 'Tipe'],
   ['numbers', 'Nomor sertifikat'],
   ['number', 'Nomor sertifikat'],
   ['note', 'Catatan dan lampiran'],

@@ -536,8 +536,8 @@ export function UserForm({
               <fieldset className="space-y-3">
                 <legend className="text-sm font-medium">Penugasan BU</legend>
                 <p className="text-xs text-muted-foreground">
-                  Hak BU berlaku sama di semua lokasi; hanya modul ber-BU (Data Item) yang dibaca
-                  dari role di sini. User tanpa penugasan BU tidak melihat item apa pun.
+                  Hak BU berlaku sama di semua lokasi; hanya modul ber-BU (Data Tipe) yang dibaca
+                  dari role di sini. User tanpa penugasan BU tidak melihat tipe apa pun.
                 </p>
                 {rows.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Belum ada penugasan BU.</p>

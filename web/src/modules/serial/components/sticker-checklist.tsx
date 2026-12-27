@@ -87,7 +87,7 @@ export function StickerChecklist({
       <legend className="text-sm font-medium">Stiker yang ditempel</legend>
       {state === 'none' ? (
         <p className="text-sm text-muted-foreground">
-          Pilih item dan Business Unit untuk melihat stiker yang berlaku.
+          Pilih tipe dan Business Unit untuk melihat stiker yang berlaku.
         </p>
       ) : state === 'error' ? (
         <p role="alert" className="text-sm text-destructive-text">
@@ -97,7 +97,7 @@ export function StickerChecklist({
         <p className="text-sm text-muted-foreground">Memuat stiker…</p>
       ) : state === 'empty' ? (
         <p className="text-sm text-muted-foreground">
-          Tidak ada stiker yang berlaku bagi item ini.
+          Tidak ada stiker yang berlaku bagi tipe ini.
         </p>
       ) : (
         <ul className="space-y-2">

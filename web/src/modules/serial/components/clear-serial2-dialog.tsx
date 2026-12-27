@@ -27,8 +27,8 @@ export function ClearSerial2Dialog({ open, count, onConfirm, onCancel }: ClearSe
         <AlertDialogHeader>
           <AlertDialogTitle>Kosongkan SN 2 pada {count} baris?</AlertDialogTitle>
           <AlertDialogDescription>
-            Item yang dipilih bernomor satu, jadi SN 2 yang sudah terisi pada {count} baris
-            dikosongkan. Batalkan untuk tetap memakai item lama.
+            Tipe yang dipilih bernomor satu, jadi SN 2 yang sudah terisi pada {count} baris
+            dikosongkan. Batalkan untuk tetap memakai tipe lama.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

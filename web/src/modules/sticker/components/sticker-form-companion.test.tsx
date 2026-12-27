@@ -97,7 +97,7 @@ test('jenis Postel: tab Postel muncul SEJAJAR dengan Umum (satu tablist, tanpa t
   await pickLink(within(form), 'Jenis', 'Postel');
   await waitFor(() => expect(tabNames(form)).toHaveLength(4));
   expect(within(form).getAllByRole('tablist')).toHaveLength(1);
-  expect(tabNames(form)).toEqual(['Umum', 'Item', 'Nomor sertifikat', 'Catatan dan lampiran']);
+  expect(tabNames(form)).toEqual(['Umum', 'Tipe', 'Nomor sertifikat', 'Catatan dan lampiran']);
 });
 
 test('Postel: simpan mengirim satu panggilan dengan catatan, nomor, dan pengaturan stiker', async () => {
@@ -105,8 +105,8 @@ test('Postel: simpan mengirim satu panggilan dengan catatan, nomor, dan pengatur
   const form = await open({ onSavePostel });
   await pickLink(within(form), 'Jenis', 'Postel');
   await userEvent.type(await within(form).findByLabelText('Alias'), 'Postel M5');
-  await userEvent.click(within(form).getByRole('tab', { name: 'Item' }));
-  await userEvent.click(within(form).getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(within(form).getByRole('tab', { name: 'Tipe' }));
+  await userEvent.click(within(form).getByRole('combobox', { name: 'Tipe' }));
   await userEvent.click(await screen.findByRole('option', { name: /PBE M5-400/ }));
   await userEvent.click(within(form).getByRole('tab', { name: 'Nomor sertifikat' }));
   await userEvent.type(within(form).getByLabelText('Nomor sertifikat 1'), 'AB-1');
@@ -126,7 +126,7 @@ test('Postel: galat di tab Postel membuka tab itu dan tidak menyimpan', async ()
   const onSavePostel = vi.fn().mockResolvedValue(null);
   const form = await open({ onSavePostel });
   await pickLink(within(form), 'Jenis', 'Postel');
-  await within(form).findByRole('tab', { name: 'Item' });
+  await within(form).findByRole('tab', { name: 'Tipe' });
   await userEvent.click(within(form).getByRole('button', { name: 'Simpan' }));
   await waitFor(() =>
     expect(within(form).getByRole('tab', { name: /Item/, selected: true })).toBeInTheDocument(),
@@ -148,7 +148,7 @@ test('jenis Manual Book: tab QR sejajar dengan Umum dan catatan bahwa stiker lah
 test('berpindah ke jenis biasa menghapus tab segmen', async () => {
   const form = await open({ onSavePostel: vi.fn().mockResolvedValue(null) });
   await pickLink(within(form), 'Jenis', 'Postel');
-  await within(form).findByRole('tab', { name: 'Item' });
+  await within(form).findByRole('tab', { name: 'Tipe' });
   await pickLink(within(form), 'Jenis', 'Segel');
   await waitFor(() => expect(within(form).queryAllByRole('tab')).toHaveLength(0));
 });

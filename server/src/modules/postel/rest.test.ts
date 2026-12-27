@@ -40,7 +40,7 @@ beforeEach(async () => {
     name: 'Sticker edit tanpa BU',
     permissions: { sticker: 'edit' },
   });
-  await seedRole(env, { id: 'r-item', name: 'Item', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-item', name: 'Tipe', permissions: { item: 'view' } });
   await seedUser(env, { id: 'u-sv', email: VIEWER, roleIds: ['r-sv'] });
   await seedUser(env, {
     id: 'u-se',
@@ -588,7 +588,7 @@ describe('postels.save: item', () => {
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('CONFLICT');
     expect(result.error?.fields?.itemIds).toBe(
-      'Item "PBE M5-400" sudah tergabung ke Postel "OWN-NEW"; keluarkan dulu dari sana',
+      'Tipe "PBE M5-400" sudah tergabung ke Postel "OWN-NEW"; keluarkan dulu dari sana',
     );
     // Tidak ada yang berubah.
     expect(await rows('SELECT id FROM postels')).toHaveLength(1);
@@ -625,7 +625,7 @@ describe('postels.save: item', () => {
     expect(empty.error?.fields?.itemIds).toBeTruthy();
     const unknown = await call(ADMIN, 'postels.save', body({ itemIds: ['tidak-ada'] }));
     expect(unknown.error?.code).toBe('VALIDATION');
-    expect(unknown.error?.fields?.itemIds).toBe('Item tidak ditemukan');
+    expect(unknown.error?.fields?.itemIds).toBe('Tipe tidak ditemukan');
     const over = await call(
       ADMIN,
       'postels.save',
@@ -735,7 +735,7 @@ describe('postels.save: item tak terlihat (BU)', () => {
     expect(options).toEqual({ ok: true, data: { items: [], nextCursor: null } });
     const result = await call(NOBU, 'postels.save', body({ itemIds: ['i1'] }));
     expect(result.error?.code).toBe('VALIDATION');
-    expect(result.error?.fields?.itemIds).toBe('Item tidak ditemukan');
+    expect(result.error?.fields?.itemIds).toBe('Tipe tidak ditemukan');
   });
 
   test('item tak terlihat tetap terpasang; nomor dan catatan tetap dapat diubah; DTO tanpa identitas item', async () => {
@@ -779,7 +779,7 @@ describe('postels.save: item tak terlihat (BU)', () => {
     });
     const result = await call(EDITOR, 'postels.save', body({ itemIds: ['i-lain'] }));
     expect(result.error?.code).toBe('VALIDATION');
-    expect(result.error?.fields?.itemIds).toBe('Item tidak ditemukan');
+    expect(result.error?.fields?.itemIds).toBe('Tipe tidak ditemukan');
     const options = (await call(EDITOR, 'postels.itemOptions', {})).data as Json;
     expect(options.items.map((i: Json) => i.id).sort()).toEqual(['i1', 'i2', 'i3']);
   });

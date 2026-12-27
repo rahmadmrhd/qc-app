@@ -289,7 +289,7 @@ test('item yang masih dipakai tidak dapat dihapus; tanpa izin tidak ada ikon', a
   await screen.findByText('Gambar a');
   const used = screen.getByRole('button', { name: 'Hapus Gambar a (masih dipakai)' });
   expect(used).toBeDisabled();
-  expect(used.closest('[title="Dipakai 2 item, tidak dapat dihapus"]')).not.toBeNull();
+  expect(used.closest('[title="Dipakai 2 tipe, tidak dapat dihapus"]')).not.toBeNull();
   expect(screen.queryByRole('button', { name: /Hapus Gambar b/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Ubah nama Gambar b' })).not.toBeInTheDocument();
 });
@@ -393,7 +393,7 @@ test('kartu menampilkan "Dipakai n item" hanya untuk gambar terpakai', async () 
   ]);
   renderTab(source);
   await screen.findByText('Gambar a');
-  expect(screen.getAllByText(/^Dipakai \d+ item$/).map((node) => node.textContent)).toEqual([
+  expect(screen.getAllByText(/^Dipakai \d+ tipe$/).map((node) => node.textContent)).toEqual([
     'Dipakai 3 item',
   ]);
 });

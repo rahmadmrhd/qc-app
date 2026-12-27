@@ -36,7 +36,7 @@ async function ctxOf(email: string): Promise<UserContext> {
   return ctx;
 }
 
-const NOT_ACTIVE = 'Nonaktifkan item dulu sebelum dihapus';
+const NOT_ACTIVE = 'Nonaktifkan tipe dulu sebelum dihapus';
 
 const input = (over: Partial<SaveItemInput> = {}): SaveItemInput => ({
   brandId: brandIdOf('Sony'),

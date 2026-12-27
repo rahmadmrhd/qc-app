@@ -64,7 +64,7 @@ export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah a
 /** Dua baris satu permintaan menunjuk unit yang sama (mis. nomor 1 dan nomor 2 di baris terpisah). */
 export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
-const GENERIC_ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
+const GENERIC_ITEM_MESSAGE = 'Tipe tidak ditemukan atau tidak bisa dipakai';
 const FAILED_MESSAGE = 'Serial Number gagal disimpan. Coba lagi';
 /** Percobaan ulang bila batch dibatalkan penjaga (serial berubah di sela) atau BU target direbut penulis lain. */
 const MAX_ATTEMPTS = 6;
@@ -100,7 +100,7 @@ export async function planRecheckFromRow(
   if (row.itemId !== existingItemId) {
     const label = (await itemLabelOf(env.DB, existingItemId)) ?? '';
     return fail(
-      `Serial ini sudah tercatat dengan item ${label}. Ubah itemnya lewat detail Serial Number bila memang salah.`,
+      `Serial ini sudah tercatat dengan tipe ${label}. Ubah itemnya lewat detail Serial Number bila memang salah.`,
     );
   }
 
@@ -124,7 +124,7 @@ export async function planRecheckFromRow(
 
   const proofMin = await memo.proofMinOf(existingItemId);
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
-    return fail(`Item ini wajib foto bukti minimal ${proofMin}`);
+    return fail(`Tipe ini wajib foto bukti minimal ${proofMin}`);
   }
   const qc = await resolveQcResult(env, existingItemId, row.qcForm);
   if (!qc.ok) return fail(qc.message);

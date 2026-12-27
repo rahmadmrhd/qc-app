@@ -67,8 +67,8 @@ export function ItemPicker({
     <LinkMultiField
       id="qr-items"
       required={required}
-      label="Item"
-      placeholder="Cari merk atau tipe item…"
+      label="Tipe"
+      placeholder="Cari merk atau tipe…"
       value={selected.map((item) => item.id)}
       labelOf={(id) => {
         const item = known.get(id);

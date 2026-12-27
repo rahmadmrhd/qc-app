@@ -552,7 +552,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
               dialog = {
                 kind: 'error',
                 serial: dto,
-                itemLabel: knownItems.current.get(curItemId)?.label ?? 'Item terpilih',
+                itemLabel: knownItems.current.get(curItemId)?.label ?? 'Tipe terpilih',
               };
             }
             last = { text: message, tone: 'rejected' };
@@ -959,7 +959,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
                   onScan={handleScan}
                   isKnown={isKnown}
                   disabled={frozen || itemId === ''}
-                  lockedPlaceholder={frozen ? undefined : 'Pilih Item dulu'}
+                  lockedPlaceholder={frozen ? undefined : 'Pilih Tipe dulu'}
                   line={line}
                   flash={flash}
                   sticky={phone}
@@ -1119,7 +1119,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
               onLoadMore={() => void serialsQuery.fetchNextPage()}
               empty={
                 itemId === ''
-                  ? 'Pilih Item atau scan serial untuk mulai'
+                  ? 'Pilih Tipe atau scan serial untuk mulai'
                   : 'Tidak ada serial yang cocok'
               }
               filtered={

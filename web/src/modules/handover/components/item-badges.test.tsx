@@ -41,10 +41,10 @@ test('pembaca ber-item:view melihat lencana Item di baris dan ringkasan', () => 
   renderView({ item: 'view' });
   // satu di ujung baris, satu di ringkasan
   expect(screen.getAllByText('Tenda AX300')).toHaveLength(2);
-  expect(screen.getByText('Item terdeteksi:')).toBeInTheDocument();
+  expect(screen.getByText('Tipe terdeteksi:')).toBeInTheDocument();
 });
 
 test('pembaca tanpa hak item tidak melihat lencana', () => {
   renderView({});
-  expect(screen.queryByText('Item terdeteksi:')).not.toBeInTheDocument();
+  expect(screen.queryByText('Tipe terdeteksi:')).not.toBeInTheDocument();
 });

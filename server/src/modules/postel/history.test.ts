@@ -23,7 +23,7 @@ beforeEach(async () => {
   rest = restClient(env);
   await seedBusinessUnit(env, { id: 'bu-umum', code: 'UMUM' });
   await seedRole(env, { id: 'r-sv', name: 'Sticker view', permissions: { sticker: 'view' } });
-  await seedRole(env, { id: 'r-item', name: 'Item', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-item', name: 'Tipe', permissions: { item: 'view' } });
   await seedUser(env, { id: 'u-sv', email: VIEWER, roleIds: ['r-sv'] });
   await seedUser(env, { id: 'u-ns', email: NOSTICKER, roleIds: ['r-item'] });
   await seedBrand(env, 'PBE');

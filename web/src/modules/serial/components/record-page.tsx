@@ -1220,7 +1220,7 @@ function RecordPageInner({
       const results = await api('arrivals.checkSerials', { items: items.slice(0, 100) });
       const bad = results.find((result) => !result.ok);
       if (!bad) return false;
-      toast.error(`${bad.message ?? 'Tipe tidak cocok'} Perubahan Item ditolak.`, {
+      toast.error(`${bad.message ?? 'Tipe tidak cocok'} Perubahan Tipe ditolak.`, {
         id: 'arrival-gate-record',
         duration: 10_000,
       });
@@ -1399,7 +1399,7 @@ function RecordPageInner({
         );
       }
       if (verified.unresolved > 0) {
-        parts.push(`${verified.unresolved} baris perlu dipilih ulang item, lokasi, atau stiker`);
+        parts.push(`${verified.unresolved} baris perlu dipilih ulang tipe, lokasi, atau stiker`);
       }
       if (verified.unverified > 0) {
         parts.push(`${verified.unverified} baris belum bisa diverifikasi (jaringan atau server)`);
@@ -1846,7 +1846,7 @@ function RecordPageInner({
     if (blocked.length > 0) {
       setNotice({
         tone: 'error',
-        text: `${blocked.length} baris belum lengkap atau tidak bisa dicek ulang (item, lokasi, tanggal uji, Form QC, foto bukti, atau status serial); lihat kolom Hasil.`,
+        text: `${blocked.length} baris belum lengkap atau tidak bisa dicek ulang (tipe, lokasi, tanggal uji, Form QC, foto bukti, atau status serial); lihat kolom Hasil.`,
       });
       return false;
     }
@@ -2280,7 +2280,7 @@ function RecordPageInner({
           </div>
           <ItemBuField
             idPrefix="default"
-            label="Item"
+            label="Tipe"
             buFieldLabel="Business Unit"
             required
             value={item}
@@ -2509,7 +2509,7 @@ function RecordPageInner({
           {summary.rechecked > 0 ? `${summary.rechecked} dicek ulang, ` : ''}
           duplikat {summary.duplicate}, gagal {summary.failed}.
           {summary.skipped > 0
-            ? ` ${summary.skipped} baris tidak dikirim: item atau Business Unit-nya sudah tidak berlaku.`
+            ? ` ${summary.skipped} baris tidak dikirim: tipe atau Business Unit-nya sudah tidak berlaku.`
             : ''}
           {rows.length > 0 ? ' Baris yang tersisa masih ada di draft.' : ''}
         </p>

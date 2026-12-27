@@ -247,7 +247,7 @@ export function MultiForm({
       ) : null}
       {oneByOne ? (
         <p role="status" className="text-sm text-warning-text">
-          Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Tipe, jadi perangkat diproses satu
           per satu.
         </p>
       ) : null}

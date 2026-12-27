@@ -880,7 +880,7 @@ export function CountryLockPage({
       modeLabel={activeMode === 'single' ? 'Tunggal' : 'Multi'}
       layoutLabel={`Layout: ${layout.prefs.preset}`}
       multiCounts={activeMode === 'multi' ? multi.snapshot?.counts : undefined}
-      dataItemLabel={dataItemSync?.text ?? 'Data Item: tidak didukung'}
+      dataItemLabel={dataItemSync?.text ?? 'Data Tipe: tidak didukung'}
       bundleLabel={bundle ? bundleBarLabel(bundleStatus, bundle.number, pendingBundle) : undefined}
       bundleBusy={bundleStatus?.state === 'syncing'}
       onSyncBundle={actions.syncBundle}

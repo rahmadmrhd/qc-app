@@ -126,7 +126,7 @@ beforeEach(async () => {
   });
   await seedRole(env, { id: 'r-ho-view', name: 'Lihat ST', permissions: { handover: 'view' } });
   await seedRole(env, { id: 'r-qc-edit', name: 'QC', permissions: { qc: 'edit' } });
-  await seedRole(env, { id: 'r-item-mgr', name: 'Admin Item', permissions: { item: 'manage' } });
+  await seedRole(env, { id: 'r-item-mgr', name: 'Admin Tipe', permissions: { item: 'manage' } });
   await seedUser(env, {
     id: 'u4',
     email: 'qc@gmail.com',

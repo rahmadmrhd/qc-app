@@ -93,7 +93,7 @@ test('menampilkan kedua SN untuk unit pair dan membawa nilai awal saat mengulang
       serial2: 'SN-B',
       buId: 'b1',
       buLabel: 'BU1',
-      itemLabel: 'Pair Item',
+      itemLabel: 'Pair Tipe',
       testDate: '2026-12-15',
       failNote: 'Adaptor rusak',
     },

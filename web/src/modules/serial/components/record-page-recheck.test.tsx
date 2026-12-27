@@ -30,7 +30,7 @@ function existing(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     serial: 'OLD001',
     id: 'sn-old',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     buName: 'Business Unit 2',
@@ -161,7 +161,7 @@ function renderPage(props: { onAllSaved?: (created: number) => void } = {}) {
 }
 
 async function pickDefaults() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await expectLinkValue(screen, 'Business Unit', 'BU1 - Business Unit 1');
 }
@@ -185,7 +185,7 @@ test('serial yang sudah ada menjadi baris Cek ulang: satu permintaan untuk semua
   await waitFor(() => expect(within(old).getByText('Cek ulang')).toBeInTheDocument());
   // Dikumpulkan per kelompok: SATU permintaan memuat kedua serial.
   expect(lookupCalls).toEqual([['OLD001', 'NEW002']]);
-  expect(within(old).getByText('Item Catatan')).toBeInTheDocument();
+  expect(within(old).getByText('Tipe Catatan')).toBeInTheDocument();
   expect(within(old).getByText('BU2 - Business Unit 2')).toBeInTheDocument();
   expect(within(old).getByText('Tanpa stiker')).toBeInTheDocument();
   // Baris baru tidak berubah.
@@ -286,8 +286,8 @@ test('Ubah baris Cek ulang: item terkunci, BU hanya recheckBuIds, Sample tidak a
 
   await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByRole('textbox', { name: 'Item baris' })).toHaveAttribute('readonly');
-  expect(within(dialog).queryByRole('combobox', { name: 'Item baris' })).toBeNull();
+  expect(within(dialog).getByRole('textbox', { name: 'Tipe baris' })).toHaveAttribute('readonly');
+  expect(within(dialog).queryByRole('combobox', { name: 'Tipe baris' })).toBeNull();
   expect(within(dialog).queryByRole('checkbox', { name: 'Sample' })).toBeNull();
   // Hanya BU yang lolos aturan (BU1 ada di BU tulis tetapi tidak di recheckBuIds).
   expect(await linkOptionNames(within(dialog), 'Business Unit baris')).toEqual([
@@ -315,7 +315,7 @@ test('draf yang dimuat disegarkan: baris tanpa penanda yang serialnya sudah ada 
   renderPage();
   const old = await rowOf('OLD001');
   await waitFor(() => expect(within(old).getByText('Cek ulang')).toBeInTheDocument());
-  expect(within(old).getByText('Item Catatan')).toBeInTheDocument();
+  expect(within(old).getByText('Tipe Catatan')).toBeInTheDocument();
 });
 
 test('pencarian gagal (jaringan): Simpan berhenti dengan pesan dan tidak mengirim apa pun (stiker bawaan tak boleh memotong stok cek ulang)', async () => {
@@ -349,7 +349,7 @@ test('Ubah baris dibuka sebelum pencarian selesai: setelah baris menjadi Cek ula
   expect(screen.getByRole('checkbox', { name: 'Sample' })).toBeInTheDocument();
   release();
   await waitFor(() =>
-    expect(screen.getByRole('textbox', { name: 'Item baris' })).toHaveValue('Item Catatan'),
+    expect(screen.getByRole('textbox', { name: 'Tipe baris' })).toHaveValue('Tipe Catatan'),
   );
   expect(screen.queryByRole('checkbox', { name: 'Sample' })).toBeNull();
 });
@@ -370,7 +370,7 @@ test('Simpan menanyakan ulang SEMUA baris: serial yang kini sudah tercatat mengh
   expect(saved).toHaveLength(0);
   const row = await rowOf('NEW002');
   expect(within(row).getByText('Cek ulang')).toBeInTheDocument();
-  expect(within(row).getByText('Item Catatan')).toBeInTheDocument();
+  expect(within(row).getByText('Tipe Catatan')).toBeInTheDocument();
 
   await clickSaveRow(/^Simpan/);
   await waitFor(() => expect(saved).toHaveLength(1));
@@ -431,12 +431,12 @@ test('impor .qcsn: serial yang sudah ada menjadi Cek ulang (item berkas diganti 
   const base = makeRow('OLD001', {
     clientId: 'row-imp-0001',
     itemId: 'ghost',
-    itemLabel: 'Item Hantu',
+    itemLabel: 'Tipe Hantu',
   });
   const second = makeRow('OLD002', {
     clientId: 'row-imp-0002',
     itemId: 'ghost',
-    itemLabel: 'Item Hantu',
+    itemLabel: 'Tipe Hantu',
   });
   const text = await exportQcsn([base, second], { name: 'qc-web', version: '1' }, new Date());
   renderPage();
@@ -447,7 +447,7 @@ test('impor .qcsn: serial yang sudah ada menjadi Cek ulang (item berkas diganti 
   const first = await rowOf('OLD001');
   await waitFor(() => expect(within(first).getByText('Cek ulang')).toBeInTheDocument());
   // Item hantu dari berkas tidak lagi dituntut dipilih ulang: item mengikuti catatan.
-  expect(within(first).getByText('Item Catatan')).toBeInTheDocument();
+  expect(within(first).getByText('Tipe Catatan')).toBeInTheDocument();
   expect(within(first).queryByText(/Pilih ulang/)).toBeNull();
   expect(
     await screen.findByText(

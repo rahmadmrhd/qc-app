@@ -128,7 +128,7 @@ test('applyResults: created dibuang, lainnya ditandai, urutan terjaga', () => {
   const results: SerialRowResult[] = [
     { clientId: id(0), result: 'created', message: '' },
     { clientId: id(1), result: 'duplicate', message: 'Serial sudah terdaftar' },
-    { clientId: id(2), result: 'invalid', message: 'Item tidak ditemukan' },
+    { clientId: id(2), result: 'invalid', message: 'Tipe tidak ditemukan' },
   ];
   const next = applyResults(rows, results);
   expect(next.map((row) => row.serial)).toEqual(['A2', 'A3', 'A4']);
@@ -349,7 +349,7 @@ test('applyResults: foto kedaluwarsa atau tak dikenal membuang foto baris (baris
       result: 'invalid',
       message: 'Ada foto yang tidak dikenal atau sudah dipakai',
     },
-    { clientId: id(2), result: 'invalid', message: 'Item tidak ditemukan' },
+    { clientId: id(2), result: 'invalid', message: 'Tipe tidak ditemukan' },
   ]);
   expect(next).toHaveLength(3);
   expect(next[0]).toMatchObject({
@@ -368,7 +368,7 @@ test('missingDefaults: daftar label field Default yang kosong menurut urutan for
   expect(missingDefaults({ itemId: '', buId: '', locationId: '', testDate: '' })).toEqual([
     'Lokasi',
     'Tanggal uji',
-    'Item',
+    'Tipe',
     'Business Unit',
   ]);
   expect(missingDefaults({ ...full, locationId: '' })).toEqual(['Lokasi']);
@@ -407,7 +407,7 @@ test('applyBulk: ganti item memperbarui proofMin baris terpilih saja', () => {
 });
 
 test('isProofRejection tidak mengenali pesan wajib foto (foto baris tidak boleh dikosongkan)', () => {
-  expect(isProofRejection('Item ini wajib foto bukti minimal 2')).toBe(false);
+  expect(isProofRejection('Tipe ini wajib foto bukti minimal 2')).toBe(false);
   expect(isProofRejection('Foto sudah kedaluwarsa, unggah ulang')).toBe(true);
 });
 
@@ -436,11 +436,11 @@ test('clearRecordedOutcome: penolakan "sudah tercatat" dibuang saat mode bergant
   const [a, b] = seed(['SN1', 'SN2']) as [StagingRow, StagingRow];
   const out = clearRecordedOutcome([
     { ...a, result: 'duplicate', message: SERIAL_ALREADY_RECORDED_MESSAGE },
-    { ...b, result: 'invalid', message: 'Item nonaktif' },
+    { ...b, result: 'invalid', message: 'Tipe nonaktif' },
   ]);
   expect(out[0]?.result).toBeUndefined();
   expect(out[0]?.message).toBeUndefined();
-  expect(out[1]?.message).toBe('Item nonaktif');
+  expect(out[1]?.message).toBe('Tipe nonaktif');
 });
 
 test('defaultDifferences: menyebut field yang beda; isian kosong tidak dibandingkan', () => {
@@ -455,7 +455,7 @@ test('defaultDifferences: menyebut field yang beda; isian kosong tidak dibanding
     sample: true,
   };
   expect(defaultDifferences(other, defaults)).toEqual([
-    'Item',
+    'Tipe',
     'Business Unit',
     'Lokasi',
     'Tanggal uji',

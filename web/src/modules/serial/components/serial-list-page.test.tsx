@@ -378,7 +378,7 @@ test('filter status, lokasi, item, dan rentang tanggal menjadi parameter pencari
   await pickLink(screen, 'Filter lokasi', 'Jakarta (JKT)');
   await closeFilterChip();
   await waitFor(() => expect(lastListInput()).toMatchObject({ locationIds: ['l1'] }));
-  await openChip('Item');
+  await openChip('Tipe');
   await pickLink(screen, 'Filter item', 'Cisco C9200');
   await closeFilterChip();
   await waitFor(() => expect(lastListInput()).toMatchObject({ itemIds: ['i1'] }));
@@ -521,7 +521,7 @@ test('filter item berfungsi bagi pembaca (serial: view): item dimuat dari serial
   };
   await renderPage();
   await screen.findByText('ABC123');
-  await openChip('Item');
+  await openChip('Tipe');
   const names = await linkOptionNames(screen, 'Filter item');
   expect(names).toEqual(['Cisco C9200']);
   expect(apiMock.mock.calls.some((call) => call[0] === 'serials.itemOptions')).toBe(true);
@@ -1206,7 +1206,7 @@ test('lebih dari 10 kombinasi Item dan BU: Tempel stiker nonaktif dengan alasan'
   await screen.findByText('GRUP00');
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   expect(screen.getByRole('button', { name: 'Tempel stiker' })).toBeDisabled();
-  expect(screen.getByText(/paling banyak 10 kombinasi Item dan BU/)).toBeInTheDocument();
+  expect(screen.getByText(/paling banyak 10 kombinasi Tipe dan BU/)).toBeInTheDocument();
   // Sepuluh kelompok masih boleh.
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih GRUP10' }));
   expect(screen.getByRole('button', { name: 'Tempel stiker' })).toBeEnabled();
@@ -1388,7 +1388,7 @@ test('ponsel: bar aksi massal satu baris memuat Tempel stiker; lebih dari 10 kom
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   const bar = screen.getByRole('region', { name: 'Aksi massal' });
   expect(within(bar).getByRole('button', { name: 'Tempel stiker' })).toBeDisabled();
-  expect(within(bar).getByText(/paling banyak 10 kombinasi Item dan BU/)).toBeInTheDocument();
+  expect(within(bar).getByText(/paling banyak 10 kombinasi Tipe dan BU/)).toBeInTheDocument();
   // Sepuluh kelompok: aktif.
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih GRUP10' }));
   expect(within(bar).getByRole('button', { name: 'Tempel stiker' })).toBeEnabled();

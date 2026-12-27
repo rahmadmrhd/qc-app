@@ -297,7 +297,7 @@ function readReportUnits(
       });
     } else {
       if (!isText(obj.itemId, 100) || !isText(obj.locationId, 100)) {
-        reader.fail('units', `Item dan lokasi wajib diisi untuk unit baru #${i + 1}`);
+        reader.fail('units', `Tipe dan lokasi wajib diisi untuk unit baru #${i + 1}`);
         return [];
       }
       let clientId: string | undefined;

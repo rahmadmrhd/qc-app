@@ -416,7 +416,7 @@ export function useQrDesignFormTabs({
   const itemTab = (
     <div className="space-y-4">
       {manualBookFlow ? (
-        <Section title="Item Manual Book" data-tour="qr-items">
+        <Section title="Tipe Manual Book" data-tour="qr-items">
           <form.Field
             name="itemIds"
             validators={{
@@ -439,12 +439,12 @@ export function useQrDesignFormTabs({
                   required={requireItems}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Item yang berbagi satu Manual Book. Item yang sudah tergabung ke Manual Book lain
+                  Tipe yang berbagi satu Manual Book. Tipe yang sudah tergabung ke Manual Book lain
                   harus dikeluarkan dulu dari sana.
                 </p>
                 {edit && edit.hiddenItemCount > 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    {edit.hiddenItemCount} item lain tergabung di sini tetapi tidak terlihat oleh
+                    {edit.hiddenItemCount} tipe lain tergabung di sini tetapi tidak terlihat oleh
                     Anda; tetap terpasang.
                   </p>
                 ) : null}
@@ -458,7 +458,7 @@ export function useQrDesignFormTabs({
         <Section title="Konfigurasi default" data-tour="qr-preset">
           {candidates.length === 1 ? (
             <p className="text-sm">
-              Memakai konfigurasi default BU item:{' '}
+              Memakai konfigurasi default BU tipe:{' '}
               <span className="font-medium">{(candidates[0] as QrPresetDto).name}</span> (otomatis).
               Isian di bawah terisi darinya dan dapat diubah.
             </p>
@@ -512,10 +512,10 @@ export function useQrDesignFormTabs({
               />
               <p className="text-xs text-muted-foreground">
                 {candidates.length > 1
-                  ? 'Item berlainan BU: pilih satu konfigurasi default.'
+                  ? 'Tipe berlainan BU: pilih satu konfigurasi default.'
                   : (presets ?? []).length === 0
-                    ? 'Belum ada konfigurasi default: QR dibuat dengan nilai bawaan aplikasi, atau tambahkan preset untuk BU item.'
-                    : 'BU item belum punya konfigurasi default: pilih salah satu atau tanpa preset.'}
+                    ? 'Belum ada konfigurasi default: QR dibuat dengan nilai bawaan aplikasi, atau tambahkan preset untuk BU tipe.'
+                    : 'BU tipe belum punya konfigurasi default: pilih salah satu atau tanpa preset.'}
                 {(presets ?? []).length === 0
                   ? ''
                   : ' Isian di bawah terisi darinya dan dapat diubah.'}
@@ -577,8 +577,8 @@ export function useQrDesignFormTabs({
                 />
                 <p className="text-xs text-muted-foreground">
                   {newFlow
-                    ? 'Dibuat dari tipe item dan boleh diedit. Menambah atau mengeluarkan item tidak mengubah nama yang sudah tersimpan.'
-                    : 'Menambah atau mengeluarkan item tidak mengubah nama.'}
+                    ? 'Dibuat dari tipe dan boleh diedit. Menambah atau mengeluarkan tipe tidak mengubah nama yang sudah tersimpan.'
+                    : 'Menambah atau mengeluarkan tipe tidak mengubah nama.'}
                 </p>
                 <FieldError errors={[...field.state.meta.errors, fieldErrors?.name]} />
               </div>
@@ -734,7 +734,7 @@ export function useQrDesignFormTabs({
                   onChange={(id) => field.handleChange(id ?? '')}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Satu BU hanya punya satu konfigurasi default; QR untuk item BU ini memakainya
+                  Satu BU hanya punya satu konfigurasi default; QR untuk tipe BU ini memakainya
                   otomatis.
                 </p>
                 <FieldError errors={[...field.state.meta.errors, fieldErrors?.buId]} />

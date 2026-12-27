@@ -149,7 +149,7 @@ test('View: empat tab; klik tab mengganti search param dengan replace', async ()
   const { router } = await mount();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     'Detail',
-    'Item',
+    'Tipe',
     'Lampiran',
     'Riwayat',
   ]);

@@ -182,7 +182,7 @@ test('kolom Item (jumlah dan nama pertama) dan Versi stiker dengan badge status'
     design({ id: 'c', title: 'Tiga', stickerVersion: 3, stickerStatus: 'inactive' }),
     design({ id: 'd', title: 'Empat' }),
   ]);
-  expect(screen.getByRole('columnheader', { name: 'Item' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Tipe' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Versi stiker' })).toBeInTheDocument();
   const rows = screen.getAllByRole('row');
   expect(rows[1]).toHaveTextContent('3 item');

@@ -168,7 +168,7 @@ function ItemsPage() {
       { id: item.id, status },
       {
         onSuccess: () =>
-          toast.success(status === 'active' ? 'Item diaktifkan' : 'Item dinonaktifkan'),
+          toast.success(status === 'active' ? 'Tipe diaktifkan' : 'Tipe dinonaktifkan'),
         onError: (error) => toast.error(describeError(error)),
       },
     );
@@ -178,7 +178,7 @@ function ItemsPage() {
     restoreItems.mutate(
       { ids: [item.id] },
       {
-        onSuccess: () => toast.success('Item dipulihkan (Nonaktif)'),
+        onSuccess: () => toast.success('Tipe dipulihkan (Nonaktif)'),
         onError: (error) => toast.error(describeError(error)),
       },
     );
@@ -194,7 +194,7 @@ function ItemsPage() {
     removeItems.mutate(
       { ids: [target.item.id] },
       {
-        onSuccess: () => toast.success('Item dihapus'),
+        onSuccess: () => toast.success('Tipe dihapus'),
         onError: (error) => toast.error(describeError(error)),
         onSettled: () => setDeleteTarget(null),
       },
@@ -226,7 +226,7 @@ function ItemsPage() {
   return (
     <>
       <ListPage
-        title="Data Item"
+        title="Data Tipe"
         count={countLabel}
         createAction={
           canCreate
@@ -334,7 +334,7 @@ function ItemsPage() {
           emptyAction={
             canCreate ? (
               <Button type="button" onClick={() => void navigate({ to: '/item/new' })}>
-                Tambah item
+                Tambah tipe
               </Button>
             ) : undefined
           }

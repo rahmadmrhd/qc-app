@@ -352,7 +352,7 @@ function takenByOther(item: PostelItem, postelId: string): boolean {
 }
 
 function itemTakenMessage(item: { brand: string; model: string }, activeNumber: string): string {
-  return `Item "${item.brand} ${item.model}" sudah tergabung ke Postel "${activeNumber}"; keluarkan dulu dari sana`;
+  return `Tipe "${item.brand} ${item.model}" sudah tergabung ke Postel "${activeNumber}"; keluarkan dulu dari sana`;
 }
 
 /**
@@ -396,7 +396,7 @@ export async function runPostelBatch(
         throw appError('CONFLICT', message, { itemIds: message });
       }
       if (claimedIds.some((id) => (now.get(id)?.status ?? 'inactive') !== 'active')) {
-        throw fieldFail('itemIds', 'Item tidak ditemukan');
+        throw fieldFail('itemIds', 'Tipe tidak ditemukan');
       }
     }
     if (claimedFileIds.length > 0) {
@@ -551,7 +551,7 @@ export async function savePostel(
     // Item tak ada dan item di luar BU penyimpan dijawab sama (keberadaan item BU lain tidak bocor).
     // Item terhapus hanya sah bila sudah terpasang di catatan ini; tak boleh dipilih baru.
     if (!item || !visible.has(id) || (item.deleted && !ownedIds.has(id))) {
-      throw fieldFail('itemIds', 'Item tidak ditemukan');
+      throw fieldFail('itemIds', 'Tipe tidak ditemukan');
     }
     if (takenByOther(item, postelId)) {
       throw fieldFail(
@@ -563,7 +563,7 @@ export async function savePostel(
     if (!ownedIds.has(id) && item.status !== 'active') {
       throw fieldFail(
         'itemIds',
-        `Item "${item.brand} ${item.model}" nonaktif dan tidak dapat dipilih`,
+        `Tipe "${item.brand} ${item.model}" nonaktif dan tidak dapat dipilih`,
       );
     }
   }
@@ -577,7 +577,7 @@ export async function savePostel(
     requested.filter((id) => !fetched.get(id)?.deleted).length;
   if (finalItemCount === 0) throw fieldFail('itemIds', 'Pilih minimal satu item');
   if (finalItemCount > POSTEL_LIMITS.itemsMax) {
-    throw fieldFail('itemIds', `Maksimal ${POSTEL_LIMITS.itemsMax} item per catatan`);
+    throw fieldFail('itemIds', `Maksimal ${POSTEL_LIMITS.itemsMax} tipe per catatan`);
   }
 
   // Lampiran: berkas harus unggahan sendiri atau sudah milik catatan ini; selain itu dijawab sama (tak dikenal).

@@ -274,13 +274,13 @@ test('panel samping: "Dibuat" dari createdAt, "Diubah oleh", dan tautan Serial N
   await renderView({ canViewSerial: true });
   expect(screen.getByText('Dibuat')).toBeInTheDocument();
   expect(screen.getByText('Diubah').closest('p')).toHaveTextContent('oleh admin@qc.local');
-  expect(screen.getByRole('link', { name: 'Lihat Serial Number item ini' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Lihat Serial Number tipe ini' })).toBeInTheDocument();
 });
 
 test('tanpa createdAt, "Dibuat" tidak tampil; tanpa hak serial tak ada tautan', async () => {
   await renderView({ item: { ...item, createdAt: '' } });
   expect(screen.queryByText('Dibuat')).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Lihat Serial Number item ini' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Lihat Serial Number tipe ini' })).toBeNull();
 });
 
 test('lencana Wajib foto tampil di Identitas hanya untuk item wajib foto', async () => {

@@ -553,7 +553,7 @@ function ImportSheetBody({
               <section aria-label="Tipe tak dikenal" className="space-y-2">
                 <h3 className="text-sm font-medium">Tipe yang tidak dikenali</h3>
                 <p className="text-xs text-muted-foreground">
-                  Pilih Item untuk tiap tipe sebelum menambahkan barisnya.
+                  Pilih Tipe untuk tiap tipe sebelum menambahkan barisnya.
                 </p>
                 {unpicked.length > 0 && fallback.itemId !== '' ? (
                   <Button
@@ -568,14 +568,14 @@ function ImportSheetBody({
                       }))
                     }
                   >
-                    Pakai Item Default ({fallback.itemLabel}) untuk {unpicked.length} tipe
+                    Pakai Tipe Default ({fallback.itemLabel}) untuk {unpicked.length} tipe
                   </Button>
                 ) : null}
                 {unmatched.map(([key, text]) => (
                   <SerialItemPicker
                     key={key}
                     id={`${id}-item-${key}`}
-                    label={`Item untuk "${text}"`}
+                    label={`Tipe untuk "${text}"`}
                     value={chosenFor(key)}
                     onChange={(next) => setPicked((prev) => ({ ...prev, [key]: next }))}
                   />
@@ -585,7 +585,7 @@ function ImportSheetBody({
             {matching ? <p role="status">Mencocokkan tipe...</p> : null}
             {matchFailed ? (
               <p className="text-sm text-warning-text">
-                Sebagian tipe gagal dicocokkan (jaringan). Periksa pilihan Item di atas.
+                Sebagian tipe gagal dicocokkan (jaringan). Periksa pilihan Tipe di atas.
               </p>
             ) : null}
 

@@ -253,7 +253,7 @@ export const WIDGETS: readonly WidgetMeta[] = [
     row: 'ranking',
     span: 6,
   }),
-  widget(SERIAL, 'sn.byItem', 'barH', 'Item teratas', dateColumn('Tanggal uji'), {
+  widget(SERIAL, 'sn.byItem', 'barH', 'Tipe teratas', dateColumn('Tanggal uji'), {
     row: 'ranking',
     span: 6,
   }),
@@ -266,7 +266,7 @@ export const WIDGETS: readonly WidgetMeta[] = [
     { row: 'list', span: 12 },
     {
       listColumns: [
-        { key: 'item', label: 'Item' },
+        { key: 'item', label: 'Tipe' },
         { key: 'date', label: 'Tanggal' },
         { key: 'count', label: 'Jumlah' },
         { key: 'by', label: 'Dicatat oleh' },
@@ -459,7 +459,7 @@ export const GROUP_FILTERS: Record<DashboardGroupId, readonly GroupFilterField[]
       options: SERIAL_CUSTODIES.map((value) => ({ value, label: SERIAL_CUSTODY_LABELS[value] })),
     },
     { key: 'brand', label: 'Brand', kind: 'relation', relation: 'brand' },
-    { key: 'item', label: 'Item', kind: 'relation', relation: 'item' },
+    { key: 'item', label: 'Tipe', kind: 'relation', relation: 'item' },
   ],
   report: [
     {

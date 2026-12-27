@@ -134,7 +134,7 @@ test('strict: tombol kamera membuka dialog dua langkah (langkah 1)', async () =>
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   setup(strictContext());
   await userEvent.click(screen.getByRole('button', { name: 'Scan dengan kamera' }));
-  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Scan serial item wajib foto');
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Scan serial tipe wajib foto');
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
 });
 

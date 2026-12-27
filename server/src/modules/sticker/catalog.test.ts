@@ -732,7 +732,7 @@ describe('gambar contoh stiker', () => {
       name: 'Edit Stiker',
       permissions: { sticker: 'edit' },
     });
-    await seedRole(env, { id: 'r-item-view', name: 'Lihat Item', permissions: { item: 'view' } });
+    await seedRole(env, { id: 'r-item-view', name: 'Lihat Tipe', permissions: { item: 'view' } });
     await seedUser(env, { id: 'u-sv', email: 'sv@gmail.com', roleIds: ['r-stk-view'] });
     await seedUser(env, { id: 'u-se', email: 'se@gmail.com', roleIds: ['r-stk-edit'] });
     await seedUser(env, { id: 'u-iv', email: 'iv@gmail.com', roleIds: ['r-item-view'] });

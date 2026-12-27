@@ -45,7 +45,7 @@ function dto(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     serial: 'AAA111',
     id: 'sn1',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     status: 'good',
@@ -63,7 +63,7 @@ test('applyLookup: serial yang sudah ada menjadi baris Cek ulang (item dikunci, 
   expect(next[0]).toMatchObject({
     serial: 'AAA111',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buLabel: 'BU2',
     sample: false,
@@ -157,7 +157,7 @@ test('applyBulk: baris Cek ulang mengabaikan item dan Sample; ganti BU mengosong
   const ids = new Set(rows.map((row) => row.clientId));
   const next = applyBulk(rows, ids, {
     itemId: 'i1',
-    itemLabel: 'Item Bulk',
+    itemLabel: 'Tipe Bulk',
     proofMin: 3,
     sample: true,
     buId: 'b3',
@@ -165,14 +165,14 @@ test('applyBulk: baris Cek ulang mengabaikan item dan Sample; ganti BU mengosong
   });
   expect(next[0]).toMatchObject({
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     sample: false,
     buId: 'b3',
     stickers: [],
   });
   expect(next[1]).toMatchObject({
     itemId: 'i1',
-    itemLabel: 'Item Bulk',
+    itemLabel: 'Tipe Bulk',
     sample: true,
     buId: 'b3',
     stickers: null,

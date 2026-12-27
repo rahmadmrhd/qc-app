@@ -22,7 +22,7 @@ function MarkLead({ mark }: { mark: 'match' | 'mismatch' }) {
         aria-hidden="true"
         className="mr-1 inline size-3.5 text-success-text align-[-2px]"
       />
-      <span className="sr-only">Menyebut Item ini: </span>
+      <span className="sr-only">Menyebut Tipe ini: </span>
     </>
   ) : (
     <>
@@ -30,7 +30,7 @@ function MarkLead({ mark }: { mark: 'match' | 'mismatch' }) {
         aria-hidden="true"
         className="mr-1 inline size-3.5 text-warning-text align-[-2px]"
       />
-      <span className="sr-only">Menyebut Item lain: </span>
+      <span className="sr-only">Menyebut Tipe lain: </span>
     </>
   );
 }
@@ -179,11 +179,11 @@ export function MarkLegend() {
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <span className="inline-flex items-center gap-1">
         <CircleCheck aria-hidden="true" className="size-3.5 text-success-text" />
-        Baris hijau: menyebut Item ini
+        Baris hijau: menyebut Tipe ini
       </span>
       <span className="inline-flex items-center gap-1">
         <TriangleAlert aria-hidden="true" className="size-3.5 text-warning-text" />
-        Baris kuning: menyebut Item lain
+        Baris kuning: menyebut Tipe lain
       </span>
     </p>
   );

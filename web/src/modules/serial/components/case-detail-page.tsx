@@ -931,7 +931,7 @@ export function CaseDetailPage({
                           </TableHead>
                         ) : null}
                         <TableHead>Serial Number</TableHead>
-                        <TableHead>Item</TableHead>
+                        <TableHead>Tipe</TableHead>
                         <TableHead>Lokasi & Posisi</TableHead>
                         <TableHead>Status & Servis</TableHead>
                         <TableHead>Catatan</TableHead>

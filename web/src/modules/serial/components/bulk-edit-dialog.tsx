@@ -154,20 +154,20 @@ function BulkEditBody({
         <DialogDescription>
           Hanya kolom yang diisi yang diterapkan; kolom kosong tidak mengubah apa-apa.
           {recheckCount > 0
-            ? ` ${recheckCount} baris berstatus Cek ulang: item dan Sample tidak diubah untuk baris itu, dan Business Unit yang tidak boleh dipakai cek ulang akan ditandai.`
+            ? ` ${recheckCount} baris berstatus Cek ulang: tipe dan Sample tidak diubah untuk baris itu, dan Business Unit yang tidak boleh dipakai cek ulang akan ditandai.`
             : ''}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
         <ItemBuField
           idPrefix="bulk"
-          label="Item (ubah massal)"
+          label="Tipe (ubah massal)"
           buFieldLabel="Business Unit (ubah massal)"
           value={item}
           onChange={setItem}
         />
         {itemIncomplete ? (
-          <p className="text-xs text-destructive-text">Pilih Business Unit untuk item ini.</p>
+          <p className="text-xs text-destructive-text">Pilih Business Unit untuk tipe ini.</p>
         ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="bulk-date">Tanggal uji (ubah massal)</Label>
