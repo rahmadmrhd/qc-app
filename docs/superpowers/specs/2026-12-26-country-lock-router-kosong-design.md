@@ -4,7 +4,7 @@ Tanggal: 2026-12-26. Turunan `2026-11-28-country-lock-sync-bundel-design.md` §5
 
 Tanda: [Pemilik] = keputusan pemilik produk. [Pilihan perancang] = dapat diubah pemilik. [Terbukti] = diuji di router nyata. [Belum diuji] = harus dibuktikan sebelum dibangun.
 
-**Status: disetujui pemilik 2026-12-26, dibangun 2026-12-26; uji lewat aplikasi terpasang belum dilakukan.** Rencana: `docs/superpowers/plans/2026-12-26-country-lock-router-kosong.md`.
+**Status: disetujui pemilik 2026-12-26, dibangun 2026-12-26; uji lewat aplikasi terkemas (win-unpacked) lulus 2026-12-27, lewat installer belum.** Rencana: `docs/superpowers/plans/2026-12-26-country-lock-router-kosong.md`.
 
 ## 1. Maksud
 
@@ -38,9 +38,9 @@ Router jump baru kadang tidak punya alamat IP sama sekali [Pemilik]. Aplikasi se
 
 **Gerbang dengan kode aplikasi (2026-12-26, router sama, di-reset kosong dua kali) [Terbukti]**: baca fakta lewat MAC-Telnet lalu kirim script §5.4 lewat MAC-Telnet (`/execute`), dan diulang lewat REST IPv6 (`POST /rest/execute`): keduanya memasukkan `ether1`-`ether5` ke bridge (port komputer terakhir) dan router menjawab di `router.ip` dengan nomor seri sama. Sesudah port masuk bridge, TLV 16 menjadi `bridge/port` dan TLV IPv4 muncul.
 
-**Alur `setup-service` utuh (2026-12-27, router sama, di-reset kosong) [Terbukti]**: dengan dependensi asli (dijalankan dari skrip, bukan aplikasi terpasang), periksa menjawab `blank` lewat IPv6 di `ether5`; siapkan selesai 66 dtk: `ether1`-`ether5` di bridge, alamat terpasang, sandi berganti; menjalankan ulang tetap sukses. Teramati: sesudah sandi berganti, REST RouterOS masih menerima sandi lama (kosong) selama beberapa menit, sedangkan MAC-Telnet sudah menolaknya; sandi salah ditolak keduanya. Lewat jalur MAC-Telnet alur utuh belum dijalankan.
+**Alur `setup-service` utuh (2026-12-27, router sama, di-reset kosong) [Terbukti]**: dengan dependensi asli (dijalankan dari skrip, bukan aplikasi terpasang), periksa menjawab `blank` lewat IPv6 di `ether5`; siapkan selesai 66 dtk: `ether1`-`ether5` di bridge, alamat terpasang, sandi berganti; menjalankan ulang tetap sukses. Teramati: sesudah sandi berganti, REST RouterOS masih menerima sandi lama (kosong) selama beberapa menit, sedangkan MAC-Telnet sudah menolaknya; sandi salah ditolak keduanya. Sesudahnya (hari yang sama, router sama) jalur IPv6 dan MAC-Telnet (`disable-ipv6=yes`) dijalankan lewat tombol di aplikasi terkemas (win-unpacked) dengan bundel staging nomor 4: periksa dan Siapkan router lulus, `ether1`-`ether5` di bridge, alamat terpasang; Windows Firewall sudah diizinkan untuk exe itu. Sandi bundel staging kosong, jadi ganti sandi lewat aplikasi belum terbukti, dan "Terapkan konfigurasi" tidak dijalankan.
 
-**[Belum diuji]**: model dan versi RouterOS lain; aplikasi terpasang dengan Windows Firewall-nya; router kosong bersandi label.
+**[Belum diuji]**: model dan versi RouterOS lain; aplikasi hasil installer (aturan Windows Firewall-nya); router kosong bersandi label.
 
 ## 4. Pendekatan
 
@@ -123,7 +123,7 @@ Format kawat (fakta protokol):
 - Adapter yang hanya beralamat cadangan (mis. `169.254.x`): pemeriksaan dan script tetap jalan, tetapi `router.ip` tidak terjangkau sehingga setup berakhir "belum menjawab di alamat baru". Sesudah jaringan komputer dibereskan, "Siapkan" dijalankan lagi dan dilanjutkan.
 - Soket penemuan (adapter, port 5678) bisa hidup bersamaan dengan pendengar MNDP kartu Router (port 5678 di semua alamat). Pembagian paketnya di Windows **[Belum diuji]**.
 - Di bundel luar segmen pabrik, perangkat lain di `192.168.88.1` (mis. terjangkau lewat Wi-Fi) ikut menahan jalur kosong.
-- Baca lewat REST (14 `GET` bersamaan, batas 4 detik tiap permintaan) **[Belum diuji]** di router nyata lewat aplikasi.
+- Baca lewat REST (14 `GET` bersamaan, batas 4 detik tiap permintaan) **[Belum diuji]** di router nyata lewat aplikasi. Terjawab 2026-12-27: lulus (jalur IPv6, RB850Gx2 7.22.2).
 
 ## 6. Keamanan
 - MNDP tanpa otentikasi dan bisa dipalsukan. EC-SRP5 tidak mengirim sandi; REST lewat link-local mengirim sandi label dalam HTTP Basic, sama seperti jalur sekarang di IPv4. Penahannya: hanya satu router kosong, satu segmen kabel, dan konfirmasi nomor seri sebelum menulis. Sandi bundel baru dikirim sesudah router dikenali di `router.ip`.
@@ -143,7 +143,7 @@ Bila uji butir 2 gagal pada salah satu pengantar, berhenti dan tanyakan pemilik 
 
 - Murni: pengurai MNDP (TLV 15, tanpa IPv4), format paket, EC-SRP5 dengan vektor dari implementasi rujukan, syarat kosong, pembentuk script.
 - Pelaksana: router REST palsu dan server MAC-Telnet palsu (sandi salah sesudah `END_AUTH`, paket hilang, putus di tengah, sandi tidak bocor).
-- Perangkat nyata: kedua baris tabel §3 lewat aplikasi terpasang, masuk `docs/e2e-checklist-desktop.md` bagian W. **Belum dilakukan.**
+- Perangkat nyata: kedua baris tabel §3 lewat aplikasi terpasang, masuk `docs/e2e-checklist-desktop.md` bagian W. Jalur IPv6 dan MAC-Telnet dilakukan 2026-12-27 dengan aplikasi terkemas; installer belum.
 
 ## 8. Diserahkan ke pelaksana
 Nama berkas dan fungsi, teks layar, angka batas waktu, dan bentuk server palsu.
