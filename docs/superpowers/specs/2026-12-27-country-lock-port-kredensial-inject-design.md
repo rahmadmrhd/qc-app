@@ -13,7 +13,8 @@ Keputusan pemilik produk, 2026-12-27 dan 2026-12-28. Dokumen ini menggantikan bu
 Alasan: port di luar bridge komputer tidak bisa dipakai tanpa mengatur router manual.
 
 - Port ethernet yang punya konfigurasi sendiri (alamat IP, DHCP Client, DHCP Server, PPPoE Client, PPPoE Server, VLAN) tidak ditawarkan; dialog kandidat menyebut alasannya. Berlaku untuk rotasi Mode Tunggal dan daftar port mode router. Satu menu konfigurasi tak terbaca = tidak ada port yang ditawarkan.
-- Port anggota bridge lain tetap ditawarkan untuk rotasi dengan peringatan, dan dipindahkan ke bridge komputer saat dipakai (lepas lalu tambah; gagal tambah = dikembalikan). Mode router tetap hanya menawarkan port bebas atau di bridge profil [pilihan implementer, menunggu konfirmasi pemilik].
+- Port anggota bridge lain tetap ditawarkan untuk rotasi dengan peringatan, dan dipindahkan ke bridge komputer saat dipakai (lepas lalu tambah; gagal tambah = dikembalikan). Mode router juga menawarkannya (keputusan pemilik 2026-12-28): dialog menyebut bridge asalnya. Mode Multi, yang biasanya diterapkan tanpa dialog, membuka dialog konfirmasi bila ada port semacam itu; proses utama hanya memindahkan port bridge lain yang disebut dalam permintaan.
+- Nama bridge dan port boleh berspasi di semua jalur (rotasi, mode router, penambahan port, setup): huruf, angka, spasi, titik, garis bawah, dan tanda hubung, maks. 64 karakter (keputusan pemilik 2026-12-28).
 - Port di luar bridge tetap ditawarkan. Port komputer tidak pernah menjadi sasaran.
 - Pilihan kandidat bawaan (belum pernah disimpan) = semua port tanpa konfigurasi sendiri selain port komputer, dan langsung dipakai tombol panah tanpa menekan "Terapkan".
 - Daftar port dibaca ulang sesudah port ditambah atau dipindah.
@@ -44,6 +45,9 @@ Alasan: operator tidak perlu mengetik ulang.
 
 - Login ditolak dan tak ada kredensial antrean yang cocok: Mode Tunggal menampilkan pesan dan membuka dialog kredensial sekali per perangkat (ditutup operator = tidak dibuka lagi untuk perangkat itu); Mode Multi hanya pesan pada baris.
 - Kredensial dari dialog diuji ke perangkat dulu; hanya yang berhasil masuk antrean dan diingat. Gagal = dialog tetap terbuka dengan pesan.
-- Kredensial yang terbukti berhasil disimpan di disk, terenkripsi `safeStorage` di proses utama (`device-credentials.json`), dikunci nomor seri dengan alamat sebagai petunjuk (maksimum 5 per alamat, 200 seluruhnya [pilihan implementer]). Enkripsi tak tersedia = hanya memori. Tanpa sandi di `localStorage`, log, atau galat.
+- Kredensial yang terbukti berhasil disimpan di disk, terenkripsi `safeStorage` di proses utama (`device-credentials.json`), satu entri per nomor seri (maksimum 200). Enkripsi tak tersedia = hanya memori. Tanpa sandi di `localStorage`, log, atau galat.
+- Pencocokan sebelum login (keputusan pemilik 2026-12-28), karena nomor seri baru diketahui sesudah login: **MAC** menurut tabel ARP komputer, hanya 1 sandi terbaru; tanpa kecocokan MAC, maksimum **5 yang terakhir berhasil** menurut **interface router** (Mode Tunggal, karena alamat perangkat selalu sama) atau **alamat IP** (Multi). Alamat lewat NAT tidak dipakai untuk MAC (yang menjawab ARP adalah router). Interface belum diketahui = menurut alamat.
+- Mode Multi memakai dan menyimpan kredensial yang diingat sama seperti Tunggal (keputusan pemilik 2026-12-28): sesudah ditolak, sandi tersimpan masuk antrean dan dicoba.
+- Menghapus atau mengubah kredensial dari daftar juga membuang sandi lama itu dari disk (keputusan pemilik 2026-12-28).
 - Menggantikan, khusus kredensial yang terbukti berhasil, aturan "kredensial tambahan hanya di memori" (spek Multi-Device dan bundel §9). Masa berlaku 30 menit kolam di memori tidak berubah; kredensial tersimpan masuk lagi ke kolam saat terbukti cocok.
 - Tombol "Kredensial" di panel kontrol kini membuka dialog, atau menggulir ke daftar kredensial bila tak ada perangkat yang bisa diuji.

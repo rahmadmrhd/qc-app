@@ -5,3 +5,7 @@ feat(countrylock): masukkan port tanpa IP ke bridge komputer sesudah konfirmasi
 change(countrylock): pembacaan ulang gagal sesudah inject menjadi perlu dicek ulang, bukan gagal
 feat(countrylock): dialog kredensial saat login perangkat ditolak, dan sandi yang berhasil diingat terenkripsi
 fix(countrylock): tombol Kredensial di panel kontrol menampilkan dialog atau daftar kredensial
+feat(countrylock): sandi perangkat diingat menurut MAC, interface, atau alamat, juga di mode Multi
+fix(countrylock): kredensial yang dihapus dari daftar tidak muncul lagi sesudah aplikasi dibuka ulang
+change(countrylock): mode router dapat memindahkan port dari bridge lain sesudah konfirmasi
+fix(countrylock): nama bridge dan port berspasi diterima

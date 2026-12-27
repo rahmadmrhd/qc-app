@@ -504,6 +504,11 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | X8 | Colok perangkat bersandi label | Dialog kredensial terbuka sendiri; sandi salah ditahan di dialog | |
 | X9 | Tutup aplikasi, buka lagi, colok perangkat X8 | Terbaca tanpa mengetik ulang | |
 | X10 | Tekan tombol "Kredensial" di panel kontrol | Dialog atau daftar kredensial muncul | |
+| X11 | Pindahkan perangkat X8 ke interface lain, buka ulang aplikasi | Terbaca tanpa mengetik (cocok MAC) | |
+| X12 | Multi: perangkat bersandi label yang sudah pernah berhasil | Terbaca dan di-inject dengan sandi itu | |
+| X13 | Hapus kredensial dari daftar, buka ulang aplikasi | Sandi itu tidak dipakai lagi | |
+| X14 | Masukkan satu port ke bridge lain, lalu terapkan mode Multi | Dialog konfirmasi menyebut bridge asal; Batal = tidak ada yang dipindah | |
+| X15 | Bridge bernama berspasi: rotasi dan terapkan mode | Berjalan tanpa ditolak | |
 
 ## Pengisian hasil
 
