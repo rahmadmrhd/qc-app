@@ -185,6 +185,9 @@ export function assertProofSize(width: number, height: number): void {
   if (message !== null) throw appError('VALIDATION', message);
 }
 
+/** Luas foto hasil perbesaran; lebih kecil dari `PROOF_MAX_PIXELS` karena perbesaran menahan dua salinan piksel. */
+export const PROOF_MAX_UPSCALED_PIXELS = 2_600_000;
+
 /**
  * Ukuran foto sebelum dicap: yang lebih sempit dari 1600 px diperbesar (rasio tetap) sejauh batas sisi, luas foto, dan
  * luas kanvas mengizinkan; foto yang sudah cukup lebar tak diubah.
@@ -193,7 +196,7 @@ export function upscaledSize(width: number, height: number): { width: number; he
   let next = Math.min(
     STAMP_REFERENCE_WIDTH,
     Math.floor((PROOF_MAX_SIDE * width) / height),
-    Math.floor(Math.sqrt((PROOF_MAX_PIXELS * width) / height)),
+    Math.floor(Math.sqrt((PROOF_MAX_UPSCALED_PIXELS * width) / height)),
   );
   for (; next > width; next--) {
     const scaled = Math.max(1, Math.round((height * next) / width));
@@ -363,6 +366,8 @@ export async function stampPhoto(input: {
   const maxPixels = crop > 0 ? PROOF_MAX_CANVAS_PIXELS : PROOF_MAX_PIXELS;
   let png: Uint8Array;
   try {
+    // Buang sisa cap sebelumnya dulu agar puncak memori tak bergantung pada kapan GC berjalan.
+    Bun.gc(true);
     png = await new Bun.Image(input.bytes, { maxPixels }).png().bytes();
   } catch {
     return unreadable();

@@ -325,6 +325,10 @@ describe('stampPhoto', () => {
 
   test('foto sempit diperbesar ke lebar 1600 (dijepit batas sisi, luas, dan kanvas)', async () => {
     expect(upscaledSize(800, 600)).toEqual({ width: 1600, height: 1200 });
+    // Potret 9:16 tetap diperbesar, tetapi hanya sampai batas luas khusus perbesaran (memori).
+    expect(upscaledSize(900, 1600)).toEqual({ width: 1209, height: 2149 });
+    // Batas itu tak mengecilkan atau menolak foto asli yang lebih luas.
+    expect(upscaledSize(1599, 2625)).toEqual({ width: 1599, height: 2625 });
     expect(upscaledSize(1600, 900)).toEqual({ width: 1600, height: 900 });
     expect(upscaledSize(2000, 1500)).toEqual({ width: 2000, height: 1500 });
     expect(upscaledSize(100, 2000)).toEqual({ width: 200, height: 4000 });
