@@ -298,7 +298,17 @@ export function SerialListPage({
                 </Badge>
               ) : null}
               {serial.qcPdf ? <QcPdfBadge pdf={serial.qcPdf} /> : null}
-              {serial.hasProofPhotos ? <ProofBadge /> : null}
+              {serial.hasProofPhotos ? (
+                <ProofBadge
+                  status={
+                    serial.proofProblemCount > 0
+                      ? 'problem'
+                      : (serial.proofPendingCount ?? 0) > 0
+                        ? 'processing'
+                        : 'done'
+                  }
+                />
+              ) : null}
               <ProofProblemBadge count={serial.proofProblemCount} />
             </div>
           ) : null}

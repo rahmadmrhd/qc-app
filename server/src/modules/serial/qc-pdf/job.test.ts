@@ -447,7 +447,7 @@ describe('foto bukti', () => {
     env.clock.advance(20_000);
     expect((await runJobStep(env, job.id, JOB_MAX_ATTEMPTS + 5)).kind).toBe('waiting');
     expect(await runPendingJobs(env)).toBe(0); // masih dalam jeda
-    // Foto selesai: job melanjutkan dan PDF memuat lampiran foto (halaman ke-2, JPEG hasil ubah WebP).
+    // Foto selesai: job melanjutkan dan PDF memuat lampiran foto (di bawah isian, JPEG hasil ubah WebP).
     await finishPhoto(photoId, result);
     env.clock.advance(60_000);
     expect(await runPendingJobs(env)).toBe(1);
@@ -455,7 +455,7 @@ describe('foto bukti', () => {
     const after = await resultOf(result.id);
     expect(after.pdf_state).toBe('ready');
     const { pages, bytes } = await pageCount(after.pdf_file_id);
-    expect(pages).toBe(2);
+    expect(pages).toBe(1);
     expect(Buffer.from(bytes).includes('/DCTDecode')).toBe(true);
   });
 
@@ -491,7 +491,7 @@ describe('foto bukti', () => {
     await runPendingJobs(env);
     const after = await resultOf(result.id);
     expect(after.pdf_state).toBe('ready');
-    expect((await pageCount(after.pdf_file_id)).pages).toBe(2);
+    expect((await pageCount(after.pdf_file_id)).pages).toBe(1);
     const text = await pdfTextOf(after.pdf_file_id);
     expect(text).toContain('Foto 1');
     expect(text).toContain('1 foto bukti tidak tersedia');

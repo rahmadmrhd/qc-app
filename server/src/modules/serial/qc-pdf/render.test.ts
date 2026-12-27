@@ -144,14 +144,16 @@ describe('renderQcPdf', () => {
     expect(await pageCount(bytes)).toBeGreaterThanOrEqual(1);
   });
 
-  test('foto JPEG/PNG menambah halaman lampiran', async () => {
+  test('foto tepat di bawah isian; halaman baru hanya bila judul + baris pertama tak muat', async () => {
     const without = await pageCount(await renderQcPdf(base()));
     const photos = [
       { bytes: await tinyJpeg(), mime: 'image/jpeg' as const, label: 'Depan' },
       { bytes: await tinyPng(), mime: 'image/png' as const, label: 'Belakang' },
     ];
     const withPhotos = await pageCount(await renderQcPdf(base({ photos })));
-    expect(withPhotos).toBe(without + 1);
+    expect(withPhotos).toBe(without);
+    const many = [...photos, ...photos, ...photos];
+    expect(await pageCount(await renderQcPdf(base({ photos: many })))).toBe(without + 1);
   });
 
   test('foto webp dilewati tanpa galat', async () => {

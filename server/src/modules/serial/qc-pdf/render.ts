@@ -9,7 +9,15 @@ import {
   type QcFormField,
   qcNoteKey,
 } from '@shared/qc-form';
-import { PDFDocument, type PDFFont, type PDFPage, type RGB, rgb, StandardFonts } from 'pdf-lib';
+import {
+  PDFDocument,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+  type RGB,
+  rgb,
+  StandardFonts,
+} from 'pdf-lib';
 import { encode } from 'uqr';
 
 /** Penghasil PDF murni (tanpa DB/jaringan) untuk hasil form QC Serial Number. Font Helvetica bawaan (WinAnsi). */
@@ -210,8 +218,19 @@ function noteText(field: QcFormField, answers: QcAnswers): string {
   return typeof v === 'string' ? markdownToPlain(v).text.trim() : '';
 }
 
-function drawQr(page: PDFPage, text: string, x: number, yTop: number, size: number): void {
-  const matrix = encode(text, { border: 0 }).data;
+/** Luas maksimum logo beserta alas putihnya, sebagai bagian luas modul QR; `ecc: 'H'` memulihkan sampai 30%. */
+const QR_LOGO_AREA = 0.15;
+const QR_LOGO_PAD = 2;
+
+function drawQr(
+  page: PDFPage,
+  text: string,
+  x: number,
+  yTop: number,
+  size: number,
+  logo: PDFImage | null,
+): void {
+  const matrix = encode(text, { border: 0, ecc: 'H' }).data;
   const n = matrix.length;
   const cell = size / (n + 2 * QR_QUIET);
   page.drawRectangle({ x, y: yTop - size, width: size, height: size, color: rgb(1, 1, 1) });
@@ -228,6 +247,22 @@ function drawQr(page: PDFPage, text: string, x: number, yTop: number, size: numb
       });
     }
   }
+  if (!logo) return;
+  // Alas = logo + bantalan; luasnya (w + 2p)(h + 2p) tak melebihi bujur sangkar bersisi `side`.
+  const side = Math.sqrt(QR_LOGO_AREA) * n * cell;
+  const fit = (side - 2 * QR_LOGO_PAD) / Math.max(logo.width, logo.height);
+  const w = logo.width * fit;
+  const h = logo.height * fit;
+  const cx = x + size / 2;
+  const cy = yTop - size / 2;
+  page.drawRectangle({
+    x: cx - w / 2 - QR_LOGO_PAD,
+    y: cy - h / 2 - QR_LOGO_PAD,
+    width: w + 2 * QR_LOGO_PAD,
+    height: h + 2 * QR_LOGO_PAD,
+    color: rgb(1, 1, 1),
+  });
+  page.drawImage(logo, { x: cx - w / 2, y: cy - h / 2, width: w, height: h });
 }
 
 export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
@@ -295,6 +330,7 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     PAGE_W - MARGIN - QR_SIZE,
     qrTop,
     QR_SIZE,
+    logo,
   );
 
   // Verdict box (`failNote` tidak dipotong diam-diam; mengalir ke halaman berikutnya bila panjang)
@@ -466,7 +502,8 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     const CELL_W = (CONTENT_W - GAP) / 2;
     const IMG_H = 220;
     const CELL_H = IMG_H + 36;
-    newPage();
+    // Langsung di bawah isian; pindah halaman hanya bila judul + baris foto pertama tidak muat.
+    ensure(14 + 32 + (unavailableCount > 0 ? 18 : 0) + CELL_H);
     text('Lampiran foto', MARGIN, y - 14, 14, bold);
     y -= 32;
     if (unavailableCount > 0) {

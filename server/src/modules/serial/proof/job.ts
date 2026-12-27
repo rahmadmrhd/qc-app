@@ -17,7 +17,7 @@ import { proofFailedNotificationStmt } from '@server/modules/notification/serial
 import { wakeNotifications } from '@server/modules/notification/wake';
 import type { JobHandler, StepContext } from '../../jobs/consumer';
 import { requeueQcPdfStmts } from '../qc-pdf/job';
-import { findPublicTokenForStamp, findQcResultIdByEvent } from '../qc-pdf/repo';
+import { findQcResultIdByEvent } from '../qc-pdf/repo';
 import { readProofFileBytes } from '../qc-pdf/store';
 import { loadSerialRowAny } from '../repo';
 import {
@@ -31,6 +31,7 @@ import {
   legacyFooterHeight,
   type ProofSnapshot,
   proofSizeError,
+  STAMP_LAYOUT_VERSION,
   stampLines,
   stampPhoto,
 } from './stamp';
@@ -90,8 +91,8 @@ interface ProofJobState extends Record<string, unknown> {
   size?: number;
   /** Tinggi footer hasil; dicatat di snapshot foto. */
   footer?: number;
-  /** Tujuan QR hasil; dicatat di snapshot foto. */
-  qrUrl?: string | null;
+  /** Versi tata letak hasil; dicatat di snapshot foto. */
+  layout?: number;
   /** Mode `restamp`: berkas yang dicap ulang dan data cap barunya. */
   fromFileId?: string;
   snapshotJson?: string;
@@ -162,14 +163,6 @@ function workable(ctx: StepContext, proof: ProofRow | null): proof is ProofRow {
   return isRestamp(ctx) ? proof?.state === 'done' && proof.fileId !== '' : inFlight(proof);
 }
 
-/** Alamat halaman publik hasil Form QC untuk QR pada cap; `null` bila serial tak punya hasil dengan tautan aktif. */
-async function publicUrlOf(env: Env, proof: ProofRow): Promise<string | null> {
-  const origin = (env.APP_ORIGIN ?? '').replace(/\/+$/, '');
-  if (origin === '') return null;
-  const token = await findPublicTokenForStamp(env.DB, proof.serialId, proof.eventId);
-  return token === null ? null : `${origin}/hasil-qc/${token}`;
-}
-
 /**
  * Bahan cap ulang. Nomor, merk, tipe, BU, dan lokasi menurut Serial Number SAAT INI; hanya waktu Simpan yang tetap
  * (keputusan pemilik 2026-12-26). Sumbernya selalu versi PERTAMA foto, jadi mutu tidak turun berulang. `null` bila
@@ -178,7 +171,6 @@ async function publicUrlOf(env: Env, proof: ProofRow): Promise<string | null> {
 async function restampSource(
   env: Env,
   proof: ProofRow,
-  url: string | null,
 ): Promise<{ bytes: Uint8Array; cropFooter: number; snapshot: ProofSnapshot } | null> {
   const serial = await loadSerialRowAny(env.DB, proof.serialId);
   if (serial?.deleted_at !== '') return null;
@@ -193,7 +185,7 @@ async function restampSource(
   };
   if (
     old.footer !== undefined &&
-    old.qrUrl === url &&
+    old.layout === STAMP_LAYOUT_VERSION &&
     stampLines(old).join('\n') === stampLines(snapshot).join('\n')
   ) {
     return null;
@@ -262,10 +254,9 @@ async function stampStep(ctx: StepContext): Promise<{ progress: number }> {
         : 'Foto berulang kali gagal diproses. Coba lagi nanti, atau buang lalu unggah ulang.',
     );
   }
-  const url = await publicUrlOf(env, proof);
   let source: { bytes: Uint8Array; cropFooter?: number; snapshot: ProofSnapshot };
   if (restamp) {
-    const current = await restampSource(env, proof, url);
+    const current = await restampSource(env, proof);
     if (!current) return { progress: 99 };
     source = current;
   } else {
@@ -275,7 +266,7 @@ async function stampStep(ctx: StepContext): Promise<{ progress: number }> {
   }
   let result: Awaited<ReturnType<typeof stampPhoto>>;
   try {
-    result = await stampPhoto({ ...source, url });
+    result = await stampPhoto(source);
   } catch (error) {
     // Galat selain AppError (mis. zlib) berarti isi gambar tak dapat diproses: permanen, bukan gangguan sementara.
     if (isAppError(error)) throw error;
@@ -288,10 +279,14 @@ async function stampStep(ctx: StepContext): Promise<{ progress: number }> {
   state.height = result.height;
   state.size = result.bytes.length;
   state.footer = result.footer;
-  state.qrUrl = url;
+  state.layout = STAMP_LAYOUT_VERSION;
   if (restamp) {
     state.fromFileId = proof.fileId;
-    state.snapshotJson = JSON.stringify({ ...source.snapshot, footer: result.footer, qrUrl: url });
+    state.snapshotJson = JSON.stringify({
+      ...source.snapshot,
+      footer: result.footer,
+      layout: STAMP_LAYOUT_VERSION,
+    });
   }
   return { progress: 33 };
 }
@@ -404,7 +399,7 @@ async function finishStep(
             snapshotJson: JSON.stringify({
               ...parseSnapshot(proof.snapshotJson),
               footer: state.footer,
-              qrUrl: state.qrUrl ?? null,
+              layout: state.layout,
             }),
           }),
       lastError: '',

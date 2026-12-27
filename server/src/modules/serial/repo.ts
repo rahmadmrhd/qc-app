@@ -256,6 +256,8 @@ export interface SerialRow {
   has_proof: number | string;
   /** Jumlah foto bukti QC `failed` pada serial ini. */
   proof_problem: number | string;
+  /** Jumlah foto bukti QC yang capnya masih diproses (`queued`/`processing`). */
+  proof_pending: number | string;
   /** 1 bila serial dibuat dari Keluar Gudang. */
   wh_created: number | string;
   /** 1 bila serial sudah tercatat di pengeluaran Keluar Gudang yang selesai. */
@@ -275,7 +277,7 @@ export interface SerialRow {
   deleted_by: string;
 }
 
-const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, COALESCE(NULLIF(r.number, ''), c.number) AS open_case_number, c.report_id AS open_report_id, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
+const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, COALESCE(NULLIF(r.number, ''), c.number) AS open_case_number, c.report_id AS open_report_id, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, (SELECT COUNT(*) FROM serial_proof_photos pq WHERE pq.serial_id = s.id AND pq.state IN ('queued', 'processing')) AS proof_pending, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
 
 /** Kolom khusus daftar: penanda Keluar Gudang (subkueri berat) tidak ikut pembacaan tunggal/aksi. */
 const SERIAL_LIST_COLUMNS = `${SERIAL_COLUMNS}, ${whRecordedSql('s')} AS wh_recorded, ${needsProofSql('s')} AS needs_proof, ${needsQcFormSql('s')} AS needs_qc_form, ${latestQcPdfSql('s')} AS qc_pdf`;

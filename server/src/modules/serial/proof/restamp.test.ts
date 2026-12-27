@@ -8,7 +8,7 @@ import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { encodePngRgba } from './png';
 import { findProof } from './repo';
-import { legacyFooterHeight } from './stamp';
+import { legacyFooterHeight, STAMP_LAYOUT_VERSION } from './stamp';
 
 // "Perbarui cap foto" (`serialProofs.restamp`, keputusan pemilik 2026-12-26): foto `done` dicap ulang menurut data serial
 // saat ini; foto lama tetap terpasang sampai penggantinya siap.
@@ -139,7 +139,7 @@ describe('serialProofs.restamp', () => {
         savedAt: oldSnapshot.savedAt,
       });
       // Footer lama dipotong, bukan ditumpuk: tinggi = foto asli + satu footer.
-      expect(proof?.height).toBe(48 + snapshot.footer);
+      expect(proof?.height).toBe(1200 + snapshot.footer);
       const old = before[index]?.fileId as string;
       expect(
         await rows("SELECT id FROM files WHERE id = ? AND status = 'active'", old),
@@ -171,7 +171,7 @@ describe('serialProofs.restamp', () => {
     }
     expect(new Set(files).size).toBe(3);
     const proof = await findProof(env.DB, id);
-    expect(proof?.height).toBe(48 + JSON.parse(proof?.snapshotJson ?? '{}').footer);
+    expect(proof?.height).toBe(1200 + JSON.parse(proof?.snapshotJson ?? '{}').footer);
     const detail = await call(W, 'serials.get', { id: serialId });
     const [photo] = detail.data.events.flatMap((event: Json) => event.proofPhotos);
     expect(photo.previous.map((version: Json) => version.fileId)).toEqual([files[1], files[0]]);
@@ -191,7 +191,7 @@ describe('serialProofs.restamp', () => {
     const snapshot = JSON.parse(proof?.snapshotJson ?? '{}');
     expect(proof?.lastError).toBe('');
     expect(snapshot.model).toBe('Tipe Tiga');
-    expect(proof?.height).toBe(48 + snapshot.footer);
+    expect(proof?.height).toBe(1200 + snapshot.footer);
   });
 
   test('penyimpanan lokal: langkah terakhir yang terulang sesudah tersimpan bukan kegagalan', async () => {
@@ -227,7 +227,7 @@ describe('serialProofs.restamp', () => {
     await call(ADMIN, 'serialProofs.restamp', { id: serialId });
     await drain();
     const after = await findProof(env.DB, id);
-    const photoHeight = (proof?.height ?? 0) - legacyFooterHeight(64, legacy);
+    const photoHeight = (proof?.height ?? 0) - legacyFooterHeight(1600, legacy);
     expect(after?.height).toBe(photoHeight + JSON.parse(after?.snapshotJson ?? '{}').footer);
   });
 
@@ -266,6 +266,21 @@ describe('serialProofs.restamp', () => {
     const after = await findProof(env.DB, photoIds[0] as string);
     expect(after).toMatchObject({ state: 'done', fileId: before?.fileId, lastError: '' });
     expect(await pdfJobs()).toHaveLength(1);
+  });
+
+  test('cap bertata letak lama (teks sama) tetap dicap ulang', async () => {
+    const { serialId, photoIds } = await savedSerial();
+    const id = photoIds[0] as string;
+    const before = await findProof(env.DB, id);
+    const { layout: _layout, ...old } = JSON.parse(before?.snapshotJson ?? '{}');
+    await env.DB.prepare('UPDATE serial_proof_photos SET snapshot_json = ? WHERE id = ?')
+      .bind(JSON.stringify(old), id)
+      .run();
+    await call(ADMIN, 'serialProofs.restamp', { id: serialId });
+    await drain();
+    const after = await findProof(env.DB, id);
+    expect(after?.fileId).not.toBe(before?.fileId);
+    expect(JSON.parse(after?.snapshotJson ?? '{}').layout).toBe(STAMP_LAYOUT_VERSION);
   });
 
   test('dua permintaan serentak: hanya satu job per foto', async () => {

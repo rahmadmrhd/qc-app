@@ -245,7 +245,7 @@ describe('serialProofs.replace: sukses', () => {
     expect(await runPendingJobs(env)).toBe(1);
     const done = await findProof(env.DB, newId);
     expect(done?.state).toBe('done');
-    expect(done?.height).toBe(48 + JSON.parse(done?.snapshotJson ?? '{}').footer);
+    expect(done?.height).toBe(1200 + JSON.parse(done?.snapshotJson ?? '{}').footer);
     const after = await call(W, 'serials.get', { id: serialId });
     expect(after.data.serial.proofProblemCount).toBe(0);
     const photos = after.data.events.find((e: Json) => e.type === 'recorded').proofPhotos;
@@ -642,8 +642,8 @@ describe('cap foto unggah ulang', () => {
       bytes,
       snapshot: { ...base, reupload: { at: '2026-11-21T08:15:00.000Z', byName: 'Sri' } },
     });
-    expect(plain.height).toBe(200 + plain.footer);
-    expect(reup.height).toBe(200 + reup.footer);
+    expect(plain.height).toBe(1000 + plain.footer);
+    expect(reup.height).toBe(1000 + reup.footer);
     expect(reup.height).toBeGreaterThan(plain.height);
   });
 });
@@ -744,6 +744,13 @@ describe('pembuatan ulang PDF Form QC otomatis', () => {
     [...env.BRIDGE.state.files.values()].filter(
       (file) => file.name.startsWith('qc-') && file.name.endsWith('.pdf') && !file.trashed,
     );
+  /** Foto tertanam = aliran JPEG di PDF; jumlah halaman tak lagi menandainya (foto tepat di bawah isian). */
+  async function pdfHasPhoto(fileId: string): Promise<boolean> {
+    const [file] = await rows('SELECT drive_id FROM files WHERE id = ?', fileId);
+    const stored = env.BRIDGE.state.files.get(file.drive_id);
+    return Buffer.from(stored?.base64 ?? '', 'base64').includes('/DCTDecode');
+  }
+
   async function pdfPageCount(fileId: string): Promise<number> {
     const [file] = await rows('SELECT drive_id FROM files WHERE id = ?', fileId);
     const stored = env.BRIDGE.state.files.get(file.drive_id);
@@ -759,7 +766,7 @@ describe('pembuatan ulang PDF Form QC otomatis', () => {
     expect((await findProof(env.DB, badId))?.state).toBe('failed');
     const first = await resultOf(initial.id);
     expect(first.pdf_state).toBe('ready');
-    expect(await pdfPageCount(first.pdf_file_id)).toBe(1);
+    expect(await pdfHasPhoto(first.pdf_file_id)).toBe(false);
     const jobsBefore = (await pdfJobs()).length;
 
     env.clock.advance(60_000);
@@ -778,7 +785,7 @@ describe('pembuatan ulang PDF Form QC otomatis', () => {
     expect(after.pdf_file_id).not.toBe(first.pdf_file_id);
     expect(after.public_token).toBe(initial.public_token);
     expect(drivePdfs()).toHaveLength(1);
-    expect(await pdfPageCount(after.pdf_file_id)).toBe(2);
+    expect(await pdfHasPhoto(after.pdf_file_id)).toBe(true);
   });
 
   test('foto gagal -> replace dengan foto rusak lagi: PDF kembali ready (tidak macet pending), token TETAP', async () => {
@@ -819,7 +826,7 @@ describe('pembuatan ulang PDF Form QC otomatis', () => {
     expect((await findProof(env.DB, photoId))?.state).toBe('failed');
     const first = await resultOf(initial.id);
     expect(first.pdf_state).toBe('ready');
-    expect(await pdfPageCount(first.pdf_file_id)).toBe(1);
+    expect(await pdfHasPhoto(first.pdf_file_id)).toBe(false);
     const jobsBefore = (await pdfJobs()).length;
 
     env.clock.advance(60_000);
@@ -835,7 +842,7 @@ describe('pembuatan ulang PDF Form QC otomatis', () => {
     expect(after.pdf_file_id).not.toBe(first.pdf_file_id);
     expect(after.public_token).toBe(initial.public_token);
     expect(drivePdfs()).toHaveLength(1);
-    expect(await pdfPageCount(after.pdf_file_id)).toBe(2);
+    expect(await pdfHasPhoto(after.pdf_file_id)).toBe(true);
   });
 
   test('tanpa hasil Form QC: replace dan retry tidak memasang job serial_qc_pdf', async () => {
