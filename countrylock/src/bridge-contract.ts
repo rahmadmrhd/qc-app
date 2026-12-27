@@ -27,7 +27,7 @@ import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply
 import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
 import type { RouterMode } from './router/mode-plan';
-import type { PortConfigKind } from './router/port-usage';
+import { type PortConfigKind, SAFE_INTERFACE_NAME } from './router/port-usage';
 import type { RouterDiff } from './router/reconcile';
 import type {
   RouterSetupInspection,
@@ -632,7 +632,7 @@ export const CredentialTrySchema = z.strictObject({
 });
 export type CredentialTryDto = z.infer<typeof CredentialTrySchema>;
 
-const RouterNameSchema = z.string().regex(/^[A-Za-z0-9._ -]{1,64}$/);
+const RouterNameSchema = z.string().regex(SAFE_INTERFACE_NAME);
 export const RouterPortAddSchema = z.strictObject({
   serial: plain(64, 0),
   port: RouterNameSchema,
@@ -914,11 +914,8 @@ export const RouterFilePlanSchema = z.strictObject({
   clean: z.boolean(),
 });
 
-// Rotasi interface Mode Tunggal (jembatan v19). `InterfaceNameSchema` sengaja SATU SALINAN LITERAL dari
-// `SAFE_INTERFACE_NAME` di `desktop/src/main/router/rest-client.ts` -- berkas itu khusus proses utama (tak
-// dapat diimpor dari `countrylock/`), dan keduanya memvalidasi lapisan BERBEDA (jembatan IPC vs permintaan
-// REST ke router), jadi ini pertahanan berlapis yang disengaja, bukan sumber ganda bagi satu aturan yang sama.
-const InterfaceNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,32}$/);
+// Rotasi interface Mode Tunggal (jembatan v19).
+const InterfaceNameSchema = z.string().regex(SAFE_INTERFACE_NAME);
 const BrandIdSchema = z.string().min(1).max(BRAND_ID_MAX);
 const RouterModeSchema = z.enum(['single', 'multi']);
 const RouterPasswordSchema = z.string().max(128);

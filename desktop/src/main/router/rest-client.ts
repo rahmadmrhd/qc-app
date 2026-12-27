@@ -18,6 +18,7 @@ import {
   type RouterFacts,
   type RouterInterface,
   type RouterProbe,
+  SAFE_INTERFACE_NAME,
 } from '@countrylock/router';
 import { LINK_LOCAL_HOST, linkLocalFetch } from './link-local-fetch';
 
@@ -64,11 +65,7 @@ export const PATH_ARP = '/rest/ip/arp';
 export const PATH_NEIGHBORS = '/rest/ip/neighbor';
 /** `contents` sengaja tak diminta: berkas teks akan membuat jawaban melewati batas badan. */
 export const PATH_FILES = '/rest/file?.proplist=name,size,type';
-/** Nama bridge/interface RouterOS aman untuk ditempel ke URL atau badan permintaan TULIS (`addBridgePort`) --
- *  huruf/angka/tanda hubung saja, maks. 32 karakter (RouterOS membatasi nama interface sampai sekitar itu).
- *  Nama yang tak lolos pola ini DITOLAK SEBELUM permintaan apa pun dikirim (gagal tertutup, sama dengan
- *  `ROUTER_ID_PATTERN` di bawah untuk `.id`). */
-export const SAFE_INTERFACE_NAME = /^[a-zA-Z0-9-]{1,32}$/;
+export { SAFE_INTERFACE_NAME };
 
 export type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
 

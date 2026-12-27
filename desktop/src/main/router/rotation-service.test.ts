@@ -612,12 +612,12 @@ describe('createRotationService: moveBridge (ganti Merk beda bridge)', () => {
     ['bridge sama', PORTS, 'ether3', 'UBNTSingle', 'UBNTSingle'],
     ['bridge tujuan kosong', PORTS, 'ether3', 'UBNTSingle', ''],
     // Klien REST menolak nama ini: tanpa pemeriksaan di awal port sudah terhapus dan tak bisa dikembalikan.
-    ['nama bridge tujuan tak didukung', PORTS, 'ether3', 'UBNTSingle', 'Bridge_Mikrotik'],
+    ['nama bridge tujuan tak didukung', PORTS, 'ether3', 'UBNTSingle', 'Bridge"Mikrotik'],
     [
       'nama bridge asal tak didukung',
-      [{ id: '*1', bridge: 'UBNT_Single', interface: 'ether3' }],
+      [{ id: '*1', bridge: 'UBNT;Single', interface: 'ether3' }],
       'ether3',
-      'UBNT_Single',
+      'UBNT;Single',
       'BridgeMikrotik',
     ],
     [

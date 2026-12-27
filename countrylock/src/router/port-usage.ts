@@ -3,6 +3,12 @@
 
 import type { RouterInterface } from './types';
 
+/**
+ * Nama bridge/port yang aman disisipkan ke script RouterOS (selalu di dalam kutip) dan badan REST. Spasi boleh
+ * (keputusan pemilik 2026-12-28); kutip, `$`, `[`, `;`, garis miring terbalik, dan baris baru tetap ditolak.
+ */
+export const SAFE_INTERFACE_NAME = /^[A-Za-z0-9._ -]{1,64}$/;
+
 /** Menu RouterOS yang menempel langsung pada interface (field `interface`), beserta sebutannya untuk operator. */
 export const PORT_CONFIG_LABELS = {
   address: 'alamat IP',

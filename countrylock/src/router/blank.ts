@@ -1,6 +1,7 @@
 // Router jump kosong (spek `2026-12-26-country-lock-router-kosong-design.md` §5.3-§5.4): syarat, script pemberi akses, dan
 // pembacaan lewat terminal. Murni, tanpa I/O.
 
+import { SAFE_INTERFACE_NAME } from './port-usage';
 import { FACTORY_USERNAME, type SetupGoal } from './setup-plan';
 import { routerMajor } from './version';
 
@@ -55,9 +56,6 @@ export function isBlank(facts: BlankFacts, goal: SetupGoal): boolean {
   );
 }
 
-/** Sama dengan `SAFE_INTERFACE_NAME` di `desktop/src/main/router/rest-client.ts` (tak dapat diimpor dari sini). */
-const SAFE_NAME = /^[a-zA-Z0-9-]{1,32}$/;
-
 const isCidr = (value: string): boolean => {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(value);
   if (!match) return false;
@@ -75,7 +73,12 @@ const addIfMissing = (menu: string, where: string, add: string): string =>
  */
 export function blankSetupScript(goal: SetupGoal, computerPort: string): string | null {
   const { bridge, address } = goal;
-  if (!SAFE_NAME.test(bridge) || !SAFE_NAME.test(computerPort) || !isCidr(address)) return null;
+  if (
+    !SAFE_INTERFACE_NAME.test(bridge) ||
+    !SAFE_INTERFACE_NAME.test(computerPort) ||
+    !isCidr(address)
+  )
+    return null;
   const addPort = (port: string) =>
     `/interface bridge port add bridge="${bridge}" interface=${port}`;
   const port = '/interface bridge port';
