@@ -27,6 +27,7 @@ import type {
 import { buildApplyPlan, sanitizeMndpText } from '@countrylock/router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '@/components/file-dialog/accept';
+import { UploadProgress } from '@/components/file-dialog/upload-progress';
 import { BusyLabel } from '@/components/spinner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -692,6 +693,18 @@ export function RouterSyncDialog({
                     : 'Menyiapkan kiriman berkas'}
                 </BusyLabel>
               </p>
+            ) : null}
+            {phase.files && phase.done.length === 0 ? (
+              // Persen atas seluruh kiriman; rincian berkas ada di teks di atasnya.
+              <UploadProgress
+                phase="uploading"
+                fraction={
+                  fileProgress
+                    ? (fileProgress.index + fileProgress.sentBytes / (fileProgress.size || 1)) /
+                      fileProgress.total
+                    : null
+                }
+              />
             ) : null}
             {phase.steps.length > 0 ? (
               <p role="status" className="text-sm font-medium">

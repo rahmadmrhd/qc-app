@@ -1325,7 +1325,8 @@ function runApp(): void {
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) void runCheck(0);
     }, UI_POLL_MS).unref();
-    // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam. `refresh` tak
+    // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 30 dtk), tiap menit selama jendela terlihat,
+    // dan tiap jam selama tersembunyi (keputusan pemilik 2026-12-27). `refresh` tak
     // pernah melempar dan tanpa token (build tanpa katalog) tak menyentuh jaringan.
     let lastCatalog = 0;
     const runCatalog = (minGapMs: number): void => {
@@ -1334,7 +1335,7 @@ function runApp(): void {
       void catalog.refresh();
     };
     runCatalog(0);
-    mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
+    mainWindow.on('focus', () => runCatalog(30 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
     // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat, supaya
     // bundel baru sampai tanpa membuka ulang aplikasi. Manifest (juga 304) dan unduhan berbagi batas 600 permintaan per
@@ -1355,6 +1356,7 @@ function runApp(): void {
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) {
         void clSync.refresh({ quiet: true });
+        runCatalog(0);
       }
     }, BUNDLE_POLL_MS).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci

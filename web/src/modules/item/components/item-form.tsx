@@ -487,7 +487,7 @@ export function ItemForm({
                 }}
               />
               <Label htmlFor="item-country-lock" className="font-normal">
-                Country lock (wajib)
+                Country lock
               </Label>
             </div>
           )}
