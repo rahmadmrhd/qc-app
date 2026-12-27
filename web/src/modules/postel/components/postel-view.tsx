@@ -14,7 +14,7 @@ import { saveFileDownload } from '@/modules/qrcode/lib/download';
 import { daysLeftLabel, formatPostelDate } from '../lib/condition';
 import { NumberStatus } from './number-status';
 import { PostelHistory } from './postel-history';
-import { PostelImage } from './postel-image';
+import { PostelImage, postelViewerSource } from './postel-image';
 
 export const POSTEL_VIEW_TABS = ['detail', 'item', 'lampiran', 'riwayat'] as const;
 export type PostelViewTab = (typeof POSTEL_VIEW_TABS)[number];
@@ -82,9 +82,8 @@ function toAttachmentItem(attachment: PostelAttachmentDto): AttachmentItem {
     // Gambar hanya pratinjau (spek dialog unggah §5.4); hanya PDF yang diunduh.
     ...(attachment.mime.startsWith('image/')
       ? {
-          renderImage: (variant: 'thumb' | 'large') => (
-            <PostelImage id={attachment.id} alt={attachment.filename} variant={variant} />
-          ),
+          renderImage: () => <PostelImage id={attachment.id} alt={attachment.filename} />,
+          view: { ...postelViewerSource(attachment.id), filename: attachment.filename },
         }
       : { onDownload: () => void downloadAttachment(attachment) }),
   };

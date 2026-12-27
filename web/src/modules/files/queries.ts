@@ -45,6 +45,7 @@ export function useBlobUrl(
   url: string | null;
   isLoading: boolean;
   isError: boolean;
+  mime?: string;
 } {
   const data = query.data;
   // URL objek (Blob) dibuat di EFEK LAYOUT (bukan saat render; berjalan sebelum paint) dan di-revoke oleh cleanup efek
@@ -64,6 +65,7 @@ export function useBlobUrl(
   const url = data !== undefined && made?.data === data ? made.url : null;
   return {
     url,
+    mime: data?.mime,
     isLoading: query.isLoading || (data !== undefined && url === null),
     isError: query.isError,
   };

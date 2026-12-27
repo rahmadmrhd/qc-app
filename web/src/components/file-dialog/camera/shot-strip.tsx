@@ -1,13 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import type { CameraShot } from './camera-dialog';
 
 export interface ShotStripProps {
@@ -25,10 +19,10 @@ export interface ShotStripProps {
  * yang menutup dengan Esc, tanpa membuang foto); tombol buang terpisah per foto.
  */
 export function ShotStrip({ shots, onRemove, onPreviewChange, label }: ShotStripProps) {
-  const [preview, setPreview] = useState<{ shot: CameraShot; index: number } | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const previewChangeRef = useRef(onPreviewChange);
   previewChangeRef.current = onPreviewChange;
-  const previewOpen = preview !== null;
+  const previewOpen = shots.some((shot) => shot.key === preview);
   useEffect(() => {
     previewChangeRef.current?.(previewOpen);
     return () => previewChangeRef.current?.(false);
@@ -49,7 +43,7 @@ export function ShotStrip({ shots, onRemove, onPreviewChange, label }: ShotStrip
               type="button"
               aria-label={`Perbesar foto ${index + 1}${suffix}`}
               className="block cursor-zoom-in rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-              onClick={() => setPreview({ shot, index })}
+              onClick={() => setPreview(shot.key)}
             >
               <img
                 src={shot.url}
@@ -74,23 +68,16 @@ export function ShotStrip({ shots, onRemove, onPreviewChange, label }: ShotStrip
           </li>
         ))}
       </ul>
-      <Dialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
-        <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle className="pr-8">Foto {preview ? preview.index + 1 : ''}</DialogTitle>
-            <DialogDescription className="sr-only">Pratinjau foto ukuran besar</DialogDescription>
-          </DialogHeader>
-          {preview ? (
-            <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-md bg-muted">
-              <img
-                src={preview.shot.url}
-                alt={`Pratinjau besar foto ${preview.index + 1}`}
-                className="max-h-[70dvh] max-w-full object-contain"
-              />
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <ImageViewer
+        items={shots.map((shot, index) => ({
+          key: shot.key,
+          title: `Foto ${index + 1}`,
+          alt: `Pratinjau besar foto ${index + 1}`,
+          src: shot.url,
+        }))}
+        activeKey={preview}
+        onActiveKeyChange={setPreview}
+      />
     </>
   );
 }

@@ -12,9 +12,8 @@ const image = (id: string, name = `Foto ${id}`): AttachmentItem => ({
   name,
   mime: 'image/png',
   size: 2048,
-  renderImage: (variant) => (
-    <img src={`/${variant}/${id}.png`} alt={`${variant}-${id}`} data-variant={variant} />
-  ),
+  renderImage: () => <img src={`/thumb/${id}.png`} alt={`thumb-${id}`} />,
+  view: { src: `/large/${id}.png` },
 });
 
 const pdf = (onDownload = vi.fn()): AttachmentItem => ({
@@ -41,7 +40,10 @@ test('thumbnail gambar diklik membuka pratinjau besar', async () => {
   expect(screen.getByAltText('thumb-a')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /Perbesar Foto a/ }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByAltText('large-a')).toBeInTheDocument();
+  expect(within(dialog).getByRole('img', { name: 'Foto a' })).toHaveAttribute(
+    'src',
+    '/large/a.png',
+  );
   expect(within(dialog).getByText('Foto a')).toBeInTheDocument();
 });
 
@@ -173,10 +175,9 @@ test('libraryItemToAttachment: thumb dari thumbUrl, large dari previewUrl', () =
   };
   const attachment = libraryItemToAttachment(item);
   expect(attachment).toMatchObject({ id: 'g1', name: 'Kardus', size: 10 });
-  const { container } = render(<div>{attachment.renderImage?.('thumb')}</div>);
+  const { container } = render(<div>{attachment.renderImage?.()}</div>);
   expect(container.querySelector('img')).toHaveAttribute('src', '/thumb');
-  const large = render(<div>{attachment.renderImage?.('large')}</div>);
-  expect(large.container.querySelector('img')).toHaveAttribute('src', '/preview');
+  expect(attachment.view?.src).toBe('/preview');
 });
 
 test('onRename: nama item dapat diubah di tempat (grid dan list), tanpa onRename tidak ada tombol ubah nama', async () => {

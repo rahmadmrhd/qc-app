@@ -79,6 +79,7 @@ const DTO: SerialQcPublicDto = {
     { id: 'ph-2', label: 'Label SN' },
   ],
   pdfAvailable: true,
+  hasLogo: false,
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;

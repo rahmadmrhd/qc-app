@@ -1,7 +1,8 @@
 import type { SerialChangeDto, SerialReportTimelineItemDto } from '@shared/contract';
 import { useState } from 'react';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { fileViewerSource } from '@/modules/files/file-viewer-source';
 import { useFileUrl } from '@/modules/files/queries';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import {
@@ -51,55 +52,40 @@ export function EventPhotoThumbFrame({
   );
 }
 
-function AuthLightboxImage({ id }: { id: string }) {
-  const { url, isLoading } = useFileUrl(id);
-  if (isLoading) return <p className="text-sm text-muted-foreground">Memuat foto…</p>;
-  if (!url) return <p className="text-sm text-destructive-text">Foto tidak tersedia.</p>;
-  return (
-    <img
-      src={url}
-      alt="Foto lampiran"
-      className="max-h-[75dvh] max-w-full rounded object-contain"
-    />
-  );
-}
-
 export function formatChange(c: SerialChangeDto): string {
   const side = (v: string | null) => (c.field === 'note' && v !== null ? noteSummary(v) : v || '—');
   return `${FIELD_LABEL[c.field] ?? c.field}: ${side(c.from)} → ${side(c.to)}`;
 }
 
-/** Lightbox foto lampiran (URL bertoken bila `publicFileUrl` diberikan). */
+/** Penampil foto lampiran (URL bertoken bila `publicFileUrl` diberikan); geser dalam kelompok `ids`. */
 export function PhotoLightbox({
-  id,
+  group,
   publicFileUrl,
-  onClose,
+  onChange,
 }: {
-  id: string;
+  group: PhotoGroup | null;
   publicFileUrl?: (fileId: string) => string;
-  onClose: () => void;
+  onChange: (group: PhotoGroup | null) => void;
 }) {
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Lampiran Foto</DialogTitle>
-        </DialogHeader>
-        <div className="flex justify-center">
-          {publicFileUrl ? (
-            <img
-              src={publicFileUrl(id)}
-              alt="Lampiran foto"
-              referrerPolicy="no-referrer"
-              className="max-h-[75dvh] max-w-full rounded object-contain"
-            />
-          ) : (
-            <AuthLightboxImage id={id} />
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ImageViewer
+      items={(group?.ids ?? []).map((id) => ({
+        key: id,
+        title: 'Lampiran Foto',
+        alt: 'Foto lampiran',
+        ...(publicFileUrl
+          ? { src: publicFileUrl(id), referrerPolicy: 'no-referrer' as const }
+          : fileViewerSource(id)),
+      }))}
+      activeKey={group?.id ?? null}
+      onActiveKeyChange={(id) => onChange(id === null || !group ? null : { ...group, id })}
+    />
   );
+}
+
+export interface PhotoGroup {
+  id: string;
+  ids: readonly string[];
 }
 
 export function timelineTitle(item: SerialReportTimelineItemDto): string {
@@ -145,7 +131,7 @@ export function ReportTimelineList({
   publicFileUrl,
   newestFirst = false,
 }: ReportTimelineListProps) {
-  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<PhotoGroup | null>(null);
 
   if (items.length === 0) {
     return <p className="text-sm text-muted-foreground">Belum ada riwayat pada laporan ini.</p>;
@@ -283,10 +269,14 @@ export function ReportTimelineList({
                                   key={pid}
                                   url={publicFileUrl(pid)}
                                   isLoading={false}
-                                  onOpen={() => setLightboxId(pid)}
+                                  onOpen={() => setLightbox({ id: pid, ids: rowPhotos })}
                                 />
                               ) : (
-                                <AuthEventPhotoThumb key={pid} id={pid} onOpen={setLightboxId} />
+                                <AuthEventPhotoThumb
+                                  key={pid}
+                                  id={pid}
+                                  onOpen={() => setLightbox({ id: pid, ids: rowPhotos })}
+                                />
                               ),
                             )}
                           </div>
@@ -313,10 +303,14 @@ export function ReportTimelineList({
                         key={pid}
                         url={publicFileUrl(pid)}
                         isLoading={false}
-                        onOpen={() => setLightboxId(pid)}
+                        onOpen={() => setLightbox({ id: pid, ids: item.photoIds })}
                       />
                     ) : (
-                      <AuthEventPhotoThumb key={pid} id={pid} onOpen={setLightboxId} />
+                      <AuthEventPhotoThumb
+                        key={pid}
+                        id={pid}
+                        onOpen={() => setLightbox({ id: pid, ids: item.photoIds })}
+                      />
                     ),
                   )}
                 </div>
@@ -346,13 +340,11 @@ export function ReportTimelineList({
         })}
       </ol>
 
-      {lightboxId ? (
-        <PhotoLightbox
-          id={lightboxId}
-          onClose={() => setLightboxId(null)}
-          {...(publicFileUrl ? { publicFileUrl } : {})}
-        />
-      ) : null}
+      <PhotoLightbox
+        group={lightbox}
+        onChange={setLightbox}
+        {...(publicFileUrl ? { publicFileUrl } : {})}
+      />
     </>
   );
 }

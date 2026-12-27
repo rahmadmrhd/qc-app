@@ -350,13 +350,14 @@ test('jenis terhapus diberi penanda Terhapus pada baris Jenis', async () => {
   expect(screen.getByText('Terhapus')).toBeInTheDocument();
 });
 
-test('ponsel (360 px): bar aksi menempel memuat aksi utama dan menu "Aksi lainnya"', async () => {
+test('ponsel (360 px): bar aksi bawah, menu di kiri dan aksi utama paling kanan, "Aksi lainnya"', async () => {
   const media = mockMatchMedia(false);
   try {
     await renderView({ sticker: { ...sticker, status: 'inactive' } });
     const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-    expect(within(bar).getByRole('button', { name: 'Ubah' })).toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: 'Aksi lainnya' })).toBeInTheDocument();
+    const buttons = within(bar).getAllByRole('button');
+    expect(buttons[0]).toHaveAccessibleName('Aksi lainnya');
+    expect(buttons.at(-1)).toHaveAccessibleName('Ubah');
   } finally {
     media.restore();
   }

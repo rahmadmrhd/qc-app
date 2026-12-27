@@ -20,21 +20,14 @@ function open() {
   render(<SheetPreviewDialog open onOpenChange={vi.fn()} design={design} logoUrl={null} />);
 }
 
-test('dialog lebar (bukan sempit): kelas lebar maksimum untuk layar sm ke atas diganti, bukan kalah oleh bawaan', () => {
-  open();
-  const dialog = screen.getByRole('dialog');
-  expect(dialog.className).toContain('sm:max-w-5xl');
-  expect(dialog.className).not.toContain('sm:max-w-sm');
-});
-
 test('zoom: mulai 100% (pas lebar); perbesar/perkecil bertahap dan ukuran kanvas mengikuti', async () => {
   open();
-  const canvas = screen.getByLabelText('Gambar lembar 10 × 14');
+  const zoomed = screen.getByTestId('sheet-viewport').firstElementChild as HTMLElement;
   expect(screen.getByText('100%')).toBeInTheDocument();
-  expect(canvas).toHaveStyle({ width: '100%' });
+  expect(zoomed).toHaveStyle({ width: '100%' });
   await userEvent.click(screen.getByRole('button', { name: 'Perbesar zoom' }));
   expect(screen.getByText('125%')).toBeInTheDocument();
-  expect(canvas).toHaveStyle({ width: '125%' });
+  expect(zoomed).toHaveStyle({ width: '125%' });
   await userEvent.click(screen.getByRole('button', { name: 'Perkecil zoom' }));
   await userEvent.click(screen.getByRole('button', { name: 'Perkecil zoom' }));
   expect(screen.getByText('75%')).toBeInTheDocument();
@@ -70,15 +63,4 @@ test('kontrol zoom tetap tampil walau pratinjau gagal dibuat (canvas tak tersedi
   open();
   expect(await screen.findByRole('alert')).toHaveTextContent('Pratinjau gagal dibuat');
   expect(screen.getByRole('button', { name: 'Perbesar zoom' })).toBeInTheDocument();
-});
-
-test('P6: pratinjau lembar layar penuh di ponsel; lebar desktop tetap', () => {
-  open();
-  const dialog = screen.getByRole('dialog');
-  expect(dialog).toHaveAttribute('data-size', 'full-on-phone');
-  expect(dialog.className).toContain('max-md:data-[size=full-on-phone]:h-[var(--vvh,100dvh)]');
-  expect(dialog.className).toContain(
-    'max-md:data-[size=full-on-phone]:pt-[env(safe-area-inset-top)]',
-  );
-  expect(dialog.className).toContain('sm:max-w-5xl');
 });
