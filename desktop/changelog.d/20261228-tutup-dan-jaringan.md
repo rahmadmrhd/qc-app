@@ -1,2 +1,2 @@
 fix(countrylock): aplikasi tidak lagi memunculkan galat "Object has been destroyed" saat ditutup
-fix(countrylock): pemeriksaan jaringan komputer tidak lagi gagal di komputer yang lambat memuat modul PowerShell
+fix(countrylock): pesan "Jaringan komputer tidak bisa diperiksa" kini menyebut sebabnya (kehabisan waktu, modul gagal dimuat, diblokir, atau galat)

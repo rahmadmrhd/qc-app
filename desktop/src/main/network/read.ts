@@ -9,15 +9,29 @@ import type {
   NetAdapter,
   NetAddress,
   NetworkSnapshot,
+  ReadProblem,
 } from '@countrylock/network';
 import { UNREADABLE_GATEWAY } from '@countrylock/network';
 import { defaultRunner, MODULE_PRELUDE, type PowerShellRunner } from './powershell';
 
 export class ReadError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly problem: ReadProblem = 'failed',
+  ) {
     super(message);
     this.name = 'ReadError';
   }
+}
+
+/** Sebab proses PowerShell gagal. Kode keluar 4 = `MODULE_PRELUDE` gagal mengimpor modul. */
+function problemOf(error: unknown): ReadProblem {
+  const { killed, code } = (error ?? {}) as { killed?: unknown; code?: unknown };
+  if (killed === true) return 'timeout';
+  if (code === 4) return 'modules';
+  if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'UNKNOWN')
+    return 'blocked';
+  return 'failed';
 }
 
 /** Satu baris, tanpa tanda kutip ganda: aman dilewatkan sebagai argumen `-Command`. */
@@ -39,8 +53,7 @@ export const READ_SCRIPT = [
   '[pscustomobject]@{adapters=$list}|ConvertTo-Json -Depth 6 -Compress',
 ].join(';');
 
-// Import modul NetAdapter/NetTCPIP bisa belasan detik (terukur 16 dtk di PC pemilik, 2026-12-28).
-const READ_TIMEOUT_MS = 60_000;
+const READ_TIMEOUT_MS = 20_000;
 
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : value === null || value === undefined ? [] : [value];
@@ -166,6 +179,7 @@ export async function readNetwork(run: PowerShellRunner = defaultRunner): Promis
   } catch (error) {
     throw new ReadError(
       `PowerShell tidak dapat dijalankan: ${error instanceof Error ? error.message : String(error)}`,
+      problemOf(error),
     );
   }
   return parseSnapshot(stdout);
