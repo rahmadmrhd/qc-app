@@ -46,8 +46,8 @@ const DEFAULT_PORT = 5678;
 /** Jendela terlama saat meminta penemuan; permintaan diulang karena UDP dapat hilang. */
 const ASK_SECONDS = 8;
 const ASK_AGAIN_MS = [2_000, 5_000];
-/** Sesudah perangkat lain menjawab, router bundel masih diberi waktu ini. */
-const SETTLE_MS = 1_200;
+/** Sesudah perangkat lain menjawab, router bundel masih diberi waktu ini: cukup untuk satu kali minta ulang. */
+const SETTLE_MS = 3_200;
 
 interface CollectOptions extends Omit<ListenMndpOptions, 'bind'> {
   bind: string;

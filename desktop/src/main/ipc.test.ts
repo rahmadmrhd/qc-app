@@ -671,7 +671,7 @@ describe('registerIpc', () => {
       const again = setup({ remembered, readDeviceInfo });
       expect(
         await again.call(BRIDGE_CHANNELS.deviceReadInfo, { brand: 'ubiquiti', host: req.host }),
-      ).toMatchObject({ ok: true, info: { serial: 'SN9' } });
+      ).toMatchObject({ ok: true, info: { serial: 'SN9' }, credential: { id: 1 } });
       expect(again.pool.count()).toBe(1);
       store.close();
       again.store.close();

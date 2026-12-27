@@ -1111,9 +1111,17 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         deps.credentials.touch(attempt.id);
         if (!result.ok) return result;
         // Masuk antrean agar inject dan Multi ikut memakainya.
-        if (attempt.id === -1) deps.credentials.add(attempt);
+        let { id } = attempt;
+        if (id === -1) {
+          deps.credentials.add(attempt);
+          // Renderer harus menerima ID kolam, agar ubah/hapus dari daftar mengenai entri ini.
+          const added = deps.credentials
+            .candidates(null)
+            .find((c) => c.username === attempt.username && c.password === attempt.password);
+          id = added?.id ?? id;
+        }
         if (attempt.id !== 0) remember(req.host, result.info.serial, attempt);
-        return { ...result, credential: { id: attempt.id, username: attempt.username } };
+        return { ...result, credential: { id, username: attempt.username } };
       }
     }
     // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.
