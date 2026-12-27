@@ -473,6 +473,13 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | V14 | Buka setup dengan router yang sudah dipakai (bukan pabrik) di 192.168.88.1 | Ditolak dan tidak ada yang berubah | LOLOS 2026-12-26 dengan router terpakai di alamat bundel; varian di `192.168.88.1` belum dicoba |
 | V15 | Router terpakai ber-device-mode home: tekan "Minta device-mode advanced" di kartu Router, tutup dan buka lagi kartunya, cabut daya, pasang lagi | Panduan cabut daya tetap tampil; kartu menjadi normal sendiri sesudah router menyala | LOLOS 2026-12-26 |
 
+## W. Request akses dari desktop (2026-12-26; BELUM diuji)
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| W1 | Login dengan akun Google yang tidak terdaftar | Tampil tawaran kirim permintaan akses untuk email itu |
+| W2 | Kirim, lalu setujui di web, lalu login lagi di desktop | Masuk berhasil |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 

@@ -116,8 +116,8 @@ Tiap baris (satu per serial ternormalisasi): server mencari serial **secara glob
 5. **Lapor Rusak** tetap menuntut hak tulis di BU saat ini serial (**ditambah pemilik 2026-11-18**: pengguna tanpa hak mendapat peringatan "Serial ini ada di BU <kode> dan Anda tidak punya akses untuk melaporkannya").
 6. **Hak untuk pindah BU lewat Catat**: cukup hak tulis di BU target (tidak perlu hak di BU saat ini).
 7. **Serial sama di BU dan lokasi yang sama juga menjadi cek ulang** (tidak ada `duplicate` lagi untuk serial yang sudah ada). Alasan: seragam dengan "catat ulang"; pengaman kirim ganda ada pada pengenal kejadian; pencatat dapat tidak mencentang stiker bila tidak ingin memotong stok.
-8. **Pemakaian field baris pada cek ulang** (§5.1): `testDate` hanya menjadi tanggal kejadian; lokasi unit ikut pindah ke lokasi baris; `note` menjadi pesan kejadian; `sample` diabaikan.
-9. **Jalur cek ulang tidak menerapkan syarat item aktif/terlihat** (item catatan adalah acuan).
+8. **Pemakaian field baris pada cek ulang** (diubah 2026-12-26, pemilik produk; spek revisi 2026-12-26 §8): tanggal uji, sample, lokasi, BU, Item, catatan, dan stiker baris menimpa data tersimpan.
+9. **Syarat Item** (diubah 2026-12-26): Item yang sama tetap tanpa syarat aktif/terlihat; Item yang berbeda wajib hidup, aktif, tertaut ke BU baris, dan lolos gerbang Barang Masuk.
 
 10. **Nama BU pada `serials.lookupMany`** (keputusan pemilik 2026-11-25, menjawab temuan review atas label BU `<kode> - <nama>`): `buCode` selalu dikirim, tetapi `buName` hanya bila BU saat ini serial itu terbaca pengguna (`readableBuIds`); untuk BU yang tak terbaca cukup kodenya, dan web menampilkan kode saja lewat `formatBuLabel`. Alasan: pengungkapan lintas BU tetap minimal (butir kebocoran disengaja di atas tidak diperluas). Menggantikan perilaku sementara yang selalu mengirim nama. Disetujui pemilik produk.
 
