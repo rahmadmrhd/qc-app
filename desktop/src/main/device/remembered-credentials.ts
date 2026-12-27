@@ -23,8 +23,8 @@ export interface RememberedCredential {
 
 export interface RememberedCredentials {
   /**
-   * Yang cocok `mac` lebih dulu, lalu menurut `port` bila diberikan, selain itu menurut alamat. Terbaru dulu, paling
-   * banyak `PER_HOST_MAX` agar perangkat tidak dihujani percobaan login.
+   * `mac` cocok: hanya yang terbaru milik perangkat itu. Selain itu menurut `port` bila diberikan, atau alamat: terbaru
+   * dulu, paling banyak `PER_HOST_MAX` agar perangkat tidak dihujani percobaan login.
    */
   forHost(host: string, port?: string, mac?: string): RememberedCredential[];
   add(entry: RememberedCredential): void;
@@ -83,9 +83,11 @@ export function createRememberedCredentials(
 
   return {
     forHost(host, port, mac) {
-      const byMac = mac ? entries.filter((e) => e.mac === mac) : [];
-      const byPlace = entries.filter((e) => (port ? e.port === port : e.host === host));
-      return [...new Set([...byMac, ...byPlace])].slice(0, PER_HOST_MAX);
+      const own = mac ? entries.find((e) => e.mac === mac) : undefined;
+      if (own) return [own];
+      return entries
+        .filter((e) => (port ? e.port === port : e.host === host))
+        .slice(0, PER_HOST_MAX);
     },
     add(input) {
       // Pembacaan tanpa interface (Multi) atau tanpa MAC tidak menghapus yang sudah diingat.
