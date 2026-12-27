@@ -154,4 +154,5 @@ test('hasil berhasil yang belum terverifikasi tetap "perlu dicek ulang"', () => 
   };
   render(<ResultPanel mode="single" progress={null} last={last} onCancel={vi.fn()} />);
   expect(screen.getByText(/perlu dicek ulang/i)).toBeInTheDocument();
+  expect(screen.getByText(/terbaca bernegara Indonesia/i)).toBeInTheDocument();
 });

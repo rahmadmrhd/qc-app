@@ -148,10 +148,10 @@ export function ResultPanel(p: {
           {needsRecheck ? (
             <p className="text-sm text-warning-text">Serial sudah tercatat, perlu dicek ulang.</p>
           ) : null}
-          {needsRecheck && p.last.outcome === 'failed' ? (
+          {needsRecheck && p.last.outcome !== 'cancelled' ? (
             <p className="text-sm text-muted-foreground">
-              Hasil menjadi berhasil sendiri bila perangkat ini terputus lalu terbaca lagi, atau
-              negaranya berubah.
+              Hasil menjadi berhasil sendiri bila Serial Number yang sama terbaca bernegara
+              Indonesia.
             </p>
           ) : null}
         </div>
