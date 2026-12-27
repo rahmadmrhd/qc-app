@@ -1,54 +1,71 @@
-// Isi tab "Draft Serial" panel bawah: daftar serial hasil inject yang belum diunggah, dengan cari, ubah, dan hapus (`DraftSummary`
-// lama dipecah menjadi komponen ruang kerja ini; Task 9 menghapus pemakaian lama, TETAPI kolom Business Unit/Lokasi
-// dan `note` beralasan (belum masuk / tanpa izin) tetap diPORT dari `DraftSummary` lama — lihat
-// `git show HEAD:web/src/modules/countrylock/components/draft-summary.tsx`; ditemukan regresi lewat
-// `country-lock-catat.test.tsx` dan `catalog-use.test.tsx` saat menulis ulang `country-lock-page.test.tsx`, Task 9).
-// Baris `needsRecheck` (butir 64, Review Focus 8: tahap `verifying` yang gagal SETELAH SN diketahui) tetap tampil,
-// ditandai, TIDAK pernah hilang — kolom "Status" BARU ini (menggantikan "Status" centang biasa `DraftSummary` tak
-// punya) adalah tambahan Task 9 yang disengaja, bukan regresi.
+// Isi tab "Draft Serial" panel bawah: serial draft yang belum diunggah, dengan cari, ubah, dan hapus. Sel, status
+// baris, dan lencananya sama dengan tabel form Catat Serial (`staging-table.tsx`). Tabel ini hanya baca dan tanpa
+// permintaan server, jadi tetap tampil saat belum masuk; mengubah baris lewat form "Ubah baris".
 
+import type { CatalogItemDto } from '@shared/desktop-catalog';
+import { proofMinimumOf, serialsOf } from '@shared/serials';
 import { ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { ClampedText } from '@/components/clamped-text';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import { ConfirmRemoveDialog } from '@/modules/serial/components/confirm-remove-dialog';
-
-export interface DraftRow {
-  id: string;
-  serial: string;
-  type: string;
-  bu: string;
-  location: string;
-  source: string;
-  needsRecheck?: boolean;
-  /** Foto bukti yang ikut dibuang bila baris dihapus. */
-  photoCount?: number;
-}
+import {
+  ItemCell,
+  QcState,
+  rowStatus,
+  TONE_CLASS,
+} from '@/modules/serial/components/staging-table';
+import type { StagingRow } from '@/modules/serial/lib/draft';
+import { serialLabel } from '@/modules/serial/lib/labels';
 
 /** Baris yang dirender sekaligus; draft bisa sampai 1.000 baris. Pencarian tetap mencakup semuanya. */
 const PAGE = 100;
 
+const COLUMNS = [
+  'Serial',
+  'Tipe',
+  'Form QC',
+  'Lolos QC',
+  'Lokasi dan tanggal uji',
+  'Foto',
+  'Sumber',
+  'Hasil',
+  'Aksi',
+];
+
+const sourceLabel = (row: StagingRow) => (row.source === 'countrylock' ? 'Country Lock' : 'Manual');
+
 /** Tanpa beda huruf besar; serial juga cocok tanpa pemisah MAC (disimpan polos di draft). */
-function matches(row: DraftRow, query: string): boolean {
+function matches(row: StagingRow, query: string): boolean {
   const text = query.trim().toLowerCase();
   if (text === '') return true;
   const plain = text.replace(/[:.\-\s]/g, '');
   return (
-    (plain !== '' && row.serial.toLowerCase().includes(plain)) ||
-    [row.type, row.bu, row.location, row.source].some((v) => v.toLowerCase().includes(text))
+    (plain !== '' && serialsOf(row).some((serial) => serial.toLowerCase().includes(plain))) ||
+    [row.itemLabel, row.buLabel, row.locationLabel, sourceLabel(row)].some((v) =>
+      v.toLowerCase().includes(text),
+    )
   );
 }
 
 export function DraftTable({
   rows,
+  needsRecheck,
+  catalogItems,
   canRecord,
   note,
   onRecord,
   onEdit,
   onRemove,
 }: {
-  rows: readonly DraftRow[];
+  rows: readonly StagingRow[];
+  /** Baris yang hasil injectnya perlu dicek ulang; identitas fungsinya harus stabil antar render. */
+  needsRecheck: (row: StagingRow) => boolean;
+  /** Katalog lokal: syarat Form QC dan foto per Tipe (belum tentu sudah tertulis di baris draft). */
+  catalogItems?: readonly CatalogItemDto[] | undefined;
   canRecord: boolean;
   /** Alasan singkat di bawah judul (lihat `country-lock-page.tsx`, `draftNote`): beda bunyi saat `canRecord` dan
    *  saat tidak (belum masuk vs. sudah masuk tanpa izin `serial: edit`). */
@@ -60,63 +77,92 @@ export function DraftTable({
 }) {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const [removing, setRemoving] = useState<DraftRow | null>(null);
+  const [removing, setRemoving] = useState<StagingRow | null>(null);
   const onEditRef = useRef(onEdit);
   onEditRef.current = onEdit;
   const shown = useMemo(() => rows.filter((row) => matches(row, query)), [rows, query]);
+  const items = useMemo(
+    () => new Map(catalogItems?.map((item) => [item.id, item])),
+    [catalogItems],
+  );
   // Halaman Country Lock dirender ulang tiap ping; badan tabel (bisa 1.000 baris) hanya bila isinya berubah.
   const body = useMemo(
     () =>
-      shown.slice(0, limit).map((row) => (
-        <tr key={row.id}>
-          <td className="px-2 py-1 font-mono">{row.serial}</td>
-          <td className="px-2 py-1">{row.type || '—'}</td>
-          <td className="px-2 py-1">{row.bu || '—'}</td>
-          <td className="px-2 py-1">{row.location || '—'}</td>
-          <td className="px-2 py-1">{row.source || '—'}</td>
-          <td className="px-2 py-1">
-            {row.needsRecheck ? (
-              <Badge variant="soft" color="warning">
-                Perlu dicek ulang
-              </Badge>
-            ) : (
-              <Badge variant="soft" color="success">
-                Tersimpan
-              </Badge>
-            )}
-          </td>
-          <td className="px-2 py-1">
-            <div className="flex items-center gap-1">
-              {/* Tombol polos: draft bisa 1.000 baris, tooltip per tombol membuatnya berat. */}
-              {canRecord ? (
+      shown.slice(0, limit).map((row) => {
+        const item = items.get(row.itemId);
+        const formRequired = row.qcFormRequired === true || item?.qcFormId !== undefined;
+        const proofMin =
+          row.proofMin ??
+          proofMinimumOf({
+            proofRequired: item?.proofRequired ?? false,
+            proofMin: item?.proofMin ?? 0,
+          });
+        const status = rowStatus({ ...row, proofMin }, { formRequired });
+        const recheck = needsRecheck(row);
+        const verdict = row.qcForm?.verdict ?? row.verdict ?? 'pass';
+        return (
+          <tr key={row.clientId} className="align-top">
+            <td className="px-2 py-1 font-mono">{serialLabel(row)}</td>
+            <td className="max-w-56 px-2 py-1">
+              <ItemCell row={row} />
+            </td>
+            <td className="px-2 py-1">
+              <QcState row={row} formRequired={formRequired} />
+            </td>
+            <td className="px-2 py-1">
+              {formRequired && !row.qcForm ? '—' : verdict === 'fail' ? 'Tidak lolos' : 'Lolos'}
+            </td>
+            <td className="px-2 py-1">
+              <span className="block">{row.locationLabel || '—'}</span>
+              <span className="text-xs text-muted-foreground">{row.testDate}</span>
+            </td>
+            <td className="px-2 py-1 tabular-nums">{row.proofPhotos.length}</td>
+            <td className="px-2 py-1">{sourceLabel(row)}</td>
+            <td className={cn('max-w-56 px-2 py-1 text-xs', TONE_CLASS[status.tone])}>
+              {recheck ? (
+                <Badge variant="soft" color="warning">
+                  Perlu dicek ulang
+                </Badge>
+              ) : status.tone === 'ok' ? (
+                <Badge variant="soft" color="success">
+                  Tersimpan
+                </Badge>
+              ) : null}
+              {status.text !== '' ? <ClampedText text={status.text} /> : null}
+            </td>
+            <td className="px-2 py-1">
+              <div className="flex items-center gap-1">
+                {/* Tombol polos: draft bisa 1.000 baris, tooltip per tombol membuatnya berat. */}
+                {canRecord ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    color="primary"
+                    aria-label={`Ubah ${row.serial}`}
+                    title="Ubah"
+                    onClick={() => onEditRef.current(row.clientId)}
+                  >
+                    <Pencil />
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="icon-sm"
                   variant="ghost"
-                  color="primary"
-                  aria-label={`Ubah ${row.serial}`}
-                  title="Ubah"
-                  onClick={() => onEditRef.current(row.id)}
+                  color="destructive"
+                  aria-label={`Hapus ${row.serial}`}
+                  title="Hapus"
+                  onClick={() => setRemoving(row)}
                 >
-                  <Pencil />
+                  <Trash2 />
                 </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                color="destructive"
-                aria-label={`Hapus ${row.serial}`}
-                title="Hapus"
-                onClick={() => setRemoving(row)}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          </td>
-        </tr>
-      )),
-    [shown, limit, canRecord],
+              </div>
+            </td>
+          </tr>
+        );
+      }),
+    [shown, limit, canRecord, needsRecheck, items],
   );
   return (
     <section
@@ -157,27 +203,11 @@ export function DraftTable({
             <caption className="sr-only">Draft serial hasil inject, belum diunggah</caption>
             <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
               <tr className="text-xs text-muted-foreground">
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Serial
-                </th>
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Tipe
-                </th>
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Business Unit
-                </th>
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Lokasi
-                </th>
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Sumber
-                </th>
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Status
-                </th>
-                <th scope="col" className="px-2 py-1 font-medium">
-                  Aksi
-                </th>
+                {COLUMNS.map((column) => (
+                  <th key={column} scope="col" className="px-2 py-1 font-medium">
+                    {column}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>{body}</tbody>
@@ -199,9 +229,9 @@ export function DraftTable({
       <ConfirmRemoveDialog
         open={removing !== null}
         count={1}
-        photoCount={removing?.photoCount ?? 0}
+        photoCount={removing?.proofPhotos.length ?? 0}
         onConfirm={() => {
-          if (removing) onRemove(removing.id);
+          if (removing) onRemove(removing.clientId);
           setRemoving(null);
         }}
         onCancel={() => setRemoving(null)}

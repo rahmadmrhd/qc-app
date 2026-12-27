@@ -443,7 +443,7 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U3b | Tarik panel kontrol sesempit mungkin; lihat halaman di jendela maksimal dan 1280×720 | Field tetap rapi (lebar minimal 300px); tidak ada scrollbar di luar ruang kerja | |
 | U3c | Buka tab Log sesudah inject gagal dan berhasil, di tema terang dan gelap | Baris berwarna menurut jenis dan tetap terbaca | |
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
-| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; form ubah langsung terbuka dan menutup sendiri; hapus meminta konfirmasi | |
+| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; hanya dialog "Ubah baris" yang terbuka (tanpa dialog Catat di belakangnya) dan menutup sendiri; hapus meminta konfirmasi | |
 | U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
 | U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |

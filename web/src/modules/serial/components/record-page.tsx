@@ -185,6 +185,8 @@ export interface RecordPageProps {
   /** Baris yang form ubahnya langsung dibuka saat halaman dipasang; `onInitialEditDone` dipanggil sesudah form itu ditutup. */
   initialEditId?: string;
   onInitialEditDone?: () => void;
+  /** Hanya form ubah baris `initialEditId`, tanpa halaman Catat (tab Draft Serial desktop: satu dialog saja). */
+  editOnly?: boolean;
 }
 
 export interface RecordPageFrame {
@@ -347,6 +349,7 @@ function RecordPageInner({
   frame,
   initialEditId,
   onInitialEditDone,
+  editOnly = false,
 }: RecordPageProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -1185,7 +1188,8 @@ function RecordPageInner({
   // Ubah satu baris dari ringkasan draft (Country Lock): sekali saat dipasang, bukan tiap baris berubah.
   const initialEditRef = useRef(initialEditId ?? null);
   const initialEditOpenRef = useRef(false);
-  const rowFormOpen = detailId !== null || qcRowId !== null;
+  // Baris yang dibuang selagi formnya terbuka (mis. gerbang Barang Masuk) juga dihitung tertutup.
+  const rowFormOpen = detailRow !== undefined || qcRow !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: hanya saat halaman dipasang
   useEffect(() => {
     if (initialEditRef.current !== null) openDetail(initialEditRef.current);
@@ -2205,6 +2209,85 @@ function RecordPageInner({
       </p>
     ) : null;
 
+  const rowDialogs = (
+    <>
+      {detailRow && !saving ? (
+        <RowEditDialog
+          // Dibuka sebelum pencarian serial selesai lalu barisnya menjadi Cek ulang: dialog dipasang ulang dari baris baru.
+          key={`${detailRow.clientId}|${detailRow.existing?.id ?? ''}`}
+          row={detailRow}
+          showStamp
+          proof={proofSession}
+          qcDefinition={effectiveQcForms.get(detailRow.itemId)}
+          commitSerial={(serial, serial2) => commitSerial(detailRow.clientId, serial, serial2)}
+          onClose={() => setDetailId(null)}
+          onApply={applyDetail}
+        />
+      ) : null}
+      {qcRow && qcRowDef && !saving ? (
+        <QcFormDialog
+          key={`${qcRow.clientId}|${qcRowDef.versionId}|${qcRow.existing?.qcResult?.versionId ?? ''}`}
+          mode="edit"
+          item={{
+            itemId: qcRow.itemId,
+            itemLabel: qcRow.itemLabel,
+            buId: qcRow.buId,
+            buLabel: qcRow.buLabel,
+            locationLabel: qcRow.locationLabel,
+          }}
+          serials={
+            qcRow.serialCount === 2 && (qcRow.serial2 ?? '') !== ''
+              ? [qcRow.serial, qcRow.serial2 ?? '']
+              : [qcRow.serial]
+          }
+          definition={qcRowDef}
+          initial={qcRow.qcForm}
+          recheckSeed={qcRow.qcForm === undefined ? qcRow.existing?.qcResult : undefined}
+          formChangedNotice={
+            qcRow.needsFormRefill
+              ? 'Form QC berubah sejak berkas dibuat. Periksa jawaban yang terbawa lalu simpan ulang.'
+              : undefined
+          }
+          proofMin={qcRow.proofMin ?? 0}
+          onCancel={() => setQcRowId(null)}
+          onDone={(result) => {
+            dropAmbiguousFor(new Set([qcRow.clientId]));
+            patchRow(qcRow.clientId, (row) => {
+              const {
+                needsFormRefill: _done,
+                verdict: _rowVerdict,
+                failNote: _rowFailNote,
+                ...cleared
+              } = clearOutcome(row);
+              const revertBu =
+                row.existing !== undefined &&
+                result.qcForm.verdict === 'fail' &&
+                row.buId !== row.existing.buId;
+              return {
+                ...cleared,
+                ...(revertBu && row.existing?.recheckBuIds.includes(row.existing.buId)
+                  ? {
+                      buId: row.existing.buId,
+                      buLabel: formatBuLabel({
+                        code: row.existing.buCode,
+                        name: row.existing.buName,
+                      }),
+                      stickers: [],
+                    }
+                  : revertBu
+                    ? { stickers: [] }
+                    : {}),
+                qcForm: result.qcForm,
+                qcFormRequired: true,
+              };
+            });
+            setQcRowId(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+
   const body = (
     <div
       className={cn('space-y-5', barVisible && SELECTION_BAR_SPACE_CLASS)}
@@ -2610,80 +2693,7 @@ function RecordPageInner({
         </>
       )}
 
-      {detailRow && !saving ? (
-        <RowEditDialog
-          // Dibuka sebelum pencarian serial selesai lalu barisnya menjadi Cek ulang: dialog dipasang ulang dari baris baru.
-          key={`${detailRow.clientId}|${detailRow.existing?.id ?? ''}`}
-          row={detailRow}
-          showStamp
-          proof={proofSession}
-          qcDefinition={effectiveQcForms.get(detailRow.itemId)}
-          commitSerial={(serial, serial2) => commitSerial(detailRow.clientId, serial, serial2)}
-          onClose={() => setDetailId(null)}
-          onApply={applyDetail}
-        />
-      ) : null}
-      {qcRow && qcRowDef && !saving ? (
-        <QcFormDialog
-          key={`${qcRow.clientId}|${qcRowDef.versionId}|${qcRow.existing?.qcResult?.versionId ?? ''}`}
-          mode="edit"
-          item={{
-            itemId: qcRow.itemId,
-            itemLabel: qcRow.itemLabel,
-            buId: qcRow.buId,
-            buLabel: qcRow.buLabel,
-            locationLabel: qcRow.locationLabel,
-          }}
-          serials={
-            qcRow.serialCount === 2 && (qcRow.serial2 ?? '') !== ''
-              ? [qcRow.serial, qcRow.serial2 ?? '']
-              : [qcRow.serial]
-          }
-          definition={qcRowDef}
-          initial={qcRow.qcForm}
-          recheckSeed={qcRow.qcForm === undefined ? qcRow.existing?.qcResult : undefined}
-          formChangedNotice={
-            qcRow.needsFormRefill
-              ? 'Form QC berubah sejak berkas dibuat. Periksa jawaban yang terbawa lalu simpan ulang.'
-              : undefined
-          }
-          proofMin={qcRow.proofMin ?? 0}
-          onCancel={() => setQcRowId(null)}
-          onDone={(result) => {
-            dropAmbiguousFor(new Set([qcRow.clientId]));
-            patchRow(qcRow.clientId, (row) => {
-              const {
-                needsFormRefill: _done,
-                verdict: _rowVerdict,
-                failNote: _rowFailNote,
-                ...cleared
-              } = clearOutcome(row);
-              const revertBu =
-                row.existing !== undefined &&
-                result.qcForm.verdict === 'fail' &&
-                row.buId !== row.existing.buId;
-              return {
-                ...cleared,
-                ...(revertBu && row.existing?.recheckBuIds.includes(row.existing.buId)
-                  ? {
-                      buId: row.existing.buId,
-                      buLabel: formatBuLabel({
-                        code: row.existing.buCode,
-                        name: row.existing.buName,
-                      }),
-                      stickers: [],
-                    }
-                  : revertBu
-                    ? { stickers: [] }
-                    : {}),
-                qcForm: result.qcForm,
-                qcFormRequired: true,
-              };
-            });
-            setQcRowId(null);
-          }}
-        />
-      ) : null}
+      {rowDialogs}
       {bulkOpen && selectedCount > 0 && !saving ? (
         <BulkEditDialog
           open
@@ -2736,6 +2746,7 @@ function RecordPageInner({
     </div>
   );
 
+  if (editOnly) return rowDialogs;
   if (!frame) return body;
   // Ponsel: bar bawah `FormPage` = Batal + (kamera, Impor/Ekspor) + Simpan; saat mode pilih bar itu diganti bar aksi pilihan.
   const mobileExtra = (

@@ -9,7 +9,7 @@ import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { beginBusy } from '@/app/pwa/busy';
 import { HeaderSlot } from '@/app/shell/header-slot';
@@ -30,6 +30,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
+import type { StagingRow } from '@/modules/serial/lib/draft';
 import { discardProofPhotos } from '@/modules/serial/queries';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
@@ -86,7 +87,6 @@ import { CredentialSection } from './workbench/credential-section';
 import { deviceDataFromMulti, deviceDataFromRecord } from './workbench/device-data';
 import { DeviceDataPanel } from './workbench/device-data-panel';
 import { DeviceStamp } from './workbench/device-stamp';
-import type { DraftRow } from './workbench/draft-table';
 import { DraftTable } from './workbench/draft-table';
 import { EditorArea } from './workbench/editor-area';
 import { EmptyWorkbench } from './workbench/empty-workbench';
@@ -179,7 +179,7 @@ export function CountryLockPage({
   } = useCountryLock(bridge, draft, network.status, router.status, mode, routerModeBlocker);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
-  /** Baris draft yang langsung dibuka form ubahnya; dialog Catat menutup sendiri sesudahnya. */
+  /** Baris draft yang sedang diubah: hanya form ubahnya yang tampil, tanpa dialog Catat. */
   const [editDraftId, setEditDraftId] = useState<string | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
@@ -445,19 +445,9 @@ export function CountryLockPage({
     held: followHeld(network.status, router.status?.verdict.kind ?? null),
     select: (id) => actions.select(id, null),
   });
-  const draftRows = useMemo<DraftRow[]>(
-    () =>
-      draft.rows.map((row) => ({
-        id: row.clientId,
-        serial: row.serial,
-        type: row.itemLabel,
-        bu: row.buLabel,
-        location: row.locationLabel,
-        source: row.source === 'countrylock' ? 'Country Lock' : 'Manual',
-        photoCount: row.proofPhotos.length,
-        needsRecheck: draft.needsRecheck.has(normalizeSerial(row.serial)),
-      })),
-    [draft.rows, draft.needsRecheck],
+  const draftNeedsRecheck = useCallback(
+    (row: StagingRow) => draft.needsRecheck.has(normalizeSerial(row.serial)),
+    [draft.needsRecheck],
   );
   // Tampilan baru menunggu batch Multi dan port yang masih harus menyusul.
   const holdReload = multiRunning || brandSwitch.following;
@@ -783,7 +773,7 @@ export function CountryLockPage({
     <BottomPanel
       tab={layout.prefs.bottomTab}
       onTab={(tab: BottomTab) => layout.setBottomTab(tab)}
-      counts={{ log: logLines.length, draft: draftRows.length }}
+      counts={{ log: logLines.length, draft: draft.rows.length }}
       maximized={bottomMaxed}
       onToggleMax={toggleBottomMax}
       onClose={() => layout.setFlag('showBottom', false)}
@@ -793,7 +783,9 @@ export function CountryLockPage({
       log={<LogPanel lines={logLines} colored />}
       draft={
         <DraftTable
-          rows={draftRows}
+          rows={draft.rows}
+          needsRecheck={draftNeedsRecheck}
+          catalogItems={catalog.snapshot?.catalog.items}
           canRecord={canRecord}
           note={draftNote}
           onRecord={() => setRecordOpen(true)}

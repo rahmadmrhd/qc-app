@@ -140,6 +140,9 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ubah AB12' }));
     const form = await screen.findByRole('dialog', { name: /Ubah baris/ });
     expect(form).toHaveTextContent('AB12');
+    // Satu dialog saja: dialog Catat tidak ikut terbuka di bawahnya.
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: 'Catat Serial Number', hidden: true })).toBeNull();
     await userEvent.click(within(form).getByRole('button', { name: 'Batal' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
