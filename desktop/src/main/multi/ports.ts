@@ -12,6 +12,7 @@ import { abortError } from '@countrylock/multi/scheduler';
 import type { LoadedBundle } from '../bundle/bundle-session';
 import { readDeviceInfo as realReadDeviceInfo } from '../device/info';
 import { pingOnce } from '../device/ping';
+import type { RememberedCredentials } from '../device/remembered-credentials';
 import type { InjectRunner } from '../inject-runner';
 import { execCommands } from '../ssh/exec';
 import type { MultiEventStore } from '../store/multi-event-store';
@@ -32,6 +33,8 @@ export interface MultiPortsDeps {
   logError?: (scope: string, error: unknown) => void;
   /** Kolam kredensial tambahan bersama jalur Tunggal (jembatan v17); tak diisi = engine memegang kolamnya sendiri. */
   credentialStore?: CredentialStore;
+  /** Kredensial perangkat yang pernah berhasil, sama dengan jalur Tunggal (keputusan pemilik 2026-12-28). */
+  remembered?: RememberedCredentials;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -53,6 +56,12 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
   const exec = deps.exec ?? execCommands;
   const ping = deps.ping ?? pingOnce;
   const readInfo = deps.readDeviceInfo ?? realReadDeviceInfo;
+
+  type Cred = { username: string; password: string };
+  const pooled = (cred: Cred): boolean =>
+    deps.credentialStore
+      ?.entries()
+      .some((e) => e.username === cred.username && e.password === cred.password) ?? false;
 
   return {
     now: () => Date.now(),
@@ -94,7 +103,21 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
       });
       if (result.ok) {
         const { model, serial, country } = result.info;
+        // Hanya entri kolam: sandi bawaan profil tidak ikut disimpan, sama dengan jalur Tunggal.
+        if (serial !== '' && pooled(cred)) {
+          const { username, password } = cred;
+          deps.remembered?.add({ serial, host: ip, username, password });
+        }
         return { ok: true, model, serial, country };
+      }
+      if (result.error === 'PERMISSION_DENIED') {
+        // Masuk kolam agar mesin mencobanya berikutnya dan inject memakainya. Yang sudah di kolam dilewati:
+        // `add` menyegarkan masa berlaku, padahal penolakan tak boleh memperpanjang.
+        for (const { username, password } of deps.remembered?.forHost(ip) ?? []) {
+          if (!pooled({ username, password })) {
+            deps.credentialStore?.add({ username, password }, Date.now());
+          }
+        }
       }
       return {
         ok: false,

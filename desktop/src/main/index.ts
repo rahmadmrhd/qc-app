@@ -705,6 +705,7 @@ function runApp(): void {
         events: multiEvents,
         logError: (scope, error) => console.error(`[${scope}]`, error),
         credentialStore: credentialPool.store,
+        remembered: rememberedCredentials,
       }),
       ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
