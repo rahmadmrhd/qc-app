@@ -1,5 +1,5 @@
-// Dialog "Terapkan mode Tunggal": operator memilih satu port perangkat, lalu proses utama memindahkan port dan DHCP
-// Server. Mode Multi memakai semua port, jadi diterapkan tanpa dialog (`useRouterMode`).
+// Dialog "Terapkan mode": Tunggal memilih satu port perangkat; Multi memakai semua port, jadi dialognya hanya muncul
+// untuk menyetujui pemindahan port dari bridge lain (`useRouterMode`).
 
 import type { RouterModeResult, RouterModeStatus } from '@countrylock/bridge-contract';
 import { TriangleAlert } from 'lucide-react';
@@ -69,7 +69,8 @@ export function RouterModeDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Daftar port dapat berubah selagi dialog terbuka; yang sudah tidak ditawarkan tidak ikut dikirim.
-  const ports = status.ports.map((port) => port.name).filter((name) => selected.has(name));
+  const multi = status.mode === 'multi';
+  const ports = status.ports.map((port) => port.name).filter((name) => multi || selected.has(name));
 
   async function submit() {
     setBusy(true);
@@ -80,7 +81,7 @@ export function RouterModeDialog({
       setError(MODE_FAILURE[result.outcome] ?? MODE_FAILURE['verify-failed']);
       return;
     }
-    toast.success(MODE_APPLIED.single);
+    toast.success(MODE_APPLIED[status.mode]);
     onApplied();
     onClose();
   }
@@ -89,26 +90,28 @@ export function RouterModeDialog({
     <Dialog open onOpenChange={(open) => (open || busy ? null : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Terapkan mode Tunggal di router</DialogTitle>
+          <DialogTitle>Terapkan mode {multi ? 'Multi' : 'Tunggal'} di router</DialogTitle>
           <DialogDescription>
-            Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari semua
-            bridge milik bundel.
+            {multi
+              ? 'Semua port berikut masuk ke bridge perangkat, termasuk yang sekarang ada di bridge lain.'
+              : 'Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari semua bridge milik bundel.'}
           </DialogDescription>
         </DialogHeader>
         {status.ports.length === 0 ? (
           <p className="text-sm text-warning-text">
-            Tidak ada port yang bisa dipakai. Port komputer dan port milik bridge di luar bundel
-            tidak ditawarkan.
+            Tidak ada port yang bisa dipakai. Port komputer dan port berkonfigurasi sendiri tidak
+            ditawarkan.
           </p>
         ) : (
           <fieldset className="space-y-2" disabled={busy}>
             <legend className="sr-only">Port perangkat</legend>
             {status.ports.map((port) => (
-              <div key={port.name} className="flex items-center gap-2">
+              <div key={port.name} className="flex flex-wrap items-center gap-2">
                 <Checkbox
                   id={`router-mode-${port.name}`}
                   aria-label={port.name}
-                  checked={selected.has(port.name)}
+                  checked={multi || selected.has(port.name)}
+                  disabled={multi}
                   onCheckedChange={(checked) =>
                     setSelected(new Set(checked === true ? [port.name] : []))
                   }
@@ -119,6 +122,11 @@ export function RouterModeDialog({
                     .filter(Boolean)
                     .join(' · ')}
                 </span>
+                {port.from !== undefined ? (
+                  <span className="text-xs text-warning-text">
+                    Di bridge {port.from}, akan dipindahkan
+                  </span>
+                ) : null}
               </div>
             ))}
           </fieldset>

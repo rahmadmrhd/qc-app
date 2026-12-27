@@ -117,14 +117,18 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     blocked: ReadonlyMap<string, string>,
   ) {
     return interfaces.filter((iface) => {
-      const member = snapshot.ports.find((port) => port.interface === iface.name);
       return (
         iface.name !== snapshot.computerPort &&
         !blocked.has(iface.name) &&
-        SAFE_INTERFACE_NAME.test(iface.name) &&
-        (member === undefined || goal.profileBridges.includes(member.bridge))
+        SAFE_INTERFACE_NAME.test(iface.name)
       );
     });
+  }
+
+  /** Bridge di luar bundel tempat port itu sekarang; memindahkannya butuh persetujuan operator. */
+  function foreignBridge(goal: ModeGoal, snapshot: ModeSnapshot, name: string) {
+    const bridge = snapshot.ports.find((port) => port.interface === name)?.bridge;
+    return bridge === undefined || goal.profileBridges.includes(bridge) ? undefined : bridge;
   }
 
   async function status(
@@ -160,7 +164,10 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       mode: goal.mode,
       bridge: goal.bridge,
       mismatches,
-      ports: ports.map(({ name, running }) => ({ name, running, active: active.includes(name) })),
+      ports: ports.map(({ name, running }) => {
+        const from = foreignBridge(goal, snapshot, name);
+        return { name, running, active: active.includes(name), ...(from ? { from } : {}) };
+      }),
       suggested,
       dhcp: mismatches.includes('dhcp') ? goal.dhcp : null,
       interrupted: mine && mismatches.length > 0,
@@ -204,8 +211,12 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       const names = selectable(goal, snapshot, interfaces.interfaces, conflicts.blocked).map(
         (port) => port.name,
       );
-      // Multi selalu memakai semua port (keputusan pemilik 2026-12-26), apa pun yang dikirim renderer.
-      const targets = goal.mode === 'multi' ? names : selected;
+      // Multi selalu memakai semua port (keputusan pemilik 2026-12-26); port di bridge luar bundel hanya ikut bila
+      // disebut renderer, yaitu sesudah operator menyetujuinya.
+      const targets =
+        goal.mode === 'multi'
+          ? names.filter((name) => !foreignBridge(goal, snapshot, name) || selected.includes(name))
+          : selected;
       const plan = targets.every((name) => names.includes(name))
         ? planMode(goal, snapshot, targets)
         : null;

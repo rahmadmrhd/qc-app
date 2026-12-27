@@ -86,6 +86,29 @@ test('ganti mode ke keadaan yang sudah sesuai tidak membuka dialog, juga sesudah
   expect(result.current.dialogOpen).toBe(false);
 });
 
+test('Multi dengan port di bridge lain: minta konfirmasi, tidak langsung menerapkan', async () => {
+  const apply = vi.fn(async () => ({ ok: true as const }));
+  const ports = [{ name: 'ether3', running: true, active: false, from: 'BridgeKantor' }];
+  const bridge = createFakeBridge({
+    routerMode: { status: async () => status({ mode: 'multi', ports }), apply },
+  });
+  const setStatus = vi.fn();
+  const { result } = renderHook(() =>
+    useRouterMode({
+      bridge,
+      refreshKey: '',
+      setStatus,
+      onApplied: vi.fn(),
+      ...START,
+      mode: 'multi',
+    }),
+  );
+  await waitFor(() => expect(setStatus).toHaveBeenCalledWith(expect.objectContaining({ ports })));
+  act(() => void result.current.start());
+  expect(result.current.dialogOpen).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
+});
+
 test('jawaban basi milik Merk lama tidak dipakai', async () => {
   const answers: Record<string, (value: RouterModeStatus | null) => void> = {};
   const { result, rerender } = mount(

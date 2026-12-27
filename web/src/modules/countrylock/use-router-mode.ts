@@ -22,7 +22,7 @@ export const MODE_FAILURE: Record<Extract<RouterModeResult, { ok: false }>['outc
   unreachable: 'Router berhenti menjawab. Cek kabel dan daya router, lalu coba lagi.',
   'verify-failed': 'Sesudah diterapkan, keadaan router belum sesuai. Coba lagi.',
   'invalid-ports':
-    'Tidak ada port yang bisa dipakai. Port komputer dan port milik bridge di luar bundel tidak ikut.',
+    'Tidak ada port yang bisa dipakai. Port komputer dan port berkonfigurasi sendiri tidak ikut.',
 };
 
 export function supportsRouterMode(bridge: QcBridge | null): bridge is QcBridge {
@@ -46,7 +46,7 @@ export interface UseRouterMode {
   setDialogOpen(open: boolean): void;
   /** Operator baru berganti mode: bila router belum sesuai, `start` dijalankan begitu keadaannya terbaca. */
   offer(): void;
-  /** Tunggal: buka dialog pilih port. Multi: langsung terapkan ke semua port. */
+  /** Tunggal: buka dialog pilih port. Multi: langsung terapkan; ada port di bridge lain = dialog konfirmasi dulu. */
   start(): void;
   applying: boolean;
   apply(ports: string[]): Promise<RouterModeResult>;
@@ -78,6 +78,8 @@ export function useRouterMode(input: {
   const offerRef = useRef(false);
   /** Hanya bacaan terbaru yang boleh dipakai. */
   const turnRef = useRef(0);
+  /** Multi: ada port di bridge lain yang pemindahannya perlu disetujui. */
+  const foreignRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!supported || brandId === null) return;
@@ -87,6 +89,7 @@ export function useRouterMode(input: {
     if (turnRef.current !== turn) return;
     // Gagal dibaca: yang terakhir diketahui tetap menahan, supaya peringatan tidak hilang saat router terputus.
     if (next === null) return;
+    foreignRef.current = next.ports.some((port) => port.from !== undefined);
     setStatus(next);
     if (!offerRef.current) return;
     offerRef.current = false;
@@ -100,6 +103,7 @@ export function useRouterMode(input: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: Merk, mode, dan bundel sengaja menjadi pemicu
   useEffect(() => {
     setStatus(null);
+    foreignRef.current = false;
     setDialogOpen(false);
     return () => {
       turnRef.current += 1;
@@ -129,7 +133,7 @@ export function useRouterMode(input: {
   );
 
   const start = useCallback(async () => {
-    if (mode === 'single') {
+    if (mode === 'single' || foreignRef.current) {
       setDialogOpen(true);
       return;
     }

@@ -234,8 +234,8 @@ export interface RouterModeStatus {
   bridge: string;
   /** Kosong = router sudah dalam mode ini. */
   mismatches: ModeMismatch[];
-  /** Port ethernet yang boleh dipilih (tanpa port komputer dan port milik bridge di luar bundel). */
-  ports: { name: string; running: boolean; active: boolean }[];
+  /** Port ethernet yang boleh dipilih (tanpa port komputer). `from` = bridge di luar bundel tempat port itu sekarang. */
+  ports: { name: string; running: boolean; active: boolean; from?: string }[];
   /** Port yang akan aktif: usulan awal dialog (Tunggal), atau semuanya (Multi). */
   suggested: string[];
   /** DHCP Server yang akan menyala; `null` = DHCP tak berubah. */

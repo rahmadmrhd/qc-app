@@ -79,7 +79,7 @@ async function setup(
 }
 
 describe('mode router', () => {
-  test('status: port bridge asing dan port komputer tak ditawarkan; semua port lain diusulkan', async () => {
+  test('status: port komputer tak ditawarkan; port bridge asing disebut bridge asalnya', async () => {
     const { service, options } = await setup();
     expect(await service.status(options, KEY, multi)).toEqual({
       mode: 'multi',
@@ -88,8 +88,9 @@ describe('mode router', () => {
       ports: [
         { name: 'ether1', running: true, active: false },
         { name: 'ether2', running: false, active: false },
+        { name: 'ether3', running: false, active: false, from: 'BridgeKantor' },
       ],
-      suggested: ['ether1', 'ether2'],
+      suggested: ['ether1', 'ether2', 'ether3'],
       dhcp: 'All',
       interrupted: false,
     });
@@ -98,7 +99,7 @@ describe('mode router', () => {
   test('port berkonfigurasi sendiri tak ditawarkan (keputusan pemilik 2026-12-27)', async () => {
     const { service, options } = await setup({ addresses: [{ '.id': '*1', interface: 'ether2' }] });
     const status = await service.status(options, KEY, multi);
-    expect(status?.ports.map((port) => port.name)).toEqual(['ether1']);
+    expect(status?.ports.map((port) => port.name)).toEqual(['ether1', 'ether3']);
   });
 
   test('terapkan Multi: port dipindah dan ditambah, DHCP diganti, objek asing tak disentuh', async () => {
@@ -121,6 +122,10 @@ describe('mode router', () => {
     expect(store.journal.get(`${KEY}\u001fUBNTSingle`)).toBeNull();
     expect(store.candidates.get(`${KEY}\u001fBridgeAll`)).toBeNull();
     expect(release).toHaveBeenCalledTimes(1);
+    expect((await service.status(options, KEY, multi))?.mismatches).toEqual(['missing-ports']);
+    // Sesudah disetujui operator, port bridge asing ikut dipindah.
+    expect(await service.apply(options, KEY, multi, ['ether3'])).toEqual({ ok: true });
+    expect(members('BridgeKantor')).toEqual([]);
     expect((await service.status(options, KEY, multi))?.mismatches).toEqual([]);
 
     // Kembali ke Tunggal: tinggal satu port perangkat.
@@ -150,24 +155,38 @@ describe('mode router', () => {
     expect(members('UBNTSingle')).toEqual(['ether1']);
   });
 
+  test('pindah dari bridge asing gagal: port dikembalikan', async () => {
+    const { service, options, members } = await setup();
+    let rejected = false;
+    const fetchImpl: typeof fetch = (url, init) => {
+      if (init?.method === 'PUT' && !rejected) {
+        rejected = true;
+        return Promise.reject(new Error('putus'));
+      }
+      return fetch(url, init);
+    };
+    await service.apply({ ...options, fetchImpl }, KEY, single, ['ether3']);
+    expect(members('BridgeKantor')).toEqual(['ether3']);
+  });
+
   test('gagal di tengah: niat diingat sampai diterapkan ulang', async () => {
     let failPatch = true;
     const { service, options } = await setup({}, {}, (path) =>
       failPatch && path.startsWith('/rest/ip/dhcp-server/') ? 'error' : undefined,
     );
-    expect(await service.apply(options, KEY, multi, ['ether1'])).toMatchObject({ ok: false });
+    expect(await service.apply(options, KEY, multi, ['ether3'])).toMatchObject({ ok: false });
     expect(await service.status(options, KEY, multi)).toMatchObject({
       mismatches: ['dhcp'],
       interrupted: true,
     });
     failPatch = false;
-    expect(await service.apply(options, KEY, multi, ['ether1'])).toEqual({ ok: true });
+    expect(await service.apply(options, KEY, multi, ['ether3'])).toEqual({ ok: true });
     expect((await service.status(options, KEY, multi))?.interrupted).toBe(false);
   });
 
   test('port yang tak ditawarkan ditolak tanpa menulis; router sibuk tak dibaca', async () => {
     const { rest, service, options } = await setup();
-    for (const ports of [['ether3'], ['ether5'], ['tak-ada'], []]) {
+    for (const ports of [['ether5'], ['tak-ada'], []]) {
       expect(await service.apply(options, KEY, single, ports)).toEqual({
         ok: false,
         outcome: 'invalid-ports',

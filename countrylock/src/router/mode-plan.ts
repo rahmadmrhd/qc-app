@@ -142,7 +142,8 @@ export function isDirectTarget(
 
 /**
  * Langkah membawa router ke `goal` dengan `selected` sebagai port perangkatnya. `null` = pilihan port tidak sah
- * (kosong, lebih dari satu di mode Tunggal, port komputer, atau port milik bridge di luar bundel).
+ * (kosong, lebih dari satu di mode Tunggal, atau port komputer). Port anggota bridge lain boleh dipilih dan dipindah
+ * (keputusan pemilik 2026-12-28); persetujuannya diminta di layar.
  */
 export function planMode(
   goal: ModeGoal,
@@ -151,14 +152,11 @@ export function planMode(
 ): ModeStep[] | null {
   const targets = [...new Set(selected)];
   const memberOf = (name: string) => snapshot.ports.find((port) => port.interface === name);
-  const allowed = targets.every((name) => {
-    const bridge = memberOf(name)?.bridge;
-    return (
-      name !== snapshot.computerPort &&
-      (bridge === undefined || goal.profileBridges.includes(bridge))
-    );
-  });
-  if (!allowed || targets.length === 0 || (goal.mode === 'single' && targets.length > 1)) {
+  if (
+    targets.includes(snapshot.computerPort) ||
+    targets.length === 0 ||
+    (goal.mode === 'single' && targets.length > 1)
+  ) {
     return null;
   }
 
