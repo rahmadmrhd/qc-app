@@ -63,6 +63,7 @@ let live: UserDto[] = [];
 let deletedRows: UserDto[] = [];
 let calls: { id: string; input: unknown }[] = [];
 let requests: AccessRequestDto[] = [];
+let requestTotal: number | undefined;
 
 beforeEach(() => {
   apiMock.mockReset();
@@ -73,11 +74,12 @@ beforeEach(() => {
   live = [user('u1'), user('u2')];
   deletedRows = [];
   requests = [];
+  requestTotal = undefined;
   apiMock.mockImplementation(async (id: string, input: { ids?: string[]; status?: string }) => {
     calls.push({ id, input });
     switch (id) {
       case 'access.requests.list':
-        return requests;
+        return { items: requests, total: requestTotal ?? requests.length };
       case 'access.requests.approve':
         return user('u9', { status: 'active' });
       case 'access.requests.reject':
@@ -331,4 +333,14 @@ test('pemegang view melihat permintaan tanpa aksi', async () => {
   const list = await screen.findByRole('table', { name: 'Permintaan akses' });
   expect(within(list).getByText('baru@x.com')).toBeInTheDocument();
   expect(within(list).queryByRole('button', { name: /Setujui|Tolak/ })).not.toBeInTheDocument();
+});
+
+test('daftar terpotong: jumlah total dan keterangannya tampil', async () => {
+  requests = [request()];
+  requestTotal = 250;
+  await mount();
+  expect(
+    await screen.findByRole('heading', { name: 'Permintaan akses (250)' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Menampilkan 1 terlama/)).toBeInTheDocument();
 });

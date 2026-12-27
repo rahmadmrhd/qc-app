@@ -589,7 +589,12 @@ export function isDuplicateNew(row: StagingRow): boolean {
 }
 
 /** Nama field baris Cek ulang yang berbeda dari data tersimpan (yang akan ditimpa saat Simpan). */
-export function storedDifferences(row: StagingRow): string[] {
+export function storedDifferences(
+  row: Pick<
+    StagingRow,
+    'existing' | 'mode' | 'itemId' | 'buId' | 'locationId' | 'testDate' | 'sample'
+  >,
+): string[] {
   const existing = row.existing;
   if (!existing || row.mode !== 'recheck') return [];
   const differs = (value: string, stored: string | undefined) =>
@@ -604,7 +609,7 @@ export function storedDifferences(row: StagingRow): string[] {
 }
 
 /** Alasan baris Cek ulang tidak dapat disimpan dari Catat (laporan aktif atau Rusak); `null` = tidak ada. */
-export function existingProblem(row: StagingRow): string | null {
+export function existingProblem(row: Pick<StagingRow, 'existing' | 'mode'>): string | null {
   const existing = row.existing;
   if (!existing || row.mode !== 'recheck') return null;
   if (existing.hasOpenCase) return EXISTING_OPEN_CASE_MESSAGE;
@@ -613,7 +618,9 @@ export function existingProblem(row: StagingRow): string | null {
 }
 
 /** BU baris Cek ulang yang tidak sah menurut `recheckBuIds` (BU kosong ditangani pemeriksaan kolom wajib); `null` = sah. */
-export function existingBuProblem(row: StagingRow): string | null {
+export function existingBuProblem(
+  row: Pick<StagingRow, 'existing' | 'mode' | 'buId'>,
+): string | null {
   const existing = row.existing;
   if (!existing || row.mode !== 'recheck') return null;
   if (existing.recheckBuIds.length === 0) {

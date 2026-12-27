@@ -34,14 +34,21 @@ describe('SerialImportPage', () => {
     }
   });
 
-  test('kirim ulang setelah gagal memakai isi dan clientId yang sama', async () => {
-    const sent: unknown[] = [];
+  async function toReview(
+    sent: unknown[],
+    stored: unknown[] = [],
+    mode: 'new' | 'recheck' = 'new',
+  ) {
     vi.mocked(api).mockImplementation((async (id: string, input: unknown) => {
       if (id === 'serials.saveBatch') {
         sent.push(structuredClone(input));
         if (sent.length === 1) throw new Error('Tidak ada koneksi');
         const { rows } = input as { rows: { clientId: string }[] };
         return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+      }
+      if (id === 'serials.lookupMany') return { found: stored };
+      if (id === 'arrivals.checkSerials') {
+        return (input as { items: unknown[] }).items.map(() => ({ ok: true }));
       }
       if (id === 'serials.itemOptions') {
         return { items: [{ id: 'i1', label: 'X1', model: 'X1', proofRequired: false }] };
@@ -69,17 +76,57 @@ describe('SerialImportPage', () => {
     const next = () => screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement;
     await vi.waitFor(() => expect(next()).toBeEnabled(), { timeout: 20_000 });
     await user.click(next());
+    if (mode === 'recheck') await pickLink(screen, /^Mode/, /Cek Ulang/);
     await pickLink(screen, /Business Unit/, /BU/);
     await pickLink(screen, /Lokasi/, /Gudang/);
-    const save = async (name: RegExp) => {
-      const button = () => screen.getAllByRole('button', { name })[0] as HTMLElement;
-      await vi.waitFor(() => expect(button()).toBeEnabled(), { timeout: 10_000 });
-      await user.click(button());
-    };
-    await save(/^Simpan 2 baris/);
-    await save(/^Coba lagi/);
+    return user;
+  }
+
+  const save = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+    const button = () => screen.getAllByRole('button', { name })[0] as HTMLElement;
+    await vi.waitFor(() => expect(button()).toBeEnabled(), { timeout: 10_000 });
+    await user.click(button());
+  };
+
+  test('kirim ulang setelah gagal memakai isi dan clientId yang sama', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(sent);
+    await save(user, /^Simpan 2 baris/);
+    await save(user, /^Coba lagi/);
     await vi.waitFor(() => expect(screen.getAllByText('Tersimpan')).toHaveLength(2));
     expect(sent).toHaveLength(2);
     expect(sent[1]).toEqual(sent[0]);
+  }, 60_000);
+
+  const STORED = [
+    {
+      serial: 'ABC1',
+      itemId: 'i1',
+      buId: 'b0',
+      unitLocationId: 'l0',
+      status: 'good',
+      hasOpenCase: false,
+      recheckBuIds: ['b0', 'b1'],
+    },
+  ];
+
+  test('Cek Ulang: perbedaan tampil dan Simpan menunggu konfirmasi', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(sent, STORED, 'recheck');
+    await vi.waitFor(() =>
+      expect(screen.getByText('Akan menimpa: Business Unit, Lokasi')).toBeInTheDocument(),
+    );
+    await save(user, /^Simpan 2 baris/);
+    expect(screen.getByText('1 unit akan ditimpa, 1 pindah BU.')).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  }, 60_000);
+
+  test('Catat Baru: serial yang sudah tercatat ditandai dan tidak dikirim', async () => {
+    const user = await toReview([], STORED);
+    await vi.waitFor(() =>
+      expect(screen.getByText('Ditolak: Sudah tercatat; dilewati')).toBeInTheDocument(),
+    );
+    expect(user).toBeDefined();
+    expect(screen.getAllByRole('button', { name: /^Simpan 1 baris/ })[0]).toBeInTheDocument();
   }, 60_000);
 });

@@ -15,6 +15,7 @@ import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
 import { encodePngRgba } from './proof/png';
+import { loadBuLogoForPdf } from './qc-pdf/store';
 
 // Halaman publik hasil Form QC (`/api/public/qc-results/:token[/files/:fileId]`; rancangan 2026-12-17 §5.7).
 
@@ -177,6 +178,9 @@ describe('GET /api/public/qc-results/:token/logo', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/png');
     expectSecurityHeaders(response);
+    // Permintaan berikutnya memakai olahan yang sama (tanpa decode ulang).
+    const first = await loadBuLogoForPdf(env, 'bu-a');
+    expect((await loadBuLogoForPdf(env, 'bu-a'))?.bytes).toBe(first?.bytes as Uint8Array);
     expect((await fetchPublic(`/qc-results/${randomToken()}/logo`)).status).toBe(404);
   });
 });

@@ -921,9 +921,15 @@ test('250 serial terpilih: Hapus dikirim 100/100/50 dan berhenti di tahap yang g
   });
   await renderPage();
   await screen.findByText('MASSAL000');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
-  const dialog = await screen.findByRole('alertdialog');
+  // 250 baris: `*ByRole` di seluruh DOM terlalu mahal di jsdom (tes melewati batas waktunya), jadi cari sempit.
+  await userEvent.click(screen.getByLabelText('Pilih semua'));
+  const bar = document.querySelector('[data-slot="bulk-bar"]') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: 'Hapus' }));
+  const dialog = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('serials.removeBatch')).toHaveLength(2));
   const sizes = callsOf('serials.removeBatch').map(

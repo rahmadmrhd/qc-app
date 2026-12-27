@@ -85,6 +85,13 @@ export async function findBuLogo(env: Env, buId: string): Promise<FileRecord | n
 }
 
 /**
+ * Hasil olah logo menurut id berkas (isi berkas tak berubah; ganti logo = id baru), agar rute publik tak membaca dan
+ * meng-encode ulang tiap permintaan. Janji disimpan supaya permintaan serentak berbagi satu olahan; gagal tak disimpan.
+ */
+const LOGO_CACHE_MAX = 16;
+const logoCache = new Map<string, Promise<Uint8Array | null>>();
+
+/**
  * Logo BU untuk kop PDF, selalu PNG (transparansi utuh). `null` bila BU tanpa logo, berkasnya hilang, atau tak terbaca:
  * PDF tetap jadi tanpa logo. Gangguan penyimpanan dilempar supaya langkah job diulang.
  */
@@ -94,6 +101,20 @@ export async function loadBuLogoForPdf(
 ): Promise<{ bytes: Uint8Array; mime: 'image/png' } | null> {
   const record = await findBuLogo(env, buId);
   if (!record) return null;
+  let cached = logoCache.get(record.id);
+  if (!cached) {
+    cached = renderBuLogo(env, record);
+    const oldest = logoCache.size >= LOGO_CACHE_MAX ? logoCache.keys().next().value : undefined;
+    if (oldest !== undefined) logoCache.delete(oldest);
+    logoCache.set(record.id, cached);
+    const forget = () => logoCache.delete(record.id);
+    cached.then((value) => value ?? forget(), forget);
+  }
+  const bytes = await cached;
+  return bytes ? { bytes, mime: 'image/png' } : null;
+}
+
+async function renderBuLogo(env: Env, record: FileRecord): Promise<Uint8Array | null> {
   const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
   const bytes = await readPlaced(env, record, folderId);
   if (!bytes) return null;
@@ -105,7 +126,7 @@ export async function loadBuLogoForPdf(
       Math.max(1, Math.round(meta.width * scale)),
       Math.max(1, Math.round(meta.height * scale)),
     );
-    return { bytes: await image.png().bytes(), mime: 'image/png' };
+    return await image.png().bytes();
   } catch {
     return null;
   }

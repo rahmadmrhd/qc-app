@@ -206,11 +206,9 @@ describe('admin', () => {
       .run();
     await submit(NEW);
     const rest = restClient(env);
-    const list = (await (await rest.get('/access-requests')).json()) as {
-      id: string;
-      account: string;
-      user: { updatedAt: string };
-    }[];
+    const { items: list } = (await (await rest.get('/access-requests')).json()) as {
+      items: { id: string; account: string; user: { updatedAt: string } }[];
+    };
     expect(list[0]?.account).toBe(account);
     const path = `/access-requests/${list[0]?.id}/approve`;
     // Versi akun basi: ditolak dan permintaan tetap menunggu.
@@ -225,5 +223,43 @@ describe('admin', () => {
       .first<{ status: string; deleted_at: string; name: string }>();
     expect(user).toEqual({ status: 'active', deleted_at: '', name: 'Orang Baru' });
     expect((await rows())[0]?.status).toBe('approved');
+  });
+
+  test('menyetujui permintaan sendiri tak boleh menghilangkan Kelola milik sendiri', async () => {
+    await seedRole(env, { id: 'r-m', name: 'Admin akses', permissions: { access: 'manage' } });
+    await seedUser(env, { id: 'u-m', email: 'kelola@gmail.com', roleIds: ['r-m'] });
+    // Baris tertinggal: permintaan dibuat sebelum akunnya diaktifkan lewat jalan lain.
+    await env.DB.prepare(
+      "INSERT INTO access_requests (id, email, status, created_at) VALUES ('q-self', 'kelola@gmail.com', 'pending', ?)",
+    )
+      .bind(new Date(env.clock.now()).toISOString())
+      .run();
+    const own = await env.DB.prepare('SELECT updated_at FROM users WHERE id = ?')
+      .bind('u-m')
+      .first<{ updated_at: string }>();
+    const response = await restClient(env).post('/access-requests/q-self/approve', {
+      email: 'kelola@gmail.com',
+      body: { ...approveBody, expectedUpdatedAt: own?.updated_at },
+    });
+    expect(response.status).toBe(409);
+    expect((await rows())[0]?.status).toBe('pending');
+  });
+
+  test('daftar dibatasi 200 terlama dan total melaporkan semuanya', async () => {
+    const insert = env.DB.prepare(
+      "INSERT INTO access_requests (id, email, status, created_at) VALUES (?, ?, 'pending', ?)",
+    );
+    await env.DB.batch(
+      Array.from({ length: 201 }, (_, i) =>
+        insert.bind(`q${i}`, `u${i}@gmail.com`, new Date(i * 1000).toISOString()),
+      ),
+    );
+    const list = (await (await restClient(env).get('/access-requests')).json()) as {
+      items: { id: string }[];
+      total: number;
+    };
+    expect(list.total).toBe(201);
+    expect(list.items).toHaveLength(200);
+    expect(list.items[0]?.id).toBe('q0');
   });
 });

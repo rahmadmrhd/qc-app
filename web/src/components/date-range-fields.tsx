@@ -1,3 +1,4 @@
+import { INVALID_DATE_RANGE_MESSAGE } from '@shared/serials';
 import { useChipDraft } from '@/components/page/filter-draft';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -51,6 +52,11 @@ export function DateRangeFields({
           onChange={(event) => setRange({ ...range, to: event.target.value || undefined })}
         />
       </div>
+      {range.from && range.to && range.from > range.to ? (
+        <p role="alert" className="text-xs text-destructive-text">
+          {INVALID_DATE_RANGE_MESSAGE}
+        </p>
+      ) : null}
     </div>
   );
 }

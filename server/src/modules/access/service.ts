@@ -370,7 +370,7 @@ function livePermissionMap(roles: readonly RoleRecord[]) {
 }
 
 /** Admin non-super tidak boleh menyimpan perubahan yang menghilangkan Kelola global miliknya sendiri. */
-function assertKeepsOwnAccess(
+export function assertKeepsOwnAccess(
   assignments: readonly Assignment[],
   roles: readonly RoleRecord[],
   existing: UserRecord | undefined,

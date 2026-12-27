@@ -113,7 +113,8 @@ export function AccessRequests({
   const [approving, setApproving] = useState<AccessRequestDto | null>(null);
   const [rejecting, setRejecting] = useState<AccessRequestDto | null>(null);
   const [busy, setBusy] = useState(false);
-  const rows = list.data ?? [];
+  const rows = list.data?.items ?? [];
+  const total = list.data?.total ?? 0;
 
   const actions = (request: AccessRequestDto): RowAction[] => [
     {
@@ -137,8 +138,13 @@ export function AccessRequests({
       {rows.length > 0 ? (
         <section className="space-y-2" aria-labelledby="access-requests-heading">
           <h2 id="access-requests-heading" className="font-medium text-sm">
-            Permintaan akses ({rows.length})
+            Permintaan akses ({total})
           </h2>
+          {total > rows.length ? (
+            <p className="text-muted-foreground text-sm">
+              Menampilkan {rows.length} terlama. Sisanya muncul setelah ini diproses.
+            </p>
+          ) : null}
           <DataTable
             rows={rows}
             rowKey={(request) => request.id}

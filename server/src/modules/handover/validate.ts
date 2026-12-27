@@ -20,7 +20,7 @@ import {
   hasHandoverControlChars,
   isHandoverClientId,
 } from '@shared/handover';
-import { isIsoDate } from '@shared/serials';
+import { INVALID_DATE_RANGE_MESSAGE, isIsoDate } from '@shared/serials';
 import { checklistOf } from './checklist';
 
 const MAX_LOCATION_IDS = 50;
@@ -316,6 +316,7 @@ export function validateBoardPage(raw: unknown): BoardPageInput {
   };
   const from = dateOf('from');
   const to = dateOf('to');
+  if (from && to && from > to) reader.fail('to', INVALID_DATE_RANGE_MESSAGE);
   const deleted = reader.raw('deleted');
   if (deleted !== undefined && deleted !== null && typeof deleted !== 'boolean') {
     reader.fail('deleted', 'Harus berupa true atau false');

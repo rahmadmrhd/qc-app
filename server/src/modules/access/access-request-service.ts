@@ -6,7 +6,7 @@ import { appError, staleError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { restoreStmt, versionGuardStmt } from '@server/core/soft-delete';
 import { limiterAddress } from '@server/http/proxy';
-import type { AccessRequestDto, ApproveAccessRequestInput, UserDto } from '@shared/contract';
+import type { AccessRequestListDto, ApproveAccessRequestInput, UserDto } from '@shared/contract';
 import { hasLevel } from '@shared/permissions';
 import { loadActiveUserContexts, loadUserContext, type UserContext } from './context';
 import {
@@ -20,6 +20,7 @@ import {
 import {
   assertAssignmentsValid,
   assertBuAssignmentsValid,
+  assertKeepsOwnAccess,
   toUserDto,
   USER_CONFLICTS,
   USER_STALE,
@@ -29,6 +30,7 @@ import {
 const COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const SUBMIT_LIMIT = 10;
 const SUBMIT_WINDOW_MS = 60 * 60 * 1000;
+const LIST_LIMIT = 200;
 const PROCESSED_MESSAGE = 'Permintaan akses sudah diproses; muat ulang halaman';
 
 /** Menghitung SETIAP percobaan kirim per IP (atomik); `false` = melewati batas. */
@@ -123,15 +125,20 @@ interface RequestRow {
 export async function listAccessRequests(
   env: Env,
   actor: UserContext,
-): Promise<AccessRequestDto[]> {
-  const [rows, tables] = await Promise.all([
+): Promise<AccessRequestListDto> {
+  const [rows, count, tables] = await Promise.all([
     env.DB.prepare(
-      "SELECT id, email, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at, id LIMIT 200",
-    ).all<RequestRow>(),
+      "SELECT id, email, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at, id LIMIT ?",
+    )
+      .bind(LIST_LIMIT)
+      .all<RequestRow>(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM access_requests WHERE status = 'pending'").first<{
+      total: number | string;
+    }>(),
     loadAccessTables(env),
   ]);
   const canDecide = hasLevel(actor.permissions.access, 'manage');
-  return rows.results.map((row) => {
+  const items = rows.results.map((row): AccessRequestListDto['items'][number] => {
     const user = tables.users.find((record) => record.email === row.email);
     return {
       id: row.id,
@@ -142,6 +149,7 @@ export async function listAccessRequests(
       ...(user && canDecide ? { user: toUserDto(env, user, tables.roles) } : {}),
     };
   });
+  return { items, total: Number(count?.total ?? 0) };
 }
 
 async function pendingEmail(env: Env, id: string): Promise<string> {
@@ -212,6 +220,7 @@ export function approveAccessRequest(
     if (existing && input.expectedUpdatedAt !== existing.updatedAt) throw staleError(USER_STALE);
     assertAssignmentsValid(input.assignments, roles, locations, existing);
     assertBuAssignmentsValid(input.buAssignments, roles, businessUnits, existing);
+    assertKeepsOwnAccess(input.assignments, roles, existing, actor);
     const now = nowIso(env);
     const user: UserRecord = {
       ...(existing ?? { id: newId(), email, createdAt: now, deletedAt: '', deletedBy: '' }),

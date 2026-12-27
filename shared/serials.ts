@@ -423,6 +423,8 @@ export function nextPairSlot(
   return null;
 }
 
+export const INVALID_DATE_RANGE_MESSAGE = 'Tanggal awal tidak boleh setelah tanggal akhir';
+
 /** `YYYY-MM-DD` yang merupakan tanggal kalender sah. */
 export function isIsoDate(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);

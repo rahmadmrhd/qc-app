@@ -5,7 +5,7 @@ import type {
   SerialStickerPick,
 } from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
-import { SERIAL_LIMITS, type SerialRecordMode } from '@shared/serials';
+import { normalizeSerial, SERIAL_LIMITS, type SerialRecordMode } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { type FormEvent, useMemo, useState } from 'react';
@@ -15,6 +15,16 @@ import { FormPage } from '@/components/page/form-page';
 import { FormSection } from '@/components/page/form-section';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -29,7 +39,15 @@ import {
   looksHeaderless,
   readSheetTabs,
 } from '@/modules/arrival/lib/read-sheet';
-import { importChunks, importRejection } from '../lib/import-save';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
+import { existingBuProblem, existingProblem, storedDifferences } from '../lib/draft';
+import {
+  existingByNumber,
+  importChunks,
+  importRejection,
+  stickerPicks,
+  TOO_MANY_STICKERS_MESSAGE,
+} from '../lib/import-save';
 import { todayWib } from '../lib/locations';
 import { type BookSettings, extractBook, type SheetBook, tabsOf } from '../lib/sheet-book';
 import {
@@ -41,6 +59,7 @@ import {
 import {
   serialItemMatchQueryOptions,
   serialItemsByIdQueryOptions,
+  serialLookupManyQueryOptions,
   serialStickerOptionsQueryOptions,
   useSaveSerialBatch,
 } from '../queries';
@@ -79,6 +98,8 @@ const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
 type ImportRow = SheetRow & { clientId: string };
 
+class TooManyStickers extends Error {}
+
 function ItemStickers({
   item,
   buId,
@@ -103,6 +124,11 @@ function ItemStickers({
         chosen={chosen ?? defaultStickerChoice(applicable.options)}
         onChange={onChange}
       />
+      {(chosen?.size ?? applicable.options.length) > SERIAL_LIMITS.picksMax ? (
+        <p role="alert" className="text-sm text-destructive-text">
+          {TOO_MANY_STICKERS_MESSAGE}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -136,6 +162,7 @@ export function SerialImportPage() {
   const [results, setResults] = useState<ReadonlyMap<string, SerialRowResult>>(new Map());
   const [preparing, setPreparing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const bus = useWritableBus();
   const tabs = useMemo(() => (book ? tabsOf(book, settings) : []), [book, settings]);
@@ -186,13 +213,68 @@ export function SerialImportPage() {
   const loadingItems = matching || itemQueries.some((query) => query.isPending);
   const itemsFailed = itemQueries.some((query) => query.isError);
 
+  // Data tersimpan tiap nomor. Berhenti setelah kiriman pertama: baris yang baru tersimpan bukan "sudah tercatat".
+  const numbers = [
+    ...new Set(
+      rows.flatMap((row) =>
+        [row.serial, row.serial2 ?? ''].map(normalizeSerial).filter((number) => number !== ''),
+      ),
+    ),
+  ];
+  const lookups = useQueries({
+    queries: Array.from(
+      { length: Math.ceil(numbers.length / SERIAL_LIMITS.batchRows) },
+      (_, index) => ({
+        ...serialLookupManyQueryOptions(
+          numbers.slice(index * SERIAL_LIMITS.batchRows, (index + 1) * SERIAL_LIMITS.batchRows),
+        ),
+        enabled: step === 2 && payload === null,
+        refetchInterval: false as const,
+        refetchOnWindowFocus: false,
+      }),
+    ),
+  });
+  const existing = existingByNumber(lookups.flatMap((query) => query.data?.found ?? []));
+  const lookupPending = lookups.some((query) => query.isPending);
+  const lookupFailed = lookups.some((query) => query.isError);
+
+  const gate = useArrivalSerialCheck(
+    rows.flatMap((row) => {
+      const { itemId } = itemFor(row.type);
+      return [row.serial, row.serial2 ?? ''].map((serial) => ({ serial, itemId }));
+    }),
+  );
+
   const rejections = new Map<string, string>();
+  const changes = new Map<string, string[]>();
   if (!loadingItems) {
     for (const row of rows) {
-      const reason = importRejection(row, items.get(itemFor(row.type).itemId), mode);
+      const { itemId } = itemFor(row.type);
+      const found =
+        existing.get(normalizeSerial(row.serial)) ??
+        existing.get(normalizeSerial(row.serial2 ?? ''));
+      const draft = {
+        existing: found,
+        mode,
+        itemId,
+        buId: bu.buId,
+        locationId: location.id,
+        testDate: row.testDate,
+        sample: row.sample ?? sample,
+      };
+      const reason =
+        importRejection(row, items.get(itemId), mode) ??
+        (found && mode === 'new' ? 'Sudah tercatat; dilewati' : null) ??
+        existingProblem(draft) ??
+        existingBuProblem(draft) ??
+        gate.messageOf(row.serial, itemId) ??
+        gate.messageOf(row.serial2 ?? '', itemId);
       if (reason) rejections.set(row.clientId, reason);
+      else if (found) changes.set(row.clientId, storedDifferences(draft));
     }
   }
+  const overwritten = [...changes.values()].filter((names) => names.length > 0);
+  const moved = overwritten.filter((names) => names.includes('Business Unit')).length;
   const sendable = rows.filter((row) => !rejections.has(row.clientId));
   // `error` = gagal sementara di server: boleh dikirim ulang.
   const unsent = (payload?.rows ?? []).filter((row) => {
@@ -255,9 +337,9 @@ export function SerialImportPage() {
       const data = await queryClient.fetchQuery(serialStickerOptionsQueryOptions(itemId, bu.buId));
       choice = defaultStickerChoice(data.stickers);
     }
-    return [...choice]
-      .slice(0, SERIAL_LIMITS.picksMax)
-      .map(([stickerId, qty]) => ({ stickerId, qty }));
+    const picks = stickerPicks(choice);
+    if (!picks) throw new TooManyStickers();
+    return picks;
   }
 
   async function buildPayload(): Promise<{ mode: SerialRecordMode; rows: SerialRowInput[] }> {
@@ -306,7 +388,9 @@ export function SerialImportPage() {
         });
       }
     } catch (error) {
-      setSaveError(describeError(error));
+      setSaveError(
+        error instanceof TooManyStickers ? TOO_MANY_STICKERS_MESSAGE : describeError(error),
+      );
     } finally {
       setPreparing(false);
     }
@@ -322,14 +406,23 @@ export function SerialImportPage() {
   }
 
   const leave = () => stack.pop({ to: '/serial' });
+  const checking = payload === null && (lookupPending || gate.pending);
   const ready =
-    !loadingItems && !itemsFailed && bu.buId !== '' && location.id !== '' && sendable.length > 0;
+    !loadingItems &&
+    !itemsFailed &&
+    !checking &&
+    !(payload === null && lookupFailed) &&
+    bu.buId !== '' &&
+    location.id !== '' &&
+    sendable.length > 0;
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (step === 1) next();
     else if (finished) leave();
-    else if (!preparing && ready) void submit();
+    else if (preparing || !ready) return;
+    else if (payload === null && overwritten.length > 0) setConfirming(true);
+    else void submit();
   }
 
   const statusOf = (row: ImportRow): { text: string; tone: string } => {
@@ -341,7 +434,12 @@ export function SerialImportPage() {
     if (result) return { text: result.message, tone: 'text-destructive-text' };
     const rejected = rejections.get(row.clientId);
     if (rejected) return { text: `Ditolak: ${rejected}`, tone: 'text-destructive-text' };
-    return { text: payload ? 'Belum terkirim' : 'Siap disimpan', tone: 'text-muted-foreground' };
+    if (payload) return { text: 'Belum terkirim', tone: 'text-muted-foreground' };
+    const names = changes.get(row.clientId);
+    if (names?.length) {
+      return { text: `Akan menimpa: ${names.join(', ')}`, tone: 'text-warning-text' };
+    }
+    return { text: names ? 'Cek ulang' : 'Siap disimpan', tone: 'text-muted-foreground' };
   };
   const saved = [...results.values()].filter(
     (result) => result.result === 'created' || result.result === 'rechecked',
@@ -514,6 +612,25 @@ export function SerialImportPage() {
             ) : null}
 
             {loadingItems ? <p role="status">Mencocokkan tipe…</p> : null}
+            {checking && !loadingItems ? <p role="status">Memeriksa data tersimpan…</p> : null}
+            {payload === null && lookupFailed ? (
+              <Alert color="destructive">
+                <AlertDescription className="space-y-2">
+                  <p>Data serial tersimpan gagal diperiksa.</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    color="primary"
+                    onClick={() => {
+                      for (const query of lookups) void query.refetch();
+                    }}
+                  >
+                    Coba lagi
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             {itemsFailed ? (
               <Alert color="destructive">
                 <AlertDescription className="space-y-2">
@@ -584,6 +701,20 @@ export function SerialImportPage() {
           </>
         )}
       </form>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Timpa data tersimpan?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {overwritten.length} unit akan ditimpa, {moved} pindah BU.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void submit()}>Simpan</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </FormPage>
   );
 }

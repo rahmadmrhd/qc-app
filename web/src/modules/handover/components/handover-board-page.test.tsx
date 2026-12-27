@@ -1,4 +1,5 @@
 import type { HandoverDto, MeDto } from '@shared/contract';
+import { wibDateIso } from '@shared/postel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -442,6 +443,39 @@ test('task baru di antrean perangkat: kartu sementara hanya untuk lokasi terpili
   expect(screen.queryByText('PT Lain')).not.toBeInTheDocument();
   expect(screen.queryByText('Belum ada task serah terima di lokasi ini.')).not.toBeInTheDocument();
   expect(screen.getByText('Belum terkirim')).toBeInTheDocument();
+});
+
+test('filter tanggal: kartu antrean dicocokkan dengan hari diantrekan; rentang terbalik dijelaskan tanpa permintaan', async () => {
+  state.api.mockImplementation(async (_method: string, input: BoardInput) => pageOf([], input));
+  const at = Date.now() - 23 * 3_600_000;
+  await enqueueOutbox('u@qc.local', {
+    kind: 'create',
+    locationId: 'loc-a',
+    tasks: [
+      { clientId: '33333333-3333-4333-8333-333333333333', customerName: 'PT Kemarin', note: 'x' },
+    ],
+    at,
+  });
+  const page = (range: { from?: string; to?: string }) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <HandoverBoardPage
+        status="all"
+        range={range}
+        onOpen={vi.fn()}
+        onEdit={vi.fn()}
+        onCreate={vi.fn()}
+        onStatusChange={vi.fn()}
+        onViewChange={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+  const view = render(page({ to: wibDateIso(at) }));
+  expect(await screen.findByText('PT Kemarin')).toBeInTheDocument();
+  view.unmount();
+  state.api.mockClear();
+  render(page({ from: '2026-10-17', to: '2026-10-16' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Tanggal awal tidak boleh setelah');
+  expect(state.api).not.toHaveBeenCalled();
 });
 
 test('customerIds: permintaan tiap kolom membawa customerIds, chip filter tampil dan dapat dihapus', async () => {

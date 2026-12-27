@@ -1,5 +1,10 @@
 /** Aturan halaman impor Serial Number: baris yang ditolak sebelum dikirim dan pembagian kiriman. Murni. */
-import type { SerialItemOptionDto, SerialRowInput } from '@shared/contract';
+import type {
+  SerialExistingDto,
+  SerialItemOptionDto,
+  SerialRowInput,
+  SerialStickerPick,
+} from '@shared/contract';
 import { SERIAL_LIMITS, type SerialRecordMode } from '@shared/serials';
 
 export type ImportItemRule = Pick<SerialItemOptionDto, 'proofRequired' | 'qcForm' | 'serialCount'>;
@@ -35,4 +40,21 @@ export function importChunks(
     chunks.push(rows.slice(start, start + size));
   }
   return chunks;
+}
+
+/** Pilihan stiker satu Item menjadi isi kiriman; `null` = melebihi batas per baris (jangan dipotong diam-diam). */
+export function stickerPicks(choice: ReadonlyMap<string, number>): SerialStickerPick[] | null {
+  if (choice.size > SERIAL_LIMITS.picksMax) return null;
+  return [...choice].map(([stickerId, qty]) => ({ stickerId, qty }));
+}
+
+export const TOO_MANY_STICKERS_MESSAGE = `Maksimal ${SERIAL_LIMITS.picksMax} stiker per Item; kurangi pilihan stiker`;
+
+/** Data tersimpan per nomor (`serials.lookupMany`); tiap nomor unit menjadi kunci. */
+export function existingByNumber(
+  found: readonly SerialExistingDto[],
+): Map<string, SerialExistingDto> {
+  return new Map(
+    found.flatMap((dto) => (dto.serials ?? [dto.serial]).map((number) => [number, dto] as const)),
+  );
 }

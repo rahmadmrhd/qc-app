@@ -205,6 +205,12 @@ export interface AccessRequestDto {
   user?: UserDto;
 }
 
+/** `items` = paling lama dulu, dibatasi server; `total` = semua yang menunggu. */
+export interface AccessRequestListDto {
+  items: AccessRequestDto[];
+  total: number;
+}
+
 export interface ApproveAccessRequestInput {
   id: string;
   name: string;
@@ -2557,7 +2563,7 @@ export interface ImportClResult {
 export interface ApiContract {
   'auth.me': { input: null; output: MeDto };
   /** Permintaan akses yang menunggu (spek 2026-12-26 §4). `user` (isi awal persetujuan) hanya bagi `access: manage`. */
-  'access.requests.list': { input: null; output: AccessRequestDto[] };
+  'access.requests.list': { input: null; output: AccessRequestListDto };
   'access.requests.approve': { input: ApproveAccessRequestInput; output: UserDto };
   'access.requests.reject': { input: GetUserInput; output: { id: string } };
   'access.users.list': { input: ListUsersInput | null; output: UserDto[] };

@@ -1,6 +1,7 @@
 import type { HandoverDto } from '@shared/contract';
 import type { HandoverStatus } from '@shared/handover';
 import { wibDateIso } from '@shared/postel';
+import { INVALID_DATE_RANGE_MESSAGE } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { DateRangeFields } from '@/components/date-range-fields';
@@ -105,7 +106,9 @@ export function HandoverBoardPage({
   const canSeeDeleted = manageIds.length > 0;
   const deletedView = deleted && canSeeDeleted;
   const boardLocations = deletedView ? manageIds : readable;
-  const board = useHandoverBoard(boardLocations, customerIds, deletedView, range);
+  // Rentang terbalik (Terapkan atau URL) ditolak server: jangan diminta, tampilkan alasannya.
+  const badRange = Boolean(range.from && range.to && range.from > range.to);
+  const board = useHandoverBoard(badRange ? [] : boardLocations, customerIds, deletedView, range);
   const ranged = Boolean(range.from || range.to);
   // Nama customer pada chip: dari task yang termuat, lalu daftar customer lokasi (dimuat hanya bila ada filter customer
   // atau chip dibuka), selain itu label umum.
@@ -127,7 +130,7 @@ export function HandoverBoardPage({
   // Task baru yang masih di antrean perangkat (hanya lokasi terpilih): kartu sementara di kolom Baru. Tidak di tampilan
   // Terhapus.
   const pendingCreates = usePendingCreates(me.email, readable).flatMap((entry) =>
-    deletedView || !inDateRange(wibDateIso(Date.now()), range)
+    deletedView || !inDateRange(wibDateIso(entry.at), range)
       ? []
       : entry.tasks.map((task) => ({
           key: `${entry.id}:${task.clientId}`,
@@ -335,6 +338,10 @@ export function HandoverBoardPage({
         {readable.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Pilih lokasi di header yang Anda punya akses serah terima atau QC-nya.
+          </p>
+        ) : badRange ? (
+          <p role="alert" className="text-sm text-destructive-text">
+            {INVALID_DATE_RANGE_MESSAGE}
           </p>
         ) : board.isPending ? (
           <Skeleton className="h-40 w-full" />
