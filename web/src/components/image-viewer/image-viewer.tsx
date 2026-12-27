@@ -97,8 +97,9 @@ const EXTENSIONS: Record<string, string> = {
   'image/webp': '.webp',
 };
 
-function downloadName(item: ViewerItem, mime: string | undefined): string {
-  const name = item.filename ?? (mime ? item.title : '');
+function downloadName(item: ViewerItem, mime: string | undefined, index: number): string {
+  // URL bertoken tanpa MIME: nama netral, ekstensinya ditambahkan peramban dari Content-Type.
+  const name = item.filename ?? (mime ? item.title : `foto-${index + 1}`);
   if (name === '' || /\.\w{2,4}$/.test(name)) return name;
   return `${name}${EXTENSIONS[mime ?? ''] ?? ''}`;
 }
@@ -161,8 +162,12 @@ function Viewer({
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
       zoomPan.viewportProps.onPointerDown(event);
       // Hanya satu penunjuk, hanya pada zoom pas (saat diperbesar, tarikan = menggeser gambar).
+      const secondary = event.pointerType === 'mouse' && event.button !== 0;
       swipe.current =
-        zoomPan.isFit && !swipe.current && !(event.target as HTMLElement).closest('[data-marker]')
+        !secondary &&
+        zoomPan.isFit &&
+        !swipe.current &&
+        !(event.target as HTMLElement).closest('[data-marker]')
           ? { id: event.pointerId, x: event.clientX, y: event.clientY }
           : null;
     },
@@ -331,7 +336,7 @@ function Viewer({
                 <Button asChild variant="outline" color="primary" size="icon">
                   <a
                     href={item.downloadUrl ?? url}
-                    download={downloadName(item, mime)}
+                    download={downloadName(item, mime, index)}
                     referrerPolicy={item.referrerPolicy}
                     aria-label="Unduh"
                     title="Unduh"
