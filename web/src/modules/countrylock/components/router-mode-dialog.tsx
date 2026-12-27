@@ -70,7 +70,9 @@ export function RouterModeDialog({
   const [error, setError] = useState<string | null>(null);
   // Daftar port dapat berubah selagi dialog terbuka; yang sudah tidak ditawarkan tidak ikut dikirim.
   const multi = status.mode === 'multi';
-  const ports = status.ports.map((port) => port.name).filter((name) => multi || selected.has(name));
+  const ports = status.ports // Multi: yang dikirim hanya persetujuan atas port yang tampil berlabel bridge asal.
+    .filter((port) => (multi ? port.from !== undefined : selected.has(port.name)))
+    .map((port) => port.name);
 
   async function submit() {
     setBusy(true);
@@ -146,7 +148,11 @@ export function RouterModeDialog({
           <Button type="button" variant="outline" color="primary" disabled={busy} onClick={onClose}>
             Batal
           </Button>
-          <Button type="button" disabled={busy || ports.length === 0} onClick={() => void submit()}>
+          <Button
+            type="button"
+            disabled={busy || (multi ? status.ports.length === 0 : ports.length === 0)}
+            onClick={() => void submit()}
+          >
             {busy ? <BusyLabel>Menerapkan…</BusyLabel> : 'Terapkan'}
           </Button>
         </DialogFooter>

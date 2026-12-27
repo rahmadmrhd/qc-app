@@ -32,6 +32,7 @@ describe('createRememberedCredentials', () => {
       store.forHost(base.host, port, mac).map((e) => e.password);
     expect(found('ether2')).toEqual(['a2']);
     expect(found('ether4')).toEqual([]);
+    expect(store.forHost('203.0.113.9', 'ether2')).toEqual([]);
     expect(found('ether3', 'aa')).toEqual(['a2']);
     expect(found('ether3', 'zz')).toEqual(['b']);
     expect(found()).toHaveLength(2);

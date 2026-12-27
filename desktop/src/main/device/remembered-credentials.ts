@@ -85,9 +85,12 @@ export function createRememberedCredentials(
     forHost(host, port, mac) {
       const own = mac ? entries.find((e) => e.mac === mac) : undefined;
       if (own) return [own];
-      return entries
-        .filter((e) => (port ? e.port === port : e.host === host))
-        .slice(0, PER_HOST_MAX);
+      return (
+        entries
+          // Alamat selalu ikut disaring: `port` datang dari renderer, jadi tak boleh mengarahkan sandi ke host lain.
+          .filter((e) => e.host === host && (!port || e.port === port))
+          .slice(0, PER_HOST_MAX)
+      );
     },
     add(input) {
       // Pembacaan tanpa interface (Multi) atau tanpa MAC tidak menghapus yang sudah diingat.
