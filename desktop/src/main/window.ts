@@ -19,11 +19,15 @@ export interface WindowOptions {
   blockReload?: () => boolean;
 }
 
+/** Judul jendela (taskbar, Alt+Tab); membedakan aplikasi ini dari PWA. */
+export const WINDOW_TITLE = 'QC App (Desktop)';
+
 /** Ukuran minimal jendela utama; di bawah ini tata letak ruang kerja Country Lock tidak muat. */
 export const WINDOW_MIN = { width: 800, height: 560 } as const;
 
 export function createMainWindow(opts: WindowOptions): BrowserWindow {
   const win = new BrowserWindow({
+    title: WINDOW_TITLE,
     width: 1280,
     height: 800,
     minWidth: WINDOW_MIN.width,
@@ -45,6 +49,9 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
   // berjalan; aplikasi tak memakainya, jadi dibuang (salin/tempel Chromium tetap jalan). Pintasan zoom dan F11 yang
   // ikut hilang dipulihkan di before-input-event di bawah (window-shortcuts.ts).
   win.removeMenu();
+
+  // `<title>` halaman web sama dengan PWA; judul jendela tetap milik cangkang.
+  win.on('page-title-updated', (event) => event.preventDefault());
 
   const contents = win.webContents;
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));

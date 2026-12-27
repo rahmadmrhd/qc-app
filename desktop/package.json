@@ -12,6 +12,7 @@
     "pack:all": "bun run build && electron-builder --dir --win --x64 --arm64 --config electron-builder.yml",
     "dist": "bun run scripts/build.ts --require-ui-key --require-release-key --require-catalog-token && electron-builder --publish never --config electron-builder.yml",
     "verify-pack": "bun run scripts/verify-pack.ts",
+    "installer:x64": "electron-builder --prepackaged dist-app/win-unpacked --win nsis --x64 --publish never --config electron-builder.yml",
     "spike": "bun run scripts/build.ts --spike && node dist/spike/hardware-spike.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p scripts/tsconfig.json"

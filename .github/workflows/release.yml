@@ -492,6 +492,10 @@ jobs:
       - name: Verifikasi arm64 (statis)
         run: bun run --cwd desktop verify-pack --arch arm64
 
+      - name: Uji pasang x64 (nama, ikon, shortcut, AUMID)
+        shell: pwsh
+        run: ./desktop/scripts/verify-installer.ps1
+
       - name: Periksa nama installer
         env:
           VERSION: ${{ needs.meta.outputs.desktop_version }}

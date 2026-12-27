@@ -54,3 +54,20 @@ export function baselineManifestProblem(baselineDir: string): string | null {
   }
   return parseUiManifest(text) === null ? `${UI_MANIFEST_FILE} UI dasar tidak valid` : null;
 }
+
+/**
+ * Masalah pada nama atau ikon exe terkemas, atau `null` bila sah. Diperiksa dari byte, jadi berlaku juga untuk arm64
+ * di host x64: info versi exe memuat nama dalam UTF-16LE, dan tiap gambar `icon.ico` disalin utuh ke resource ikon.
+ */
+export function exeBrandingProblem(exe: Buffer, ico: Buffer, name: string): string | null {
+  if (!exe.includes(Buffer.from(name, 'utf16le'))) return `info versi exe tanpa nama "${name}"`;
+  const images = ico.readUInt16LE(4);
+  for (let i = 0; i < images; i++) {
+    const entry = 6 + i * 16;
+    const offset = ico.readUInt32LE(entry + 12);
+    if (!exe.includes(ico.subarray(offset, offset + ico.readUInt32LE(entry + 8)))) {
+      return `gambar ikon ke-${i + 1} dari assets/icon.ico tidak ada di exe`;
+    }
+  }
+  return images === 0 ? 'assets/icon.ico kosong' : null;
+}

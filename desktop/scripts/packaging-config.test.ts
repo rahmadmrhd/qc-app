@@ -20,6 +20,20 @@ describe('pengemasan installer (rencana bagian 4, Task 7)', () => {
     expect(existsSync(fileURLToPath(new URL(`../${icon}`, import.meta.url)))).toBe(true);
   });
 
+  test('bernama "(Desktop)" tanpa mengubah nama exe, folder instalasi, atau folder data', () => {
+    expect(builder).toMatch(/^productName: QC App \(Desktop\)$/m);
+    expect(builder).toMatch(/^ {2}executableName: QC App$/m);
+    // `productName` di package.json akan memindahkan userData (folder @qc/desktop).
+    expect(pkg).not.toHaveProperty('productName');
+  });
+
+  test('shortcut Desktop dan Start dibuat, dengan AUMID yang sama dengan proses (nama dan ikon taskbar)', () => {
+    expect(builder).toMatch(/^ {2}createDesktopShortcut: always$/m);
+    expect(builder).toMatch(/^ {2}createStartMenuShortcut: true$/m);
+    const appId = /^appId: (\S+)$/m.exec(builder)?.[1];
+    expect(read('src/main/index.ts')).toContain(`app.isPackaged ? '${appId}'`);
+  });
+
   test('nama installer tetap: QC-App-Setup-<versi>-<arch>.<ext> (dipakai manifest rilis)', () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: placeholder literal YAML electron-builder
     expect(builder).toContain('artifactName: QC-App-Setup-${version}-${arch}.${ext}');

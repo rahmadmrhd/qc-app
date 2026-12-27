@@ -33,7 +33,7 @@ export function createTrayController(actions: {
         .then((icon) => {
           if (!creating || tray) return;
           tray = new Tray(icon);
-          tray.setToolTip('QC App');
+          tray.setToolTip('QC App (Desktop)');
           tray.setContextMenu(
             Menu.buildFromTemplate([
               { label: 'Buka QC App', click: () => actions.openWindow() },
