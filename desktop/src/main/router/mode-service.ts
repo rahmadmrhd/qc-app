@@ -111,7 +111,6 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
 
   /** Port berkonfigurasi sendiri (IP, DHCP, PPPoE, VLAN) tak ditawarkan, sama dengan daftar rotasi (2026-12-27). */
   function selectable(
-    goal: ModeGoal,
     snapshot: ModeSnapshot,
     interfaces: RouterInterface[],
     blocked: ReadonlyMap<string, string>,
@@ -143,7 +142,7 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     ]);
     if (snapshot === null || !interfaces.ok || !conflicts.ok) return null;
     const active = devicePortsOf(goal, snapshot);
-    const ports = selectable(goal, snapshot, interfaces.interfaces, conflicts.blocked);
+    const ports = selectable(snapshot, interfaces.interfaces, conflicts.blocked);
     const names = ports.map((port) => port.name);
     const mismatches = modeMismatches(goal, snapshot, names);
     const live = ports.filter((port) => port.running).map((port) => port.name);
@@ -208,7 +207,7 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
       if (snapshot === null || !interfaces.ok || !conflicts.ok) {
         return { ok: false, outcome: 'unreachable' };
       }
-      const names = selectable(goal, snapshot, interfaces.interfaces, conflicts.blocked).map(
+      const names = selectable(snapshot, interfaces.interfaces, conflicts.blocked).map(
         (port) => port.name,
       );
       // Multi selalu memakai semua port (keputusan pemilik 2026-12-26); port di bridge luar bundel hanya ikut bila
