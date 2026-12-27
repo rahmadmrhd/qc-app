@@ -21,7 +21,7 @@ function setup(props: Partial<Parameters<typeof ConfirmDeleteDialog>[0]> = {}) {
 
 it('judul "Hapus {count} {subject}?" dan kalimat dapat dipulihkan', () => {
   setup();
-  expect(screen.getByText('Hapus 3 tipe?')).toBeInTheDocument();
+  expect(screen.getByText('Hapus 3 item?')).toBeInTheDocument();
   expect(screen.getByText(/Data dapat dipulihkan dari tampilan Terhapus\./)).toBeInTheDocument();
 });
 

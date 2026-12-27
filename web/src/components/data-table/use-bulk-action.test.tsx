@@ -50,7 +50,7 @@ test('sukses: hasil dipasang, pilihan dikosongkan, toast sukses, tanpa muat ulan
   await userEvent.click(screen.getByText('pilih'));
   await userEvent.click(screen.getByRole('button', { name: 'Nonaktifkan' }));
   expect(onResults).toHaveBeenCalledWith([{ id: 'a' }, { id: 'b' }]);
-  expect(toast.success).toHaveBeenCalledWith('2 tipe dinonaktifkan');
+  expect(toast.success).toHaveBeenCalledWith('2 item dinonaktifkan');
   expect(reload).not.toHaveBeenCalled();
   expect(screen.queryByText(/dipilih/)).toBeNull();
 });

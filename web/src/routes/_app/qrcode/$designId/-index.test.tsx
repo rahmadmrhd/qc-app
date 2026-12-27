@@ -168,7 +168,7 @@ test('Hapus dari View: konfirmasi, qrcodes.removeBatch, kembali ke /qrcode, toas
   const { router } = await mount();
   await clickMoreAction('Hapus');
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Memuat 1 item');
+  expect(dialog).toHaveTextContent('Memuat 1 tipe');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/qrcode'));
   expect(calls.find((call) => call.id === 'qrcodes.removeBatch')?.input).toEqual({ ids: ['d1'] });

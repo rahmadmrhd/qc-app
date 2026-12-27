@@ -129,7 +129,7 @@ test('Postel: galat di tab Postel membuka tab itu dan tidak menyimpan', async ()
   await within(form).findByRole('tab', { name: 'Tipe' });
   await userEvent.click(within(form).getByRole('button', { name: 'Simpan' }));
   await waitFor(() =>
-    expect(within(form).getByRole('tab', { name: /Item/, selected: true })).toBeInTheDocument(),
+    expect(within(form).getByRole('tab', { name: /Tipe/, selected: true })).toBeInTheDocument(),
   );
   expect(onSavePostel).not.toHaveBeenCalled();
 });

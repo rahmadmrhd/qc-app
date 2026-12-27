@@ -262,11 +262,11 @@ test('Verifikasi memuat informasi baris, SN yang dapat diedit, dan stiker; hasil
   const { onDone } = setup({ verify: true });
   await fillRequired();
   await userEvent.click(next());
-  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent('Zyra AX3000');
-  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent('2026-12-18');
+  expect(screen.getByRole('region', { name: 'Informasi tipe' })).toHaveTextContent('Zyra AX3000');
+  expect(screen.getByRole('region', { name: 'Informasi tipe' })).toHaveTextContent('2026-12-18');
   // Stiker bawaan (semua yang berlaku) tampil di mode lihat.
   await waitFor(() =>
-    expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: 'Informasi tipe' })).toHaveTextContent(
       'Stiker QC Lulus ×1',
     ),
   );

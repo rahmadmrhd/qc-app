@@ -379,7 +379,7 @@ test('filter status, lokasi, item, dan rentang tanggal menjadi parameter pencari
   await closeFilterChip();
   await waitFor(() => expect(lastListInput()).toMatchObject({ locationIds: ['l1'] }));
   await openChip('Tipe');
-  await pickLink(screen, 'Filter item', 'Cisco C9200');
+  await pickLink(screen, 'Filter tipe', 'Cisco C9200');
   await closeFilterChip();
   await waitFor(() => expect(lastListInput()).toMatchObject({ itemIds: ['i1'] }));
   await openChip('Tanggal uji');
@@ -522,7 +522,7 @@ test('filter item berfungsi bagi pembaca (serial: view): item dimuat dari serial
   await renderPage();
   await screen.findByText('ABC123');
   await openChip('Tipe');
-  const names = await linkOptionNames(screen, 'Filter item');
+  const names = await linkOptionNames(screen, 'Filter tipe');
   expect(names).toEqual(['Cisco C9200']);
   expect(apiMock.mock.calls.some((call) => call[0] === 'serials.itemOptions')).toBe(true);
 });

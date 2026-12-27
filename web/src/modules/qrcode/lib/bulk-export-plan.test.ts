@@ -73,7 +73,7 @@ test('current dengan stickerVersion 0 (diekspor sebelum 4a) diekspor ulang sebag
 
 test.each([
   ['tanpa nama', { name: '' }, 'Belum bernama'],
-  ['tanpa item', { items: [], hiddenItemCount: 0 }, 'Belum punya item'],
+  ['tanpa item', { items: [], hiddenItemCount: 0 }, 'Belum punya tipe'],
   ['terhapus', { deleted: { deletedAt: 't', deletedBy: 'a' } }, 'Konfigurasi sudah dihapus'],
 ] as const)(
   'current + stickerVersion 0 tetapi %s: dilewati sebagai tak lengkap',
@@ -94,11 +94,11 @@ test.each([
   ['terhapus', { deleted: { deletedAt: 't', deletedBy: 'a' } }, 'Konfigurasi sudah dihapus'],
   ['isi tak muat', { overflow: true }, 'Isi label tidak muat di kanvas 3 × 3 cm'],
   ['nama kosong', { name: '  ' }, 'Belum bernama'],
-  ['tanpa item', { items: [], hiddenItemCount: 0 }, 'Belum punya item'],
+  ['tanpa item', { items: [], hiddenItemCount: 0 }, 'Belum punya tipe'],
   [
     'hanya tipe terhapus',
     { items: [{ id: 'i', brand: 'B', model: 'M', deleted: true }] },
-    'Belum punya item',
+    'Belum punya tipe',
   ],
 ] as const)('tak lengkap (%s) dilewati', (_label, patch, reason) => {
   const plan = classifyForExport(design('a', patch as Partial<QrDesignDto>));
