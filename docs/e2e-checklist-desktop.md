@@ -366,7 +366,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P2 | Simpan susunan panel (preset), lalu ganti akun dua kali bergantian | Setiap akun memulihkan susunannya sendiri, termasuk keadaan panel web (`showWeb`); susunan akun lain tidak berubah | |
 | P3 | Sembunyikan panel web dari tata letak, lalu tampilkan lagi, di halaman perangkat yang sama | Panel muncul lagi TANPA memuat ulang halaman perangkat (sesi dan keadaan halaman tetap). Ini uji kritis (Review Focus 7) | |
 | P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
-| P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Data perangkat di panel bawah | Tab Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
+| P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Hasil inject di panel bawah | Kolom Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
 | P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
 | P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu perangkat terbaca lagi (U10) | |
 | P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
@@ -437,8 +437,11 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | No | Langkah | Hasil yang diharapkan | Lulus |
 |---|---|---|---|
 | U1 | Inject satu perangkat sampai selesai | Toast "Proses inject" bisa ditutup dan diganti hasilnya; tab Hasil inject memuat log SSH selama berjalan; tab Log hanya peristiwa ringkas dan menyebut negara bila terbaca ulang | |
-| U2 | Cabut perangkat, buka tab Hasil inject, Log, dan Data perangkat | Data tetap ada dengan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya | |
+| U2 | Cabut perangkat, buka tab Hasil inject dan Log | Data tetap ada dengan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya | |
 | U3 | Pindah ke interface lain yang berisi perangkat berbeda, lalu kembali | Tiap interface menampilkan datanya sendiri; serial perangkat lama tidak terbawa ke interface baru | |
+| U3a | Inject berhasil di ether1, pindahkan perangkat yang sama ke ether2; lalu tutup dan buka aplikasi | Tab Hasil inject tetap menampilkan hasil dan log SSH-nya; Data perangkat menulis interface ether2 | |
+| U3b | Tarik panel kontrol sesempit mungkin; lihat halaman di jendela maksimal dan 1280×720 | Field tetap rapi (lebar minimal 300px); tidak ada scrollbar di luar ruang kerja | |
+| U3c | Buka tab Log sesudah inject gagal dan berhasil, di tema terang dan gelap | Baris berwarna menurut jenis dan tetap terbaca | |
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
 | U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; form ubah langsung terbuka dan menutup sendiri; hapus meminta konfirmasi | |
 | U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |

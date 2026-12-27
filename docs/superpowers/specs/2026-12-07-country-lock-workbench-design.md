@@ -11,12 +11,12 @@ Operator Country Lock adalah pengguna teknis yang menjalankan banyak inject bert
 ## 2. Tujuan, bukan-tujuan, anti-tujuan
 
 **Tujuan**
-- G1. Satu halaman tanpa gulir halaman, berisi daerah tetap: **panel kontrol** (kiri), **editor** (tengah: penampil halaman perangkat; pada Multi ditambah tabel perangkat), **panel bawah** (Hasil inject, Log, Draft Serial, **Data perangkat**), dan **bilah status**.
+- G1. Satu halaman tanpa gulir halaman, berisi daerah tetap: **panel kontrol** (kiri), **editor** (tengah: penampil halaman perangkat; pada Multi ditambah tabel perangkat), **panel bawah** (Hasil inject dengan **Data perangkat**, Log, Draft Serial), dan **bilah status**.
 - G2. Pengguna mengubah ukuran daerah, menyembunyikan/menampilkan panel (termasuk **Panel web**, §5.3), memilih preset, dan menyimpan susunan; pilihan diingat per akun di komputer itu.
 - G3. Satu navbar dan satu sidebar vertikal: milik aplikasi web. Ruang kerja menumpang di navbar (mode, layout, palet perintah), tanpa bilah ikon aktivitas sendiri dan tanpa padding antara ruang kerja dan `<main>`.
 - G4. Ganti mode Tunggal/Multi lewat tombol ganda khusus di navbar, terpisah dari layout.
 - G5. Antrean kredensial tambahan berlaku untuk mode Tunggal maupun Multi (satu antrean bersama), ditampilkan sebagai daftar username (bukan cuma jumlah).
-- G6. **Data perangkat adalah SATU tab bersama di panel bawah** (bukan isi/sub-tab per perangkat yang dilihat): menampilkan baris perangkat yang sedang aktif (Tunggal) atau baris terpilih di tabel Multi. Berlaku untuk Tunggal dan Multi. (Menggantikan model "tiga isi per perangkat" draf pertama; butir 60.)
+- G6. **Data perangkat adalah SATU tempat bersama di panel bawah** (sejak 2026-12-27 kolom kiri tab "Hasil inject", bukan tab sendiri) (bukan isi/sub-tab per perangkat yang dilihat): menampilkan baris perangkat yang sedang aktif (Tunggal) atau baris terpilih di tabel Multi. Berlaku untuk Tunggal dan Multi. (Menggantikan model "tiga isi per perangkat" draf pertama; butir 60.)
 - G7. Layar kecil tetap dapat dipakai (tiga rentang lebar, jendela minimal 800×560).
 - G8. Semua tombol ikon punya nama (tooltip + label aksesibel) dan pintasan bila ada.
 - G9. Informasi sinkron bundel dan Data Item (katalog Tipe offline) tampil di **bilah status saja**, berlabel **"Data Item"** (butir 61).
@@ -96,7 +96,7 @@ Tidak berubah dari draf pertama: tombol ganda di navbar, ditolak saat inject ber
 ┌ navbar web (☰ breadcrumb | mode | layout | palet … lokasi bundel bell tema avatar) ┐
 │ panel kontrol │ editor (Tunggal: penampil; Multi: tabel | penampil)                │
 │               ├──────────────────────────────────────────────────────────────────┤
-│               │ panel bawah: Hasil inject · Log · Draft Serial · Data perangkat   │
+│               │ panel bawah: Hasil inject · Log · Draft Serial                    │
 ├ bilah status (Data Item, router, jaringan …) ──────────────────────────────────────┤
 ```
 
@@ -116,15 +116,15 @@ Letak **pengalih interface** di mockup (langsung di bawah "Pengaturan inject", d
 
 - **Toolbar tipis permanen** (butir 68, 2026-12-07; menjawab butir 58 yang perlu disesuaikan setelah model tab per perangkat dihapus butir 60): satu baris di ATAS isi editor, SELALU ada (Tunggal maupun Multi), berisi di kiri tombol "Tampilkan panel kontrol" (hanya tampil saat panel kontrol tersembunyi) dan di kanan tombol ikon mata **"Tampilkan atau sembunyikan panel web"** (jalur toggle KETIGA untuk `showWeb`, selain menu Layout §5.7 dan palet §5.11 — operator tidak perlu membuka menu untuk ini). Tombol mata SELALU ada di toolbar ini, terlepas dari ada/tidaknya baris terpilih di tabel Multi.
 - **Isi editor**: Tunggal = satu penampil (tanpa sub-tab lagi, lihat di bawah); Multi = tabel perangkat sebagai bagian `editor` + penampil perangkat yang dipilih, berdampingan secara horizontal pada rentang `medium`/`wide` (split baru, Tugas 6) dan bergantian sebagai tab pada rentang `small` (`editorLeft`, sudah ada).
-- **Data perangkat BUKAN lagi sub-tab di editor** (butir 60, menggantikan butir 55 draf pertama): Tipe, Serial, Negara, Firmware, Alamat, Status, "Di draft Serial", Aktivitas terakhir, sumber kredensial dipindah jadi **tab "Data perangkat" di panel bawah** (§5.6), mengikuti baris yang sedang dilihat. Editor HANYA berisi penampil halaman web (Tunggal) atau tabel+penampil (Multi); "Riwayat inject" juga pindah ke panel bawah sebagai bagian tab "Log" (per-perangkat, lihat §5.6) — editor tidak lagi punya sub-tab sama sekali.
+- **Data perangkat BUKAN lagi sub-tab di editor** (butir 60, menggantikan butir 55 draf pertama): Tipe, Serial, Negara, Firmware, Alamat, Status, "Di draft Serial", Aktivitas terakhir, sumber kredensial dipindah jadi **kolom "Data perangkat" di tab "Hasil inject" panel bawah** (sejak 2026-12-27) (§5.6), mengikuti baris yang sedang dilihat. Editor HANYA berisi penampil halaman web (Tunggal) atau tabel+penampil (Multi); "Riwayat inject" juga pindah ke panel bawah sebagai bagian tab "Log" (per-perangkat, lihat §5.6) — editor tidak lagi punya sub-tab sama sekali.
 - **Tabel perangkat Multi** (butir 62, konvensi kit `DataTable`): kolom checkbox paling kiri (seleksi baris untuk aksi massal), Alamat, Tipe, Serial, Status (badge: "Selesai · ID", progres, "Antri", "Menunggu", "Ditolak" dengan tombol inline **"Isi kredensial…"** saat `credentialsExhausted` — lihat §5.10), kolom Aksi berisi SATU tombol dropdown per baris ("Lihat Detail", "Inject", "Stop", "Hapus"; isi menu menurut status baris, pola `RowAction.submenu` yang sudah ada di kit). `BulkBar` muncul dari pilihan checkbox (aksi massal: Inject, Stop, Hapus atas baris terpilih yang memenuhi syarat — pola `useBulkAction({eligible})` yang sudah ada di kit). Klik badan baris (bukan checkbox/Aksi) = pilih baris itu sebagai yang ditampilkan di penampil DAN di tab "Data perangkat"/"Log" panel bawah (menggantikan tombol "Lihat" lama dan tab-per-perangkat lama). Chip hitungan (Inject, Selesai, Gagal, Antri) dan tombol Scan, Stop antrean tetap di atas tabel.
 - Penampil hanya hidup saat Panel web tampil (§5.3) dan, pada Multi, hanya untuk baris yang sedang dipilih; berpindah baris terpilih memuat ulang penampil ke IP baris itu (perilaku `DeviceWebPanel` yang ada).
 
 ### 5.6 Panel bawah
 
-Empat tab (G1, G6): **Hasil inject**, **Log**, **Draft Serial**, **Data perangkat**.
+Tiga tab (G1, G6; keputusan pemilik 2026-12-27, lihat §9): **Hasil inject** (dua kolom: Data perangkat dan status inject di kiri, log SSH di kanan), **Log**, **Draft Serial**.
 
-(Isi Hasil inject, Log, dan Data perangkat diubah keputusan pemilik 2026-12-24, lihat §9.)
+(Isi Hasil inject, Log, dan Data perangkat diubah keputusan pemilik 2026-12-24 dan 2026-12-27, lihat §9.)
 
 - **Hasil inject**:
   - Tunggal: progres inline bertahap — **Terhubung → Kirim skrip → Simpan ke SN → Verifikasi** (dari `InjectProgressDto.stage`: `connecting → sending → running → verifying → completed/failed/cancelled`; label UI "Simpan ke SN" dipasang pada SAAT transisi ke `verifying`, bukan tahap tersendiri di kontrak) lalu hasil akhir (`lastResult`: berhasil/gagal/dibatalkan, waktu, pesan, Model/Serial/Negara/Alamat) dengan tombol Batal selama berjalan.
@@ -132,7 +132,7 @@ Empat tab (G1, G6): **Hasil inject**, **Log**, **Draft Serial**, **Data perangka
   - Multi: ringkasan batch (hitungan status, pesan mesin) — TIDAK mendapat tahap `verifying` atau `needsRecheck` (N2; mesin Multi mencatat SN hanya setelah seluruh alurnya sendiri menyatakan sukses, tidak berubah).
 - **Log**: Tunggal = `useCountryLock.log` untuk perangkat/baris yang sedang dilihat; Multi = log baris Multi yang sedang dipilih di tabel (`MultiDeviceDto.log`, bukan lagi gabungan semua perangkat — menggantikan "gabungan log semua perangkat" draf pertama, karena Data perangkat/Log sekarang mengikuti satu baris terpilih, konsisten dengan model G6). Sandi tetap disamarkan di sumbernya.
 - **Draft Serial**: tabel baris draft (No, Serial, Tipe, Sumber, status "Perlu dicek ulang" bila `needsRecheck`), jumlah di tab, tombol "Catat Serial Number" (`RecordDialog` yang ada; hanya `canRecord`).
-- **Data perangkat** (baru, butir 60): Tipe, Serial, Negara, Firmware, Alamat, Status, "Di draft Serial", Aktivitas terakhir, sumber kredensial — untuk perangkat/baris yang sedang dilihat (Tunggal: `info` + `lastResult`; Multi: `MultiDeviceDto` baris terpilih). Nilai yang belum dibaca tampil "—". Ini adalah isi yang SAMA dengan sub-tab "Data perangkat" draf pertama, hanya dipindah lokasinya.
+- **Data perangkat** (butir 60; sejak 2026-12-27 kolom kiri tab "Hasil inject"): Tipe, Serial, Negara, Firmware, Alamat, Status, "Di draft Serial", Aktivitas terakhir, sumber kredensial — untuk perangkat/baris yang sedang dilihat (Tunggal: `info` + `lastResult`; Multi: `MultiDeviceDto` baris terpilih). Nilai yang belum dibaca tampil "—". Ini adalah isi yang SAMA dengan sub-tab "Data perangkat" draf pertama, hanya dipindah lokasinya.
 
 ### 5.7 Layout, preset, penyimpanan
 
@@ -166,7 +166,7 @@ Tidak berubah dari draf pertama (tiga rentang ≥1100/900-1099/<900; `window.ts`
 
 ### 5.12 Aksesibilitas
 
-Tidak berubah dari draf pertama. Tambahan: tab panel bawah bertambah satu ("Data perangkat") tetap memakai peran `tablist/tab` yang sama; kotak centang Panel web di menu Layout memakai `menuitemcheckbox` seperti tiga lainnya.
+Tidak berubah dari draf pertama. Tambahan: tab panel bawah (kini tiga, Data perangkat ada di dalam "Hasil inject") memakai peran `tablist/tab`; kotak centang Panel web di menu Layout memakai `menuitemcheckbox` seperti tiga lainnya.
 
 ### 5.13 Pengalih interface (rancangan maju — TIDAK diimplementasikan)
 
@@ -187,9 +187,9 @@ Dicatat sebagai referensi desain, konsisten dengan penundaan OCR stiker yang sud
 ## 6. Pengujian
 
 - Murni: serialisasi/parsing susunan (`v:1` + `showWeb`, bidang rusak, kunci per akun), tabel pintasan, kolam kredensial (TTL, urutan bawaan→antrean, `PERMISSION_DENIED` lanjut, **`remove`/`update` baru**: id tak ada, id dipegang, pasangan kosong ditolak), skema jembatan v17 diperluas (`credentialList`/`credentialUpdate`/`credentialRemove`, `credentialList` membawa sandi apa adanya sesuai butir 63), **tahap `verifying` baru** (`InjectProgressDto` dengan `info`, `inject-runner.ts`: sukses skrip lalu baca-ulang sukses = `completed`; sukses skrip lalu baca-ulang gagal = `failed` dengan `info` terisi; galat sebelum skrip sukses = `failed` tanpa `info`).
-- Web (vitest + testing-library): kotak centang Panel web di menu Layout (lipat sungguhan, bukan overlay — assert region hilang dari DOM/layout, bukan hanya kelas CSS berganti), tabel Multi dengan `DataTable` kit (checkbox, dropdown aksi per baris, `BulkBar`), tab "Data perangkat" di panel bawah (Tunggal dan Multi, ikut baris terpilih), tahap `verifying` pada panel "Hasil inject" (SN tercatat ke Draft Serial saat `verifying` diterima, ditandai `needsRecheck` saat `failed` dengan `info` terisi, tidak dicatat saat `failed` tanpa `info`), daftar kredensial (sandi tampil apa adanya di daftar dan di dialog Ubah; dialog Ubah terisi nilai lama; dialog Tambah mulai kosong), tombol "Isi kredensial…" inline pada baris `credentialsExhausted`, keadaan kosong Tunggal (Panel web + Panel bawah tersembunyi sekaligus).
+- Web (vitest + testing-library): kotak centang Panel web di menu Layout (lipat sungguhan, bukan overlay — assert region hilang dari DOM/layout, bukan hanya kelas CSS berganti), tabel Multi dengan `DataTable` kit (checkbox, dropdown aksi per baris, `BulkBar`), kolom "Data perangkat" di panel bawah (Tunggal dan Multi, ikut baris terpilih), tahap `verifying` pada panel "Hasil inject" (SN tercatat ke Draft Serial saat `verifying` diterima, ditandai `needsRecheck` saat `failed` dengan `info` terisi, tidak dicatat saat `failed` tanpa `info`), daftar kredensial (sandi tampil apa adanya di daftar dan di dialog Ubah; dialog Ubah terisi nilai lama; dialog Tambah mulai kosong), tombol "Isi kredensial…" inline pada baris `credentialsExhausted`, keadaan kosong Tunggal (Panel web + Panel bawah tersembunyi sekaligus).
 - Desktop (vitest Node): `deviceWeb.setVisible(false)` dipanggil (bukan `close()`) saat `showWeb` dimatikan — pengujian lewat mock IPC, memastikan tidak ada muat ulang; `ipc.ts` menerima `credentialList/Update/Remove` dan meneruskannya ke `CredentialStore`.
-- Perangkat nyata (checklist E2E bagian P, diperluas): seret pembatas melewati area penampil, preset dan ingatan per akun (termasuk `showWeb`), jendela 800×560, Multi dengan tabel `DataTable` + tab Data perangkat, Tunggal dengan antrean kredensial (tambah/ubah/hapus, kredensial bawaan ditolak lalu antrean berhasil), **Panel web disembunyikan lalu ditampilkan lagi TANPA memuat ulang halaman perangkat** (butir baru, kritis — buktikan `setVisible` bukan `close`), tahap `verifying` pada perangkat nyata yang gagal merespons setelah skrip (SN tercatat lalu ditandai "Perlu dicek ulang").
+- Perangkat nyata (checklist E2E bagian P, diperluas): seret pembatas melewati area penampil, preset dan ingatan per akun (termasuk `showWeb`), jendela 800×560, Multi dengan tabel `DataTable` + kolom Data perangkat, Tunggal dengan antrean kredensial (tambah/ubah/hapus, kredensial bawaan ditolak lalu antrean berhasil), **Panel web disembunyikan lalu ditampilkan lagi TANPA memuat ulang halaman perangkat** (butir baru, kritis — buktikan `setVisible` bukan `close`), tahap `verifying` pada perangkat nyata yang gagal merespons setelah skrip (SN tercatat lalu ditandai "Perlu dicek ulang").
 
 ## 7. Dampak pada dokumen lain
 
@@ -217,8 +217,8 @@ Pilihan perancang BARU (dapat diubah pemilik): (g) keadaan kosong Tunggal (Panel
 
 **Keputusan pemilik produk 2026-12-24 (sesudah mencoba aplikasi):**
 
-- **Log SSH pindah ke tab Hasil inject**, tampil selama inject dan sesudahnya. Tab **Log** hanya peristiwa ringkas (mis. "Proses inject dimulai", "Country berhasil Indonesia"). Negara hanya disebut bila perangkat berhasil dibaca ulang sesudah skrip. Mesin Multi memisahkan keduanya (`log`, `sshLog`).
-- **Hasil inject, Log, dan Data perangkat disimpan per interface router dan SN**, tetap tampil sesudah perangkat terputus dengan keterangan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya. Yang tampil: perangkat yang terhubung, lalu yang terakhir di interface aktif, lalu yang terbaru. Perangkat baru di interface itu menggantikan tampilannya. [Pilihan implementer] Mode Tunggal: 20 perangkat terakhir di `localStorage` komputer (`qc.countrylock.devices`, log tersamar, **tanpa sandi**; dari kredensial hanya sumber dan username). Mode Multi: per MAC selama halaman terbuka, karena mesin Multi tidak tahu interface router.
+- **Log SSH pindah ke tab Hasil inject** (sejak 2026-12-27 di kolom kanannya), tampil selama inject dan sesudahnya. Tab **Log** hanya peristiwa ringkas (mis. "Proses inject dimulai", "Country berhasil Indonesia"). Negara hanya disebut bila perangkat berhasil dibaca ulang sesudah skrip. Mesin Multi memisahkan keduanya (`log`, `sshLog`).
+- **Hasil inject, Log, dan Data perangkat disimpan per interface router dan SN** (sejak 2026-12-27 hasil inject dan log SSH yang tampil mengikuti SN, lihat bawah), tetap tampil sesudah perangkat terputus dengan keterangan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya. Yang tampil: perangkat yang terhubung, lalu yang terakhir di interface aktif, lalu yang terbaru. Perangkat baru di interface itu menggantikan tampilannya. [Pilihan implementer] Mode Tunggal: 20 perangkat terakhir di `localStorage` komputer (`qc.countrylock.devices`, log tersamar, **tanpa sandi**; dari kredensial hanya sumber dan username). Mode Multi: per MAC selama halaman terbuka, karena mesin Multi tidak tahu interface router.
 - **Interface aktif berpindah = serial yang terbaca dibuang dan perangkat dibaca ulang**, karena alamat perangkat sama di semua interface.
 - **Toast** yang dapat ditutup untuk proses inject (satu toast, diganti hasilnya; Multi satu toast per batch), pencatatan SN ke draft, ganti mode/bridge/interface, dan masalah yang tidak diketahui.
 - "Kredensial tambahan" menjadi **"Kredensial"**; "(lihat kartu ...)" dihapus dari pesan router.
@@ -226,6 +226,14 @@ Pilihan perancang BARU (dapat diubah pemilik): (g) keadaan kosong Tunggal (Panel
 - **Draft Serial**: cari, ubah (form yang sama dengan Catat Serial Number, butuh `serial: edit`), dan hapus dengan konfirmasi. 100 baris dirender dulu, pencarian mencakup semua.
 - **Hasil inject disimpan ke riwayat Serial Number** (`data.inject` kejadian `recorded`/`recheck`: hasil, waktu, model, negara, firmware, interface; tanpa log SSH). "Perlu dicek ulang" kini diturunkan dari hasil itu dan ikut tersimpan di draft. Mode Multi tidak membaca ulang perangkat, jadi negaranya tidak dicatat.
 - **Inject yang gagal dibaca karena perangkat memulai ulang menjadi berhasil sendiri** (Mode Tunggal). Alasan: skrip inject rutin diakhiri reboot, sehingga hasilnya hampir selalu "Gagal, perlu dicek ulang" padahal skrip selesai. Syaratnya: skrip selesai (tahap `verifying` tercapai), itu inject terbaru untuk SN tersebut, dan SN yang sama terbaca lagi, di interface mana pun, sesudah ping sempat putus atau dengan negara yang berubah (perangkat yang tidak pernah terputus dan negaranya tetap sama masih "Perlu dicek ulang"). Hasil inject, Log, toast, dan baris draft ikut berubah dengan negara yang baru terbaca; negaranya ditampilkan apa adanya, tidak dibandingkan dengan negara tujuan. SN lain atau skrip yang tidak selesai tetap gagal. Tetap berlaku sesudah tampilan dimuat ulang. Baris yang sudah disimpan ke Daftar Serial Number sebelum perangkat terbaca lagi tidak ikut berubah. [Pilihan implementer] Interface maju ke kandidat berikutnya seperti inject yang langsung berhasil, hanya di Mode Tunggal, dengan Merk yang sama, dan bila perangkat terbaca di interface yang sama dalam 10 menit. Batas: inject Mode Multi untuk SN yang sama tidak dihitung sebagai "inject terbaru"; bila aplikasi mati tepat di tengah inject ulang SN itu di interface lain, hasil inject sebelumnya masih dapat dipastikan.
+
+**Keputusan pemilik produk 2026-12-27 (sesudah mencoba aplikasi):**
+
+- **Panel kontrol minimal 300px** (sebelumnya 240px): di bawah itu field Tipe, Firmware, Business Unit, dan Lokasi melipat. Ukuran tersimpan yang lebih sempit kembali ke bawaan.
+- **Halaman tidak boleh bisa digulir.** Dugaan sebabnya (dari kode, belum diukur di jendela nyata): judul tersembunyi palet perintah dirender di luar dialog; dipindah ke dalam `DialogContent`.
+- **Tab "Hasil inject" dan "Data perangkat" digabung** menjadi "Hasil inject" dua kolom (ditumpuk bila sempit): kiri status inject (tahap, Batalkan, hasil, pesan, hitungan Multi) lalu data perangkat; kanan hanya log SSH. Blok Model/Serial/Negara/Alamat di panel kontrol dihapus. Preferensi tab lama `data` membuka "Hasil inject". [Pilihan implementer] status inject diletakkan di kolom kiri agar tombol Batalkan dan pesan galat tidak hilang.
+- **Tab Log diwarnai menurut jenis** (galat, peringatan, berhasil, info). [Pilihan implementer] Mode Tunggal menyimpan jenisnya di baris log; log Multi (teks dari mesin) dan data lama ditebak dari teksnya.
+- **Hasil inject diingat menurut SN**: perangkat yang dipindah interface, berganti IP, dimulai ulang, atau dibaca sesudah aplikasi dibuka lagi menampilkan hasil dan log SSH terbarunya. Penyimpanan tetap per interface dan SN (dipakai rotasi dan pemastian hasil); batas 20 catatan tetap berlaku.
 
 ## 10. Diserahkan ke builder
 

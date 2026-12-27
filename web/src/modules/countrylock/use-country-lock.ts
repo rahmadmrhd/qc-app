@@ -42,6 +42,7 @@ import {
   type DeviceRecord,
   pickRecord,
   recordKey,
+  withSerialHistory,
 } from './lib/device-records';
 import { safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
@@ -71,6 +72,8 @@ export interface InjectProgress {
   running: boolean;
   outcome: 'success' | 'failed' | 'cancelled' | null;
 }
+
+const OUTCOME_KIND = { success: 'success', failed: 'error', cancelled: 'warning' } as const;
 
 /** Hasil inject terakhir pada sesi ini (satu per inject; dipakai kartu "Hasil inject"). */
 export interface InjectLastResult {
@@ -957,7 +960,7 @@ export function useCountryLock(
     if (pendingToastRef.current === null) showLoading();
     const reportDraft = (added: AddInjectedResult | null) => {
       if (added === 'added') {
-        noteDevice(deviceRef(), 'Serial tercatat di draft');
+        noteDevice(deviceRef(), 'Serial tercatat di draft', 'success');
         toast.success(`SN ${normalizeSerial(serial)} tercatat di draft`);
         return;
       }
@@ -967,7 +970,7 @@ export function useCountryLock(
           : added === 'full'
             ? 'Draft penuh, serial tidak dicatat'
             : 'Serial belum tersimpan ke draft (penyimpanan gagal)';
-      noteDevice(deviceRef(), text);
+      noteDevice(deviceRef(), text, added === 'duplicate' ? 'warning' : 'error');
       if (added === 'duplicate') toast.info(`SN ${normalizeSerial(serial)} sudah ada di draft`);
       else toast.error(text, { description: `SN ${normalizeSerial(serial)}`, duration: 10_000 });
     };
@@ -1095,7 +1098,7 @@ export function useCountryLock(
         brandId: config.brandId,
       },
       info: info ?? record.info,
-      log: [...record.log, logLine(summary)],
+      log: [...record.log, logLine(summary, OUTCOME_KIND[outcome])],
     }));
     injectDeviceRef.current = null;
     setInjectDevice(null);
@@ -1239,7 +1242,7 @@ export function useCountryLock(
           updateDevice(target, (current) => ({
             info,
             last: confirmed,
-            log: [...current.log, logLine(summary)],
+            log: [...current.log, logLine(summary, 'success')],
           }));
         }
         setProgress((current) => (current?.running ? current : null));
@@ -1379,7 +1382,9 @@ export function useCountryLock(
 
   const shownRef = injectDevice ?? currentDevice;
   const currentKey = shownRef ? recordKey(shownRef.interface, shownRef.serial) : null;
-  const device = pickRecord(records, currentKey, activePort);
+  const picked = pickRecord(records, currentKey, activePort);
+  // Selama di-inject, catatan itu apa adanya: hasil dan SSH lama di port lain tak boleh tampil sebagai yang berjalan.
+  const device = picked && !injectDevice ? withSerialHistory(records, picked) : picked;
 
   return {
     state,

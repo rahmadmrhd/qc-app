@@ -145,3 +145,12 @@ test('clampSizes membuang nilai bukan angka dan membulatkan piksel', () => {
     multi: 0.8,
   });
 });
+
+test('tab Data perangkat yang tersimpan lama jatuh ke Hasil inject', () => {
+  expect(parseLayoutPrefs({ v: 1, bottomTab: 'data' }).bottomTab).toBe('hasil');
+});
+
+test('panel kontrol minimal 300px: nilai lama yang lebih sempit kembali ke bawaan', () => {
+  expect(parseLayoutPrefs({ v: 1, sizes: { panel: 240 } }).sizes.panel).toBe(300);
+  expect(clampSizes({ panel: 228 }).panel).toBe(300);
+});

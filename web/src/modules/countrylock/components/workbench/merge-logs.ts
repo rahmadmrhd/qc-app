@@ -5,13 +5,30 @@
 
 import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { wibParts } from '@shared/wib';
-import type { DeviceLogLine } from '../../lib/device-records';
+import type { DeviceLogLine, LogKind } from '../../lib/device-records';
 
 export interface LogLine {
   time: string;
   /** Alamat perangkat (`ip`) asal baris. */
   source: string;
   text: string;
+  kind?: LogKind;
+}
+
+// Mesin Multi hanya mengirim teks (`countrylock/src/multi/engine.ts`): jenisnya dibaca dari pesan. Urutan berarti.
+const KIND_PATTERNS: readonly [LogKind, RegExp][] = [
+  ['success', /^(Inject berhasil|Hasil inject berhasil|Terhubung kembali)/],
+  // Sebab kegagalan bisa memuat kata peringatan: awalan ini diputuskan lebih dulu.
+  ['error', /^Inject gagal/],
+  [
+    'warning',
+    /dibatalkan|pembatalan|ditahan|berubah|sudah terdaftar|menunggu|coba ulang|kedaluwarsa|masih ditutup/i,
+  ],
+  ['error', /gagal|ditolak|terputus|tidak |belum |habis|galat|denied/i],
+];
+
+export function logKind(text: string): LogKind {
+  return KIND_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? 'info';
 }
 
 const TIME_PREFIX = /^\[(\d{2}:\d{2}:\d{2})\]\s?(.*)$/;
@@ -44,7 +61,12 @@ export function mergeDeviceLogs(
 
 /** Baris log yang waktunya sudah diketahui (catatan Mode Tunggal). */
 export function deviceLogLines(lines: readonly DeviceLogLine[], source: string): LogLine[] {
-  return lines.map(({ at, text }) => ({ time: clock(at), source, text }));
+  return lines.map(({ at, text, kind }) => ({
+    time: clock(at),
+    source,
+    text,
+    ...(kind ? { kind } : {}),
+  }));
 }
 
 function clock(at: number): string {

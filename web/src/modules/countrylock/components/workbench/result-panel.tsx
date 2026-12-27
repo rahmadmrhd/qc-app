@@ -1,4 +1,4 @@
-// Isi tab "Hasil inject" panel bawah: MENGGANTIKAN `InjectProgressDialog` (dihapus Task 9, bukan dialog modal lagi).
+// Status inject di kolom Data perangkat tab "Hasil inject" (log SSH di kolom sebelahnya): MENGGANTIKAN `InjectProgressDialog` (dihapus Task 9, bukan dialog modal lagi).
 // Selama `progress` terisi (inject berjalan) → stepper tak tentu tiga tahap. Setelah selesai (`progress` null) →
 // ringkasan `last`. Tahap `verifying` (butir 64) berarti SN SUDAH tersimpan ke draft (Task 9, logika SN-lebih-awal);
 // bila hasil akhirnya tetap `failed` dengan `info` baca-ulang terisi, itu bukan "gagal" polos — baris draft itu masih
@@ -11,10 +11,7 @@ import { Ban, Check, CircleCheck, CircleX, Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatStamp } from '@/lib/format-stamp';
-import { countryLabel } from '../../lib/device-records';
 import type { InjectLastResult, InjectProgress } from '../../use-country-lock';
-import { LogPanel } from './log-panel';
-import type { LogLine } from './merge-logs';
 
 type RunningStage = Exclude<InjectProgressDto['stage'], 'completed' | 'failed' | 'cancelled'>;
 
@@ -86,15 +83,6 @@ const OUTCOME_STATUS: Record<
   cancelled: { label: 'Dibatalkan', tone: 'text-warning-text', icon: <Ban /> },
 };
 
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-sm break-all">{value === '' ? '—' : value}</dd>
-    </div>
-  );
-}
-
 const MULTI_COUNT_LABELS: readonly [keyof MultiCounts, string][] = [
   ['waiting', 'Menunggu'],
   ['queued', 'Antri'],
@@ -109,8 +97,6 @@ export function ResultPanel(p: {
   last: InjectLastResult | null;
   counts?: MultiCounts;
   message?: string;
-  /** Komunikasi SSH inject yang berjalan atau yang terakhir. */
-  ssh: readonly LogLine[];
   onCancel: () => void;
 }) {
   // `progress` TETAP terisi (bukan `null`) pada hasil akhir (lihat `use-country-lock.ts`: sukses ditahan sampai
@@ -121,10 +107,7 @@ export function ResultPanel(p: {
   const needsRecheck = p.last !== null && p.last.outcome !== 'success' && p.last.info !== undefined;
 
   return (
-    <section
-      aria-label="Hasil inject"
-      className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3"
-    >
+    <section aria-label="Status inject" className="flex flex-col gap-3 border-b p-3">
       {p.mode === 'multi' && p.counts ? (
         <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {MULTI_COUNT_LABELS.map(([key, label]) => (
@@ -169,25 +152,9 @@ export function ResultPanel(p: {
               negaranya berubah.
             </p>
           ) : null}
-          {p.last.outcome === 'success' && p.last.device ? (
-            <dl className="grid grid-cols-2 gap-3 rounded-md border p-3">
-              <Fact label="Model" value={p.last.info?.model || p.last.device.model} />
-              <Fact label="Serial" value={p.last.device.serial} />
-              <Fact
-                label="Negara"
-                value={countryLabel(p.last.info?.country ?? p.last.device.country)}
-              />
-              <Fact label="Alamat" value={p.last.device.address} />
-            </dl>
-          ) : null}
         </div>
       ) : p.mode === 'single' ? (
         <p className="text-sm text-muted-foreground">Belum ada inject.</p>
-      ) : null}
-      {p.ssh.length > 0 ? (
-        <div className="min-h-32 flex-1 rounded-md border">
-          <LogPanel lines={p.ssh} label="Log SSH" />
-        </div>
       ) : null}
     </section>
   );

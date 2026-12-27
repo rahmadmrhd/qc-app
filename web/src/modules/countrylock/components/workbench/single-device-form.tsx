@@ -1,5 +1,5 @@
 // Kartu pilihan perangkat mode Tunggal (kolom kontrol), diekstrak dari `country-lock-page.tsx` (Task 5) TANPA ubah
-// perilaku: Merk -> Tipe -> Firmware, BU/Lokasi, status ping, info terbaca, Auto Inject, dan tombol Inject/
+// perilaku: Merk -> Tipe -> Firmware, BU/Lokasi, status ping, Auto Inject, dan tombol Inject/
 // Kredensial. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
 // (pemanggil, untuk saat ini `country-lock-page.tsx`, tetap memegang `useCountryLock`/`useInjectTarget`).
 
@@ -34,15 +34,6 @@ const DRIFT_MESSAGE: Record<'half' | 'diverged', string> = {
   diverged:
     'Status interface tidak cocok dengan jurnal transaksi rotasi terakhir. Periksa router secara langsung.',
 };
-
-function InfoItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-sm break-all">{value === '' ? '-' : value}</dd>
-    </div>
-  );
-}
 
 function StatusBadge({ label, up }: { label: string; up: boolean }) {
   return (
@@ -386,18 +377,6 @@ export function SingleDeviceForm({
           ) : null}
         </div>
       ) : null}
-
-      {/* Perangkat yang sedang terbaca: operator harus melihat serial yang akan di-inject. Salinan saat inject dimulai
-          ada di kartu Hasil inject. Rata tanpa kotak bulat (sesuai mockup, lihat catatan item 7 revisi 2026-12-10);
-          2 kolom tetap (bukan `sm:grid-cols-4` berbasis viewport) karena panel kontrol selalu sempit (300-480px). */}
-      <section aria-label="Perangkat terbaca">
-        <dl className="grid grid-cols-2 gap-3 border-t pt-3">
-          <InfoItem label="Model" value={info?.model ?? ''} />
-          <InfoItem label="Serial" value={state.serial} />
-          <InfoItem label="Negara" value={info?.country ?? ''} />
-          <InfoItem label="Alamat" value={deviceIp} />
-        </dl>
-      </section>
 
       <div className="flex flex-wrap items-center gap-4">
         {!hideInjectRow ? (

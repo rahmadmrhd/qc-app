@@ -3,6 +3,7 @@ import {
   type DeviceLogLine,
   type DeviceRecord,
   type DeviceRecords,
+  type LogKind,
   loadRecords,
   patchRecord,
   recordKey,
@@ -18,12 +19,16 @@ export interface UseDeviceRecords {
   records: DeviceRecords;
   update(ref: DeviceRef, change: (record: DeviceRecord) => Partial<DeviceRecord>): void;
   /** Menambah baris log ringkas. */
-  note(ref: DeviceRef, text: string): void;
+  note(ref: DeviceRef, text: string, kind?: LogKind): void;
   /** Interface baru diketahui sesudah perangkat terbaca: catatannya dipindah ke kunci yang benar. */
   rename(from: DeviceRef, to: DeviceRef): void;
 }
 
-export const logLine = (text: string): DeviceLogLine => ({ at: Date.now(), text });
+export const logLine = (text: string, kind?: LogKind): DeviceLogLine => ({
+  at: Date.now(),
+  text,
+  ...(kind ? { kind } : {}),
+});
 
 /** Pemilik catatan perangkat Mode Tunggal; tersimpan tertunda, dan seketika saat halaman ditinggalkan atau dimuat ulang. */
 export function useDeviceRecords(): UseDeviceRecords {
@@ -60,7 +65,7 @@ export function useDeviceRecords(): UseDeviceRecords {
     [commit],
   );
   const note = useCallback<UseDeviceRecords['note']>(
-    (ref, text) => update(ref, (record) => ({ log: [...record.log, logLine(text)] })),
+    (ref, text, kind) => update(ref, (record) => ({ log: [...record.log, logLine(text, kind)] })),
     [update],
   );
   const rename = useCallback<UseDeviceRecords['rename']>(

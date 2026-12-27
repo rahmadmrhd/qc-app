@@ -6,10 +6,15 @@ import type { DeviceInfo } from '@countrylock/device-info';
 import { normalizeSerial } from '@shared/serials';
 import type { InjectLastResult } from '../use-country-lock';
 
+export type LogKind = 'error' | 'warning' | 'success' | 'info';
+const LOG_KINDS: readonly LogKind[] = ['error', 'warning', 'success', 'info'];
+
 export interface DeviceLogLine {
   /** `Date.now()` saat baris ditulis. */
   at: number;
   text: string;
+  /** Jenis untuk warna tab Log; baris tanpa jenis (SSH, data lama) ditebak dari teksnya. */
+  kind?: LogKind;
 }
 
 export interface DeviceRecord {
@@ -92,6 +97,26 @@ export function pickRecord(
 }
 
 /**
+ * Hasil inject melekat pada serial, bukan interface (keputusan pemilik 2026-12-27): perangkat yang dipindah port tetap
+ * menampilkan hasil terbarunya. Hanya untuk tampilan; catatan tersimpan tetap per interface (dipakai rotasi dan reboot).
+ */
+export function withSerialHistory(records: DeviceRecords, record: DeviceRecord): DeviceRecord {
+  const serial = normalizeSerial(record.serial);
+  let source = record;
+  for (const other of records) {
+    if (
+      normalizeSerial(other.serial) === serial &&
+      (other.last?.at ?? 0) > (source.last?.at ?? 0)
+    ) {
+      source = other;
+    }
+  }
+  if (source === record) return record;
+  const { last, ssh, firmware } = source;
+  return { ...record, last, ssh, firmware };
+}
+
+/**
  * Catatan yang menunggu perangkat hidup lagi: skrip inject terakhirnya selesai (`last.info` terisi) tetapi perangkat belum
  * menjawab. Hanya inject TERBARU serial itu yang dihitung, di interface mana pun ia dijalankan.
  */
@@ -118,7 +143,13 @@ function readLines(value: unknown): DeviceLogLine[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((line) =>
     isRecord(line) && typeof line.at === 'number' && typeof line.text === 'string'
-      ? [{ at: line.at, text: line.text }]
+      ? [
+          {
+            at: line.at,
+            text: line.text,
+            ...(LOG_KINDS.includes(line.kind as LogKind) ? { kind: line.kind as LogKind } : {}),
+          },
+        ]
       : [],
   );
 }

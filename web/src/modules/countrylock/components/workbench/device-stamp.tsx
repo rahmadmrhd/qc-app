@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { formatStamp } from '@/lib/format-stamp';
 
-/** Keterangan asal data tab Hasil inject, Log, dan Data perangkat: perangkat mana, terhubung atau data terakhir, dan kapan. */
+/** Keterangan asal data tab Hasil inject (termasuk Data perangkat) dan Log: perangkat mana, terhubung atau data terakhir, dan kapan. */
 export function DeviceStamp({
   name,
   connected,

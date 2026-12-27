@@ -372,6 +372,36 @@ describe('Task 9: SN-lebih-awal (butir 64)', () => {
     expect(bridge.draftRows[0]).toHaveProperty('inject.outcome', 'success');
   });
 
+  test('inject ulang di port lain: hasil dan SSH lama SN itu tidak tampil selama berjalan', async () => {
+    localStorage.setItem(
+      'qc.countrylock.devices',
+      JSON.stringify([
+        {
+          interface: 'ether1',
+          serial: 'ABC123',
+          updatedAt: 1,
+          ssh: [{ at: 1, text: '> perintah lama' }],
+          last: { outcome: 'success', at: 1, message: 'Selesai di ether1' },
+        },
+      ]),
+    );
+    let finish: (value: InjectResult) => void = () => undefined;
+    const { result } = await readyWithDraft({
+      inject: {
+        run: () =>
+          new Promise<InjectResult>((resolve) => {
+            finish = resolve;
+          }),
+      },
+    });
+    await waitFor(() => expect(result.current.lock.lastResult?.message).toBe('Selesai di ether1'));
+    act(() => result.current.lock.actions.inject());
+    await waitFor(() => expect(result.current.lock.progress?.running).toBe(true));
+    expect(result.current.lock.device?.last).toBeNull();
+    expect(result.current.lock.device?.ssh).toEqual([]);
+    await act(async () => finish({ ok: false, stage: 'failed', message: 'selesai' }));
+  });
+
   test('gagal setelah verifying ber-info: baris draft TIDAK hilang, ditandai perlu dicek ulang', async () => {
     const { bridge, result } = await readyWithDraft({
       inject: {

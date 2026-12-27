@@ -705,7 +705,6 @@ export function CountryLockPage({
         mode="single"
         progress={progress}
         last={device?.last ?? null}
-        ssh={deviceLogLines(device?.ssh ?? [], device?.address ?? '')}
         onCancel={actions.cancel}
       />
     ) : (
@@ -715,13 +714,6 @@ export function CountryLockPage({
         last={null}
         counts={multi.snapshot?.counts}
         message={multi.snapshot?.message}
-        ssh={
-          selectedMultiDevice
-            ? mergeDeviceLogs([
-                { ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] },
-              ])
-            : []
-        }
         onCancel={() => multi.actions.cancelAll()}
       />
     );
@@ -733,6 +725,14 @@ export function CountryLockPage({
     activeMode === 'single'
       ? deviceLogLines(device?.log ?? [], device?.interface || (device?.address ?? ''))
       : mergeDeviceLogs(selectedMultiDevice ? [selectedMultiDevice] : []);
+  const sshLines =
+    activeMode === 'single'
+      ? deviceLogLines(device?.ssh ?? [], device?.address ?? '')
+      : mergeDeviceLogs(
+          selectedMultiDevice
+            ? [{ ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] }]
+            : [],
+        );
   // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
   // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
   // `DraftSummary` lama di HEAD punya teks yang sama, lihat `git show HEAD:.../draft-summary.tsx`).
@@ -789,7 +789,8 @@ export function CountryLockPage({
       onClose={() => layout.setFlag('showBottom', false)}
       stamp={stamp}
       result={resultNode}
-      log={<LogPanel lines={logLines} />}
+      ssh={<LogPanel lines={sshLines} label="Log SSH" empty="Belum ada log SSH." />}
+      log={<LogPanel lines={logLines} colored />}
       draft={
         <DraftTable
           rows={draftRows}
@@ -811,7 +812,7 @@ export function CountryLockPage({
   const dataItemSync = catalog.status ? describeDataItemSync(catalog.status) : null;
   function statusItem(id: string) {
     if (id === 'multi') {
-      layout.setBottomTab('data');
+      layout.setBottomTab('hasil');
       if (!layout.prefs.showBottom) layout.setFlag('showBottom', true);
       return;
     }
