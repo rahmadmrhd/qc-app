@@ -12,6 +12,7 @@ import {
   lookupKeyOf,
   rowsToLookup,
   type StagingRow,
+  storedDifferences,
   toRowInput,
 } from './draft';
 
@@ -27,6 +28,7 @@ const defaults: Defaults = {
   locationLabel: 'Jakarta',
   sample: false,
   note: '',
+  mode: 'recheck',
 };
 
 function seed(texts: string[]): StagingRow[] {
@@ -57,54 +59,29 @@ function dto(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
   };
 }
 
-test('applyLookup: serial yang sudah ada menjadi baris Cek ulang (item dikunci, BU saat ini, stiker kosong)', () => {
+test('applyLookup: serial yang sudah ada ditempeli data tersimpan; isian baris tidak diubah', () => {
   const rows = seed(['AAA111', 'BBB222']).map((row) => ({ ...row, sample: true, note: 'catatan' }));
   const next = applyLookup(rows, new Set(['AAA111', 'BBB222']), [dto()]);
-  expect(next[0]).toMatchObject({
-    serial: 'AAA111',
-    itemId: 'i9',
-    itemLabel: 'Item Catatan',
-    buId: 'b2',
-    buLabel: 'BU2',
-    sample: false,
-    stickers: [],
-    note: 'catatan',
-    testDate: '2026-11-12',
-    existing: {
-      id: 'sn1',
-      buId: 'b2',
-      buCode: 'BU2',
-      status: 'good',
-      hasOpenCase: false,
-      recheckBuIds: ['b2', 'b3'],
-      proofMin: 0,
-    },
-  });
-  expect(next[0]?.proofMin).toBeUndefined();
+  expect(next[0]).toEqual({ ...rows[0], existing: expect.objectContaining({ id: 'sn1' }) });
+  expect(storedDifferences(next[0] as StagingRow)).toEqual(['Item', 'Business Unit']);
   // Baris yang serialnya belum ada tidak berubah.
   expect(next[1]).toBe(rows[1]);
 });
 
-test('applyLookup: BU saat ini di luar hak = BU kosong; minimum foto mengikuti item catatan; hasil lama dibuang', () => {
+test('applyLookup: minimum foto item catatan hanya dipakai bila Item baris sama', () => {
   const [row] = seed(['AAA111']);
-  const marked: StagingRow = {
-    ...(row as StagingRow),
-    result: 'invalid',
-    message: 'x',
-    unresolved: ['item', 'stickers', 'location'],
-  };
-  const [next] = applyLookup([marked], new Set(['AAA111']), [
-    dto({ recheckBuIds: ['b3'], proofRequired: true, proofMin: 2 }),
+  const stored = dto({ proofRequired: true, proofMin: 2 });
+  const [other] = applyLookup([row as StagingRow], new Set(['AAA111']), [stored]);
+  expect(other?.proofMin).toBeUndefined();
+  const [same] = applyLookup([row as StagingRow], new Set(['AAA111']), [
+    { ...stored, itemId: 'i1' },
   ]);
-  expect(next).toMatchObject({ buId: '', buLabel: '', proofMin: 2, unresolved: ['location'] });
-  expect(next?.result).toBeUndefined();
-  expect(next?.message).toBeUndefined();
+  expect(same?.proofMin).toBe(2);
 });
 
-test('applyLookup: penyegaran mempertahankan BU yang masih sah dan stiker; larik sama bila tak berubah', () => {
+test('applyLookup: penyegaran mempertahankan BU dan stiker pilihan; larik sama bila tak berubah', () => {
   const [row] = seed(['AAA111']);
-  const first = applyLookup([row as StagingRow], new Set(['AAA111']), [dto()]);
-  const picked = first.map((entry) => ({
+  const picked = applyLookup([row as StagingRow], new Set(['AAA111']), [dto()]).map((entry) => ({
     ...entry,
     buId: 'b3',
     buLabel: 'BU3',
@@ -117,9 +94,6 @@ test('applyLookup: penyegaran mempertahankan BU yang masih sah dan stiker; larik
     stickers: [{ stickerId: 's1', name: 'A', qty: 1 }],
     existing: { hasOpenCase: true },
   });
-  // BU pilihan tak lagi sah: kembali ke BU saat ini.
-  const [reset] = applyLookup(picked, new Set(['AAA111']), [dto({ recheckBuIds: ['b2'] })]);
-  expect(reset).toMatchObject({ buId: 'b2', buLabel: 'BU2' });
 });
 
 test('applyLookup: serial yang tak ada lagi membuang penanda Cek ulang; serial tak ditanyakan diabaikan', () => {
@@ -127,7 +101,6 @@ test('applyLookup: serial yang tak ada lagi membuang penanda Cek ulang; serial t
   const [marked] = applyLookup([row as StagingRow], new Set(['AAA111']), [dto()]);
   const [cleared] = applyLookup([marked as StagingRow], new Set(['AAA111']), []);
   expect(cleared?.existing).toBeUndefined();
-  // Kembali jadi baris biasa: stiker ke bawaan (semua yang berlaku).
   expect(cleared?.stickers).toBeNull();
   const rows = [marked as StagingRow];
   expect(applyLookup(rows, new Set(['LAIN']), [])).toBe(rows);
@@ -135,8 +108,10 @@ test('applyLookup: serial yang tak ada lagi membuang penanda Cek ulang; serial t
 
 test('existingProblem/existingBuProblem/isExistingBlocked: laporan aktif, Rusak, dan BU yang tak sah', () => {
   const [base] = seed(['AAA111']);
-  const mk = (over: Partial<SerialExistingDto>) =>
-    applyLookup([base as StagingRow], new Set(['AAA111']), [dto(over)])[0] as StagingRow;
+  const mk = (over: Partial<SerialExistingDto>): StagingRow => ({
+    ...(applyLookup([base as StagingRow], new Set(['AAA111']), [dto(over)])[0] as StagingRow),
+    buId: 'b2',
+  });
   expect(existingProblem(mk({ hasOpenCase: true }))).toBe(
     'Serial ini sedang ada laporan aktif; selesaikan lewat halaman laporannya.',
   );
@@ -152,41 +127,24 @@ test('existingProblem/existingBuProblem/isExistingBlocked: laporan aktif, Rusak,
   expect(isExistingBlocked(base as StagingRow)).toBe(false);
 });
 
-test('applyBulk: baris Cek ulang mengabaikan item dan Sample; ganti BU mengosongkan stiker menjadi [] (bukan null)', () => {
-  const rows = applyLookup(seed(['AAA111', 'BBB222']), new Set(['AAA111']), [dto()]);
-  const ids = new Set(rows.map((row) => row.clientId));
-  const next = applyBulk(rows, ids, {
-    itemId: 'i1',
+test('applyBulk: baris Cek ulang mengikuti ubah massal seperti baris lain', () => {
+  const rows = applyLookup(seed(['AAA111']), new Set(['AAA111']), [dto()]);
+  const next = applyBulk(rows, new Set(rows.map((row) => row.clientId)), {
+    itemId: 'i2',
     itemLabel: 'Item Bulk',
-    proofMin: 3,
     sample: true,
     buId: 'b3',
     buLabel: 'BU3',
   });
-  expect(next[0]).toMatchObject({
-    itemId: 'i9',
-    itemLabel: 'Item Catatan',
-    sample: false,
-    buId: 'b3',
-    stickers: [],
-  });
-  expect(next[1]).toMatchObject({
-    itemId: 'i1',
-    itemLabel: 'Item Bulk',
-    sample: true,
-    buId: 'b3',
-    stickers: null,
-  });
+  expect(next[0]).toMatchObject({ itemId: 'i2', sample: true, buId: 'b3', stickers: null });
 });
 
-test('toRowInput: baris Cek ulang mengirim stiker kosong dan BU target', () => {
+test('toRowInput: baris Cek ulang mengirim isian baris, bukan data tersimpan', () => {
   const [row] = applyLookup(seed(['AAA111']), new Set(['AAA111']), [dto()]);
-  expect(toRowInput(row as StagingRow)).toMatchObject({
+  expect(toRowInput({ ...(row as StagingRow), stickers: [] })).toMatchObject({
     serial: 'AAA111',
-    itemId: 'i9',
-    buId: 'b2',
-    sample: false,
-    stickers: [],
+    itemId: 'i1',
+    buId: 'b1',
   });
 });
 
@@ -216,7 +174,7 @@ test('applyLookupCounted: hanya metadata peringatan berubah = disegarkan tanpa d
   expect(second.changed).toBe(0);
   expect(second.rows).not.toBe(first.rows);
   expect(second.rows[0]?.existing).toMatchObject(fresh);
-  expect(second.rows[0]).toMatchObject({ itemId: 'i9', buId: 'b2', stickers: [] });
+  expect(second.rows[0]).toMatchObject({ itemId: 'i1', buId: 'b1', stickers: null });
   // Metadata sama persis = larik yang sama.
   expect(applyLookupCounted(second.rows, new Set(['AAA111']), [dto(fresh)]).rows).toBe(second.rows);
   // Perubahan struktural tetap dihitung.

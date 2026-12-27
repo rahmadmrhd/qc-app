@@ -41,15 +41,15 @@ Logo aplikasi di kepala (termasuk keadaan memuat dan galat, bukan tautan); tombo
 
 ## 6. Penampil gambar tunggal
 
-Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoom (ctrl+scroll, cubit, tombol), putar (tombol, gestur putar dua jari; hanya tampilan), geser antar gambar (hanya pada zoom pas; juga panah keyboard), layar penuh, unduh berkas asli (juga di halaman publik bila URL-nya publik), reset, hitungan "n / N". Sumber gambar per butir (URL cookie, blob, atau URL bertoken) dan lapisan `overlay` (penanda instruksi stiker, rotasi tersimpan). Tidak termasuk: editor penanda (`marker-canvas`) dan pratinjau label/lembar QR.
+Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoom (ctrl+scroll, cubit, tombol), putar (tombol, gestur putar dua jari; hanya tampilan), geser antar gambar (hanya pada zoom pas; juga panah keyboard), layar penuh, unduh berkas asli (juga di halaman publik bila URL-nya publik), reset, hitungan "n / N". Sumber gambar per butir (URL cookie, blob, atau URL bertoken) dan lapisan `overlay` (penanda instruksi stiker, rotasi tersimpan). Pratinjau label QR dan lembar QR juga memakai penampil ini (rentang zoom label 50–400% sesuai PRD QR FQR22 dipertahankan). Tidak termasuk: editor penanda (`marker-canvas`).
 
 ## 7. Impor Serial Number (halaman sendiri)
 
 - Rute `/serial/import` (`serial: edit`), tata letak sama dengan Impor Barang Masuk (stepper, pilih berkas, pemetaan kolom, periksa, simpan); komponen stepper, pemilih sumber, dan pemetaan kolom dipakai bersama.
-- Sumber: Excel, Google Spreadsheet (aturan keamanan lama `serials.fetchSheet` tidak berubah), dan berkas `.qcsn`. Ekspor `.qcsn` tetap di form Catat.
+- Sumber: Excel dan Google Spreadsheet (aturan keamanan lama `serials.fetchSheet` tidak berubah). Impor dan ekspor `.qcsn` **tetap di form Catat** (bagian draft), termasuk di dialog Country Lock desktop.
 - Pengguna memilih mode (Catat Baru atau Cek Ulang) dan Default (BU, lokasi, tanggal uji, stiker). Simpan langsung lewat `serials.saveBatch`, bertahap, `clientId` per baris stabil saat diulang.
 - Tipe wajib foto atau berform QC aktif tidak dapat diimpor: baris ditolak dengan alasan (catat manual). Hasil per baris ditampilkan.
-- Form Catat tidak lagi punya tombol impor, dialog impor, atau `?import=1` (termasuk di dialog Country Lock desktop).
+- Form Catat tidak lagi punya tombol impor Excel/Spreadsheet, dialog impornya, atau `?import=1`.
 
 ## 8. Form Catat Serial
 
@@ -78,7 +78,8 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 ## 10. Tombol (seluruh aplikasi)
 
 - Desktop (daftar, detail, form): kiri ke kanan = More, secondary…, **Primary paling kanan**.
-- Ponsel: form tetap bar bawah; di footer bertumpuk, Primary paling bawah. Daftar dan detail: tombol mengambang; bila aksinya lebih dari satu, tombol membuka laci (speed dial) dengan Primary paling bawah.
+- Ponsel, halaman form, dialog form, dan halaman detail: **bar bawah** dengan urutan sama seperti desktop (More paling kiri, Primary paling kanan; footer dialog satu baris, tidak bertumpuk terbalik). Aksi halaman di form dan detail tidak mengambang.
+- Ponsel, halaman daftar: tombol mengambang; bila aksinya lebih dari satu, tombol membuka laci (speed dial) dengan Primary paling bawah. Aksi massal (bulk/mode pilih) di ponsel tetap di bar bawah dengan urutan seperti desktop (letak bar massal desktop tidak berubah).
 - Back to top mengambang di setiap halaman panjang (desktop dan ponsel), termasuk tabel yang menggulir di dalam pembungkusnya dan halaman publik; dialog tidak.
 
 ## 11. Dokumen
@@ -92,6 +93,6 @@ Fragmen changelog baru di `server/changelog.d/` dan `desktop/changelog.d/`; `CLA
 | 2026-11-16 bukti foto §1, §5.3a, §5.5 | QR di cap; server tidak mengubah ukuran | Tanpa QR; foto kecil diperbesar (bagian 5) |
 | 2026-12-25 perbaikan §7.2, §7.3, §7.5 | Badge "beda dari default"; impor lewat dialog ke draft; `?import=1` | Bagian 7 dan 8 |
 | 2026-11-18 serial unik §5.1 | Cek ulang: Item harus sama, sample diabaikan, stiker bawaan kosong, tanggal uji hanya tanggal kejadian | Bagian 8 |
-| 2026-11-20 redesain: baris "login tidak dirombak", butir 38(c-e), §6.12 butir 12 | Bar bawah di View; FAB hanya "Tambah" | Bagian 4 dan 10 |
+| 2026-11-20 redesain: baris "login tidak dirombak", butir 38(c-e), §6.12 butir 12 | FAB daftar hanya "Tambah"; aksi lain di header daftar | Bagian 4 dan 10 |
 | 2026-11-22 lanjutan 2 K7 | Urutan tombol dengan More di kanan | Bagian 10 (batas 3 aksi utama tetap) |
 | 2026-11-06 desktop (kontrak gagal login) | Callback hanya `error` + `state` | Ditambah bukti request akses (bagian 4) |

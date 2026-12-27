@@ -6,6 +6,7 @@ import { isAppError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
+import { arrivalMismatchMessage } from '@shared/arrival';
 import type {
   SerialChangeDto,
   SerialExistingDto,
@@ -35,6 +36,7 @@ import {
   itemLabelOf,
   loadSerialRow,
   loadSerialRowByNumber,
+  pairItemGuardStmt,
   SERIAL_PICK_ORDER_SQL,
   type SerialColumn,
   type SerialRow,
@@ -45,14 +47,15 @@ import {
   nextStamp,
   QC_FAIL_REPORT_REQUIRED_MESSAGE,
   type SerialLookupMemo,
+  STICKER_MESSAGE,
 } from './service';
 
 /**
  * Mencatat serial yang SUDAH ADA lewat Catat = cek ulang lolos pada catatan itu (keputusan pemilik 2026-11-18; spek serial
- * unik se-sistem §5.1). Pemakaian field baris: `testDate` hanya menjadi tanggal kejadian (tidak menimpa tanggal uji
- * pertama), `locationId` menjadi lokasi cek ulang DAN lokasi unit, `note` menjadi pesan kejadian, `sample` diabaikan;
- * stiker bawaan tidak ada yang tercentang (tak dikirim = tak ada). Syarat item aktif/terlihat TIDAK berlaku (item
- * catatan adalah acuan), tetapi item baris harus sama dengan item catatan.
+ * unik se-sistem §5.1). Sejak 2026-12-26 (spek revisi UI §8) nilai baris MENIMPA data tersimpan: Item, BU, lokasi, tanggal
+ * uji, Sample, dan catatan (catatan kosong tidak menghapus yang tersimpan); `note` juga menjadi pesan kejadian, dan stiker
+ * yang dicentang ditempel sebanyak jumlahnya. Item yang tidak diganti tidak disyaratkan aktif/terlihat; Item pengganti harus
+ * hidup, aktif, tertaut ke BU baris, lolos gerbang Barang Masuk, dan cocok jumlah nomor unit.
  */
 
 export const ACTIVE_CASE_MESSAGE =
@@ -65,6 +68,7 @@ export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah a
 export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
 const GENERIC_ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
+const PAIR_ITEM_MESSAGE = 'Unit ini punya dua serial; item harus berpasangan';
 const FAILED_MESSAGE = 'Serial Number gagal disimpan. Coba lagi';
 /** Percobaan ulang bila batch dibatalkan penjaga (serial berubah di sela) atau BU target direbut penulis lain. */
 const MAX_ATTEMPTS = 6;
@@ -97,13 +101,7 @@ export async function planRecheckFromRow(
   if (existing.open_case_id.trim() !== '' || status !== 'good') return fail(ACTIVE_CASE_MESSAGE);
 
   const existingItemId = existing.item_id.trim();
-  if (row.itemId !== existingItemId) {
-    const label = (await itemLabelOf(env.DB, existingItemId)) ?? '';
-    return fail(
-      `Serial ini sudah tercatat dengan item ${label}. Ubah itemnya lewat detail Serial Number bila memang salah.`,
-    );
-  }
-
+  const itemChanged = row.itemId !== existingItemId;
   // BU target: BU saat ini atau BU yang belum pernah terlibat (BU yang pernah ditinggalkan tidak boleh kembali).
   const involved = await involvedBuIds(env.DB, serialId);
   const allowed = recheckBuCandidates({
@@ -122,11 +120,30 @@ export async function planRecheckFromRow(
     if (!target) return fail(BU_MESSAGE);
   }
 
-  const proofMin = await memo.proofMinOf(existingItemId);
+  if (itemChanged) {
+    if (!(await memo.activeItemWritableForBu(row.itemId, row.buId, user))) {
+      return fail(GENERIC_ITEM_MESSAGE);
+    }
+    if (existing.serial2 !== '' && (await memo.serialCountOf(row.itemId)) !== 2) {
+      return fail(PAIR_ITEM_MESSAGE);
+    }
+    // Gerbang atas SEMUA nomor unit: baris bisa hanya memuat salah satu nomor unit berpasangan.
+    const hit = await memo.arrivalMismatchFor({
+      serial: existing.serial,
+      ...(existing.serial2 !== '' ? { serial2: existing.serial2 } : {}),
+      itemId: row.itemId,
+    });
+    if (hit !== null) {
+      const info = await memo.itemForArrivalGate(row.itemId, user);
+      return fail(arrivalMismatchMessage(hit.serial, info?.model ?? '', hit.mismatch));
+    }
+  }
+
+  const proofMin = await memo.proofMinOf(row.itemId);
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return fail(`Item ini wajib foto bukti minimal ${proofMin}`);
   }
-  const qc = await resolveQcResult(env, existingItemId, row.qcForm);
+  const qc = await resolveQcResult(env, row.itemId, row.qcForm);
   if (!qc.ok) return fail(qc.message);
   // Keputusan pemilik 2026-12-18: cek ulang serial yang sudah ada dengan verdict Tidak lolos wajib dilaporkan lewat
   // Lapor Rusak (`serialReports.create` `kind: 'existing'`), tidak boleh disimpan sebagai cek ulang lolos (`good`).
@@ -138,12 +155,18 @@ export async function planRecheckFromRow(
 
   const now = nextStamp(nowIso(env), existing.updated_at);
   const eventId = newId();
-  const stickerIds = (row.stickers ?? []).map((pick) => pick.stickerId);
+  const picks = row.stickers ?? [];
+  const stickerIds = picks.map((pick) => pick.stickerId);
+  // Item diganti: semua pilihan (juga stiker yang sudah tertempel) harus berlaku bagi Item baru.
+  if (itemChanged && stickerIds.length > 0) {
+    const applicable = await memo.applicable(row.itemId, row.buId);
+    if (stickerIds.some((id) => !applicable.has(id))) return fail(STICKER_MESSAGE);
+  }
   try {
     // Stiker yang berlaku mengikuti BU target; tiap stiker tercentang +1 dan memotong stok 1 di lokasi cek ulang.
     const raise = await stickerRaise(
       env,
-      existing,
+      { ...existing, item_id: row.itemId },
       eventId,
       row.locationId,
       stickerIds,
@@ -151,6 +174,8 @@ export async function planRecheckFromRow(
       now,
       false,
       row.buId,
+      false,
+      new Map(picks.map((pick) => [pick.stickerId, pick.qty])),
     );
     const proofStatements = await planProofAttach(env, row.proofPhotoIds, {
       user,
@@ -158,7 +183,7 @@ export async function planRecheckFromRow(
       eventId,
       snapshot: {
         serial: serialsOf({ serial: existing.serial, serial2: existing.serial2 }).join(' / '),
-        ...(await loadStampItemInfo(env.DB, existingItemId, row.buId)),
+        ...(await loadStampItemInfo(env.DB, row.itemId, row.buId)),
         locationName,
         actorName: user.name,
         actorTeam: 'qc',
@@ -171,6 +196,30 @@ export async function planRecheckFromRow(
     if (row.locationId !== existing.location_id.trim()) {
       set.location_id = row.locationId;
       changes.push({ field: 'location', from: existing.location_name ?? '', to: locationName });
+    }
+    if (itemChanged) {
+      set.item_id = row.itemId;
+      changes.push({
+        field: 'item',
+        from: (await itemLabelOf(env.DB, existingItemId)) ?? '',
+        to: (await itemLabelOf(env.DB, row.itemId)) ?? '',
+      });
+    }
+    if (row.testDate !== existing.test_date) {
+      set.test_date = row.testDate;
+      changes.push({ field: 'testDate', from: existing.test_date, to: row.testDate });
+    }
+    if (row.sample !== (Number(existing.sample) === 1)) {
+      set.sample = row.sample ? 1 : 0;
+      changes.push({
+        field: 'sample',
+        from: row.sample ? 'Tidak' : 'Ya',
+        to: row.sample ? 'Ya' : 'Tidak',
+      });
+    }
+    if (row.note !== '' && row.note !== existing.note) {
+      set.note = row.note;
+      changes.push({ field: 'note', from: existing.note, to: row.note });
     }
     changes.push(...raise.changes);
     const data: Record<string, unknown> = {
@@ -205,6 +254,8 @@ export async function planRecheckFromRow(
         actorEmail: user.email,
         set,
       }),
+      // Item pengganti bagi unit dua nomor harus masih berpasangan saat komit.
+      ...(itemChanged && existing.serial2 !== '' ? [pairItemGuardStmt(env.DB, row.itemId)] : []),
       ...(moves
         ? moveBuStatements(env, { serialId, fromBuId: currentBuId, toBuId: row.buId, now })
         : []),
@@ -436,6 +487,8 @@ interface ExistingRow {
   status: string;
   custody: string;
   open_case_id: string;
+  test_date: string;
+  sample: number | string;
   brand_name: string | null;
   model: string | null;
   proof_required: number | string | null;
@@ -461,7 +514,7 @@ export async function lookupSerialsMany(
   if (serials.length === 0) return { found: [] };
   const marks = serials.map(() => '?').join(', ');
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.custody, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
+    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.custody, s.open_case_id, s.test_date, s.sample, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
   )
     .bind(...serials)
     .all<ExistingRow>();
@@ -618,6 +671,7 @@ export async function lookupSerialsMany(
       proofMin: Number(entry.proof_min ?? 1),
       ...(reveal && unitLocationId !== '' ? { unitLocationId } : {}),
       ...(unitLocationLabel !== undefined ? { unitLocationLabel } : {}),
+      ...(reveal ? { testDate: entry.test_date, sample: Number(entry.sample) === 1 } : {}),
       ...(last ? { lastEventAt: last.at, lastActorName: publicActorName(last.actor) } : {}),
       ...(qcResult ? { qcResult } : {}),
       ...(qcForm ? { qcForm } : {}),

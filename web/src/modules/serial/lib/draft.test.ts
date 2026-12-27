@@ -1,14 +1,12 @@
 import type { SerialRowResult } from '@shared/contract';
-import { SERIAL_ALREADY_RECORDED_MESSAGE } from '@shared/serials';
 import { expect, test } from 'vitest';
 import {
   addSerials,
   applyBulk,
   applyResults,
-  clearRecordedOutcome,
   type Defaults,
-  defaultDifferences,
   fromQcsnRows,
+  isDuplicateNew,
   isProofRejection,
   missingDefaults,
   modeProblem,
@@ -422,50 +420,32 @@ test('applyBulk: mengganti BU saja juga mengosongkan pilihan stiker ke null (sti
   expect(next[1]).toBe(rows[1]);
 });
 
-test('modeProblem: hanya Catat Baru yang menahan baris tercatat yang belum pernah dikirim', () => {
+test('modeProblem: hanya baris Country Lock Catat Baru yang tercatat dan belum pernah dikirim', () => {
   const [fresh] = seed(['SN1']) as [StagingRow];
-  const recorded: StagingRow = { ...fresh, existing: { id: 'sn-1' } as StagingRow['existing'] };
-  expect(modeProblem(fresh, 'new')).toBeNull();
-  expect(modeProblem(recorded, 'new')).toBe(RECORDED_ROW_MESSAGE);
-  expect(modeProblem(recorded, 'recheck')).toBeNull();
-  // Sudah terkirim tanpa jawaban: kiriman ulang harus sampai ke server (replay `clientId`).
-  expect(modeProblem({ ...recorded, attempted: true }, 'new')).toBeNull();
-});
-
-test('clearRecordedOutcome: penolakan "sudah tercatat" dibuang saat mode berganti, galat lain tetap', () => {
-  const [a, b] = seed(['SN1', 'SN2']) as [StagingRow, StagingRow];
-  const out = clearRecordedOutcome([
-    { ...a, result: 'duplicate', message: SERIAL_ALREADY_RECORDED_MESSAGE },
-    { ...b, result: 'invalid', message: 'Item nonaktif' },
-  ]);
-  expect(out[0]?.result).toBeUndefined();
-  expect(out[0]?.message).toBeUndefined();
-  expect(out[1]?.message).toBe('Item nonaktif');
-});
-
-test('defaultDifferences: menyebut field yang beda; isian kosong tidak dibandingkan', () => {
-  const [row] = seed(['SN1']) as [StagingRow];
-  expect(defaultDifferences(row, defaults)).toEqual([]);
-  const other: StagingRow = {
-    ...row,
-    itemId: 'i2',
-    buId: 'b2',
-    locationId: 'l2',
-    testDate: '2026-11-11',
-    sample: true,
+  const recorded: StagingRow = {
+    ...fresh,
+    source: 'countrylock',
+    existing: { id: 'sn-1' } as StagingRow['existing'],
   };
-  expect(defaultDifferences(other, defaults)).toEqual([
-    'Item',
-    'Business Unit',
-    'Lokasi',
-    'Tanggal uji',
-    'Sample',
-  ]);
-  expect(
-    defaultDifferences(other, { ...defaults, itemId: '', buId: '', locationId: '', testDate: '' }),
-  ).toEqual(['Sample']);
-  // Baris Cek Ulang tak mengirim Sample, jadi bedanya tidak ditandai.
-  expect(
-    defaultDifferences({ ...row, sample: true, existing: {} as StagingRow['existing'] }, defaults),
-  ).toEqual([]);
+  expect(modeProblem(fresh)).toBeNull();
+  expect(modeProblem(recorded)).toBe(RECORDED_ROW_MESSAGE);
+  expect(modeProblem({ ...recorded, mode: 'recheck' })).toBeNull();
+  // Sudah terkirim tanpa jawaban: kiriman ulang harus sampai ke server (replay `clientId`).
+  expect(modeProblem({ ...recorded, attempted: true })).toBeNull();
+  // Baris manual tidak ditahan: dilewati saat Simpan sebagai duplikat.
+  expect(modeProblem({ ...recorded, source: 'manual' })).toBeNull();
+  expect(isDuplicateNew({ ...recorded, source: 'manual' })).toBe(true);
+  expect(isDuplicateNew(recorded)).toBe(false);
+});
+
+test('mode baris diambil dari mode saat serial ditambahkan', () => {
+  expect(seed(['SN1'])[0]?.mode).toBe('new');
+  const [row] = addSerials(
+    [],
+    'SN2',
+    { ...defaults, mode: 'recheck' },
+    () => 'id-mode-0001',
+    () => '2026-11-12T10:00:00.000Z',
+  ).rows;
+  expect(row?.mode).toBe('recheck');
 });

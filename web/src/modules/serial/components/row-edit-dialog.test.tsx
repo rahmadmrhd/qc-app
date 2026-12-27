@@ -734,6 +734,7 @@ test('O5: baris cek ulang pada item nonaktif/di luar BU memakai definisi existin
     makeRow('HID001', {
       itemId: 'i-hidden',
       itemLabel: 'Item Nonaktif',
+      mode: 'recheck',
       stickers: [],
       qcForm: TEST_QC_FORM,
       qcFormRequired: true,

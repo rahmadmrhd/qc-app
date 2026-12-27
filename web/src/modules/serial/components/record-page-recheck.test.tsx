@@ -4,15 +4,22 @@ import { configure, fireEvent, render, screen, waitFor, within } from '@testing-
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectLinkValue, linkOptionNames, pickLink } from '@/test/link-field';
-import { clearAllDrafts, resumeDraftWrites, saveDraft } from '../lib/draft-store';
+import { clearAllDrafts, resumeDraftWrites, saveDraft, saveDraftMode } from '../lib/draft-store';
 import { exportQcsn } from '../lib/qcsn';
 import { makeRow, testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
+const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+  toast: {
+    success: toastSuccess,
+    warning: toastWarning,
+    error: vi.fn(),
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
 }));
 
 // Pencarian serial memakai jeda (debounce): di bawah beban tes paralel waktu tunggu bawaan 1 dtk terlalu sempit.
@@ -38,7 +45,7 @@ function existing(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     hasOpenCase: false,
     proofRequired: false,
     proofMin: 0,
-    recheckBuIds: ['b2', 'b3'],
+    recheckBuIds: ['b1', 'b2', 'b3'],
     ...over,
   };
 }
@@ -175,7 +182,7 @@ async function paste(text: string) {
 const rowOf = async (serial: string) =>
   (await screen.findByLabelText(`Pilih baris ${serial}`)).closest('tr') as HTMLElement;
 
-test('serial yang sudah ada menjadi baris Cek ulang: satu permintaan untuk semua serial baru, item dan BU dari catatan, stiker kosong', async () => {
+test('serial yang sudah ada menjadi baris Cek ulang: satu permintaan, isian mengikuti Default, perbedaan diperingatkan', async () => {
   found = [existing()];
   renderPage();
   await pickDefaults();
@@ -185,16 +192,16 @@ test('serial yang sudah ada menjadi baris Cek ulang: satu permintaan untuk semua
   await waitFor(() => expect(within(old).getByText('Cek ulang')).toBeInTheDocument());
   // Dikumpulkan per kelompok: SATU permintaan memuat kedua serial.
   expect(lookupCalls).toEqual([['OLD001', 'NEW002']]);
-  expect(within(old).getByText('Item Catatan')).toBeInTheDocument();
-  expect(within(old).getByText('BU2 - Business Unit 2')).toBeInTheDocument();
-  expect(within(old).getByText('Tanpa stiker')).toBeInTheDocument();
+  expect(within(old).getByText('Cisco C9200')).toBeInTheDocument();
+  expect(within(old).getByText(/Beda dari data tersimpan: .*Item/)).toBeInTheDocument();
+  expect(toastWarning).toHaveBeenCalledTimes(1);
+  expect(toastSuccess).not.toHaveBeenCalled();
   // Baris baru tidak berubah.
   const fresh = await rowOf('NEW002');
   expect(within(fresh).queryByText('Cek ulang')).toBeNull();
-  expect(within(fresh).getByText('Cisco C9200')).toBeInTheDocument();
 });
 
-test('Simpan mengirim baris Cek ulang dengan item catatan, BU saat ini, stiker kosong; hasil rechecked masuk ringkasan', async () => {
+test('Simpan mengirim baris Cek ulang dengan isian Default; hasil rechecked masuk ringkasan', async () => {
   found = [existing()];
   saveResult = 'rechecked';
   renderPage();
@@ -205,10 +212,10 @@ test('Simpan mengirim baris Cek ulang dengan item catatan, BU saat ini, stiker k
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0]).toMatchObject({
     serial: 'OLD001',
-    itemId: 'i9',
-    buId: 'b2',
+    itemId: 'i1',
+    buId: 'b1',
     sample: false,
-    stickers: [],
+    stickers: [{ stickerId: 's1', qty: 1 }],
   });
   expect(
     await screen.findByText(/Dibuat 0, 1 dicek ulang, duplikat 0, gagal 0/),
@@ -277,8 +284,8 @@ test('dua baris untuk unit yang sama (nomor 1 dan nomor 2): ditandai dan menahan
   expect(saved).toHaveLength(0);
 });
 
-test('Ubah baris Cek ulang: item terkunci, BU hanya recheckBuIds, Sample tidak ada, pindah BU tampil sebagai lencana', async () => {
-  found = [existing()];
+test('Ubah baris Cek ulang: item dapat diganti, BU hanya recheckBuIds, pindah BU tampil sebagai lencana', async () => {
+  found = [existing({ recheckBuIds: ['b2', 'b3'] })];
   renderPage();
   await pickDefaults();
   await paste('OLD001');
@@ -286,9 +293,8 @@ test('Ubah baris Cek ulang: item terkunci, BU hanya recheckBuIds, Sample tidak a
 
   await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByRole('textbox', { name: 'Item baris' })).toHaveAttribute('readonly');
-  expect(within(dialog).queryByRole('combobox', { name: 'Item baris' })).toBeNull();
-  expect(within(dialog).queryByRole('checkbox', { name: 'Sample' })).toBeNull();
+  expect(within(dialog).getByRole('combobox', { name: 'Item baris' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('checkbox', { name: 'Sample' })).toBeInTheDocument();
   // Hanya BU yang lolos aturan (BU1 ada di BU tulis tetapi tidak di recheckBuIds).
   expect(await linkOptionNames(within(dialog), 'Business Unit baris')).toEqual([
     'BU2 - Business Unit 2',
@@ -303,19 +309,19 @@ test('Ubah baris Cek ulang: item terkunci, BU hanya recheckBuIds, Sample tidak a
     within(old).getByText('Pindah BU: BU2 - Business Unit 2 → BU3 - Business Unit 3'),
   ).toBeInTheDocument();
   await clickSaveRow(/^Simpan/);
-  await waitFor(() => expect(saved[0]).toMatchObject({ buId: 'b3', stickers: [] }));
+  await waitFor(() => expect(saved[0]).toMatchObject({ buId: 'b3' }));
 });
 
 test('draf yang dimuat disegarkan: baris tanpa penanda yang serialnya sudah ada menjadi Cek ulang', async () => {
   found = [existing()];
   resumeDraftWrites();
-  saveDraft('a@gmail.com', [
-    makeRow('OLD001', { itemId: 'i1', itemLabel: 'Cisco C9200', stickers: null }),
-  ]);
+  const { mode: _none, ...legacy } = makeRow('OLD001', { stickers: null });
+  saveDraft('a@gmail.com', [legacy]);
+  // Draf lama tanpa mode per baris memakai mode draft tersimpan.
+  saveDraftMode('a@gmail.com', 'recheck');
   renderPage();
   const old = await rowOf('OLD001');
   await waitFor(() => expect(within(old).getByText('Cek ulang')).toBeInTheDocument());
-  expect(within(old).getByText('Item Catatan')).toBeInTheDocument();
 });
 
 test('pencarian gagal (jaringan): Simpan berhenti dengan pesan dan tidak mengirim apa pun (stiker bawaan tak boleh memotong stok cek ulang)', async () => {
@@ -339,22 +345,19 @@ test('Ubah baris dibuka sebelum pencarian selesai: setelah baris menjadi Cek ula
   lookupGate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  // Offline: baris langsung masuk tabel, pencariannya menyusul.
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   renderPage();
   await pickDefaults();
   await paste('OLD001');
   await userEvent.click(await screen.findByRole('button', { name: 'Detail OLD001' }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
-  // Dialog masih berbentuk baris biasa (item dapat dipilih, ada Sample) selagi pencarian tertahan.
   await waitFor(() => expect(lookupCalls).toHaveLength(1));
-  expect(screen.getByRole('checkbox', { name: 'Sample' })).toBeInTheDocument();
   release();
-  await waitFor(() =>
-    expect(screen.getByRole('textbox', { name: 'Item baris' })).toHaveValue('Item Catatan'),
-  );
-  expect(screen.queryByRole('checkbox', { name: 'Sample' })).toBeNull();
+  await waitFor(() => expect(screen.getByText(/serial ini sudah tercatat di/)).toBeInTheDocument());
 });
 
-test('Simpan menanyakan ulang SEMUA baris: serial yang kini sudah tercatat menghentikan Simpan, lalu Simpan lagi mengirim stiker kosong', async () => {
+test('Simpan menanyakan ulang SEMUA baris: serial yang kini sudah tercatat menghentikan Simpan, lalu Simpan lagi mengirimnya', async () => {
   renderPage();
   // Serial baru tercatat SESUDAH form dibuka: alur cek ulang hanya ada di mode Cek Ulang.
   fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
@@ -370,11 +373,10 @@ test('Simpan menanyakan ulang SEMUA baris: serial yang kini sudah tercatat mengh
   expect(saved).toHaveLength(0);
   const row = await rowOf('NEW002');
   expect(within(row).getByText('Cek ulang')).toBeInTheDocument();
-  expect(within(row).getByText('Item Catatan')).toBeInTheDocument();
 
   await clickSaveRow(/^Simpan/);
   await waitFor(() => expect(saved).toHaveLength(1));
-  expect(saved[0]).toMatchObject({ serial: 'NEW002', itemId: 'i9', buId: 'b2', stickers: [] });
+  expect(saved[0]).toMatchObject({ serial: 'NEW002', itemId: 'i1', buId: 'b1' });
   // Pencarian ulang terjadi di tiap Simpan (bukan hanya untuk baris yang belum pernah ditanyakan).
   expect(lookupCalls.length).toBeGreaterThanOrEqual(3);
 });
@@ -393,26 +395,22 @@ test('baris Cek ulang yang serialnya kini tak ada lagi kembali biasa (stiker baw
 });
 
 test('stiker baris Cek ulang dimuat dengan serialId; baris biasa tanpa serialId (kunci cache terpisah)', async () => {
-  found = [existing()];
+  found = [existing({ itemId: 'i1', itemLabel: 'Cisco C9200', buId: 'b1', buCode: 'BU1' })];
   renderPage();
   await pickDefaults();
   await paste('OLD001\nNEW002');
   await waitFor(() => expect(screen.getByText('Cek ulang')).toBeInTheDocument());
   await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
   const dialog = await screen.findByRole('dialog');
-  // Item i9 tak terlihat: daftar stiker tetap termuat karena permintaan membawa serialId catatan.
-  expect(await within(dialog).findByRole('checkbox', { name: 'Stiker A' })).not.toBeChecked();
-  expect(stickerCalls.some((call) => call.itemId === 'i9' && call.serialId === 'sn-old')).toBe(
-    true,
-  );
+  // Item sama dengan catatan: daftar stiker diminta lewat serialId (item boleh nonaktif); bawaan tercentang.
+  expect(await within(dialog).findByRole('checkbox', { name: 'Stiker A' })).toBeChecked();
+  expect(stickerCalls.some((call) => call.serialId === 'sn-old')).toBe(true);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
 
   await userEvent.click(screen.getByRole('button', { name: 'Detail NEW002' }));
   const plain = await screen.findByRole('dialog');
   await within(plain).findByRole('checkbox', { name: 'Stiker A' });
-  const normalCalls = stickerCalls.filter((call) => call.itemId === 'i1');
-  expect(normalCalls.length).toBeGreaterThan(0);
-  for (const call of normalCalls) expect(call.serialId).toBeUndefined();
+  expect(stickerCalls.some((call) => call.serialId === undefined)).toBe(true);
 });
 
 test('pencarian gagal (jaringan): baris tetap biasa dan halaman tidak rusak', async () => {
@@ -426,17 +424,17 @@ test('pencarian gagal (jaringan): baris tetap biasa dan halaman tidak rusak', as
   expect(within(old).queryByText('Cek ulang')).toBeNull();
 });
 
-test('impor .qcsn: serial yang sudah ada menjadi Cek ulang (item berkas diganti item catatan), yang bermasalah ditandai', async () => {
+test('impor .qcsn: serial yang sudah ada menjadi Cek ulang (item berkas tetap), yang bermasalah ditandai', async () => {
   found = [existing(), existing({ serial: 'OLD002', id: 'sn2', hasOpenCase: true })];
   const base = makeRow('OLD001', {
     clientId: 'row-imp-0001',
-    itemId: 'ghost',
-    itemLabel: 'Item Hantu',
+    itemId: 'i1',
+    itemLabel: 'Cisco C9200',
   });
   const second = makeRow('OLD002', {
     clientId: 'row-imp-0002',
-    itemId: 'ghost',
-    itemLabel: 'Item Hantu',
+    itemId: 'i1',
+    itemLabel: 'Cisco C9200',
   });
   const text = await exportQcsn([base, second], { name: 'qc-web', version: '1' }, new Date());
   renderPage();
@@ -446,9 +444,7 @@ test('impor .qcsn: serial yang sudah ada menjadi Cek ulang (item berkas diganti 
   );
   const first = await rowOf('OLD001');
   await waitFor(() => expect(within(first).getByText('Cek ulang')).toBeInTheDocument());
-  // Item hantu dari berkas tidak lagi dituntut dipilih ulang: item mengikuti catatan.
-  expect(within(first).getByText('Item Catatan')).toBeInTheDocument();
-  expect(within(first).queryByText(/Pilih ulang/)).toBeNull();
+  expect(within(first).getByText('Cisco C9200')).toBeInTheDocument();
   expect(
     await screen.findByText(
       /serial\.qcsn: 2 baris baru.*2 baris jadi Cek ulang.*1 tidak bisa dicek ulang/,
