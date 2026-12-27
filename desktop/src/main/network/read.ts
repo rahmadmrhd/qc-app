@@ -39,7 +39,8 @@ export const READ_SCRIPT = [
   '[pscustomobject]@{adapters=$list}|ConvertTo-Json -Depth 6 -Compress',
 ].join(';');
 
-const READ_TIMEOUT_MS = 20_000;
+// Import modul NetAdapter/NetTCPIP bisa belasan detik (terukur 16 dtk di PC pemilik, 2026-12-28).
+const READ_TIMEOUT_MS = 60_000;
 
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : value === null || value === undefined ? [] : [value];
