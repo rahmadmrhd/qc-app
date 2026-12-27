@@ -1059,16 +1059,33 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.credentialUpdate, async (_event, ...args): Promise<boolean> => {
     const [entry] = parseArgs(BRIDGE_ARGS.credentialUpdate, args);
-    return deps.credentials.update(entry.id, {
+    const old = (await deps.credentials.list()).find((c) => c.id === entry.id);
+    const updated = await deps.credentials.update(entry.id, {
       username: entry.username,
       password: entry.password,
     });
+    if (updated && old && (old.username !== entry.username || old.password !== entry.password)) {
+      forget(old);
+    }
+    return updated;
   });
 
   handle(BRIDGE_CHANNELS.credentialRemove, async (_event, ...args): Promise<boolean> => {
     const [id] = parseArgs(BRIDGE_ARGS.credentialRemove, args);
-    return deps.credentials.remove(id);
+    const old = (await deps.credentials.list()).find((c) => c.id === id);
+    const removed = await deps.credentials.remove(id);
+    if (removed && old) forget(old);
+    return removed;
   });
+
+  /** Yang dihapus dari daftar ikut hilang dari disk (keputusan pemilik 2026-12-28). */
+  function forget(cred: { username: string; password: string }) {
+    try {
+      deps.remembered?.remove(cred.username, cred.password);
+    } catch {
+      throw new IpcError('Sandi tersimpan gagal dihapus dari disk.');
+    }
+  }
 
   /** Kredensial bawaan profil Merk di bundel aktif (tanpa promosi bundel), atau `null` bila tak ada bundel/profil. */
   function baseCredential(

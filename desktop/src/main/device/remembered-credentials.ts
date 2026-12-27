@@ -3,7 +3,7 @@
 // terenkripsi (`safeStorage`); enkripsi tak tersedia = hanya di memori. Kunci = serial; host dipakai memilih kandidat
 // karena serial belum diketahui sebelum login.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { RouterCredentialCrypto } from '../router/router-credential-store';
 
@@ -18,6 +18,8 @@ export interface RememberedCredentials {
   /** Terbaru dulu, paling banyak `PER_HOST_MAX` agar perangkat tidak dihujani percobaan login. */
   forHost(host: string): RememberedCredential[];
   add(entry: RememberedCredential): void;
+  /** Membuang semua entri dengan pasangan itu; melempar bila sandinya tak bisa dibuang dari disk. */
+  remove(username: string, password: string): void;
 }
 
 export const REMEMBERED_MAX = 200;
@@ -43,6 +45,20 @@ export function createRememberedCredentials(
       // Berkas tak ada, rusak, atau tak dapat didekripsi: anggap kosong.
     }
   }
+  /** `false` = tak tersimpan; tetap di memori, tidak pernah ditulis polos. */
+  const persist = (cipher: RouterCredentialCrypto): boolean => {
+    try {
+      const data = cipher.encrypt(JSON.stringify(entries)).toString('base64');
+      mkdirSync(dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      writeFileSync(temp, `${JSON.stringify({ v: 1, data })}\n`, 'utf8');
+      renameSync(temp, file);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return {
     forHost: (host) => entries.filter((e) => e.host === host).slice(0, PER_HOST_MAX),
     add(entry) {
@@ -52,16 +68,14 @@ export function createRememberedCredentials(
         0,
         REMEMBERED_MAX,
       );
-      if (!crypto) return;
-      try {
-        const data = crypto.encrypt(JSON.stringify(entries)).toString('base64');
-        mkdirSync(dirname(file), { recursive: true });
-        const temp = `${file}.${process.pid}.tmp`;
-        writeFileSync(temp, `${JSON.stringify({ v: 1, data })}\n`, 'utf8');
-        renameSync(temp, file);
-      } catch {
-        // Enkripsi/tulis gagal: tetap di memori saja, tidak pernah ditulis polos.
-      }
+      if (crypto) persist(crypto);
+    },
+    remove(username, password) {
+      const kept = entries.filter((e) => e.username !== username || e.password !== password);
+      if (kept.length === entries.length) return;
+      entries = kept;
+      // Tulis ulang gagal: buang berkasnya, daripada sandi yang dihapus muncul lagi.
+      if (crypto && !persist(crypto)) rmSync(file, { force: true });
     },
   };
 }

@@ -677,6 +677,25 @@ describe('registerIpc', () => {
       again.store.close();
     });
 
+    test('menghapus atau mengubah dari daftar ikut membuang sandi tersimpan di disk', async () => {
+      const file = join(tmp, 'device-cred.json');
+      const crypto = {
+        encrypt: (text: string) => Buffer.from(text, 'utf8'),
+        decrypt: (data: Buffer) => data.toString('utf8'),
+      };
+      const remembered = createRememberedCredentials(file, crypto);
+      for (const n of [1, 2]) {
+        remembered.add({ serial: `SN${n}`, host: 'h', username: 'u', password: `p${n}` });
+      }
+      const { call, store } = setup({ remembered });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'u', password: 'p1' });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'u', password: 'p2' });
+      await call(BRIDGE_CHANNELS.credentialRemove, 1);
+      await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'u', password: 'baru' });
+      expect(createRememberedCredentials(file, crypto).forHost('h')).toEqual([]);
+      store.close();
+    });
+
     test('credentialUpdate mengganti username/password entri; menolak bila dipegang PER-ID (butir 71) atau id tak ada', async () => {
       const { call, pool, credentialChanges, store } = setup();
       await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Lama1' }); // id 1
