@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/modules/auth/session', () => ({ isAuthenticated: () => mocks.signedIn }));
-vi.mock('../lib/handoff', () => ({ openInDesktop: mocks.openInDesktop }));
+vi.mock('../lib/handoff', () => ({
+  openInDesktop: mocks.openInDesktop,
+  deepLinkScheme: () => 'qc',
+}));
 
 import { ApiError } from '@/lib/api/api-error';
 import { OpenInDesktop } from './open-in-desktop';
