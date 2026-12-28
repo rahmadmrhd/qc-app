@@ -110,7 +110,7 @@ test('baris credentialsExhausted=true menampilkan badge "Ditolak" dan tombol "Is
 test('serial kosong tampil "—", tidak pernah "undefined"', () => {
   render(<Harness />);
   const row = screen.getByText('192.168.88.12').closest('tr') as HTMLElement;
-  expect(within(row).getByText('—')).toBeInTheDocument();
+  expect(within(row).getAllByText('—')[0]).toBeInTheDocument();
   expect(row.textContent).not.toMatch(/undefined/);
 });
 

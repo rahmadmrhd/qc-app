@@ -296,3 +296,15 @@ describe('selected', () => {
     expect(screen.getByText(`${device.mac} · ${device.ip} · Siap`)).toBeInTheDocument();
   });
 });
+
+test('"Selesai" hanya bila sudah di-inject dan negara Indonesia terbaca (2026-12-28)', () => {
+  const row = (patch: Partial<MultiDeviceDto>, injected: string[] = []) =>
+    multiRowOf(createFakeMultiDevice(patch), new Set(), new Set(injected));
+  expect(row({ status: 'success', country: 'indonesia' })).toMatchObject({ tone: 'success' });
+  expect(row({ status: 'success', country: 'united states' }).status).toMatch(/^Perlu dicek ulang/);
+  expect(row({ status: 'ready', serial: 'SN9', country: 'indonesia' }, ['SN9']).status).toMatch(
+    /^Selesai/,
+  );
+  expect(row({ status: 'ready', country: 'indonesia' }).status).toMatch(/^Siap/);
+  expect(row({ status: 'injecting' })).toMatchObject({ tone: 'info', busy: true });
+});

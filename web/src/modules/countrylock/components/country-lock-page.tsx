@@ -514,6 +514,10 @@ export function CountryLockPage({
   // Potongan markup Multi (fungsi biasa, bukan JSX: lihat komentar `multi-panel.tsx`); hanya dihitung bila mode Multi
   // AKTIF dan bundel sudah ada (`MultiPanel` mewajibkan `BundleDto`, bukan `null`), jadi TypeScript yang menyempitkan
   // tipenya — tanpa cast `as never`.
+  /** Bukti inject yang bertahan sesudah aplikasi dibuka lagi: hasil di baris draft. */
+  const injectedSerials = new Set(
+    draft.rows.filter((row) => row.inject?.outcome === 'success').map((row) => row.serial),
+  );
   const multiParts =
     activeMode === 'multi' && bundle !== null
       ? MultiPanel({
@@ -533,6 +537,7 @@ export function CountryLockPage({
           onSelectRow: selectMultiRow,
           selection: multiSelection,
           onOpenCredentials: openCredentials,
+          injectedSerials,
         })
       : null;
 
@@ -783,7 +788,7 @@ export function CountryLockPage({
             ip: selectedMultiDevice.ip,
             model: selectedMultiDevice.model,
             serial: selectedMultiDevice.serial,
-            status: multiRowOf(selectedMultiDevice, multi.unrecorded).status,
+            status: multiRowOf(selectedMultiDevice, multi.unrecorded, injectedSerials).status,
             credentialsExhausted: selectedMultiDevice.credentialsExhausted,
             country: selectedMultiDevice.country,
             credentialSource: selectedMultiDevice.credentialSource,
@@ -1061,6 +1066,9 @@ export function CountryLockPage({
       {routerMode.dialogOpen && routerModeStatus !== null ? (
         <RouterModeDialog
           status={routerModeStatus}
+          candidates={routerRotation.candidates}
+          read={routerMode.read}
+          onSaveCandidates={routerRotation.setCandidates}
           onApply={routerMode.apply}
           onApplied={routerRotation.reload}
           onClose={() => routerMode.setDialogOpen(false)}

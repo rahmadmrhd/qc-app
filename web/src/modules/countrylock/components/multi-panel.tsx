@@ -19,11 +19,13 @@
 import type { BundleDto, MultiDeviceDto } from '@countrylock/bridge-contract';
 import type { DeviceStatus } from '@countrylock/multi/types';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
+import { normalizeSerial } from '@shared/serials';
 import { Radar } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RowAction, RowSelection } from '@/components/data-table';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { countryLabel, isIndonesia } from '../lib/device-records';
 import type { MultiActions, UseMulti } from '../use-multi';
 import type { UseMultiBrand } from '../use-multi-brand';
 import { MultiForm } from './multi-form';
@@ -71,17 +73,56 @@ function statusNote(device: MultiDeviceDto, unrecorded: ReadonlySet<string>): st
   return null;
 }
 
+const STATUS_TONE: Record<DeviceStatus, NonNullable<MultiRow['tone']>> = {
+  waiting: 'secondary',
+  pinging: 'secondary',
+  fetching_info: 'secondary',
+  ready: 'primary',
+  queued: 'warning',
+  injecting: 'info',
+  success: 'success',
+  failed: 'destructive',
+  disconnected: 'secondary',
+};
+
+/**
+ * Status yang ditampilkan; status mesin tidak diubah. Sesudah inject, "Selesai" hanya bila negara Indonesia terbaca
+ * (juga saat perangkat muncul lagi sebagai "Siap" sesudah reboot); `success` bernegara lain masih perlu dicek.
+ */
+function shownStatus(device: MultiDeviceDto, injectedSerials: ReadonlySet<string>) {
+  const { status } = device;
+  const injected =
+    status === 'success' ||
+    (status === 'ready' &&
+      (device.injectedThisSession || injectedSerials.has(normalizeSerial(device.serial))));
+  if (!injected) return { label: STATUS_LABEL[status], tone: STATUS_TONE[status] };
+  return isIndonesia(device.country)
+    ? { label: 'Selesai', tone: 'success' as const }
+    : status === 'success'
+      ? { label: 'Perlu dicek ulang', tone: 'warning' as const }
+      : { label: STATUS_LABEL[status], tone: STATUS_TONE[status] };
+}
+
 /** `MultiDeviceDto` (mesin) → `MultiRow` (tabel kit `DataTable`, Task 6): status sebagai SATU baris teks karena
  *  `MultiRow.status` hanya string, bukan lagi badge + catatan terpisah seperti aplikasi lama. */
-export function multiRowOf(device: MultiDeviceDto, unrecorded: ReadonlySet<string>): MultiRow {
+export function multiRowOf(
+  device: MultiDeviceDto,
+  unrecorded: ReadonlySet<string>,
+  /** Serial (ternormalisasi) yang di draft tercatat berhasil di-inject. */
+  injectedSerials: ReadonlySet<string> = new Set(),
+): MultiRow {
   const note = statusNote(device, unrecorded);
-  const label = STATUS_LABEL[device.status];
+  const { label, tone } = shownStatus(device, injectedSerials);
   return {
     mac: device.mac,
     ip: device.ip,
     model: device.model,
     serial: device.serial,
     status: note ? `${label} · ${note}` : label,
+    tone,
+    busy: device.status === 'injecting',
+    country: countryLabel(device.country),
+    pingable: device.pingable,
     credentialsExhausted: device.credentialsExhausted,
   };
 }
@@ -149,6 +190,7 @@ export function MultiPanel({
   onSelectRow,
   selection,
   onOpenCredentials,
+  injectedSerials,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
@@ -165,6 +207,7 @@ export function MultiPanel({
   selection: RowSelection;
   /** Membuka bagian "Kredensial" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
   onOpenCredentials(): void;
+  injectedSerials?: ReadonlySet<string>;
 }): MultiPanelParts {
   const { snapshot, actions } = multi;
   const running = snapshot?.running === true;
@@ -235,7 +278,9 @@ export function MultiPanel({
     </div>
   );
 
-  const rows: MultiRow[] = devices.map((device) => multiRowOf(device, multi.unrecorded));
+  const rows: MultiRow[] = devices.map((device) =>
+    multiRowOf(device, multi.unrecorded, injectedSerials),
+  );
   const deviceTable = (
     <MultiDeviceTable
       rows={rows}
