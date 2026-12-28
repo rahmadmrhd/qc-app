@@ -360,7 +360,7 @@ describe('penolakan', () => {
       "INSERT INTO serial_numbers (serial_id, slot, serial, deleted_at) VALUES ('sn1', 2, 'PAIR-2', '')",
     ).run();
     const single = resultsOf(await save(W, [row({ itemId: 'i-a1' })]))[0];
-    expect(single.message).toBe('Unit ini punya dua serial; item harus berpasangan');
+    expect(single.message).toBe('Unit ini punya dua serial; tipe harus berpasangan');
 
     await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
     await env.DB.prepare(
@@ -382,7 +382,7 @@ describe('penolakan', () => {
     const missing = resultsOf(await save(W, [row({ itemId: 'i-a1' })]))[0];
     expect(missing).toMatchObject({
       result: 'invalid',
-      message: 'Item ini berpasangan: isi serial ke-2',
+      message: 'Tipe ini berpasangan: isi serial ke-2',
     });
     expect(await count('serial_events')).toBe(1);
 
