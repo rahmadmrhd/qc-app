@@ -17,19 +17,19 @@ Versi beta aplikasi desktop yang terbit sendiri dari `dev`, terpasang berdamping
 | Server | Ditanyakan saat aplikasi dibuka; bawaan staging. Folder data terpisah per server (`staging`, `production`); ganti server = buka ulang |
 | Pembaruan | Selalu dari staging, apa pun server yang dipilih. `.env` VPS staging `DESKTOP_RELEASES_FOLDER_ID` menunjuk folder Drive beta |
 | Token katalog | Dua token tertanam (staging dan production), dipilih menurut server |
-| `qc://` | Beta tidak mendaftarkan skema apa pun (milik versi rilis); login lewat loopback |
+| Skema tautan | Rilis `qc://`, beta `qc-beta://`. Web staging membuka `qc-beta://`, web lain `qc://` (keputusan pemilik 2026-12-29); login tetap lewat loopback, dan beta tanpa cadangan `qc://auth` (port lokal gagal = login gagal) |
 | Kunci | Environment `desktop-beta` (hanya ref `dev`), kunci tanda tangan, service account, dan folder Drive terpisah dari `desktop-release` |
 | Saklar | Variable repositori `DESKTOP_BETA_ENABLED=true`; tanpa itu workflow dilewati |
-
-## Di luar cakupan
-
-Tombol "Buka di beta" (`qc-beta://`) di web; menunggu keputusan pemilik.
 
 ## Risiko yang diterima
 
 - Beta yang diarahkan ke production menulis data asli dan menjalankan kode yang belum dirilis; fitur yang rute servernya belum dirilis gagal di sana.
+- Serah-terima akun dari web staging gagal bila beta sedang memakai server production (tiket milik staging).
 - Token production tertanam di installer beta (sama terbukanya dengan installer rilis).
-- Mengganti `appId` rilis: installer lama yang terpasang tidak tertimpa dan harus dicopot manual (belum ada rilis desktop resmi).
+- Mengganti `appId` rilis: copot versi lama sebelum memasang yang baru (installer baru tidak mengenali pemasangan lama; belum ada rilis desktop resmi).
+- Token production juga ada di environment job `build`, yang menjalankan `bun install` pada setiap push ke `dev`: dependensi yang disusupi dapat mengambilnya.
+- Sesudah `DESKTOP_RELEASES_FOLDER_ID` staging menunjuk folder beta, halaman `/desktop` di staging menawarkan installer beta, dan pembaruan versi rilis tidak dapat diuji lewat staging.
+- Beta hanya menanam satu `UI_PUBLIC_KEY_PEM`: kunci UI staging dan production harus sama, kalau tidak pembaruan UI di salah satunya ditolak.
 
 ## Langkah pemilik
 

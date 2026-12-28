@@ -1,5 +1,5 @@
 // Dua kanal desktop: rilis dan beta (spek 2026-12-29-desktop-beta-design.md). `__QC_CHANNEL__` disuntik saat build
-// (`scripts/build.ts`, env `QC_CHANNEL=beta`); tanpa itu = rilis.
+// (`scripts/build.ts --beta`); tanpa itu = rilis.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_SERVER_URL } from './settings';
@@ -11,6 +11,11 @@ export const IS_BETA = typeof __QC_CHANNEL__ === 'string' && __QC_CHANNEL__ === 
 /** Sama dengan `appId` di electron-builder(.beta).yml: menentukan nama dan ikon taskbar serta notifikasi. */
 export const APP_ID = IS_BETA ? 'RHDev.QC-beta' : 'RHDev.QC';
 export const APP_TITLE = IS_BETA ? 'QC App Beta' : 'QC App (Desktop)';
+/** Skema tautan milik kanal ini: web production membuka `qc://`, web staging `qc-beta://`. */
+export const DEEP_LINK = IS_BETA ? 'qc-beta' : 'qc';
+
+/** Cache unduhan updater: kanal berbagi cache = saling menghapus installer yang menunggu. */
+export const UPDATER_CACHE_DIR = IS_BETA ? 'qc-app-beta-updater' : 'qc-app-updater';
 
 export const BETA_SERVERS = {
   staging: 'https://qc-dev.rhd.my.id',

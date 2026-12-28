@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { removeTempDirSync } from '../../test-support/safe-rm';
 import { APP_ID, BETA_SERVERS, IS_BETA, readBetaServer, writeBetaServer } from './channel';
+import { parseQcUrl } from './qc-url';
 import { createSettingsStore } from './settings';
 
 const dir = mkdtempSync(join(tmpdir(), 'qc-channel-'));
@@ -32,4 +33,9 @@ describe('kanal desktop', () => {
     store.set({ ethernetAdapterMac: 'AA-BB-CC-DD-EE-FF' });
     expect(store.get().serverUrl).toBe(BETA_SERVERS.staging);
   });
+});
+
+test('tautan qc-beta:// dibaca sama seperti qc://; skema lain ditolak', () => {
+  expect(parseQcUrl('qc-beta://country-lock')).toEqual({ route: '/country-lock' });
+  expect(parseQcUrl('qc-lain://country-lock')).toBeNull();
 });

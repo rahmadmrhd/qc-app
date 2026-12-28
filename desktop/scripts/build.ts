@@ -48,8 +48,8 @@ function resolveCatalogTokenOrExit(): ReturnType<typeof resolveCatalogToken> {
   }
 }
 const catalogToken = resolveCatalogTokenOrExit();
-// Beta (`QC_CHANNEL=beta`): `CATALOG_TOKEN` = server staging, `CATALOG_TOKEN_PRODUCTION` = server production.
-const beta = process.env.QC_CHANNEL === 'beta';
+// Beta (`--beta`, skrip `dist:beta`): `CATALOG_TOKEN` = server staging, `CATALOG_TOKEN_PRODUCTION` = server production.
+const beta = process.argv.includes('--beta');
 function resolveProductionTokenOrExit(): string | null {
   if (!beta) return null;
   try {

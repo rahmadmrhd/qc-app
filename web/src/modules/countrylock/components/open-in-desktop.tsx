@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api/api-error';
 import { isAuthenticated } from '@/modules/auth/session';
-import { openInDesktop } from '../lib/handoff';
+import { deepLinkScheme, openInDesktop } from '../lib/handoff';
 
 /**
  * Tampilan Country Lock di peramban biasa: fitur ini butuh aplikasi desktop (akses jaringan lokal
@@ -38,7 +38,7 @@ export function OpenInDesktop() {
         </Button>
       ) : (
         <Button asChild>
-          <a href="qc://country-lock">Buka di aplikasi desktop</a>
+          <a href={`${deepLinkScheme()}://country-lock`}>Buka di aplikasi desktop</a>
         </Button>
       )}
       {signedIn && state === 'idle' && (

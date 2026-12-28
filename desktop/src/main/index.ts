@@ -65,6 +65,7 @@ import {
   APP_ID,
   APP_TITLE,
   BETA_SERVERS,
+  DEEP_LINK,
   IS_BETA,
   readBetaServer,
   writeBetaServer,
@@ -170,7 +171,7 @@ function devIconPath(): string | undefined {
 
 function routeFromArgv(argv: readonly string[]): string | null {
   for (const arg of argv) {
-    const parsed = arg.startsWith('qc://') ? parseQcUrl(arg) : null;
+    const parsed = arg.startsWith(`${DEEP_LINK}://`) ? parseQcUrl(arg) : null;
     if (parsed?.route) return parsed.route;
   }
   return null;
@@ -235,7 +236,7 @@ async function runSmokeUi(): Promise<void> {
 /** URL `qc://auth?...` pada argumen proses (cold start atau second-instance). */
 function authUrlsFromArgv(argv: readonly string[]): string[] {
   return argv.filter((arg) => {
-    if (!arg.startsWith('qc://')) return false;
+    if (!arg.startsWith(`${DEEP_LINK}://`)) return false;
     const parsed = parseQcUrl(arg);
     return parsed?.auth !== undefined || parsed?.authError !== undefined;
   });
@@ -245,7 +246,7 @@ function authUrlsFromArgv(argv: readonly string[]): string[] {
 function handoffsFromArgv(argv: readonly string[]): HandoffInput[] {
   const found: HandoffInput[] = [];
   for (const arg of argv) {
-    const handoff = arg.startsWith('qc://') ? parseQcUrl(arg)?.handoff : undefined;
+    const handoff = arg.startsWith(`${DEEP_LINK}://`) ? parseQcUrl(arg)?.handoff : undefined;
     if (handoff) found.push(handoff);
   }
   return found;
@@ -409,9 +410,9 @@ function runApp(): void {
     }
     // `qc://` didaftarkan pada aplikasi terkemas; saat pengembangan registri TIDAK ditulis kecuali diminta lewat
     // `QC_DEV_REGISTER_PROTOCOL=1` (tanpa pendaftaran, login Google desktop menggantung di peramban).
-    // Beta tak mendaftarkan `qc://`: milik versi rilis (login beta lewat loopback).
+    // Beta mendaftarkan `qc-beta://`, rilis `qc://` (`DEEP_LINK`).
     if (app.isPackaged) {
-      if (!IS_BETA) app.setAsDefaultProtocolClient('qc');
+      app.setAsDefaultProtocolClient(DEEP_LINK);
     } else {
       const dev = devProtocolRegistration(
         process.env,
@@ -419,7 +420,7 @@ function runApp(): void {
         process.argv[1],
         app.getPath('userData'),
       );
-      if (dev) app.setAsDefaultProtocolClient('qc', dev.execPath, dev.args);
+      if (dev) app.setAsDefaultProtocolClient(DEEP_LINK, dev.execPath, dev.args);
     }
 
     const userData = app.getPath('userData');
@@ -472,6 +473,7 @@ function runApp(): void {
           openExternal: (target) => shell.openExternal(target),
         });
       },
+      requireLoopback: IS_BETA,
       startLoopback: (onCallback, onError) =>
         startLoopback({
           onCallback,
