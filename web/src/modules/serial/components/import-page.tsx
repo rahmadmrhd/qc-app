@@ -5,7 +5,7 @@ import type {
   SerialStickerPick,
 } from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
-import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
+import { normalizeSerial, SERIAL_ALREADY_RECORDED_MESSAGE, SERIAL_LIMITS } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { type FormEvent, useDeferredValue, useMemo, useState } from 'react';
@@ -415,7 +415,14 @@ export function SerialImportPage() {
   const statusOf = (row: ImportRow): { text: string; tone: string } => {
     const result = results.get(row.clientId);
     if (result?.result === 'created') return { text: 'Tersimpan', tone: 'text-success-text' };
-    if (result) return { text: result.message, tone: 'text-destructive-text' };
+    if (result) {
+      // Pesan server menyebut mode Cek Ulang, yang tidak ada di halaman ini.
+      const text =
+        result.message === SERIAL_ALREADY_RECORDED_MESSAGE
+          ? 'Ditolak: Sudah tercatat; dilewati'
+          : result.message;
+      return { text, tone: 'text-destructive-text' };
+    }
     const rejected = rejections.get(row.clientId);
     if (rejected) return { text: `Ditolak: ${rejected}`, tone: 'text-destructive-text' };
     if (payload) return { text: 'Belum terkirim', tone: 'text-muted-foreground' };

@@ -669,8 +669,9 @@ export async function createSerialOnce(
     }
   }
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
-  // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu.
-  const rechecked = await recheckExistingSerial(env, user, row, memo);
+  // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu. Mode Catat Baru tak pernah cek ulang: serial yang
+  // tercatat serentak sesudah pemeriksaan di atas ditolak indeks unik saat komit.
+  const rechecked = mode === 'new' ? null : await recheckExistingSerial(env, user, row, memo);
   if (rechecked) return rechecked;
   // Kiriman ulang baris CEK ULANG ke serial yang kemudian terhapus: kejadiannya sudah ada (`client_id`), jadi bukan
   // serial baru (T8).

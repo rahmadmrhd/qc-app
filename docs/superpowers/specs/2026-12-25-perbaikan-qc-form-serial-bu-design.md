@@ -73,7 +73,7 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
    Server ikut menegakkan bila klien mengirim modenya; kiriman ulang yang sama tetap berhasil.
 2. Baris yang berbeda dari isian default diberi lencana peringatan.
 3. Impor dari Excel atau tautan Google Spreadsheet: berkas per bulan (tab = tanggal), berkas per tahun (tab = bulan), atau
-   satu kolom tanggal. Hasilnya masuk ke draf Catat sehingga semua pemeriksaan tetap berlaku.
+   satu kolom tanggal. Impor kini di halaman sendiri dan menyimpan langsung, hanya Catat Baru: serial yang sudah tercatat ditolak (spek `2026-12-26-revisi-ui-qc-dashboard-login-serial-design.md` §7; keputusan pemilik 2026-12-28).
 4. (rancangan) Tautan Google diambil server TANPA kredensial service account, jadi spreadsheet harus dibagikan ke siapa
    saja yang punya link. Dengan kredensial, pengguna dapat membaca berkas milik server yang bukan haknya.
 5. (rancangan) Mode draf web disimpan di `localStorage` `qc.serial.mode:<email>`; impor Excel/Spreadsheet kini halaman `/serial/import` tanpa `?import=1` (keputusan pemilik 2026-12-26).
