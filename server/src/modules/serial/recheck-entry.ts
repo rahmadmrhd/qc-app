@@ -4,6 +4,7 @@ import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { isAppError } from '@server/core/errors';
 import { newId } from '@server/core/id';
+import { baseIndexName } from '@server/core/index-names';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { arrivalMismatchMessage } from '@shared/arrival';
@@ -398,8 +399,8 @@ export async function recheckExistingSerial(
           serial: row.serial,
         };
       }
-      // Unit ditemukan tetapi nomor ke-2 baris bukan miliknya (kosong di unit, atau nomor lain): ditolak. Unit lama
-      // dilengkapi lewat Ubah data, bukan lewat Catat (keputusan pemilik 2026-12-14).
+      // Unit ditemukan tetapi nomor ke-2 baris bukan miliknya: ditolak; unit lama dilengkapi lewat Ubah data (keputusan
+      // pemilik 2026-12-14). Kecuali unit bernomor satu yang pindah ke Item pair: SN 2 wajib ikut (2026-12-28).
       const completesPair =
         existing !== null &&
         existing.serial2 === '' &&
@@ -481,7 +482,10 @@ export async function recheckExistingSerial(
         (error instanceof DbError &&
           (error.kind === 'deadlock' ||
             (error.kind === 'duplicate' &&
-              (error.key === 'PRIMARY' || error.key === 'serial_events_client_id'))));
+              (error.key === 'PRIMARY' ||
+                error.key === 'serial_events_client_id' ||
+                // SN 2 direbut unit lain sesudah diperiksa: nilai ulang agar pesannya menyebut sebabnya.
+                baseIndexName(error.key ?? '') === 'serial_numbers'))));
       if (retry) continue;
       console.error(
         'serials.saveBatch: cek ulang gagal disimpan',

@@ -406,6 +406,21 @@ describe('penolakan', () => {
     });
   });
 
+  test('dua unit merebut SN 2 yang sama serentak: satu menang, yang kalah diberi sebabnya', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    await save(W, [row({ serial: 'OTHER-1', itemId: 'i-a2' })]);
+    const outs = await Promise.all([
+      save(W, [row({ itemId: 'i-a1', serial2: 'NEW-2' })]),
+      save(W, [row({ serial: 'OTHER-1', itemId: 'i-a1', serial2: 'NEW-2' })]),
+    ]);
+    const results = outs.flatMap(resultsOf);
+    expect(results.filter((r) => r.result === 'rechecked')).toHaveLength(1);
+    expect(results.find((r) => r.result !== 'rechecked')).toMatchObject({
+      result: 'invalid',
+      message: 'Dua nomor ini milik unit berbeda',
+    });
+  });
+
   test('gerbang Barang Masuk memeriksa SN 2 yang baru ditambahkan', async () => {
     await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
     await env.DB.prepare(

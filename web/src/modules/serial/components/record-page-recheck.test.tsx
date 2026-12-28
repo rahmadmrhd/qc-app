@@ -488,3 +488,53 @@ test('unit satu nomor ke Item pair: baris tertahan sampai SN 2 diisi di dialog, 
     expect(saved[0]).toMatchObject({ serial: 'OLD001', serial2: 'NEW002', itemId: 'i1' }),
   );
 });
+
+test('gerbang menolak Item pair saat Terapkan: serial, SN 2, dan Item baris tidak berubah', async () => {
+  found = [existing()];
+  const base = apiMock.getMockImplementation();
+  let gateCalls = 0;
+  apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
+    if (id === 'arrivals.checkSerials') {
+      const items = input.items as { serial: string; itemId: string }[];
+      if (!items.some((item) => item.itemId === 'i2')) return items.map(() => ({ ok: true }));
+      // Cek di dalam dialog gagal jaringan (tak memblokir); cek saat Terapkan menolak.
+      gateCalls += 1;
+      if (gateCalls === 1) throw new Error('jaringan');
+      return items.map(() => ({ ok: false, message: 'Tipe salah' }));
+    }
+    const result = await base?.(id, input);
+    if (id !== 'serials.itemOptions') return result;
+    const data = result as { items: object[] };
+    const pair = {
+      id: 'i2',
+      label: 'Cisco Pair',
+      buIds: ['b1'],
+      buOptions: [{ id: 'b1', code: 'BU1', name: 'Business Unit 1' }],
+      serialCount: 2,
+    };
+    const ids = input.itemIds as string[] | undefined;
+    const all = [...data.items, pair];
+    return {
+      ...data,
+      items: ids ? all.filter((item) => ids.includes((item as { id: string }).id)) : all,
+    };
+  });
+  renderPage();
+  await pickDefaults();
+  await paste('OLD001');
+  await waitFor(() => expect(screen.getByText('Cek ulang')).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
+  const dialog = await screen.findByRole('dialog');
+  await pickLink(within(dialog), 'Item baris', 'Cisco Pair');
+  await userEvent.type(within(dialog).getByLabelText('Serial ke-2'), 'NEW002');
+  await waitFor(() => expect(gateCalls).toBe(1));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }));
+  await waitFor(() => expect(gateCalls).toBe(2));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+
+  await clickSaveRow(/^Simpan/);
+  await waitFor(() => expect(saved[0]).toMatchObject({ serial: 'OLD001' }));
+  expect(saved[0]?.itemId).not.toBe('i2');
+  expect(saved[0]).not.toHaveProperty('serial2');
+});

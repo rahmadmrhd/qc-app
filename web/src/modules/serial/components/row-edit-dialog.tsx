@@ -89,9 +89,13 @@ export interface RowEditDialogProps {
    * Serial baru (ternormalisasi, dan nomor ke-2 bila unit berpasangan); mengembalikan pesan galat bila ditolak (mis.
    * sudah ada di tabel).
    */
-  commitSerial(serial: string, serial2?: string): string | null;
+  checkSerial(serial: string, serial2?: string): string | null;
   onClose(): void;
-  onApply(result: RowEditResult): void;
+  /**
+   * `accept` dipanggil tepat sebelum hasil ditulis ke baris (foto yang dibuang baru dihapus di situ); `false` = dialog
+   * sudah ditutup, jangan tulis apa pun.
+   */
+  onApply(result: RowEditResult, accept: () => boolean): void;
   /** Antrean unggah bersama milik halaman; foto baru dialog ini memakai pemilik sendiri dan baru menempel saat Terapkan. */
   proof: ProofSession;
   /** Tampilkan pratinjau cap di kamera foto. */
@@ -108,7 +112,7 @@ export interface RowEditDialogProps {
  */
 export function RowEditDialog({
   row,
-  commitSerial,
+  checkSerial,
   onClose,
   onApply,
   proof,
@@ -421,8 +425,8 @@ export function RowEditDialog({
           : problem !== null
             ? 'Serial tidak sah'
             : pair
-              ? commitSerial(normalizedSerial, normalizedSerial2)
-              : commitSerial(normalizedSerial);
+              ? checkSerial(normalizedSerial, normalizedSerial2)
+              : checkSerial(normalizedSerial);
       if (message !== null) {
         setSerialError(message);
         return;
@@ -444,10 +448,14 @@ export function RowEditDialog({
       item.buId !== existing.buId
         ? { ...item, buId: existing.buId, buLabel: effectiveBuLabel }
         : item;
-    settledRef.current = true;
-    // Tak ada unggahan tersisa (berjalan atau gagal menahan Terapkan); pemilik dialog dilepaskan.
-    proofRef.current.uploads.cancelOwner(ownerId);
-    void discardProofPhotos([...removedRef.current]);
+    const accept = () => {
+      if (settledRef.current) return false;
+      settledRef.current = true;
+      // Tak ada unggahan tersisa (berjalan atau gagal menahan Terapkan); pemilik dialog dilepaskan.
+      proofRef.current.uploads.cancelOwner(ownerId);
+      void discardProofPhotos([...removedRef.current]);
+      return true;
+    };
     // Pada item yang sama, definisi yang tak tersedia atau form yang baru dinonaktifkan tidak boleh membuang qcForm
     // lama (kecuali baris impor .qcsn `needsFormRefill` yang servernya mengonfirmasi Tipe tak lagi berform).
     const keepExistingForm =
@@ -459,24 +467,27 @@ export function RowEditDialog({
         : sameItem && !confirmedNoForm
           ? row.qcFormRequired === true
           : false;
-    onApply({
-      mode,
-      serial: serialLocked ? row.serial : normalizedSerial,
-      ...(pair ? { serial2: normalizedSerial2 } : {}),
-      item: appliedItem,
-      location,
-      testDate,
-      sample,
-      // Catatan yang tak disentuh dikembalikan persis seperti semula (tanpa pangkas atau normalisasi diam-diam).
-      note: note === row.note ? row.note : note.trim(),
-      stickers,
-      proofPhotos: photos,
-      ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
-      qcFormRequired: nextQcFormRequired,
-      ...(nextQcForm === null && rowResult.verdict === 'fail'
-        ? { verdict: 'fail' as const, failNote: rowResult.failNote }
-        : {}),
-    });
+    onApply(
+      {
+        mode,
+        serial: serialLocked ? row.serial : normalizedSerial,
+        ...(pair ? { serial2: normalizedSerial2 } : {}),
+        item: appliedItem,
+        location,
+        testDate,
+        sample,
+        // Catatan yang tak disentuh dikembalikan persis seperti semula (tanpa pangkas atau normalisasi diam-diam).
+        note: note === row.note ? row.note : note.trim(),
+        stickers,
+        proofPhotos: photos,
+        ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
+        qcFormRequired: nextQcFormRequired,
+        ...(nextQcForm === null && rowResult.verdict === 'fail'
+          ? { verdict: 'fail' as const, failNote: rowResult.failNote }
+          : {}),
+      },
+      accept,
+    );
   }
 
   return (

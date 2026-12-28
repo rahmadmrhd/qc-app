@@ -1334,21 +1334,23 @@ function RecordPageInner({
     },
     [patchRow, dropAmbiguousFor],
   );
-  const commitSerial = useCallback(
+  const takenProblem = useCallback(
     (clientId: string, serial: string, serial2?: string): string | null => {
       const taken = (number: string) =>
         rowsRef.current.some((row) => row.clientId !== clientId && serialsOf(row).includes(number));
-      if (taken(serial) || (serial2 !== undefined && serial2 !== '' && taken(serial2))) {
-        return 'Serial sudah ada di tabel';
-      }
+      return taken(serial) || (serial2 !== undefined && serial2 !== '' && taken(serial2))
+        ? 'Serial sudah ada di tabel'
+        : null;
+    },
+    [],
+  );
+  const commitSerial = useCallback(
+    (clientId: string, serial: string, serial2?: string): string | null => {
+      const problem = takenProblem(clientId, serial, serial2);
+      if (problem !== null) return problem;
       dropAmbiguousFor(new Set([clientId]));
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
-        // Hanya SN 2 unit bernomor satu yang diisi: unitnya tetap sama, data tersimpan & stiker dipertahankan.
-        if (serial === row.serial && row.existing && !unitHasTwo(row.existing)) {
-          const { attempted: _sent, ...kept } = clearOutcome(row);
-          return { ...kept, ...(serial2 !== undefined ? { serial2 } : {}) };
-        }
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
         return {
@@ -1360,7 +1362,7 @@ function RecordPageInner({
       });
       return null;
     },
-    [patchRow, dropAmbiguousFor],
+    [takenProblem, patchRow, dropAmbiguousFor],
   );
   // Dua nomor unit berpasangan diubah di tabel: slot yang tak berubah tak diperiksa terhadap dirinya sendiri.
   const commitPair = useCallback(
@@ -1499,7 +1501,7 @@ function RecordPageInner({
     setRemoveOpen(false);
   }
 
-  async function applyDetail(result: RowEditResult) {
+  async function applyDetail(result: RowEditResult, accept: () => boolean) {
     if (detailId === null) return;
     const current = rowsRef.current.find((row) => row.clientId === detailId);
     if (
@@ -1512,12 +1514,23 @@ function RecordPageInner({
     ) {
       return;
     }
+    if (!accept()) return;
     dropAmbiguousFor(new Set([detailId]));
     if (result.item.itemId !== '' && result.item.qcForm !== undefined) {
       attemptedItemIdsRef.current.add(result.item.itemId);
       mergeItemQcForms([{ id: result.item.itemId, qcForm: result.item.qcForm }]);
     }
+    // Serial, SN 2, dan Item ditulis dalam SATU patch, setelah gerbang Barang Masuk menerima Item barunya.
     patchRow(detailId, (row) => {
+      // Serial diganti: penanda Cek ulang milik serial lama dibuang. Mengisi SN 2 saja pada unit bernomor satu tidak
+      // mengganti unit, jadi data tersimpan dipertahankan.
+      const renumbered =
+        result.serial !== row.serial ||
+        (result.serial2 !== undefined &&
+          result.serial2 !== (row.serial2 ?? '') &&
+          !(row.existing && !unitHasTwo(row.existing)));
+      const { existing: _old, ...unmarked } = row;
+      const base: StagingRow = renumbered ? unmarked : row;
       const {
         unresolved: _unresolved,
         qcForm: _oldQcForm,
@@ -1527,12 +1540,12 @@ function RecordPageInner({
         failNote: _oldFailNote,
         attempted: _sent,
         ...cleared
-      } = clearOutcome(row);
+      } = clearOutcome(base);
       // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
       const singleNow =
         result.serial2 === undefined &&
-        (result.mode === 'recheck' && row.existing
-          ? !unitHasTwo(row.existing)
+        (result.mode === 'recheck' && base.existing
+          ? !unitHasTwo(base.existing)
           : result.item.serialCount !== 2);
       const { serial2: _dropped, ...withoutSerial2 } = cleared;
       const rest = singleNow ? withoutSerial2 : cleared;
@@ -2902,7 +2915,7 @@ function RecordPageInner({
           showStamp
           proof={proofSession}
           qcDefinition={effectiveQcForms.get(detailRow.itemId)}
-          commitSerial={(serial, serial2) => commitSerial(detailRow.clientId, serial, serial2)}
+          checkSerial={(serial, serial2) => takenProblem(detailRow.clientId, serial, serial2)}
           onClose={() => setDetailId(null)}
           onApply={applyDetail}
         />

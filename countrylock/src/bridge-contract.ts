@@ -243,7 +243,7 @@ export interface AuthStatus {
   email: string | null;
   serverUrl: string;
   error?: AuthErrorCode;
-  /** Jembatan v24 (`ACCESS_REQUEST_BRIDGE_VERSION`): login terakhir ditolak dan akses dapat diminta untuk email ini. */
+  /** Jembatan v25 (`ACCESS_REQUEST_BRIDGE_VERSION`): login terakhir ditolak dan akses dapat diminta untuk email ini. */
   accessRequest?: { email: string };
 }
 
@@ -501,7 +501,7 @@ export interface QcBridge {
   };
   auth: {
     status(): Promise<AuthStatus>;
-    /** Jembatan v24; hanya dipanggil bila `AuthStatus.accessRequest` ada. */
+    /** Jembatan v25; hanya dipanggil bila `AuthStatus.accessRequest` ada. */
     requestAccess(): Promise<AccessRequestResult>;
     /** Membuka peramban sistem untuk login; hasilnya datang lewat `onChange`. */
     login(): Promise<void>;
