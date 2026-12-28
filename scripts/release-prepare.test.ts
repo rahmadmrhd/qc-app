@@ -85,6 +85,10 @@ function fakeShell(overrides: Record<string, Result | Result[]> = {}): Shell & {
       out: 'desktop/changelog.d/20261117-b.md\n',
     },
     'git tag --list desktop-v*': { code: 0, out: '' },
+    'git show origin/dev:desktop/changelog.d/20261117-b.md': {
+      code: 0,
+      out: 'fix(desktop): Perbaikan B.\n',
+    },
     'git show origin/dev:desktop/package.json': {
       code: 0,
       out: '{\n  "name": "@qc/desktop",\n  "version": "0.0.0"\n}\n',
@@ -833,5 +837,34 @@ describe('prepareRelease: potret kontrak API dan pagar umur 24 jam (rilis yang m
     expect(text).toContain('api-removal-check');
     expect(text).toContain('bun run api:snapshot');
     expect(text).toContain(SNAP);
+  });
+});
+
+describe('prepareRelease: versi desktop mengikuti beta', () => {
+  const dryRun = (component: 'desktop' | 'both', bump: string) =>
+    prepareRelease({
+      component,
+      bump,
+      desktopBump: component === 'both' ? 'auto' : undefined,
+      // Cabang 0.1.0 belum ada.
+      shell: fakeShell({
+        'git show origin/dev:desktop/changelog.d/20261117-b.md': {
+          code: 0,
+          out: ' feat(desktop): Fitur B.\n',
+        },
+        'git rev-parse --verify --quiet refs/heads/release/desktop-v0.1.0': { code: 1, out: '' },
+      }),
+      files: fakeFiles(baseFiles()),
+      now: NOW,
+      dryRun: true,
+      log: () => {},
+    });
+
+  test('auto: ada feat = minor (juga fragmen berspasi di depan)', async () => {
+    expect((await dryRun('desktop', 'auto')).version).toBe('0.1.0');
+  });
+
+  test('versi yang lebih rendah dari beta ditolak', async () => {
+    await expect(dryRun('desktop', 'patch')).rejects.toThrow('lebih rendah dari versi beta');
   });
 });

@@ -2,7 +2,7 @@
 // bagian 5.3): memotong cabang `release/<komponen>-vX.Y.Z` dari `origin/dev`, menaikkan versi, menyusun changelog dari
 // fragmen, mendorong cabang, dan membuka PR ke `main` lewat `gh` (kredensial pemilik, jadi CI PR berjalan normal).
 //
-//   bun run release:prepare server <patch|minor|major|X.Y.Z> [--dry-run]
+//   bun run release:prepare <server|desktop> <auto|patch|minor|major|X.Y.Z> [--dry-run]
 //   bun run release:prepare both <kenaikan-server> <kenaikan-desktop> [--dry-run]   (satu cabang gabungan, satu PR)
 //
 // Semua prasyarat diperiksa SEBELUM cabang dibuat; kegagalan sesudahnya membatalkan cabang lokal dan kembali ke cabang
@@ -41,7 +41,7 @@ function versionOfTag(tag: string | null): string | null {
 
 /** Kenaikan dari isi fragmen: ada `feat` = minor, selain itu patch. Dipakai `auto` dan versi beta desktop. */
 export function bumpFromFragments(fragments: string[]): 'minor' | 'patch' {
-  return fragments.some((text) => /^feat[(!:]/m.test(text)) ? 'minor' : 'patch';
+  return fragments.some((text) => /^\s*feat[(!:]/m.test(text)) ? 'minor' : 'patch';
 }
 
 /**
@@ -266,14 +266,23 @@ export async function prepareRelease(input: PrepareInput): Promise<PrepareResult
         version?: string;
       }
     ).version;
-    let bumpNow = bumpOf(c);
-    if (bumpNow === 'auto') {
+    const bump = bumpOf(c);
+    // Beta desktop sudah bernomor `auto`: rilis yang lebih rendah membuat beta terpasang tak pernah naik lagi.
+    let auto: string | null = null;
+    if (bump === 'auto' || c === 'desktop') {
       const texts: string[] = [];
       for (const path of fragments)
         texts.push(await sh(['git', 'show', `origin/dev:${path.trim()}`]));
-      bumpNow = bumpFromFragments(texts);
+      auto = nextVersion(current ?? '', bumpFromFragments(texts), tags.at(-1) ?? null);
     }
-    versions[c] = nextVersion(current ?? '', bumpNow, tags.at(-1) ?? null);
+    const next =
+      bump === 'auto' ? (auto as string) : nextVersion(current ?? '', bump, tags.at(-1) ?? null);
+    if (auto !== null && compareSemver(next, auto) < 0) {
+      throw new Error(
+        `Versi desktop ${next} lebih rendah dari versi beta (${auto}): pakai auto atau versi yang tidak lebih rendah.`,
+      );
+    }
+    versions[c] = next;
     if (c === 'server') serverTag = tags.at(-1) ?? null;
   }
   // Pagar API (fase 3): potret kontrak dan umur tag server terakhir dibaca SEKARANG (baca-saja), sebelum cabang dibuat;

@@ -76,7 +76,9 @@ export interface BuildManifestInput {
 /** Membangun `release-<versi>.json` kanonik dari installer di `dir`. Melempar bila ada installer hilang atau hasilnya tak sah. */
 export async function buildReleaseManifest(input: BuildManifestInput): Promise<string> {
   if (!VERSION_PATTERN.test(input.version)) {
-    throw new Error('Versi rilis harus berbentuk X.Y.Z (tanpa awalan nol atau akhiran).');
+    throw new Error(
+      'Versi rilis harus berbentuk X.Y.Z atau beta X.Y.Z-yymmdd-ii (tanpa awalan nol).',
+    );
   }
   const files: ReleaseFile[] = [];
   for (const arch of RELEASE_ARCHS) {
