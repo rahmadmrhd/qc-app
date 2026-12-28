@@ -200,6 +200,7 @@ const bridge: QcBridge = {
   app: {
     version: () => invoke(BRIDGE_CHANNELS.appVersion),
     update: () => invoke(BRIDGE_CHANNELS.appUpdate),
+    check: () => invoke(BRIDGE_CHANNELS.appCheck),
     openDownloads: () => invoke(BRIDGE_CHANNELS.appOpenDownloads),
   },
   catalog: {

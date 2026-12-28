@@ -637,6 +637,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         message: 'Pembaruan otomatis tidak aktif di instalasi ini',
       }),
       openDownloads: async () => undefined,
+      check: async () => ({
+        status: 'unavailable' as const,
+        message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+      }),
       ...overrides.app,
     },
     pending: {

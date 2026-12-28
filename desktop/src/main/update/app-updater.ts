@@ -4,14 +4,16 @@
 // Aturan: cek tertunda saat mulai lalu tiap 6 jam; unduhan TIDAK otomatis (pengguna memilih dulu; "Nanti" dan unduhan gagal
 // ditawarkan lagi pada cek berikutnya, versi yang sudah terunduh tidak); pembaruan hanya naik
 // (provider yang menjamin); tidak pernah mengecek, meminta restart, atau memasang saat inject Country Lock berjalan (tawaran
-// restart ditunda dan dicoba lagi; pemasangan saat keluar tetap berlaku). Dialog bawaan OS, tanpa kanal jembatan baru.
-import type { UpdateNowResult } from '@countrylock/bridge-contract';
+// restart ditunda dan dicoba lagi; pemasangan saat keluar tetap berlaku). Dialog bawaan OS; pemeriksaan manual dari UI lewat `check()` (jembatan v27).
+import type { UpdateCheckResult, UpdateNowResult } from '@countrylock/bridge-contract';
 import { normalizeServerUrl } from '../settings';
 
 export const START_DELAY_MS = 90 * 1000;
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const BUSY_RETRY_MS = 30 * 1000;
 const NOTES_MAX_CHARS = 600;
+/** Dialog di aplikasi dapat digulir, jadi batasnya jauh lebih longgar daripada dialog bawaan OS. */
+const CHECK_NOTES_MAX_CHARS = 10_000;
 
 /** Subset `autoUpdater` (electron-updater) yang dipakai; fake di tes. */
 export interface AppUpdaterLike {
@@ -64,6 +66,8 @@ export interface AppUpdater {
    * periksa, unduh, lalu pasang dan mulai ulang. Tak pernah menjalankan dialog "Perbarui sekarang/Nanti".
    */
   updateNow(): Promise<UpdateNowResult>;
+  /** Tombol "Periksa pembaruan": cek saja, UI yang meminta konfirmasi lalu memanggil `updateNow()`. */
+  check(): Promise<UpdateCheckResult>;
   stop(): void;
 }
 
@@ -83,11 +87,11 @@ export function shouldRunAppUpdater(input: {
   );
 }
 
-function notesOf(raw: unknown): string {
+function notesOf(raw: unknown, max = NOTES_MAX_CHARS): string {
   if (typeof raw !== 'string') return 'Berisi perbaikan dan peningkatan.';
   const text = raw.trim();
   if (text === '') return 'Berisi perbaikan dan peningkatan.';
-  return text.length > NOTES_MAX_CHARS ? `${text.slice(0, NOTES_MAX_CHARS)}…` : text;
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
@@ -195,6 +199,25 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     }
   }
 
+  async function check(): Promise<UpdateCheckResult> {
+    if (running) return { status: 'busy', message: 'Pembaruan sedang berjalan' };
+    if (isBusy()) return { status: 'busy', message: busyMessage() };
+    running = true;
+    try {
+      const result = await updater.checkForUpdates();
+      if (!result?.isUpdateAvailable) {
+        return { status: 'up-to-date', message: 'Aplikasi ini sudah versi terbaru' };
+      }
+      const { version, releaseNotes } = result.updateInfo;
+      return { status: 'available', version, notes: notesOf(releaseNotes, CHECK_NOTES_MAX_CHARS) };
+    } catch (error) {
+      log(`Pemeriksaan pembaruan gagal: ${String(error).slice(0, 200)}`);
+      return { status: 'failed', message: 'Gagal memeriksa pembaruan' };
+    } finally {
+      running = false;
+    }
+  }
+
   return {
     start() {
       updater.autoDownload = false;
@@ -205,6 +228,7 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     },
     checkNow,
     updateNow,
+    check,
     stop() {
       if (nextCheck !== null) clearTimer(nextCheck);
       if (retry !== null) clearTimer(retry);

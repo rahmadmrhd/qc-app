@@ -23,7 +23,7 @@
  * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
  * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 26;
+export const BRIDGE_VERSION = 27;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -105,6 +105,7 @@ export const BRIDGE_CHANNELS = {
   // Pembaruan aplikasi dari layar penahan (jembatan v10, `APP_BRIDGE_VERSION`).
   appVersion: 'qc:app:version',
   appUpdate: 'qc:app:update',
+  appCheck: 'qc:app:check',
   appOpenDownloads: 'qc:app:openDownloads',
   // Rotasi interface Mode Tunggal (jembatan v19, `ROUTER_ROTATION_BRIDGE_VERSION`). Grup kanal "routerrotation"
   // (huruf kecil semua di STRING kanal, pola sama dengan "routersync" di atas -- hanya KUNCI properti yang
@@ -272,3 +273,5 @@ export const ROUTER_BLANK_BRIDGE_VERSION = 24;
 export const CREDENTIAL_TRY_BRIDGE_VERSION = 26;
 /** v26: `routerPort.inspect|add` (masukkan port tanpa IP ke bridge komputer). */
 export const ROUTER_PORT_BRIDGE_VERSION = 26;
+/** v27: `app.check` (cek versi beserta catatan rilis, tanpa mengunduh). */
+export const UPDATE_CHECK_BRIDGE_VERSION = 27;

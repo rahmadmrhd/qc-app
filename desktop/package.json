@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "QC App desktop (Electron): Country Lock dan penampil UI web",
+  "description": "QC App Desktop",
   "author": "QC",
   "main": "dist/main/index.js",
   "scripts": {

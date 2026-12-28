@@ -41,6 +41,7 @@ import {
   type RouterSetupResult,
   type RouterStatus,
   RouterSyncPlanSchema,
+  type UpdateCheckResult,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
@@ -282,6 +283,7 @@ export interface IpcDeps {
     version(): string;
     update(): Promise<UpdateNowResult>;
     openDownloads(): Promise<void>;
+    check(): Promise<UpdateCheckResult>;
   };
   /** Kirim progres ke renderer (`webContents.send(INJECT_PROGRESS_EVENT, ...)`). */
   emitProgress(event: { id: string } & InjectProgressDto): void;
@@ -1280,6 +1282,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.appUpdate, async (_event, ...args): Promise<UpdateNowResult> => {
     parseArgs(BRIDGE_ARGS.appUpdate, args);
     return deps.app.update();
+  });
+
+  handle(BRIDGE_CHANNELS.appCheck, async (_event, ...args): Promise<UpdateCheckResult> => {
+    parseArgs(BRIDGE_ARGS.appCheck, args);
+    return deps.app.check();
   });
 
   handle(BRIDGE_CHANNELS.appOpenDownloads, async (_event, ...args): Promise<void> => {

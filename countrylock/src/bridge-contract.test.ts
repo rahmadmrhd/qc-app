@@ -197,7 +197,7 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(26);
+    expect(BRIDGE_VERSION).toBe(27);
     expect(BUNDLE_APPLY_BRIDGE_VERSION).toBe(20);
     expect(ROUTER_ROTATION_BRIDGE_VERSION).toBe(19);
     expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
@@ -571,7 +571,8 @@ describe('kanal app (jembatan v10)', () => {
     expect(BRIDGE_CHANNELS.appVersion).toBe('qc:app:version');
     expect(BRIDGE_CHANNELS.appUpdate).toBe('qc:app:update');
     expect(BRIDGE_CHANNELS.appOpenDownloads).toBe('qc:app:openDownloads');
-    for (const key of ['appVersion', 'appUpdate', 'appOpenDownloads'] as const) {
+    expect(BRIDGE_CHANNELS.appCheck).toBe('qc:app:check');
+    for (const key of ['appVersion', 'appUpdate', 'appOpenDownloads', 'appCheck'] as const) {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['C:\rahasia']).success).toBe(false);
     }
@@ -812,7 +813,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('enam kanal qc:credentials:* (v26 menambah tryDevice), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(26);
+    expect(BRIDGE_VERSION).toBe(27);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');

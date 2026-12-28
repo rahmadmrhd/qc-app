@@ -1166,6 +1166,13 @@ function runApp(): void {
                 status: 'unavailable' as const,
                 message: 'Pembaruan otomatis tidak aktif di instalasi ini',
               },
+        check: async () =>
+          appUpdater
+            ? appUpdater.check()
+            : {
+                status: 'unavailable' as const,
+                message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+              },
         openDownloads: async () => {
           // Pembaruan beta selalu dari staging, apa pun server yang dipilih.
           const url = downloadsPageUrl(IS_BETA ? BETA_SERVERS.staging : settings.get().serverUrl);

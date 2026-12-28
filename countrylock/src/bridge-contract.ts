@@ -312,6 +312,11 @@ export interface UpdateNowResult {
   message: string;
 }
 
+/** Hasil "Periksa pembaruan": belum mengunduh apa pun. `notes` = teks polos catatan rilis. */
+export type UpdateCheckResult =
+  | { status: 'available'; version: string; notes: string }
+  | { status: 'up-to-date' | 'busy' | 'unavailable' | 'failed'; message: string };
+
 export interface QcBridge {
   version: number;
   /**
@@ -530,6 +535,8 @@ export interface QcBridge {
     update(): Promise<UpdateNowResult>;
     /** Membuka halaman daftar unduhan di peramban sistem (alamat dari pengaturan, bukan dari renderer). */
     openDownloads(): Promise<void>;
+    /** Jembatan v27 (`UPDATE_CHECK_BRIDGE_VERSION`): cek versi saja; pasang tetap lewat `update()`. */
+    check(): Promise<UpdateCheckResult>;
   };
   /** Jembatan v5 (`CATALOG_BRIDGE_VERSION`): katalog Tipe offline; pemakai memeriksa versinya. */
   catalog: {
@@ -1032,6 +1039,7 @@ export const BRIDGE_ARGS = {
   multiOpenWeb: z.tuple([MacArgSchema]),
   appVersion: z.tuple([]),
   appUpdate: z.tuple([]),
+  appCheck: z.tuple([]),
   appOpenDownloads: z.tuple([]),
 } as const satisfies Record<keyof typeof BRIDGE_CHANNELS, z.ZodType>;
 

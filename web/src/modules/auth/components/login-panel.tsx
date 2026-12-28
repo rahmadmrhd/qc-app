@@ -1,3 +1,4 @@
+import { APP_BRIDGE_VERSION } from '@countrylock/bridge-contract';
 import type { AuthErrorCode, MeDto } from '@shared/contract';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -37,8 +38,16 @@ export interface LoginPanelProps {
 
 function LoginFooter() {
   const [version, setVersion] = useState('');
+  const [desktopVersion, setDesktopVersion] = useState('');
   useEffect(() => {
     let alive = true;
+    const bridge = getBridge();
+    if (bridge && bridge.version >= APP_BRIDGE_VERSION) {
+      bridge.app.version().then(
+        (value) => alive && setDesktopVersion(value),
+        () => undefined,
+      );
+    }
     loadServerInfo().then(
       (info) => alive && setVersion(info.version),
       () => undefined,
@@ -49,7 +58,8 @@ function LoginFooter() {
   }, []);
   return (
     <CardFooter className="justify-center text-xs text-muted-foreground">
-      {version ? `Versi ${version} · ` : ''}Dibuat oleh {APP_CREATOR}
+      {version ? `Versi ${desktopVersion ? 'server ' : ''}${version} · ` : ''}
+      {desktopVersion ? `Desktop ${desktopVersion} · ` : ''}Dibuat oleh {APP_CREATOR}
     </CardFooter>
   );
 }

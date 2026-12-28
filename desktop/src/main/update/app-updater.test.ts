@@ -355,3 +355,31 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
     await running;
   });
 });
+
+describe('check (tombol Periksa pembaruan)', () => {
+  it('melaporkan versi dan catatan tanpa mengunduh atau membuka dialog', async () => {
+    const download = vi.fn();
+    const showMessageBox = vi.fn();
+    const api = createAppUpdater({
+      updater: {
+        autoDownload: false,
+        autoInstallOnAppQuit: false,
+        disableDifferentialDownload: false,
+        checkForUpdates: async () => ({
+          isUpdateAvailable: true,
+          updateInfo: { version: '9.9.9', releaseNotes: ' catatan ' },
+        }),
+        downloadUpdate: download,
+        quitAndInstall: vi.fn(),
+      },
+      dialog: { showMessageBox },
+      isBusy: () => false,
+      log: () => {},
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    expect(await api.check()).toEqual({ status: 'available', version: '9.9.9', notes: 'catatan' });
+    expect(download).not.toHaveBeenCalled();
+    expect(showMessageBox).not.toHaveBeenCalled();
+  });
+});
