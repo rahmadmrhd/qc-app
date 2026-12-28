@@ -14,6 +14,7 @@ const goal: SetupGoal = {
   address: '192.168.88.2/24',
   bridge: 'BridgeAll',
   password: 'sandi-bundel',
+  factoryEligible: true,
 };
 const SERIAL = 'AB1234567890';
 
@@ -124,6 +125,7 @@ const inspected = (over = {}) => ({
   version: '7.22.2 (stable)',
   serial: SERIAL,
   deviceMode: 'ready',
+  kind: 'factory',
   ...over,
 });
 

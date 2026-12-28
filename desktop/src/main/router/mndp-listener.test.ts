@@ -1,7 +1,7 @@
 import { createSocket, type Socket } from 'node:dgram';
 import type { MndpSearch } from '@countrylock/router';
 import { afterEach, describe, expect, test } from 'vitest';
-import { type ListenMndpOptions, listenMndp } from './mndp-listener';
+import { discoverBlank, type ListenMndpOptions, listenMndp } from './mndp-listener';
 
 // Paket nyata dari router uji (identity "Country Lock - 03", 192.168.88.2).
 const FIXTURE =
@@ -241,5 +241,67 @@ describe('listenMndp', () => {
     controller.abort();
     const result = await search;
     expect(result.devices.map((d) => d.key)).toEqual(['ID-1']);
+  });
+});
+
+/** Paket MNDP router kosong (MAC, platform, softwareId; IPv4 opsional). */
+function blankPacket(n: number, ipv4?: number[]): Buffer {
+  const tlv = (type: number, value: Buffer): Buffer => {
+    const head = Buffer.alloc(4);
+    head.writeUInt16BE(type, 0);
+    head.writeUInt16BE(value.length, 2);
+    return Buffer.concat([head, value]);
+  };
+  return Buffer.concat([
+    Buffer.alloc(4),
+    tlv(1, Buffer.from([2, 0, 0, 0, 0, n])),
+    tlv(8, Buffer.from('MikroTik')),
+    tlv(11, Buffer.from(`ID-${n}`)),
+    tlv(16, Buffer.from('ether2')),
+    ...(ipv4 ? [tlv(17, Buffer.from(ipv4))] : []),
+  ]);
+}
+
+describe('discoverBlank', () => {
+  test('meminta penemuan (4 byte nol); menerima tanpa IPv4, membuang IPv4 yang beda dari pengirim', async () => {
+    // Router palsu di port lain: tes tak boleh menyiarkan ke jaringan nyata.
+    const router = createSocket('udp4');
+    sockets.push(router);
+    await new Promise<void>((resolve) => router.bind(0, LOOPBACK, resolve));
+    const requests: Buffer[] = [];
+    router.on('message', (message, remote) => {
+      requests.push(message);
+      const replies = [
+        blankPacket(1),
+        blankPacket(2, [127, 0, 0, 1]),
+        blankPacket(3, [10, 0, 0, 3]),
+      ];
+      for (const reply of replies) router.send(reply, remote.port, remote.address);
+    });
+    const port = await freePort();
+    const found = await discoverBlank({
+      bindAddress: LOOPBACK,
+      routerIp: '127.0.0.1',
+      seconds: 0.4,
+      port,
+      target: { address: LOOPBACK, port: router.address().port },
+    });
+    expect(requests).toEqual([Buffer.alloc(4)]);
+    expect(found?.map((candidate) => [candidate.key, candidate.port])).toEqual([
+      ['ID-1', 'ether2'],
+      ['ID-2', 'ether2'],
+    ]);
+    expect(await portIsFree(port)).toBe(true);
+  });
+
+  test('soket tak dapat dibuka = null, bukan daftar kosong', async () => {
+    const found = await discoverBlank({
+      bindAddress: '203.0.113.9',
+      routerIp: '10.0.0.1',
+      seconds: 0.2,
+      port: await freePort(),
+      target: { address: LOOPBACK, port: 9 },
+    });
+    expect(found).toBeNull();
   });
 });

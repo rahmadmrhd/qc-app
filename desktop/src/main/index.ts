@@ -90,7 +90,8 @@ import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-cl
 import { attemptCredentialRotation } from './router/credential-rotation';
 import { syncRouterFiles } from './router/file-sync';
 import { createInjectPreflight, type InjectPreflightRequest } from './router/inject-preflight';
-import { listenMndp } from './router/mndp-listener';
+import { runMacTelnet } from './router/mactelnet-client';
+import { discoverBlank, listenMndp } from './router/mndp-listener';
 import { createModeService } from './router/mode-service';
 import { networkInputKey } from './router/network-key';
 import {
@@ -870,6 +871,11 @@ function runApp(): void {
     const setupService = createSetupService({
       tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
       release: () => ipcHandle?.releaseRouterWrite(),
+      blank: {
+        adapter: () => networkService.adapter(),
+        discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
+        macTelnet: runMacTelnet,
+      },
     });
     const currentSetupGoal = () => {
       const loaded = clBundles.peek();

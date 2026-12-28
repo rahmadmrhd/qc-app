@@ -8,7 +8,13 @@ import {
   setupGoalOf,
 } from './setup-plan';
 
-const goal = { ip: '192.168.88.2', address: '192.168.88.2/24', bridge: 'BridgeAll', password: 'x' };
+const goal = {
+  ip: '192.168.88.2',
+  address: '192.168.88.2/24',
+  bridge: 'BridgeAll',
+  password: 'x',
+  factoryEligible: true,
+};
 
 const settings = (
   over: {
@@ -60,10 +66,20 @@ const factory = (): SetupSnapshot => ({
 });
 
 describe('setup router dari pabrik', () => {
-  test('sasaran: bridge pemilik alamat router; segmen lain, alamat pabrik, atau akun lain ditolak', () => {
+  test('sasaran: bridge pemilik alamat router; beda subnet, akun lain, atau bridge luar profil ditolak', () => {
     expect(setupGoalOf(settings())).toEqual(goal);
-    expect(setupGoalOf(settings({ ip: '192.168.88.1' }))).toBeNull();
     expect(setupGoalOf(settings({ ip: '10.0.0.2' }))).toBeNull();
+    // Di luar segmen pabrik atau di alamat pabrik: hanya jalur router kosong.
+    expect(setupGoalOf(settings({ ip: '10.0.0.2', computerIp: '10.0.0.1' }))).toEqual({
+      ...goal,
+      ip: '10.0.0.2',
+      address: '10.0.0.2/24',
+      factoryEligible: false,
+    });
+    expect(setupGoalOf(settings({ ip: '192.168.88.1' }))?.factoryEligible).toBe(false);
+    expect(setupGoalOf(settings({ computerIp: '192.168.88.1' }))?.factoryEligible).toBe(false);
+    // Oktet terakhir sama blok, jaringan berbeda.
+    expect(setupGoalOf(settings({ ip: '10.0.0.2', computerIp: '10.0.1.1' }))).toBeNull();
     expect(setupGoalOf(settings({ ip: '192.168.88.7' }))).toBeNull();
     expect(setupGoalOf(settings({ username: 'qc' }))).toBeNull();
     expect(setupGoalOf(settings({ computerIp: '10.0.0.5' }))).toBeNull();
@@ -74,7 +90,7 @@ describe('setup router dari pabrik', () => {
     // Sesubnet dengan router, tetapi tidak dengan alamat pabrik.
     const far = settings({ ip: '192.168.88.130', prefix: 25, computerIp: '192.168.88.200' });
     far.routerDesired.addresses = [{ address: '192.168.88.130/25', bridge: 'BridgeAll' }];
-    expect(setupGoalOf(far)).toBeNull();
+    expect(setupGoalOf(far)?.factoryEligible).toBe(false);
     // Bridge di luar profil: portnya tak dapat dirapikan dialog mode.
     expect(setupGoalOf(settings({ bridge: 'Lain' }))).toBeNull();
   });
@@ -120,6 +136,26 @@ describe('setup router dari pabrik', () => {
     moved.addresses = [row('*2', { address: '192.168.1.1/24', interface: 'bridge' })];
     expect(planSetup(goal, moved)).toBeNull();
     expect(planSetup(goal, { ...factory(), bridges: [] })).toBeNull();
+  });
+
+  test('bundel di luar syarat pabrik tak pernah menyentuh alamat pabrik', () => {
+    const ineligible = { ...goal, factoryEligible: false };
+    const outside = { ...ineligible, ip: '10.0.0.2', address: '10.0.0.2/24' };
+    expect(planSetup(outside, factory())).toBeNull();
+    const atFactory = { ...ineligible, ip: '192.168.88.1', address: '192.168.88.1/24' };
+    for (const target of [outside, atFactory]) {
+      const done: SetupSnapshot = {
+        bridges: [row('*1', { name: 'BridgeAll' })],
+        addresses: [row('*2', { address: target.address, interface: 'BridgeAll' })],
+        filters: [],
+        nats: [],
+        dhcpClients: [],
+        dhcpNetworks: [],
+        dhcpServers: [],
+        pools: [],
+      };
+      expect(planSetup(target, done)).toEqual([]);
+    }
   });
 
   test('device-mode: advanced atau nama lamanya', () => {

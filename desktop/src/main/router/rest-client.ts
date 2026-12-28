@@ -6,6 +6,7 @@
 // Sandi router hanya hidup di satu header `Authorization` per permintaan: tak pernah masuk hasil, log, atau pesan galat
 // (hasil hanya berupa data bertipe atau kode `outcome`). `probeRouter` TIDAK PERNAH melempar.
 // `fetch` global Node dengan `redirect: 'manual'`: pengalihan tak diikuti, jadi sandi tak diteruskan ke host lain.
+// Router tanpa IPv4 dicapai lewat IPv6 link-local ber-zone dengan `linkLocalFetch` (juga tanpa mengikuti pengalihan).
 
 import { isIpv4 } from '@countrylock/multi/lease';
 import {
@@ -16,9 +17,10 @@ import {
   type RouterInterface,
   type RouterProbe,
 } from '@countrylock/router';
+import { LINK_LOCAL_HOST, linkLocalFetch } from './link-local-fetch';
 
 export interface ProbeRouterOptions {
-  /** Alamat router jump; harus IPv4 sah, selain itu tanpa permintaan = `unavailable`. */
+  /** IPv4 atau link-local ber-zone (`fe80::…%<ifIndex>`); selain itu tanpa permintaan = `unavailable`. */
   host: string;
   username: string;
   /** Boleh kosong (router baru ber-`admin` tanpa sandi). */
@@ -334,19 +336,30 @@ function readIdleDhcpBridges(result: Fetched): string[] {
   return [...active].filter(([, enabled]) => !enabled).map(([bridge]) => clip(bridge));
 }
 
+/** Awal URL dan `fetch` bawaan untuk alamat router; `null` = alamat ditolak. */
+function resolveTarget(options: ProbeRouterOptions) {
+  const { host } = options;
+  const port = options.port ?? 80;
+  const linkLocal = LINK_LOCAL_HOST.test(host);
+  if (!(linkLocal || isIpv4(host)) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  return {
+    base: linkLocal ? `http://[${host}]:${port}` : `http://${host}:${port}`,
+    fetchImpl: options.fetchImpl ?? (linkLocal ? linkLocalFetch : fetch),
+  };
+}
+
 /** Memeriksa router: keterjangkauan, kredensial, versi, lalu identitas, device-mode, dan penanda. Tidak pernah melempar. */
 export async function probeRouter(options: ProbeRouterOptions): Promise<RouterProbe> {
   try {
-    const { host, username, password } = options;
-    const port = options.port ?? 80;
-    if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-      return { ok: false, outcome: 'unavailable', detail: 'bad-address' };
-    }
+    const { username, password } = options;
+    const target = resolveTarget(options);
+    if (target === null) return { ok: false, outcome: 'unavailable', detail: 'bad-address' };
+    const { base, fetchImpl } = target;
     const signal = options.signal;
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
-    const fetchImpl = options.fetchImpl ?? fetch;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const base = `http://${host}:${port}`;
     const authorization = `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
     const get = (path: string) =>
       fetchRouterJson(fetchImpl, base, path, authorization, timeoutMs, signal);
@@ -426,19 +439,17 @@ interface WriteCtx {
 function resolveWriteCtx(
   options: ProbeRouterOptions,
 ): { ok: true; ctx: WriteCtx } | { ok: false; outcome: Outcome } {
-  const { host, username, password } = options;
-  const port = options.port ?? 80;
-  if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-    return { ok: false, outcome: 'unavailable' };
-  }
+  const { username, password } = options;
+  const target = resolveTarget(options);
+  if (target === null) return { ok: false, outcome: 'unavailable' };
   const signal = options.signal;
   if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
   return {
     ok: true,
     ctx: {
-      base: `http://${host}:${port}`,
+      base: target.base,
       authorization: `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`,
-      fetchImpl: options.fetchImpl ?? fetch,
+      fetchImpl: target.fetchImpl,
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       signal,
     },
