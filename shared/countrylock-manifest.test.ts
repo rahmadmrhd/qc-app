@@ -377,6 +377,8 @@ describe('parseClManifest', () => {
 describe('manifestNeedsNewerApp', () => {
   test('membandingkan versi', () => {
     expect(manifestNeedsNewerApp('0.0.0', '0.1.0')).toBe(false);
+    // Beta 1.2.0 memenuhi minimum 1.2.0.
+    expect(manifestNeedsNewerApp('1.2.0', '1.2.0-261229-01')).toBe(false);
     expect(manifestNeedsNewerApp('0.1.0', '0.1.0')).toBe(false);
     expect(manifestNeedsNewerApp('1.2.0', '1.1.9')).toBe(true);
   });

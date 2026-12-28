@@ -29,6 +29,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     environment: desktop-beta
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     env:
@@ -47,16 +50,18 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      # Versi beta = <major>.<minor> dari desktop/package.json + nomor run (selalu naik).
+      # Versi beta = versi rilis berikutnya + -yymmdd-ii (build ke-ii hari itu, WIB); scripts/beta-version.ts.
       - name: Tentukan versi
         id: version
         env:
+          GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          base=$(node -p "require('./desktop/package.json').version")
-          version="${base%.*}.$RUN"
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versi beta tidak valid."; exit 1; }
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .workflow_id)
+          version=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?per_page=100" \
+            --jq '.workflow_runs[] | "\(.run_number) \(.created_at)"' | bun run scripts/beta-version.ts)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Bangun installer
@@ -100,6 +105,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0 # catatan rilis membaca riwayat sejak rilis terakhir
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -120,7 +126,7 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.DESKTOP_RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versi beta tidak valid."; exit 1; }
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]{6}-[0-9]{2}$ ]] || { echo "::error::Versi beta tidak valid."; exit 1; }
           [ -n "$FOLDER_ID" ] || { echo "::error::Variable DESKTOP_RELEASES_FOLDER_ID kosong."; exit 1; }
           [ -n "$GOOGLE_SA_KEY_JSON" ] || { echo "::error::Secret DESKTOP_DRIVE_PUBLISHER_KEY kosong."; exit 1; }
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "::error::Secret DESKTOP_RELEASE_SIGNING_KEY kosong."; exit 1; }
@@ -130,7 +136,8 @@ jobs:
           notes="$RUNNER_TEMP/notes.md"
           printf '%s' "$GOOGLE_SA_KEY_JSON" > "$sa_key"
           printf '%s\n' "$RELEASE_SIGNING_KEY" > "$sign_key"
-          git log -1 --format=%B | head -n 20 > "$notes"
+          base=$(git tag -l 'desktop-v*' --sort=-v:refname | head -n 1)
+          git log --first-parent --format='%s%x1f%b%x1e' "${base:-origin/main}..HEAD" | bun run scripts/beta-notes.ts > "$notes"
           export GOOGLE_SA_KEY_FILE="$sa_key" RELEASE_SIGNING_KEY_FILE="$sign_key"
           bun run scripts/publish-desktop-release.ts --version "$VERSION" --dir "$INSTALLERS_DIR" --changelog-file "$notes" --folder-id "$FOLDER_ID"
 

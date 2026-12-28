@@ -29,7 +29,10 @@ export const RELEASE_LIMITS = {
   changelogMaxChars: 20_000,
 } as const;
 
-const VERSION = String.raw`(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)`;
+// `X.Y.Z`, atau beta `X.Y.Z-yymmdd-ii` (spek 2026-12-29-desktop-beta-design.md).
+const BETA_SUFFIX = String.raw`-\d{6}-\d{2}`;
+const VERSION = String.raw`(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:${BETA_SUFFIX})?`;
+const BETA_SUFFIX_END = new RegExp(`${BETA_SUFFIX}$`);
 const VERSION_PATTERN = new RegExp(`^${VERSION}$`);
 const INSTALLER_PATTERN = new RegExp(String.raw`^QC-App-Setup-(${VERSION})-(x64|arm64)\.exe$`);
 const MANIFEST_PATTERN = new RegExp(String.raw`^release-(${VERSION})\.json$`);
@@ -54,7 +57,7 @@ export function isReleaseFileName(name: string): ReleaseFileName | null {
     return {
       kind: 'installer',
       version: installer[1] as string,
-      arch: installer[5] as ReleaseArch,
+      arch: installer[2] as ReleaseArch,
     };
   }
   const manifest = MANIFEST_PATTERN.exec(name);
@@ -64,18 +67,28 @@ export function isReleaseFileName(name: string): ReleaseFileName | null {
   return null;
 }
 
-/** Perbandingan numerik `X.Y.Z` (`1.10.0` > `1.9.0`); masukan yang bukan `X.Y.Z` tak boleh sampai sini. */
+/** Versi tanpa akhiran beta: dipakai gerbang versi minimum (beta 1.1.0 memenuhi minimum 1.1.0). */
+export const coreVersion = (version: string): string => version.replace(BETA_SUFFIX_END, '');
+
+/** Urutan semver: `X.Y.Z` numerik, lalu rilis > beta, lalu akhiran beta sebagai teks. Bentuk lain tak boleh sampai sini. */
 export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
+  const coreA = coreVersion(a);
+  const coreB = coreVersion(b);
+  const left = coreA.split('.').map(Number);
+  const right = coreB.split('.').map(Number);
   for (let i = 0; i < 3; i++) {
     const delta = (left[i] ?? 0) - (right[i] ?? 0);
     if (delta !== 0) return delta;
   }
-  return 0;
+  const suffixA = a.slice(coreA.length);
+  const suffixB = b.slice(coreB.length);
+  if (suffixA === suffixB) return 0;
+  if (suffixA === '') return 1;
+  if (suffixB === '') return -1;
+  return suffixA < suffixB ? -1 : 1;
 }
 
-/** Versi tertinggi di antara yang berbentuk `X.Y.Z` (lainnya diabaikan); tak ada = `null`. */
+/** Versi tertinggi di antara yang sah (lainnya diabaikan); tak ada = `null`. */
 export function latestVersion(versions: string[]): string | null {
   let best: string | null = null;
   for (const version of versions) {

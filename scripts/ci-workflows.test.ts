@@ -2412,6 +2412,9 @@ describe('desktop-beta.yml (spek 2026-12-29)', () => {
     expect(wf.jobs.publish?.environment).toBe('desktop-beta');
     expect(wf.jobs.publish?.needs).toBe('build');
     expect(wf.permissions).toEqual({ contents: 'read' });
+    // `actions: read` hanya untuk menghitung build ke berapa hari itu (versi beta).
+    expect(wf.jobs.build?.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(wf.jobs.publish?.permissions).toBeUndefined();
   });
 
   test('kunci penandatangan hanya di job publish, yang tak memasang dependensi', () => {
@@ -2421,6 +2424,8 @@ describe('desktop-beta.yml (spek 2026-12-29)', () => {
     expect(build).not.toContain('DESKTOP_DRIVE_PUBLISHER_KEY');
     expect(publish).not.toContain('actions/setup');
     expect(publish).not.toContain('bun install');
+    // Catatan rilis membaca riwayat sejak rilis terakhir.
+    expect(publish).toContain('"fetch-depth":0');
     expect(text).not.toContain('environment: desktop-release');
   });
 });
