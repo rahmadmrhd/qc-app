@@ -3,6 +3,7 @@
 // `--arch x64|arm64` (bawaan x64) memilih folder hasil `pack:all`. Hasil arm64 pada host x64 tak dapat dijalankan,
 // jadi hanya diperiksa statis (exe, app.asar, UI dasar beserta ui-manifest.json-nya ada); lihat verify-pack-args.ts `canRun`.
 
+// `--beta` (atau env QC_CHANNEL=beta) memeriksa hasil kemas beta.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

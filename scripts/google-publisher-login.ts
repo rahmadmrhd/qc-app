@@ -5,7 +5,7 @@
  *
  * bun run scripts/google-publisher-login.ts --client <oauth-client.json> --out <publisher.json>
  */
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -171,6 +171,7 @@ async function main(args: string[]): Promise<number> {
     openBrowser(url);
     const code = await promise;
     const tokens = await exchangeCode(client, code, verifier, redirectUri);
+    rmSync(outFile, { force: true }); // `mode` hanya berlaku saat berkas dibuat
     writeFileSync(
       outFile,
       JSON.stringify({
@@ -181,7 +182,6 @@ async function main(args: string[]): Promise<number> {
       }),
       { mode: 0o600 },
     );
-    chmodSync(outFile, 0o600); // `mode` diabaikan bila berkasnya sudah ada
     console.log(`Berkas penerbit ditulis: ${outFile}`);
     for (const name of RELEASE_FOLDERS) {
       console.log(`${name}: ${await ensureFolder(name, tokens.accessToken)}`);
