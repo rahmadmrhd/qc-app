@@ -14,3 +14,4 @@ feat(countrylock): tabel Multi memuat ping, negara, dan badge status berwarna de
 feat(countrylock): daftar kredensial memuat SN dan MAC perangkat, tombol ikon, dan hapus semua
 change(countrylock): mode Tunggal memilih kandidat rotasi dan port aktif dipilih sendiri
 feat(countrylock): mode Multi membuka dialog kredensial dan punya tombol kunci per perangkat; hanya sandi yang berhasil masuk daftar
+fix(countrylock): isian form Multi tetap terisi sesudah tampilan dipasang ulang

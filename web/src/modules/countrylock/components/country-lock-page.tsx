@@ -265,6 +265,12 @@ export function CountryLockPage({
     onOpen: setViewTarget,
   });
   const multiBrand = useMultiBrand(bundle, multiBrandChoices, activeMode === 'multi');
+  // Merk batch yang berjalan dipulihkan sesudah tampilan dipasang ulang.
+  const batchBrandId = multiRunning ? multi.snapshot?.batch?.brandId : undefined;
+  const pickMultiBrand = multiBrand.pick;
+  useEffect(() => {
+    if (batchBrandId !== undefined) pickMultiBrand(batchBrandId);
+  }, [batchBrandId, pickMultiBrand]);
   const overlayOpen = useOverlayOpen();
   const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
   const multiCredential = useMultiCredential({

@@ -157,6 +157,18 @@ describe('engine: pemindaian dan loop perangkat', () => {
     await engine.stop();
   });
 
+  test('snapshot memuat pilihan batch selama berjalan saja', async () => {
+    const { engine } = setup();
+    expect(engine.snapshot().batch).toBeUndefined();
+    engine.start(cfg());
+    expect(engine.snapshot().batch).toMatchObject({
+      ...cfg().target,
+      firmwareCode: cfg().firmwareCode,
+    });
+    await engine.stop();
+    expect(engine.snapshot().batch).toBeUndefined();
+  });
+
   test('(d) kredensial habis: tiap kredensial dicoba sekali, tak ada readInfo lagi; kredensial baru = satu percobaan lagi', async () => {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];

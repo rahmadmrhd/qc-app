@@ -55,6 +55,8 @@ Alasan: operator tidak perlu mengetik ulang.
 - Tombol "Kredensial" di panel kontrol kini membuka dialog, atau menggulir ke daftar kredensial bila tak ada perangkat yang bisa diuji.
 - Data perangkat Mode Multi juga diingat (keputusan pemilik 2026-12-28, alasan: baris yang dibuang sesudah 60 detik terputus membawa datanya ikut hilang): model, nomor seri, negara, log, dan log SSH disimpan di `multi-devices.json` (`userData`, maksimum 200, tanpa sandi), dikunci **MAC** saja (MAC selalu diketahui di Multi; mencocokkan menurut IP akan menampilkan data perangkat lain pada alamat yang dipakai ulang). Saat MAC itu muncul lagi, juga sesudah aplikasi dibuka ulang, datanya langsung tampil; status tetap dimulai dari "Menunggu" dan info dibaca ulang. Baris perangkat terputus tetap dibuang sesudah 60 detik.
 
+- Isian form Multi (Merk, Tipe, Firmware, BU, Lokasi) dipulihkan dari batch yang berjalan di proses utama bila tampilan dipasang ulang (laporan pemilik 2026-12-28: isian kosong sesudah aplikasi di-minimize).
+
 ## 6. Tabel perangkat Multi (keputusan pemilik 2026-12-28)
 
 - Kolom indikator ping dan negara ditambahkan.

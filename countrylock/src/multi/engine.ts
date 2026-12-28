@@ -418,6 +418,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       credentialCount: store.count({ held: heldIds(), now: ports.now() }),
       message: run?.scanError ?? notice,
       injectedSeq,
+      ...(run
+        ? {
+            batch: {
+              ...run.cfg.target,
+              firmwareCode: run.cfg.firmwareCode,
+              ...(run.cfg.brandId === undefined ? {} : { brandId: run.cfg.brandId }),
+            },
+          }
+        : {}),
     };
   }
 

@@ -515,6 +515,7 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | X18 | "Hapus semua" lalu buka ulang aplikasi | Sandi yang tadi tampil tidak dipakai lagi | |
 | X19 | Multi: dua perangkat bersandi di luar daftar | Satu dialog saja; Batal tidak memunculkan dialog kedua; tombol kunci pada baris membukanya lagi | |
 | X20 | Multi: isi sandi salah lalu benar di dialog | Salah: dialog tetap, tidak masuk daftar. Benar: masuk daftar, perangkat terbaca, perangkat lain yang sama sandinya ikut terbaca | |
+| X21 | Multi berjalan: minimize, tunggu, buka lagi (juga sesudah UI dimuat ulang) | Merk, Tipe, Firmware, BU, dan Lokasi batch tetap terisi | |
 
 ## Pengisian hasil
 

@@ -3,7 +3,7 @@
 
 import { credentialSource } from './credentials';
 import type { DeviceRecord } from './registry';
-import type { DeviceStatus } from './types';
+import type { DeviceStatus, MultiTarget } from './types';
 
 export interface MultiDeviceDto {
   mac: string;
@@ -37,6 +37,8 @@ export interface MultiCounts {
 
 export interface MultiSnapshot {
   running: boolean;
+  /** Pilihan form batch yang berjalan, agar tampilan yang dipasang ulang dapat memulihkannya. */
+  batch?: MultiTarget & { brandId?: string; firmwareCode: string };
   blockedReason: string | null;
   queueStopped: boolean;
   autoInject: boolean;
