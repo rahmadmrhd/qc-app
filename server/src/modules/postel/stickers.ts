@@ -30,7 +30,7 @@ export function postelStickerBase(items: readonly PostelItem[]): string {
 }
 
 const DELETED_HOLDER_RESTORABLE =
-  'Nama stiker Postel ini masih dipegang Postel yang dihapus; pulihkan Postel itu dari daftar Terhapus, atau ubah pilihan item';
+  'Nama stiker Postel ini masih dipegang Postel yang dihapus; pulihkan Postel itu dari daftar Terhapus, atau ubah pilihan tipe';
 const DELETED_HOLDER_GENERIC = 'Nama stiker Postel bentrok dengan catatan lain';
 
 /** Perlakuan nama yang dipegang stiker milik Postel TERHAPUS saat memilih nama (keputusan pemilik soft delete 13). */

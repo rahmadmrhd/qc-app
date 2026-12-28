@@ -173,7 +173,7 @@ async function typeSerial(text: string) {
 }
 
 async function pickFormDefaults() {
-  await pickLink(screen, 'Item', 'Zyra Berform');
+  await pickLink(screen, 'Tipe', 'Zyra Berform');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
 }
@@ -1112,7 +1112,7 @@ test('G8: kirim ulang chunk laporan tak pasti yang gagal chunk-scoped (FORBIDDEN
 
 test('Tipe tanpa form: Tidak lolos per baris menuntut catatan dan masuk laporan rusak (tanpa qcForm); Lolos tetap lewat saveBatch', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
   await typeSerial('n1');

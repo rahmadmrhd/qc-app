@@ -303,7 +303,7 @@ export function ImportPage({ onCancel }: ImportPageProps) {
 
         <FormSection title="3. Merk untuk tiap driver" columns={2}>
           <p className="text-xs text-muted-foreground sm:col-span-2">
-            config.QC lama hanya mengenal Mikrotik dan Ubiquiti. Pilih Merk di Data Item yang
+            config.QC lama hanya mengenal Mikrotik dan Ubiquiti. Pilih Merk di Data Tipe yang
             dipakai untuk masing-masing; keduanya wajib dan tidak boleh sama.
           </p>
           <BrandField

@@ -48,7 +48,7 @@ export function BusinessUnitDeactivateDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {single ? 'BU ini masih dipakai oleh' : 'BU terpilih masih dipakai oleh total'} {items}{' '}
-            item dan {users} user aktif. Item dan hak yang sudah ada tetap berlaku, tetapi BU yang
+            tipe dan {users} user aktif. Tipe dan hak yang sudah ada tetap berlaku, tetapi BU yang
             nonaktif tidak dapat ditambahkan ke data baru.
           </AlertDialogDescription>
         </AlertDialogHeader>

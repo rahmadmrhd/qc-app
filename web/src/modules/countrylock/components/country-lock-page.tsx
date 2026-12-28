@@ -1,3 +1,4 @@
+import { CREDENTIAL_TRY_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 // Halaman Country Lock: ruang kerja gaya editor (Task 9, menggantikan dua-kolom lama `WorkbenchLayout`). Dipasang
 // hanya bila jembatan desktop tersedia (route `web/src/routes/country-lock.tsx` menampilkan `OpenInDesktop` di
 // peramban). TANPA `HeadroomBar`: judul "Country Lock" ada di breadcrumb/header web (route/AppShell), bukan di sini.
@@ -9,7 +10,7 @@ import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { beginBusy } from '@/app/pwa/busy';
 import { HeaderSlot } from '@/app/shell/header-slot';
@@ -30,6 +31,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
+import type { StagingRow } from '@/modules/serial/lib/draft';
 import { discardProofPhotos } from '@/modules/serial/queries';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
@@ -47,7 +49,11 @@ import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
 import { followHeld, useBrandSwitch } from '../use-brand-switch';
 import { useCatalog } from '../use-catalog';
-import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
+import {
+  CREDENTIALS_EXHAUSTED_MESSAGE,
+  routerSyncBlockerOf,
+  useCountryLock,
+} from '../use-country-lock';
 import {
   useDismissMultiToast,
   useMultiToasts,
@@ -58,7 +64,9 @@ import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
 import { multiChoices, useMultiBrand } from '../use-multi-brand';
+import { useMultiCredential } from '../use-multi-credential';
 import { useNetwork } from '../use-network';
+import { useOverlayOpen } from '../use-overlay-open';
 import { useRestoreSelection } from '../use-restore-selection';
 import { useRouter } from '../use-router';
 import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from '../use-router-mode';
@@ -75,6 +83,7 @@ import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
 import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
+import { RouterPortDialog, supportsRouterPort } from './router-port-dialog';
 import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
 import { UpdateAppButton } from './update-app-button';
@@ -86,7 +95,6 @@ import { CredentialSection } from './workbench/credential-section';
 import { deviceDataFromMulti, deviceDataFromRecord } from './workbench/device-data';
 import { DeviceDataPanel } from './workbench/device-data-panel';
 import { DeviceStamp } from './workbench/device-stamp';
-import type { DraftRow } from './workbench/draft-table';
 import { DraftTable } from './workbench/draft-table';
 import { EditorArea } from './workbench/editor-area';
 import { EmptyWorkbench } from './workbench/empty-workbench';
@@ -170,6 +178,8 @@ export function CountryLockPage({
     loading,
     progress,
     credentialPrompt,
+    credentialsExhausted,
+    canTestCredential,
     credentialQueue,
     injectBlocker,
     routerRotation,
@@ -179,13 +189,14 @@ export function CountryLockPage({
   } = useCountryLock(bridge, draft, network.status, router.status, mode, routerModeBlocker);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
-  /** Baris draft yang langsung dibuka form ubahnya; dialog Catat menutup sendiri sesudahnya. */
+  /** Baris draft yang sedang diubah: hanya form ubahnya yang tampil, tanpa dialog Catat. */
   const [editDraftId, setEditDraftId] = useState<string | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [portOpen, setPortOpen] = useState(false);
   // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
   // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
   // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
@@ -254,6 +265,26 @@ export function CountryLockPage({
     onOpen: setViewTarget,
   });
   const multiBrand = useMultiBrand(bundle, multiBrandChoices, activeMode === 'multi');
+  // Merk batch yang berjalan dipulihkan sesudah tampilan dipasang ulang.
+  const batchBrandId = multiRunning ? multi.snapshot?.batch?.brandId : undefined;
+  const pickMultiBrand = multiBrand.pick;
+  // Merk Mikrotik baru tersedia sesudah katalog termuat; memilihnya lebih awal malah mengosongkannya.
+  const batchBrandReady = multiBrandChoices.some((choice) => choice.brandId === batchBrandId);
+  useEffect(() => {
+    if (batchBrandId !== undefined && batchBrandReady) pickMultiBrand(batchBrandId);
+  }, [batchBrandId, batchBrandReady, pickMultiBrand]);
+  const overlayOpen = useOverlayOpen();
+  const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
+  const multiCredential = useMultiCredential({
+    bridge,
+    devices: multi.snapshot?.devices ?? [],
+    brand:
+      activeMode === 'multi' && multiRunning && supportsCredentialTry
+        ? (multiBrand.brand?.driver ?? null)
+        : null,
+    username: profileOf(bundle, multiBrand.brand?.brandId ?? null)?.username ?? '',
+    canAutoOpen: !overlayOpen,
+  });
   const routerMode = useRouterMode({
     bridge,
     brandId: activeMode === 'multi' ? (multiBrand.brand?.brandId ?? null) : brandId,
@@ -380,11 +411,18 @@ export function CountryLockPage({
    *  jalan operator mengubah kredensial di jembatan lama (sebelumnya regresi: tombol itu hanya membuka bagian yang
    *  tak berguna, operator tak dapat lagi mengisi kredensial sama sekali). */
   function openCredentials() {
-    if (!credentialQueue.supported) {
+    // Ada perangkat yang bisa diuji (atau jembatan lama): dialog. Selain itu tampilkan antrean dan fokuskan judulnya,
+    // karena bagiannya bisa sudah terbuka sehingga klik tanpa ini tidak mengubah apa pun.
+    if (activeMode === 'single' && (canTestCredential || !credentialQueue.supported)) {
       actions.openCredentials();
       return;
     }
     setCredentialsOpen(true);
+    requestAnimationFrame(() => {
+      const header = document.getElementById('control-panel-credentials');
+      header?.scrollIntoView?.({ block: 'nearest' });
+      header?.focus();
+    });
     if (wide) {
       if (!layout.prefs.showPanel) layout.setFlag('showPanel', true);
     } else {
@@ -445,19 +483,9 @@ export function CountryLockPage({
     held: followHeld(network.status, router.status?.verdict.kind ?? null),
     select: (id) => actions.select(id, null),
   });
-  const draftRows = useMemo<DraftRow[]>(
-    () =>
-      draft.rows.map((row) => ({
-        id: row.clientId,
-        serial: row.serial,
-        type: row.itemLabel,
-        bu: row.buLabel,
-        location: row.locationLabel,
-        source: row.source === 'countrylock' ? 'Country Lock' : 'Manual',
-        photoCount: row.proofPhotos.length,
-        needsRecheck: draft.needsRecheck.has(normalizeSerial(row.serial)),
-      })),
-    [draft.rows, draft.needsRecheck],
+  const draftNeedsRecheck = useCallback(
+    (row: StagingRow) => draft.needsRecheck.has(normalizeSerial(row.serial)),
+    [draft.needsRecheck],
   );
   // Tampilan baru menunggu batch Multi dan port yang masih harus menyusul.
   const holdReload = multiRunning || brandSwitch.following;
@@ -509,6 +537,10 @@ export function CountryLockPage({
   // Potongan markup Multi (fungsi biasa, bukan JSX: lihat komentar `multi-panel.tsx`); hanya dihitung bila mode Multi
   // AKTIF dan bundel sudah ada (`MultiPanel` mewajibkan `BundleDto`, bukan `null`), jadi TypeScript yang menyempitkan
   // tipenya — tanpa cast `as never`.
+  /** Bukti inject yang bertahan sesudah aplikasi dibuka lagi: hasil di baris draft. */
+  const injectedSerials = new Set(
+    draft.rows.filter((row) => row.inject?.outcome === 'success').map((row) => row.serial),
+  );
   const multiParts =
     activeMode === 'multi' && bundle !== null
       ? MultiPanel({
@@ -527,7 +559,9 @@ export function CountryLockPage({
           selectedMac,
           onSelectRow: selectMultiRow,
           selection: multiSelection,
-          onOpenCredentials: openCredentials,
+          // Jembatan lama tanpa uji kredensial: tetap ke panel kredensial.
+          onOpenCredentials: supportsCredentialTry ? multiCredential.open : openCredentials,
+          injectedSerials,
         })
       : null;
 
@@ -614,6 +648,12 @@ export function CountryLockPage({
               applying={routerMode.applying}
               onApply={() => void routerMode.start()}
             />
+            {activeMode === 'single' && credentialsExhausted ? (
+              <Alert color="destructive">
+                <TriangleAlert aria-hidden />
+                <AlertDescription>{CREDENTIALS_EXHAUSTED_MESSAGE}</AlertDescription>
+              </Alert>
+            ) : null}
             {activeMode === 'single' ? deviceCard : (multiParts?.target ?? null)}
           </>
         ),
@@ -635,6 +675,16 @@ export function CountryLockPage({
             onRemove={(id) =>
               void credentialQueue.remove(id).catch((cause: unknown) => {
                 toast.error(cause instanceof Error ? cause.message : 'Gagal menghapus kredensial.');
+              })
+            }
+            onRemoveAll={(ids) =>
+              void Promise.allSettled(ids.map((id) => credentialQueue.remove(id))).then((done) => {
+                const removed = done.filter((result) => result.status === 'fulfilled').length;
+                if (removed < ids.length) {
+                  toast.error(`${removed} dari ${ids.length} kredensial dihapus.`, {
+                    description: 'Sisanya sudah berubah atau sedang dipakai inject.',
+                  });
+                }
               })
             }
             open={credentialsOpen}
@@ -705,7 +755,6 @@ export function CountryLockPage({
         mode="single"
         progress={progress}
         last={device?.last ?? null}
-        ssh={deviceLogLines(device?.ssh ?? [], device?.address ?? '')}
         onCancel={actions.cancel}
       />
     ) : (
@@ -715,13 +764,6 @@ export function CountryLockPage({
         last={null}
         counts={multi.snapshot?.counts}
         message={multi.snapshot?.message}
-        ssh={
-          selectedMultiDevice
-            ? mergeDeviceLogs([
-                { ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] },
-              ])
-            : []
-        }
         onCancel={() => multi.actions.cancelAll()}
       />
     );
@@ -733,6 +775,14 @@ export function CountryLockPage({
     activeMode === 'single'
       ? deviceLogLines(device?.log ?? [], device?.interface || (device?.address ?? ''))
       : mergeDeviceLogs(selectedMultiDevice ? [selectedMultiDevice] : []);
+  const sshLines =
+    activeMode === 'single'
+      ? deviceLogLines(device?.ssh ?? [], device?.address ?? '')
+      : mergeDeviceLogs(
+          selectedMultiDevice
+            ? [{ ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] }]
+            : [],
+        );
   // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
   // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
   // `DraftSummary` lama di HEAD punya teks yang sama, lihat `git show HEAD:.../draft-summary.tsx`).
@@ -772,7 +822,7 @@ export function CountryLockPage({
             ip: selectedMultiDevice.ip,
             model: selectedMultiDevice.model,
             serial: selectedMultiDevice.serial,
-            status: multiRowOf(selectedMultiDevice, multi.unrecorded).status,
+            status: multiRowOf(selectedMultiDevice, multi.unrecorded, injectedSerials).status,
             credentialsExhausted: selectedMultiDevice.credentialsExhausted,
             country: selectedMultiDevice.country,
             credentialSource: selectedMultiDevice.credentialSource,
@@ -783,16 +833,19 @@ export function CountryLockPage({
     <BottomPanel
       tab={layout.prefs.bottomTab}
       onTab={(tab: BottomTab) => layout.setBottomTab(tab)}
-      counts={{ log: logLines.length, draft: draftRows.length }}
+      counts={{ log: logLines.length, draft: draft.rows.length }}
       maximized={bottomMaxed}
       onToggleMax={toggleBottomMax}
       onClose={() => layout.setFlag('showBottom', false)}
       stamp={stamp}
       result={resultNode}
-      log={<LogPanel lines={logLines} />}
+      ssh={<LogPanel lines={sshLines} label="Log SSH" empty="Belum ada log SSH." />}
+      log={<LogPanel lines={logLines} colored />}
       draft={
         <DraftTable
-          rows={draftRows}
+          rows={draft.rows}
+          needsRecheck={draftNeedsRecheck}
+          catalogItems={catalog.snapshot?.catalog.items}
           canRecord={canRecord}
           note={draftNote}
           onRecord={() => setRecordOpen(true)}
@@ -811,7 +864,7 @@ export function CountryLockPage({
   const dataItemSync = catalog.status ? describeDataItemSync(catalog.status) : null;
   function statusItem(id: string) {
     if (id === 'multi') {
-      layout.setBottomTab('data');
+      layout.setBottomTab('hasil');
       if (!layout.prefs.showBottom) layout.setFlag('showBottom', true);
       return;
     }
@@ -859,6 +912,7 @@ export function CountryLockPage({
         router={router}
         onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
         onSetup={supportsRouterSetup(bridge) ? () => setSetupOpen(true) : undefined}
+        onAddPort={supportsRouterPort(bridge) ? () => setPortOpen(true) : undefined}
       />
     ) : undefined;
   const statusBar = (
@@ -880,7 +934,7 @@ export function CountryLockPage({
       modeLabel={activeMode === 'single' ? 'Tunggal' : 'Multi'}
       layoutLabel={`Layout: ${layout.prefs.preset}`}
       multiCounts={activeMode === 'multi' ? multi.snapshot?.counts : undefined}
-      dataItemLabel={dataItemSync?.text ?? 'Data Item: tidak didukung'}
+      dataItemLabel={dataItemSync?.text ?? 'Data Tipe: tidak didukung'}
       bundleLabel={bundle ? bundleBarLabel(bundleStatus, bundle.number, pendingBundle) : undefined}
       bundleBusy={bundleStatus?.state === 'syncing'}
       onSyncBundle={actions.syncBundle}
@@ -1017,6 +1071,17 @@ export function CountryLockPage({
 
       <RouterSyncDialog open={syncOpen} onOpenChange={setSyncOpen} bridge={bridge} />
 
+      {portOpen ? (
+        <RouterPortDialog
+          bridge={bridge}
+          onClose={() => {
+            setPortOpen(false);
+            routerRotation.reload();
+            void router.check();
+          }}
+        />
+      ) : null}
+
       {setupOpen ? (
         <RouterSetupDialog
           bridge={bridge}
@@ -1035,6 +1100,9 @@ export function CountryLockPage({
       {routerMode.dialogOpen && routerModeStatus !== null ? (
         <RouterModeDialog
           status={routerModeStatus}
+          candidates={routerRotation.candidates}
+          read={routerMode.read}
+          onSaveCandidates={routerRotation.setCandidates}
           onApply={routerMode.apply}
           onApplied={routerRotation.reload}
           onClose={() => routerMode.setDialogOpen(false)}
@@ -1067,10 +1135,11 @@ export function CountryLockPage({
         />
       ) : null}
 
+      {/* Satu dialog untuk kedua mode, agar tak pernah bertumpuk. */}
       <CredentialDialog
-        prompt={credentialPrompt}
-        onSubmit={actions.submitCredentials}
-        onCancel={actions.dismissCredentials}
+        prompt={activeMode === 'multi' ? multiCredential.prompt : credentialPrompt}
+        onSubmit={activeMode === 'multi' ? multiCredential.submit : actions.submitCredentials}
+        onCancel={activeMode === 'multi' ? multiCredential.dismiss : actions.dismissCredentials}
       />
 
       {brandSwitch.dialog}

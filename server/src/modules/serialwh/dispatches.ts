@@ -250,8 +250,8 @@ export async function updateWarehouseDispatch(
       .bind(existing.item_id.trim(), ...writable)
       .first<{ ok: number }>();
     if (!itemLinked) {
-      throw appError('VALIDATION', 'Item ini tidak dapat dipakai di BU tersebut', {
-        buId: 'Item ini tidak dapat dipakai di BU tersebut',
+      throw appError('VALIDATION', 'Tipe ini tidak dapat dipakai di BU tersebut', {
+        buId: 'Tipe ini tidak dapat dipakai di BU tersebut',
       });
     }
     const reservation = await reserveDispatchNumber(

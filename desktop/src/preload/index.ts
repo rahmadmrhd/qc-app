@@ -140,12 +140,17 @@ const bridge: QcBridge = {
     readInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadInfo, req),
     readRouterInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadRouterInfo, req),
   },
+  routerPort: {
+    inspect: () => invoke(BRIDGE_CHANNELS.routerPortInspect),
+    add: (request) => invoke(BRIDGE_CHANNELS.routerPortAdd, request),
+  },
   credentials: {
     add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
     status: () => invoke(BRIDGE_CHANNELS.credentialStatus),
     list: () => invoke(BRIDGE_CHANNELS.credentialList),
     update: (id, cred) => invoke(BRIDGE_CHANNELS.credentialUpdate, { id, ...cred }),
     remove: (id) => invoke(BRIDGE_CHANNELS.credentialRemove, id),
+    tryDevice: (req) => invoke(BRIDGE_CHANNELS.credentialTry, req),
     onChange: (cb) => {
       // Hanya `CredentialStatusDto` (jumlah, tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);

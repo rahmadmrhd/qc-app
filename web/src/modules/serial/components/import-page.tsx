@@ -522,7 +522,7 @@ export function SerialImportPage() {
               />
               <SerialItemPicker
                 id="serial-import-item"
-                label="Item (baris tanpa Tipe)"
+                label="Tipe (baris tanpa tipe di berkas)"
                 disabled={locked}
                 value={fallback}
                 onChange={(value) => setFallback(value ?? NO_ITEM)}
@@ -559,7 +559,7 @@ export function SerialImportPage() {
             </FormSection>
 
             {stickerMode === 'apply' && bu.buId !== '' && !loadingItems ? (
-              <FormSection title="Stiker per Item">
+              <FormSection title="Stiker per Tipe">
                 {[...stickerItems.values()].map((item) => (
                   <ItemStickers
                     key={item.itemId}
@@ -578,13 +578,13 @@ export function SerialImportPage() {
             {unmatched.length > 0 ? (
               <FormSection
                 title="Tipe yang tidak dikenali"
-                description="Pilih Item untuk tiap tipe; tanpa Item barisnya ditolak."
+                description="Pilih Tipe untuk tiap nama di berkas; tanpa pilihan, barisnya ditolak."
               >
                 {unmatched.map(([key, text]) => (
                   <SerialItemPicker
                     key={key}
                     id={`serial-import-item-${key}`}
-                    label={`Item untuk "${text}"`}
+                    label={`Tipe untuk "${text}"`}
                     disabled={locked}
                     value={picked[key] ?? NO_ITEM}
                     onChange={(value) =>
@@ -618,7 +618,7 @@ export function SerialImportPage() {
             {itemsFailed ? (
               <Alert color="destructive">
                 <AlertDescription className="space-y-2">
-                  <p>Data Item gagal dimuat.</p>
+                  <p>Data Tipe gagal dimuat.</p>
                   <Button
                     type="button"
                     size="sm"
@@ -653,7 +653,7 @@ export function SerialImportPage() {
               >
                 <thead>
                   <tr className="text-left text-xs text-muted-foreground">
-                    {['Serial', 'Item', 'Tanggal uji', 'Hasil'].map((title) => (
+                    {['Serial', 'Tipe', 'Tanggal uji', 'Hasil'].map((title) => (
                       <th
                         key={title}
                         className="sticky top-0 border-b bg-muted px-3 py-2 font-medium"

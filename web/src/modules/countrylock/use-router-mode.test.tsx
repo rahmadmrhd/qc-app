@@ -3,7 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { createFakeBridge } from './fake-bridge';
-import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from './use-router-mode';
+import {
+  pickActivePort,
+  routerModeBlockerOf,
+  supportsRouterMode,
+  useRouterMode,
+} from './use-router-mode';
 
 const status = (patch: Partial<RouterModeStatus> = {}): RouterModeStatus => ({
   mode: 'single',
@@ -84,6 +89,29 @@ test('ganti mode ke keadaan yang sudah sesuai tidak membuka dialog, juga sesudah
   rerender({ ...START, mode: 'multi', ready: true });
   await waitFor(() => expect(routerModeBlockerOf(result.current.current)).not.toBeNull());
   expect(result.current.dialogOpen).toBe(false);
+});
+
+test('Multi dengan port di bridge lain: minta konfirmasi, tidak langsung menerapkan', async () => {
+  const apply = vi.fn(async () => ({ ok: true as const }));
+  const ports = [{ name: 'ether3', running: true, active: false, from: 'BridgeKantor' }];
+  const bridge = createFakeBridge({
+    routerMode: { status: async () => status({ mode: 'multi', ports }), apply },
+  });
+  const setStatus = vi.fn();
+  const { result } = renderHook(() =>
+    useRouterMode({
+      bridge,
+      refreshKey: '',
+      setStatus,
+      onApplied: vi.fn(),
+      ...START,
+      mode: 'multi',
+    }),
+  );
+  await waitFor(() => expect(setStatus).toHaveBeenCalledWith(expect.objectContaining({ ports })));
+  act(() => void result.current.start());
+  expect(result.current.dialogOpen).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
 });
 
 test('jawaban basi milik Merk lama tidak dipakai', async () => {
@@ -180,4 +208,26 @@ test('apply yang melempar menjadi unreachable dan keadaan tetap dibaca ulang', a
     expect(await result.current.apply(['ether2'])).toEqual({ ok: false, outcome: 'unreachable' });
   });
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('Multi sudah sesuai tetapi ada port di bridge lain: pindah mode tetap menawarkan dialog', async () => {
+  const foreign = { name: 'ether3', running: true, active: false, from: 'BridgeKantor' };
+  const { result, rerender } = mount(async (_brand, mode) =>
+    status(mode === 'multi' ? { mode: 'multi', ports: [foreign] } : {}),
+  );
+  await waitFor(() => expect(result.current.current).not.toBeNull());
+  act(() => result.current.offer());
+  rerender({ ...START, mode: 'multi' });
+  await waitFor(() => expect(result.current.dialogOpen).toBe(true));
+  expect(routerModeBlockerOf(result.current.current)).toBeNull();
+});
+
+test('pickActivePort: tanpa perangkat = port aktif bila kandidat, selain itu kandidat teratas', () => {
+  const port = (name: string, running = false, active = false) => ({ name, running, active });
+  const two = new Set(['ether2', 'ether3']);
+  expect(pickActivePort([port('ether2'), port('ether3', false, true)], two)).toBe('ether3');
+  expect(pickActivePort([port('ether2'), port('ether3')], two)).toBe('ether2');
+  // Berkabel tetapi bukan kandidat: diabaikan.
+  expect(pickActivePort([port('ether1', true), port('ether2')], two)).toBe('ether2');
+  expect(pickActivePort([port('ether1', true)], two)).toBeNull();
 });

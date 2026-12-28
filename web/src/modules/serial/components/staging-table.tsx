@@ -83,7 +83,7 @@ export function rowStatus(
 ): { tone: 'error' | 'warn' | 'ok'; text: string } {
   if (row.unresolved && row.unresolved.length > 0) {
     const names = row.unresolved.map((key) =>
-      key === 'item' ? 'item' : key === 'location' ? 'lokasi' : 'stiker',
+      key === 'item' ? 'tipe' : key === 'location' ? 'lokasi' : 'stiker',
     );
     return { tone: 'error', text: `Pilih ulang ${names.join(', ')} (tidak ditemukan)` };
   }
@@ -102,10 +102,10 @@ export function rowStatus(
   if (row.result === 'invalid' || row.result === 'error') {
     return { tone: 'error', text: row.message || 'Gagal disimpan' };
   }
-  if (row.itemId === '') return { tone: 'warn', text: 'Item belum dipilih' };
+  if (row.itemId === '') return { tone: 'warn', text: 'Tipe belum dipilih' };
   if (isIncomplete(row)) return { tone: 'warn', text: 'SN ke-2 belum diisi' };
   if ((row.serial2 ?? '') !== '' && row.serialCount !== 2) {
-    return { tone: 'error', text: 'Item ini bernomor satu: kosongkan SN 2 atau ganti item' };
+    return { tone: 'error', text: 'Tipe ini bernomor satu: kosongkan SN 2 atau ganti tipe' };
   }
   const buProblem = existingBuProblem(row);
   if (buProblem !== null) return { tone: 'error', text: buProblem };
@@ -284,6 +284,42 @@ export function RowBadges({
   );
 }
 
+/** Isi sel Tipe (nama, BU, lencana); dipakai juga tabel Draft Serial Country Lock. */
+export function ItemCell({ row, defaultStickers }: Parameters<typeof RowBadges>[0]) {
+  return (
+    <>
+      <span className="block truncate" title={row.itemLabel}>
+        {row.itemLabel || '—'}
+      </span>
+      {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
+      <RowBadges row={row} defaultStickers={defaultStickers} />
+    </>
+  );
+}
+
+/** Isi sel Form QC; dipakai juga tabel Draft Serial Country Lock. */
+export function QcState({ row, formRequired }: { row: StagingRow; formRequired: boolean }) {
+  if (row.needsFormRefill === true) {
+    return (
+      <Badge variant="soft" color="warning">
+        Form berubah, isi ulang
+      </Badge>
+    );
+  }
+  if (formRequired && row.qcForm === undefined) {
+    return (
+      <Badge variant="soft" color="warning">
+        Form belum diisi
+      </Badge>
+    );
+  }
+  return row.qcForm ? (
+    <QcFormBadge qcForm={row.qcForm} />
+  ) : (
+    <span className="text-xs text-muted-foreground">-</span>
+  );
+}
+
 interface RowViewProps
   extends Omit<
     StagingTableProps,
@@ -456,27 +492,11 @@ const RowView = memo(function RowView({
         )}
       </td>
       <td className="max-w-56 px-2 py-1.5 text-sm">
-        <span className="block truncate" title={row.itemLabel}>
-          {row.itemLabel || '—'}
-        </span>
-        {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-        <RowBadges row={row} defaultStickers={defaultStickers?.get(stickerPairOf(row).key)} />
+        <ItemCell row={row} defaultStickers={defaultStickers?.get(stickerPairOf(row).key)} />
       </td>
       {showQc ? (
         <td className="max-w-56 px-2 py-1.5">
-          {row.needsFormRefill === true ? (
-            <Badge variant="soft" color="warning">
-              Form berubah, isi ulang
-            </Badge>
-          ) : formRequired && row.qcForm === undefined ? (
-            <Badge variant="soft" color="warning">
-              Form belum diisi
-            </Badge>
-          ) : row.qcForm ? (
-            <QcFormBadge qcForm={row.qcForm} />
-          ) : (
-            <span className="text-xs text-muted-foreground">-</span>
-          )}
+          <QcState row={row} formRequired={formRequired} />
         </td>
       ) : null}
       {onVerdict ? (
@@ -603,7 +623,7 @@ export function StagingTable({
               Serial
             </th>
             <th scope="col" className="px-2 py-2 font-medium">
-              Item
+              Tipe
             </th>
             {showQc ? (
               <th scope="col" className="px-2 py-2 font-medium">

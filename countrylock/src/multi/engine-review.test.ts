@@ -73,7 +73,8 @@ describe('engine: emisi snapshot', () => {
     f.finishInject(IPS[0] as string);
     await f.advance(EMIT_MIN_INTERVAL_MS);
     expect(snaps.at(-1)?.devices[0]?.status).toBe('success');
-    // Perangkat success dibaca ulang tiap 800 ms dengan hasil sama: tidak ada emisi baru.
+    // Pembacaan ulang pertama mengisi negara yang dikosongkan saat sukses; sesudahnya hasil sama = tak ada emisi.
+    await f.advance(1000);
     const settled = snaps.length;
     await f.advance(10_000);
     expect(snaps).toHaveLength(settled);

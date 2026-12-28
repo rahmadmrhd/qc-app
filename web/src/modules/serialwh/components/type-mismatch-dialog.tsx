@@ -36,9 +36,9 @@ export function TypeMismatchDialog({
         {state?.kind === 'switch' ? (
           <>
             <DialogHeader>
-              <DialogTitle>Ganti Item ke {state.serial.itemLabel}?</DialogTitle>
+              <DialogTitle>Ganti Tipe ke {state.serial.itemLabel}?</DialogTitle>
               <DialogDescription>
-                {state.serial.serial} bertipe {state.serial.itemLabel}, beda dari Item di form. Satu
+                {state.serial.serial} bertipe {state.serial.itemLabel}, beda dari Tipe di form. Satu
                 catatan hanya satu Tipe.
               </DialogDescription>
             </DialogHeader>

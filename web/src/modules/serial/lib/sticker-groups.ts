@@ -49,6 +49,6 @@ export function groupSerialsByItemBu(rows: readonly SerialSummaryDto[]): Sticker
 /** Alasan tombol "Tempel stiker" nonaktif untuk pilihan ini, atau `undefined` bila boleh. */
 export function stickerGroupsBlocker(groupCount: number): string | undefined {
   return groupCount > STICKER_GROUPS_MAX
-    ? `Pilih serial dari paling banyak ${STICKER_GROUPS_MAX} kombinasi Item dan BU`
+    ? `Pilih serial dari paling banyak ${STICKER_GROUPS_MAX} kombinasi Tipe dan BU`
     : undefined;
 }

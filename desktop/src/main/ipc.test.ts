@@ -24,6 +24,7 @@ import { removeTempDirSync } from '../../test-support/safe-rm';
 import { BUNDLE_ERROR_MESSAGES, createBundleSession } from './bundle/bundle-session';
 import { createBundleStore } from './bundle/bundle-store';
 import { createCredentialPool } from './credentials/pool';
+import { createRememberedCredentials } from './device/remembered-credentials';
 import { type IpcDeps, type IpcEventLike, registerIpc } from './ipc';
 import { IpcError } from './ipc-support';
 import type { MultiHost } from './multi/host';
@@ -279,6 +280,10 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       requestAdvanced: vi.fn(async () => ({ ok: true as const })),
     },
     currentSetupGoal: () => 'no-bundle',
+    portSetup: {
+      inspect: vi.fn(async () => ({ ok: false as const, reason: 'not-found' as const })),
+      add: vi.fn(async () => ({ ok: true as const })),
+    },
     injectPreflight: vi.fn(async () => null),
     deviceWeb,
     emitProgress: (e) => progress.push(e),
@@ -642,6 +647,53 @@ describe('registerIpc', () => {
       await expect(call(BRIDGE_CHANNELS.credentialList, 'lebih')).rejects.toThrow(
         /Argumen tidak valid/,
       );
+      store.close();
+    });
+
+    test('credentialTry: hanya login yang berhasil masuk antrean dan diingat; yang ingatan dicoba lagi', async () => {
+      const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
+      const readDeviceInfo = vi.fn(async (_brand: unknown, conn: { password: string }) =>
+        conn.password === 'label-pabrik'
+          ? { ok: true as const, info: { model: 'M', serial: 'SN9', country: '' } }
+          : { ok: false as const, error: 'PERMISSION_DENIED' as const },
+      );
+      const { call, pool, store } = setup({ remembered, readDeviceInfo });
+      const req = { brand: 'ubiquiti', host: '192.168.1.20', username: 'ubnt' };
+      expect(await call(BRIDGE_CHANNELS.credentialTry, { ...req, password: 'salah' })).toEqual({
+        ok: false,
+        error: 'PERMISSION_DENIED',
+      });
+      expect(pool.count()).toBe(0);
+      expect(remembered.forHost(req.host)).toEqual([]);
+      await call(BRIDGE_CHANNELS.credentialTry, { ...req, password: 'label-pabrik' });
+      expect(pool.count()).toBe(1);
+      expect(remembered.forHost(req.host).map((e) => e.serial)).toEqual(['SN9']);
+      // Sesi baru (antrean kosong): yang diingat tetap dipakai tanpa diketik lagi.
+      const again = setup({ remembered, readDeviceInfo });
+      expect(
+        await again.call(BRIDGE_CHANNELS.deviceReadInfo, { brand: 'ubiquiti', host: req.host }),
+      ).toMatchObject({ ok: true, info: { serial: 'SN9' }, credential: { id: 1 } });
+      expect(again.pool.count()).toBe(1);
+      store.close();
+      again.store.close();
+    });
+
+    test('menghapus atau mengubah dari daftar ikut membuang sandi tersimpan di disk', async () => {
+      const file = join(tmp, 'device-cred.json');
+      const crypto = {
+        encrypt: (text: string) => Buffer.from(text, 'utf8'),
+        decrypt: (data: Buffer) => data.toString('utf8'),
+      };
+      const remembered = createRememberedCredentials(file, crypto);
+      for (const n of [1, 2]) {
+        remembered.add({ serial: `SN${n}`, host: 'h', username: 'u', password: `p${n}` });
+      }
+      const { call, store } = setup({ remembered });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'u', password: 'p1' });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'u', password: 'p2' });
+      await call(BRIDGE_CHANNELS.credentialRemove, 1);
+      await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'u', password: 'baru' });
+      expect(createRememberedCredentials(file, crypto).forHost('h')).toEqual([]);
       store.close();
     });
 

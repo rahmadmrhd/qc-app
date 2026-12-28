@@ -15,6 +15,7 @@ function setup(
     onToggleMax: vi.fn(),
     onClose: vi.fn(),
     result: <div>isi hasil</div>,
+    ssh: <div>isi ssh</div>,
     log: <div>isi log</div>,
     draft: <div>isi draft</div>,
     data: <div>isi data</div>,
@@ -24,12 +25,12 @@ function setup(
   return props;
 }
 
-test('empat tab dirender: Hasil inject, Log, Draft Serial, Data perangkat', () => {
+test('tiga tab dirender: Hasil inject, Log, Draft Serial', () => {
   setup();
   expect(screen.getByRole('tab', { name: /^Hasil inject$/ })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: /^Log/ })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: /^Draft Serial/ })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: /^Data perangkat$/ })).toBeInTheDocument();
+  expect(screen.getAllByRole('tab')).toHaveLength(3);
 });
 
 test('hitungan ditampilkan pada tab log dan draft', () => {
@@ -52,8 +53,8 @@ test('tab aktif menentukan panel yang terlihat; lainnya tersembunyi tapi tetap t
 
 test('klik tab memanggil onTab dengan id tab itu', async () => {
   const props = setup('hasil');
-  await userEvent.click(screen.getByRole('tab', { name: /^Data perangkat$/ }));
-  expect(props.onTab).toHaveBeenCalledWith('data');
+  await userEvent.click(screen.getByRole('tab', { name: /^Log/ }));
+  expect(props.onTab).toHaveBeenCalledWith('log');
 });
 
 test('maximized menandai wadah lewat data-maximized', () => {
@@ -80,4 +81,12 @@ test('tombol perbesar memanggil onToggleMax; label berubah menurut maximized', a
 test('maximized=true: tombol berlabel "Kembalikan ukuran panel bawah"', () => {
   setup('hasil', { maximized: true });
   expect(screen.getByRole('button', { name: 'Kembalikan ukuran panel bawah' })).toBeInTheDocument();
+});
+
+test('tab Hasil inject: data perangkat dan status di kiri, hanya log SSH di kanan', () => {
+  setup('hasil');
+  const left = screen.getByRole('region', { name: 'Data perangkat' });
+  expect(left).toHaveTextContent('isi hasil');
+  expect(left).toHaveTextContent('isi data');
+  expect(screen.getByRole('region', { name: 'Log SSH inject' })).toHaveTextContent(/^isi ssh$/);
 });

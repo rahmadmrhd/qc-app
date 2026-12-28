@@ -331,7 +331,7 @@ export function ReportUnitsDraftList({
               <TableRow>
                 <TableHead className="w-10">#</TableHead>
                 <TableHead>Serial Number</TableHead>
-                <TableHead className="min-w-48">Item</TableHead>
+                <TableHead className="min-w-48">Tipe</TableHead>
                 <TableHead className="min-w-44">Lokasi</TableHead>
                 <TableHead className="min-w-56">Catatan</TableHead>
                 <TableHead className="w-40 text-right">Foto</TableHead>
@@ -380,7 +380,7 @@ export function ReportUnitsDraftList({
                       ) : (
                         <SerialItemPicker
                           id={`draft-item-${row.key}`}
-                          label={`Item baris ${idx + 1}`}
+                          label={`Tipe baris ${idx + 1}`}
                           hideLabel
                           required
                           disabled={disabled}
@@ -515,7 +515,7 @@ export function ReportUnitsDraftList({
                     ) : null}
                     <SerialItemPicker
                       id={`m-draft-item-${row.key}`}
-                      label="Item"
+                      label="Tipe"
                       required
                       disabled={disabled}
                       value={{ itemId: row.itemId, itemLabel: row.itemLabel }}

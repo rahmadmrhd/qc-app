@@ -182,8 +182,8 @@ test('serial pair: galat bidang rows.N menunjuk baris lewat nomor urutnya, bukan
     submission: freezeSubmission(list, fields),
     rows: list,
     send: async () => {
-      throw new ApiError('VALIDATION', 'Item ini berpasangan: isi serial ke-2', '-', {
-        'rows.2': 'Item ini berpasangan: isi serial ke-2',
+      throw new ApiError('VALIDATION', 'Tipe ini berpasangan: isi serial ke-2', '-', {
+        'rows.2': 'Tipe ini berpasangan: isi serial ke-2',
       });
     },
   });

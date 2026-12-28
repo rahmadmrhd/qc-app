@@ -114,7 +114,7 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
       onOpenChange={onOpenChange}
       formId={FORM_ID}
       title={firmware ? `Ubah firmware ${firmware.code}` : 'Tambah firmware'}
-      description="Firmware yang terdaftar muncul sebagai pilihan di form Item; perubahan masuk draf dan baru dipakai desktop setelah bundel diterbitkan."
+      description="Firmware yang terdaftar muncul sebagai pilihan di form Tipe; perubahan masuk draf dan baru dipakai desktop setelah bundel diterbitkan."
       submitting={save.isPending}
       submitLabel="Simpan"
       autoFocusField={!firmware}
@@ -143,7 +143,7 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
           />
           {identityLocked ? (
             <p className="text-xs text-muted-foreground">
-              Merk dan kode terkunci selama masih dipakai {firmware?.inUseCount} item.
+              Merk dan kode terkunci selama masih dipakai {firmware?.inUseCount} tipe.
             </p>
           ) : null}
         </div>

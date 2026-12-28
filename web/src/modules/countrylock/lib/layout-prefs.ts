@@ -3,7 +3,7 @@
 // diparse defensif per bidang (bidang tak sah jatuh ke bawaan, tidak melempar).
 
 export type PresetName = 'Standar' | 'Fokus penampil' | 'Ringkas' | 'Kustom';
-export type BottomTab = 'hasil' | 'log' | 'draft' | 'data';
+export type BottomTab = 'hasil' | 'log' | 'draft';
 
 export interface LayoutPrefs {
   v: 1;
@@ -19,7 +19,8 @@ export interface LayoutPrefs {
 }
 
 export const SIZE_LIMITS = {
-  panel: { min: 240, max: 480 },
+  // Di bawah 300px field dua kolom (Tipe/Firmware, BU/Lokasi) melipat (keputusan pemilik 2026-12-27).
+  panel: { min: 300, max: 480 },
   bottom: { min: 90, max: 420 },
   multi: { min: 0.4, max: 0.8 },
 } as const;
@@ -63,7 +64,8 @@ export const PRESETS: Record<NamedPreset, PresetDef> = {
 };
 
 const PRESET_NAMES: readonly PresetName[] = ['Standar', 'Fokus penampil', 'Ringkas', 'Kustom'];
-const BOTTOM_TABS: readonly BottomTab[] = ['hasil', 'log', 'draft', 'data'];
+// Tab `data` lama (sudah digabung ke `hasil`) jatuh ke bawaan `hasil`.
+const BOTTOM_TABS: readonly BottomTab[] = ['hasil', 'log', 'draft'];
 
 export const LAYOUT_KEY_PREFIX = 'qc.countrylock.layout:';
 

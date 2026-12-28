@@ -35,7 +35,7 @@ export function validateSaveQrDesign(raw: unknown): SaveQrDesignInput {
     itemIdsRaw.length > QR_LIMITS.items ||
     itemIdsRaw.some((value) => typeof value !== 'string' || value === '' || value.length > 100)
   ) {
-    reader.fail('itemIds', `Pilih maksimal ${QR_LIMITS.items} item`);
+    reader.fail('itemIds', `Pilih maksimal ${QR_LIMITS.items} tipe`);
   }
   const title = reader.str('title', { required: true, max: QR_LIMITS.title });
   const linkSource = reader.oneOf('linkSource', QR_LINK_SOURCES);

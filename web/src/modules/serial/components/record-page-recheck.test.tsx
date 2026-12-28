@@ -37,7 +37,7 @@ function existing(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     serial: 'OLD001',
     id: 'sn-old',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     buName: 'Business Unit 2',
@@ -168,7 +168,7 @@ function renderPage(props: { onAllSaved?: (created: number) => void } = {}) {
 }
 
 async function pickDefaults() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await expectLinkValue(screen, 'Business Unit', 'BU1 - Business Unit 1');
 }
@@ -193,7 +193,7 @@ test('serial yang sudah ada menjadi baris Cek ulang: satu permintaan, isian meng
   // Dikumpulkan per kelompok: SATU permintaan memuat kedua serial.
   expect(lookupCalls).toEqual([['OLD001', 'NEW002']]);
   expect(within(old).getByText('Cisco C9200')).toBeInTheDocument();
-  expect(within(old).getByText(/Beda dari data tersimpan: .*Item/)).toBeInTheDocument();
+  expect(within(old).getByText(/Beda dari data tersimpan: .*Tipe/)).toBeInTheDocument();
   expect(toastWarning).toHaveBeenCalledTimes(1);
   expect(toastSuccess).not.toHaveBeenCalled();
   // Baris baru tidak berubah.
@@ -293,7 +293,7 @@ test('Ubah baris Cek ulang: item dapat diganti, BU hanya recheckBuIds, pindah BU
 
   await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByRole('combobox', { name: 'Item baris' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('combobox', { name: 'Tipe baris' })).toBeInTheDocument();
   expect(within(dialog).getByRole('checkbox', { name: 'Sample' })).toBeInTheDocument();
   // Hanya BU yang lolos aturan (BU1 ada di BU tulis tetapi tidak di recheckBuIds).
   expect(await linkOptionNames(within(dialog), 'Business Unit baris')).toEqual([
@@ -526,7 +526,7 @@ test('gerbang menolak Item pair saat Terapkan: serial, SN 2, dan Item baris tida
 
   await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
   const dialog = await screen.findByRole('dialog');
-  await pickLink(within(dialog), 'Item baris', 'Cisco Pair');
+  await pickLink(within(dialog), 'Tipe baris', 'Cisco Pair');
   await userEvent.type(within(dialog).getByLabelText('Serial ke-2'), 'NEW002');
   await waitFor(() => expect(gateCalls).toBe(1));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }));

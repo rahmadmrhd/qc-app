@@ -125,7 +125,7 @@ test('markLabel: jenis memakai keterangan aturan dan nonaktif diberi tanda', () 
   ];
   expect(markLabel({ kind: 'type', typeId: 't1' }, [], types)).toBe('Postel (Berdasarkan BU)');
   expect(markLabel({ kind: 'type', typeId: 't2' }, [], types)).toBe(
-    'Garansi (Berdasarkan Item) — nonaktif',
+    'Garansi (Berdasarkan Tipe) — nonaktif',
   );
   expect(markLabel({ kind: 'type', typeId: 't3' }, [], types)).toBe('Bebas');
 });

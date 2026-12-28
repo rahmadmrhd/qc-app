@@ -140,7 +140,7 @@ test('Hapus dari View: konfirmasi, kembali ke daftar merk, toast "Dihapus" denga
   await screen.findByRole('button', { name: 'Aksi lainnya' });
   await clickMoreAction('Hapus');
   const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 merk?' });
-  expect(within(dialog).getByText('Dipakai 3 item')).toBeInTheDocument();
+  expect(within(dialog).getByText('Dipakai 3 tipe')).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/item/brands'));
   expect(callsOf('brands.removeBatch')[0]?.input).toEqual({ ids: ['b1'] });

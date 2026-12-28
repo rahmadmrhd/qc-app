@@ -174,7 +174,7 @@ async function scan(text: string) {
 
 test('tabel kosong sebelum Item terisi', async () => {
   await renderPage();
-  expect(await screen.findByText('Pilih Item atau scan serial untuk mulai')).toBeInTheDocument();
+  expect(await screen.findByText('Pilih Tipe atau scan serial untuk mulai')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Simpan \(0\)/ })).toBeDisabled();
 });
 
@@ -192,7 +192,7 @@ test('scan beda Tipe tanpa pilihan: tawaran Ganti Item', async () => {
   lookupResult = [whSerial({ id: 'x', serial: 'SN9', itemId: 'item2', itemLabel: 'Tenda SG8' })];
   await renderPage();
   await scan('sn9');
-  expect(await screen.findByText('Ganti Item ke Tenda SG8?')).toBeInTheDocument();
+  expect(await screen.findByText('Ganti Tipe ke Tenda SG8?')).toBeInTheDocument();
 });
 
 test('scan beda Tipe dengan pilihan: dialog error, tidak dipilih', async () => {
@@ -221,7 +221,7 @@ test('kolom Serial Number terkunci sampai Item terisi', async () => {
   await renderPage();
   const input = screen.getByRole('textbox', { name: 'Serial Number' });
   expect(input).toBeDisabled();
-  expect(input).toHaveAttribute('placeholder', 'Pilih Item dulu');
+  expect(input).toHaveAttribute('placeholder', 'Pilih Tipe dulu');
 });
 
 test('scan belum ada dengan isian lengkap: jadi draf baru', async () => {
@@ -879,11 +879,11 @@ test('W7: Item dengan hasQcForm menampilkan Alert warning tetapi tetap bisa disi
 
   await renderPage();
   // Pilih Item tanpa Form QC -> tanpa peringatan Form QC.
-  await pickLink(screen, 'Item', 'Tenda SG8');
+  await pickLink(screen, 'Tipe', 'Tenda SG8');
   expect(screen.queryByText(/Tipe ini punya Form QC aktif/)).toBeNull();
 
   // Ganti ke Item berform QC -> peringatan warning muncul, Simpan tetap bisa dijalankan.
-  await pickLink(screen, 'Item', 'Tenda AX300');
+  await pickLink(screen, 'Tipe', 'Tenda AX300');
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(/Tipe ini punya Form QC aktif/);
   expect(alert).toHaveTextContent(/cek ulang/i);

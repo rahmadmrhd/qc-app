@@ -125,7 +125,7 @@ function BusinessUnitDetailPage() {
 
   const usage =
     businessUnit && (businessUnit.itemCount > 0 || businessUnit.userCount > 0)
-      ? `Dipakai ${businessUnit.itemCount} item, ${businessUnit.userCount} pengguna`
+      ? `Dipakai ${businessUnit.itemCount} tipe, ${businessUnit.userCount} pengguna`
       : undefined;
 
   return (

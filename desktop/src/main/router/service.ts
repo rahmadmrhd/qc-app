@@ -1,7 +1,7 @@
 // Layanan router jump (fase 5a, hanya-baca): satu-satunya pemilik `RouterStatus`. Satu pemeriksaan pada satu waktu:
 // probe REST, dan bila router tak terjangkau, dengar MNDP lalu nilai hasilnya. Yang MEMBATALKAN pemeriksaan berjalan
 // hanya perubahan masukan (bundel aktif berganti atau jaringan komputer berubah); pemicu lain (berkala, halaman, tombol)
-// diabaikan saat sibuk, kalau tidak siklus 60 detik memotong jendela MNDP 65 detik. Sandi dibaca dari bundel tiap
+// diabaikan saat sibuk, kalau tidak siklus 60 detik memotong jendela MNDP pasif 65 detik. Sandi dibaca dari bundel tiap
 // pemeriksaan, hanya diteruskan ke `probe`, dan tidak disimpan, dicatat, atau dimasukkan ke status.
 
 import { blocksInjectForSync } from '@countrylock/inject-plan';
@@ -86,7 +86,7 @@ export interface RouterServiceDeps {
   now: () => number;
   /** Selang pemeriksaan berkala sejak pemeriksaan sebelumnya SELESAI; bawaan 60 detik. */
   periodMs?: number;
-  /** Lama jendela dengar MNDP; bawaan 65 detik (router menyiarkan tiap 30 detik). */
+  /** Lama jendela dengar MNDP pasif; bawaan 65 detik (router menyiarkan tiap 30 detik). Dengan penemuan lewat adapter jendelanya jauh lebih pendek. */
   searchSeconds?: number;
 }
 
@@ -763,7 +763,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         searching = true;
         emit();
         try {
-          found = await deps.listen({ seconds: searchSeconds, signal: own.signal });
+          found = await deps.listen({
+            seconds: searchSeconds,
+            routerIp: bundle.routerIp,
+            signal: own.signal,
+          });
         } catch {
           found = { listening: false, devices: [] };
         }

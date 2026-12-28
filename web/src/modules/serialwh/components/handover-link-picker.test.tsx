@@ -67,7 +67,7 @@ test('lokasi terisi: semua task dimuat tanpa customer, dikirim dengan locationId
   ]);
   for (const box of boxes) expect(box).not.toBeChecked();
   expect(screen.getByText('Sudah tertaut')).toBeInTheDocument();
-  expect(screen.getByText('Menyebut Item ini')).toBeInTheDocument();
+  expect(screen.getByText('Menyebut Tipe ini')).toBeInTheDocument();
   const [, input] = apiMock.mock.calls[0] ?? [];
   expect(input).toMatchObject({ locationId: 'loc1', itemId: 'i1', orderId: 'o1', limit: 20 });
   expect(input).not.toHaveProperty('customerId');
@@ -193,15 +193,15 @@ test('baris yang menyebut Item terpilih ditandai hijau dan Item lain kuning, den
   });
   await renderInRouter(<Harness locationId="loc1" itemId="i1" />);
   const note = await screen.findByTestId('candidate-note');
-  expect(within(note).getByText('Menyebut Item ini:')).toBeInTheDocument();
-  expect(within(note).getByText('Menyebut Item lain:')).toBeInTheDocument();
-  expect(within(note).getAllByText(/Menyebut Item (ini|lain):/)).toHaveLength(2);
-  const matchedRow = within(note).getByText('Menyebut Item ini:').closest('[data-mark]');
+  expect(within(note).getByText('Menyebut Tipe ini:')).toBeInTheDocument();
+  expect(within(note).getByText('Menyebut Tipe lain:')).toBeInTheDocument();
+  expect(within(note).getAllByText(/Menyebut Tipe (ini|lain):/)).toHaveLength(2);
+  const matchedRow = within(note).getByText('Menyebut Tipe ini:').closest('[data-mark]');
   expect(matchedRow?.className).toContain('border-success-text');
-  const otherRow = within(note).getByText('Menyebut Item lain:').closest('[data-mark]');
+  const otherRow = within(note).getByText('Menyebut Tipe lain:').closest('[data-mark]');
   expect(otherRow?.className).toContain('border-warning-text');
-  expect(screen.getByText(/Baris hijau: menyebut Item ini/)).toBeInTheDocument();
-  expect(screen.getByText(/Baris kuning: menyebut Item lain/)).toBeInTheDocument();
+  expect(screen.getByText(/Baris hijau: menyebut Tipe ini/)).toBeInTheDocument();
+  expect(screen.getByText(/Baris kuning: menyebut Tipe lain/)).toBeInTheDocument();
 });
 
 test('registry diisi dengan task yang dimuat', async () => {
@@ -230,7 +230,7 @@ test('soft break: tiap baris paragraf ditandai sendiri, baris pertama cocok tida
   const note = await screen.findByTestId('candidate-note');
   const marks = [...note.querySelectorAll('[data-mark]')].map((el) => [
     el.getAttribute('data-mark'),
-    el.textContent?.replace(/Menyebut Item (ini|lain): /, ''),
+    el.textContent?.replace(/Menyebut Tipe (ini|lain): /, ''),
   ]);
   expect(marks).toEqual([
     ['match', 'Tenda AX300 5 unit'],

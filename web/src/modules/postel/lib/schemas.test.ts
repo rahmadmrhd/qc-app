@@ -28,7 +28,7 @@ test('nilai sah lolos', () => {
 });
 
 test('item wajib kecuali ada item tersembunyi', () => {
-  expect(messages(0, values({ items: [] }))).toContain('Pilih minimal satu item');
+  expect(messages(0, values({ items: [] }))).toContain('Pilih minimal satu tipe');
   expect(messages(2, values({ items: [] }))).toEqual([]);
 });
 

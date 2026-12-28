@@ -414,7 +414,7 @@ describe('SkuCheckTable', () => {
     );
     expect(screen.getByRole('button', { name: 'Buat tipe' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Samakan nama' })).toBeDisabled();
-    expect(screen.getByText(/Butuh izin ubah Item pada BU ini/i)).toBeInTheDocument();
+    expect(screen.getByText(/Butuh izin ubah Tipe pada BU ini/i)).toBeInTheDocument();
     expect(screen.getByText(/Anda tidak berhak mengubah tipe ini/i)).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });

@@ -33,6 +33,17 @@ import { abortError, clampConcurrency, createScheduler, isAbortError } from './s
 import { countDevices, type MultiSnapshot, toDeviceDto } from './snapshot';
 import type { Credential, DeviceStatus, InjectedEvent, Lease, MultiTarget } from './types';
 
+/** Data perangkat yang diingat antar sesi, dikunci MAC. Tanpa sandi: baris log sudah disamarkan. */
+export type RememberedDevice = Pick<
+  DeviceRecord,
+  'mac' | 'model' | 'serial' | 'country' | 'log' | 'sshLog'
+>;
+
+export interface DeviceMemory {
+  get(mac: string): RememberedDevice | undefined;
+  save(devices: readonly RememberedDevice[]): void;
+}
+
 export interface MultiPorts {
   now(): number;
   /** Menolak `AbortError` bila dibatalkan. */
@@ -47,6 +58,20 @@ export interface MultiPorts {
   ): Promise<
     | { ok: true; model: string; serial: string; country: string }
     | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
+  >;
+  /**
+   * Sandi yang pernah berhasil, dicoba sesudah antrean habis. Yang berhasil sudah dimasukkan ke antrean
+   * (`credentialId`); `null` atau `PERMISSION_DENIED` = tak ada yang cocok.
+   */
+  readRemembered?(
+    ip: string,
+    brand: Brand,
+    /** `false` = batch berhenti atau perangkat/alamatnya berganti: jangan kirim sandi lagi. */
+    stillWanted: () => boolean,
+  ): Promise<
+    | { ok: true; model: string; serial: string; country: string; credentialId: number }
+    | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
+    | null
   >;
   inject(
     req: {
@@ -67,6 +92,8 @@ export interface MultiPorts {
    * kolamnya sendiri. Engine hanya memakai `add`, `entries`, `touchMany`, `prune`, `retain`, dan `count`.
    */
   credentialStore?: CredentialStore;
+  /** Tak diisi = data perangkat hilang begitu barisnya dibuang. */
+  deviceMemory?: DeviceMemory;
   /** Detail galat internal (bisa memuat jalur lokal): hanya untuk log proses utama, TIDAK pernah masuk snapshot. */
   logError?(scope: string, error: unknown): void;
 }
@@ -187,6 +214,8 @@ const INJECT_CANCEL_GRACE_MS = 30_000;
 const MIN_MASK_LENGTH = 4;
 
 const MSG_NO_PING = 'Tidak merespon ping';
+/** Batas percobaan sandi tersimpan pada perangkat yang tak menjawab. */
+const REMEMBERED_ATTEMPTS = 3;
 const MSG_DENIED = 'Permission denied!!!';
 const MSG_INCOMPLETE = 'Info perangkat tidak lengkap';
 const MSG_INFO_UNAVAILABLE = 'Info perangkat tidak terbaca';
@@ -393,6 +422,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       credentialCount: store.count({ held: heldIds(), now: ports.now() }),
       message: run?.scanError ?? notice,
       injectedSeq,
+      ...(run
+        ? {
+            batch: {
+              ...run.cfg.target,
+              firmwareCode: run.cfg.firmwareCode,
+              ...(run.cfg.brandId === undefined ? {} : { brandId: run.cfg.brandId }),
+            },
+          }
+        : {}),
     };
   }
 
@@ -592,10 +630,11 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   function advanceCredential(d: DeviceRecord): boolean {
     // Entri yang sudah lewat masa tetapi belum tersapu tak boleh dipilih.
     sweepCredentials();
-    const next = nextCredentialId(d.credentialId, store.entries());
+    const next = nextCredentialId(Math.max(d.credentialId, d.rejectedUpTo), store.entries());
     if (next === null) return false;
     d.credentialId = next;
     d.credentialHeld = false;
+    d.currentRejected = false;
     return true;
   }
 
@@ -634,6 +673,21 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     })();
   }
 
+  /** Hanya perangkat yang infonya pernah terbaca: sisanya tak punya data untuk diingat. */
+  function remember(r: Run): void {
+    const read = [...r.devices.values()].filter((d) => d.serial !== '');
+    ports.deviceMemory?.save(
+      read.map(({ mac, model, serial, country, log, sshLog }) => ({
+        mac,
+        model,
+        serial,
+        country,
+        log: [...log],
+        sshLog: [...sshLog],
+      })),
+    );
+  }
+
   // --- Pemindaian lease ----------------------------------------------------------------------
 
   function abortJob(job: InjectJob): void {
@@ -653,6 +707,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const holders = [...r.devices.values()]
       .filter((d) => d.credentialHeld)
       .map((d) => ({ mac: d.mac, credentialId: d.credentialId }));
+    remember(r);
     const before = new Map<string, DeviceStatus>();
     for (const [mac, d] of r.devices) before.set(mac, d.status);
     const res = reconcileLeases([...r.devices.values()], leases, now, {
@@ -693,6 +748,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const d = next.get(mac);
       if (!d) continue;
       if (r.sessionMacs.has(mac)) d.injectedThisSession = true;
+      const kept = ports.deviceMemory?.get(mac);
+      if (kept) {
+        // Field disebut satu per satu: isi berkas tak boleh menimpa status atau kredensial.
+        d.model = kept.model;
+        d.serial = kept.serial;
+        d.country = kept.country;
+        d.log = kept.log.slice(-MAX_LOG_LINES);
+        d.sshLog = kept.sshLog.slice(-MAX_LOG_LINES);
+      }
       log(d, `Perangkat terdeteksi (${d.ip})`);
       const ctl = child(r.ctl.signal);
       r.loops.set(mac, ctl);
@@ -890,49 +954,140 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   ): Promise<void> {
     const expected: DeviceStatus = quiet ? 'waiting' : 'fetching_info';
     if (!quiet) setStatus(d, 'fetching_info', 'Cek info...');
+    let found: InfoResult | null = null;
+    // Antrean dulu, lalu sandi tersimpan; entri yang ditambahkan selagi sandi tersimpan dicoba ikut dicoba sesudahnya.
+    for (;;) {
+      found = await readQueue(
+        r.cfg.base,
+        d,
+        ip,
+        signal,
+        () => live(r, d, signal) && d.status === expected,
+      );
+      if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
+      if (found || d.rememberedRejected) break;
+      found = await safeReadRemembered(r, d, ip, signal);
+      if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
+      if (found?.ok) break;
+      // Ditandai lebih dulu: entri baru di bawah tak boleh mengulang sandi tersimpan yang sudah ditolak.
+      const silent = found?.ok === false && found.error === 'UNAVAILABLE';
+      if (!silent) d.rememberedRejected = true;
+      // Entri yang ditambahkan selagi itu dicoba dulu.
+      if (advanceCredential(d)) {
+        found = null;
+        continue;
+      }
+      // Perangkat tak menjawab: dibatasi, agar tak dibanjiri login.
+      if (silent) {
+        d.rememberedFailures += 1;
+        if (d.rememberedFailures < REMEMBERED_ATTEMPTS) break;
+      }
+      found = null;
+      break;
+    }
+    if (!found || (!found.ok && found.error === 'PERMISSION_DENIED')) {
+      endOfQueue(d);
+      return;
+    }
+    if (!found.ok) {
+      setWaiting(d, MSG_INFO_UNAVAILABLE);
+      return;
+    }
+    d.credentialLost = false;
+    const model = found.model.trim();
+    const serial = found.serial.trim();
+    if (serial === '' || model === '') {
+      setWaiting(d, MSG_INCOMPLETE);
+      return;
+    }
+    d.model = model;
+    d.serial = serial;
+    d.country = found.country;
+    d.credentialsExhausted = false;
+    const key = serialKey(serial);
+    d.alreadyRegistered = registered.has(key);
+    if (r.sessionSerials.has(key)) d.injectedThisSession = true;
+    setStatus(d, 'ready', readyMessage(r, d));
+    log(d, d.message);
+    maybeAutoInject(r, d);
+  }
+
+  /** Antrean dari `credentialId` ke atas; `null` = semuanya ditolak. `UNAVAILABLE` menghentikan penelusuran. */
+  async function readQueue(
+    base: Credential,
+    d: DeviceRecord,
+    ip: string,
+    signal: AbortSignal,
+    current: () => boolean,
+  ): Promise<InfoResult | null> {
     for (;;) {
       // Dicek di titik pakai: loop perangkat bisa bangun (sesudah PC tidur) sebelum pembersihan berkala.
       sweepCredentials();
-      const cred = credentialById(d.credentialId, r.cfg.base, store.entries());
+      if (d.currentRejected) {
+        if (advanceCredential(d)) continue;
+        return null;
+      }
+      const cred = credentialById(d.credentialId, base, store.entries());
       if (!cred) {
         // Entri yang ditunjuk sudah dibuang: lanjut ke ID berikutnya, dan ingat bahwa perangkat tak menolaknya.
         d.credentialLost = true;
         if (advanceCredential(d)) continue;
-        endOfQueue(d);
-        return;
+        return null;
       }
       const res = await safeReadInfo(d, ip, cred, signal);
-      if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
+      if (!current() || d.ip !== ip) return res;
+      if (res.ok || res.error !== 'PERMISSION_DENIED') return res;
+      // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
+      d.credentialHeld = false;
+      d.currentRejected = true;
+      d.rejectedUpTo = Math.max(d.rejectedUpTo, d.credentialId);
+    }
+  }
 
-      if (res.ok) {
-        d.credentialLost = false;
-        const model = res.model.trim();
-        const serial = res.serial.trim();
-        if (serial === '' || model === '') {
-          setWaiting(d, MSG_INCOMPLETE);
-          return;
-        }
-        d.model = model;
-        d.serial = serial;
-        d.country = res.country;
-        d.credentialsExhausted = false;
-        const key = serialKey(serial);
-        d.alreadyRegistered = registered.has(key);
-        if (r.sessionSerials.has(key)) d.injectedThisSession = true;
-        setStatus(d, 'ready', readyMessage(r, d));
-        log(d, d.message);
-        maybeAutoInject(r, d);
-        return;
+  async function safeReadRemembered(
+    r: Run,
+    d: DeviceRecord,
+    ip: string,
+    signal: AbortSignal,
+  ): Promise<InfoResult | null> {
+    if (!ports.readRemembered) return null;
+    try {
+      const res = await raceAbort(
+        ports.readRemembered(
+          ip,
+          r.cfg.brand ?? 'ubiquiti',
+          () => live(r, d, signal) && d.ip === ip,
+        ),
+        signal,
+      );
+      if (res?.ok && live(r, d, signal) && d.ip === ip) {
+        d.credentialId = res.credentialId;
+        d.currentRejected = false;
+        d.rememberedFailures = 0;
+        markUsed(d, res.credentialId, true);
+        ensureSweepLoop();
+        // Entri baru di antrean: perangkat lain yang sudah habis mencobanya juga.
+        retryExhausted(res.credentialId);
       }
-      if (res.error === 'PERMISSION_DENIED') {
-        // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
-        d.credentialHeld = false;
-        if (advanceCredential(d)) continue;
-        endOfQueue(d);
-        return;
-      }
-      setWaiting(d, MSG_INFO_UNAVAILABLE);
-      return;
+      return res;
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      return { ok: false, error: 'UNAVAILABLE' };
+    }
+  }
+
+  /** Perangkat yang kredensialnya habis dicoba lagi, mulai dari entri `id` saja. */
+  function retryExhausted(id: number): void {
+    for (const d of run?.devices.values() ?? []) {
+      const done = d.credentialsExhausted || d.credentialsLapsed;
+      if (d.status !== 'waiting' || !done) continue;
+      // Hanya entri ini (dan yang lebih baru) yang dicoba; yang sudah ditolak tidak diulang.
+      d.credentialId = id;
+      d.credentialHeld = false;
+      d.currentRejected = false;
+      d.rememberedFailures = 0;
+      clearCredentialFlags(d);
+      d.message = MSG_WAITING;
     }
   }
 
@@ -1290,6 +1445,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       r.sessionMacs.add(d.mac);
       r.sessionSerials.add(serialKey(d.serial));
       d.injectedThisSession = true;
+      // Negara pra-skrip bukan bukti: kosongkan, diisi lagi hanya oleh pembacaan sesudah inject (`refreshInfo`).
+      d.country = '';
       // Sukses mengalahkan pembatalan yang terlambat; inject ulang otomatis tetap dijaga himpunan sesi di atas.
       r.cancelledMacs.delete(d.mac);
       // Ditulis SEBELUM status `success` terlihat, jadi renderer tak pernah melihat "Selesai" tanpa peristiwanya.
@@ -1489,6 +1646,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         if (d.credentialHeld && evidenceFresh(d)) present.add(d.credentialId);
       }
       touch(present);
+      // Sekarang, bukan hanya sesudah tugas selesai: saat aplikasi ditutup `stop()` tak ditunggu.
+      remember(r);
       run = null;
       notice = '';
       // Snapshot berhenti sibuk sebelum sesinya tertutup: pendengar `onIdle` diberi tahu setelahnya.
@@ -1501,6 +1660,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         while (r.tasks.size > 0) await Promise.allSettled([...r.tasks]);
       } finally {
         draining.delete(r);
+        remember(r);
       }
       flushEmit();
       notifyIfIdle();
@@ -1539,22 +1699,11 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (disposed) return;
       // Pasangan yang sudah lewat masa tetapi belum tersapu ditambahkan sebagai entri baru.
       sweepCredentials();
-      const before = new Set(store.entries().map((e) => e.id));
       const id = store.add(c, ports.now());
       if (id === 0) return;
       ensureSweepLoop();
-      // Pasangan yang sudah ada hanya diperpanjang: tak ada yang perlu dicoba ulang.
-      if (before.has(id)) return;
-      // Perangkat yang kredensialnya habis dicoba SATU kali lagi, hanya dengan kredensial baru (bukan yang terakhir gagal).
-      if (run) {
-        for (const d of run.devices.values()) {
-          const done = d.credentialsExhausted || d.credentialsLapsed;
-          if (d.status === 'waiting' && done && advanceCredential(d)) {
-            clearCredentialFlags(d);
-            d.message = MSG_WAITING;
-          }
-        }
-      }
+      // Juga untuk pasangan yang sudah ada: sandi di perangkat bisa baru saja diganti ke pasangan itu.
+      retryExhausted(id);
       scheduleEmit();
     },
 
@@ -1611,6 +1760,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // Retry manual: kredensial dicoba lagi dari awal.
         d.credentialId = 0;
         clearCredentialFlags(d);
+        d.rejectedUpTo = 0;
+        d.currentRejected = false;
+        d.rememberedRejected = false;
+        d.rememberedFailures = 0;
         r.cancelledMacs.delete(mac);
         setStatus(d, 'waiting', MSG_WAITING);
         log(d, 'Coba ulang kredensial');

@@ -210,7 +210,7 @@ test('mengetuk kartu membuka dialog Ubah baris dengan semua kolom; Terapkan memp
   for (const label of ['Serial baris', 'Tanggal uji baris', 'Catatan baris']) {
     expect(within(dialog).getByLabelText(label)).toBeInTheDocument();
   }
-  expect(within(dialog).getByRole('combobox', { name: 'Item baris' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('combobox', { name: 'Tipe baris' })).toBeInTheDocument();
   expect(within(dialog).getByRole('combobox', { name: 'Lokasi baris' })).toBeInTheDocument();
   expect(within(dialog).getByRole('checkbox', { name: 'Sample' })).toBeInTheDocument();
   const apply = within(dialog).getByRole('button', { name: 'Terapkan' });

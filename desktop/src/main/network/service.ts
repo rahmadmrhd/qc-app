@@ -15,9 +15,11 @@ import {
   type NetworkVerdict,
   networkHoldOf,
   pickAdapter,
+  type ReadProblem,
 } from '@countrylock/network';
 import type { Settings } from '../settings';
 import type { applyIp } from './apply';
+import { ReadError } from './read';
 
 export interface NetworkService {
   status(): NetworkStatus;
@@ -71,6 +73,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
 
   let snapshot: NetworkSnapshot | null = null;
   let readFailed = false;
+  let readProblem: ReadProblem | undefined;
   let pending = true;
   let bypassed = false;
   let applying = false;
@@ -93,6 +96,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
       savedMac: deps.settings.get().ethernetAdapterMac,
       pending,
       readFailed,
+      ...(readProblem && { readProblem }),
     });
     if (pingConflict && expected && isAdditionFix(base)) {
       return {
@@ -174,7 +178,8 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
         readFailed = false;
         bypassed = false;
         checkedAt = deps.now();
-      } catch {
+      } catch (error) {
+        readProblem = error instanceof ReadError ? error.problem : 'failed';
         // Pembacaan sukses terakhir tetap dipakai; hanya bila belum pernah ada, hasilnya "tidak dapat diperiksa".
         lastReadOk = false;
         if (snapshot === null) readFailed = true;
@@ -190,6 +195,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
           savedMac: deps.settings.get().ethernetAdapterMac,
           pending,
           readFailed,
+          ...(readProblem && { readProblem }),
         });
         if (!isAdditionFix(base)) pingConflict = false;
       }

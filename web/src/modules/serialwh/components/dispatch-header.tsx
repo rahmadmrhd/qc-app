@@ -75,7 +75,7 @@ export function DispatchHeader({
     <div className="space-y-1.5">
       <LinkField
         id="wh-item"
-        label="Item"
+        label="Tipe"
         required
         value={itemId === '' ? null : itemId}
         onChange={onItemChange}
@@ -86,8 +86,8 @@ export function DispatchHeader({
         onSearchChange={onItemSearch}
         searchDebounceMs={200}
         disabled={locked}
-        placeholder="Pilih Item (merk dan tipe)"
-        {...(missing.includes('item') && itemId === '' ? { error: 'Pilih Item dulu' } : {})}
+        placeholder="Pilih Tipe"
+        {...(missing.includes('item') && itemId === '' ? { error: 'Pilih Tipe dulu' } : {})}
       />
       {locked && selectedCount > 0 ? (
         <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">

@@ -22,6 +22,17 @@ export interface ListenMndpOptions {
   onListening?: () => void;
   /** Titik pengamatan tes: satu pesan diterima, dengan jumlah pesan sejauh ini (tidak dipakai kode produksi). */
   onMessage?: (received: number) => void;
+  /** Alamat router bundel: begitu perangkat beralamat itu terdengar, pendengaran selesai. */
+  routerIp?: string;
+  /**
+   * Minta penemuan lewat adapter ini alih-alih menunggu siaran berkala (tiap 30 detik): jendelanya pendek dan selesai
+   * sebentar sesudah perangkat pertama menjawab. Tanpa ini pendengar hanya pasif.
+   */
+  discover?: {
+    bindAddress: string;
+    /** Bawaan siaran ke `port`; hanya diubah oleh tes supaya tak menyentuh jaringan nyata. */
+    target?: { address: string; port: number };
+  };
 }
 
 /** Router menyiarkan tiap 30 detik per interface; 200 paket per jendela lebih dari cukup, selebihnya dibuang. */
@@ -32,12 +43,20 @@ const MAX_PACKETS = 200;
  */
 const RECEIVE_CEILING_FACTOR = 10;
 const DEFAULT_PORT = 5678;
+/** Jendela terlama saat meminta penemuan; permintaan diulang karena UDP dapat hilang. */
+const ASK_SECONDS = 8;
+const ASK_AGAIN_MS = [2_000, 5_000];
+/** Sesudah perangkat lain menjawab, router bundel masih diberi waktu ini: cukup untuk satu kali minta ulang. */
+const SETTLE_MS = 3_200;
 
 interface CollectOptions extends Omit<ListenMndpOptions, 'bind'> {
   bind: string;
   accept(packet: MndpPacket, sender: string): boolean;
-  /** Permintaan penemuan yang dikirim sekali begitu soket terikat (4 byte nol). */
+  /** Permintaan penemuan (4 byte nol) yang dikirim begitu soket terikat, lalu diulang menurut `resendMs`. */
   request?: { address: string; port: number };
+  resendMs?: readonly number[];
+  /** Sesudah paket diterima: `now` = selesai, angka = selesai sesudah sekian milidetik, `null` = terus. */
+  finishAfter?(packet: MndpPacket): 'now' | number | null;
 }
 
 /** Mengumpulkan paket yang diterima `accept` selama `seconds`; `listening: false` = soket tak dapat dibuka. */
@@ -56,12 +75,16 @@ function collect(options: CollectOptions): Promise<{ listening: boolean; packets
     let bound = false;
     let finished = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let settle: ReturnType<typeof setTimeout> | null = null;
+    const resends: ReturnType<typeof setTimeout>[] = [];
     const socket = createSocket({ type: 'udp4', reuseAddr: true });
 
     const finish = (): void => {
       if (finished) return;
       finished = true;
       if (timer) clearTimeout(timer);
+      if (settle) clearTimeout(settle);
+      for (const resend of resends) clearTimeout(resend);
       signal?.removeEventListener('abort', finish);
       try {
         socket.close();
@@ -80,20 +103,28 @@ function collect(options: CollectOptions): Promise<{ listening: boolean; packets
         return;
       }
       const packet = parseMndp(new Uint8Array(message));
-      if (accept(packet, remote.address)) packets.push(packet);
+      const accepted = accept(packet, remote.address);
+      if (accepted) packets.push(packet);
       options.onMessage?.(received);
+      const after = accepted ? (options.finishAfter?.(packet) ?? null) : null;
+      if (after === 'now') finish();
+      else if (after !== null && settle === null) settle = setTimeout(finish, after);
     });
     socket.on('listening', () => {
       bound = true;
       if (finished) return;
       if (request) {
-        try {
-          socket.setBroadcast(true);
-          // Galat kirim diabaikan: router juga menyiarkan sendiri.
-          socket.send(Buffer.alloc(4), request.port, request.address, () => {});
-        } catch {
-          // Sama: tetap mendengar.
-        }
+        const ask = (): void => {
+          try {
+            socket.setBroadcast(true);
+            // Galat kirim diabaikan: router juga menyiarkan sendiri.
+            socket.send(Buffer.alloc(4), request.port, request.address, () => {});
+          } catch {
+            // Sama: tetap mendengar.
+          }
+        };
+        ask();
+        for (const delay of options.resendMs ?? []) resends.push(setTimeout(ask, delay));
       }
       options.onListening?.();
       timer = setTimeout(finish, windowMs);
@@ -112,12 +143,29 @@ function collect(options: CollectOptions): Promise<{ listening: boolean; packets
  * `devices` kosong. Dibatalkan sebelum mulai = tanpa membuka soket.
  */
 export async function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
+  const { discover, routerIp } = options;
   const { listening, packets } = await collect({
     ...options,
-    bind: options.bind ?? '0.0.0.0',
+    ...(discover
+      ? {
+          seconds: Math.min(options.seconds, ASK_SECONDS),
+          request: discover.target ?? {
+            address: '255.255.255.255',
+            port: options.port ?? DEFAULT_PORT,
+          },
+          resendMs: ASK_AGAIN_MS,
+        }
+      : {}),
+    bind: discover?.bindAddress ?? options.bind ?? '0.0.0.0',
+    finishAfter: (packet) => {
+      // Permintaan sendiri juga diterima kembali: hanya jawaban perangkat MikroTik yang mengakhiri pendengaran.
+      if (groupMndpDevices([packet]).length === 0) return null;
+      if (packet.ipv4 !== undefined && packet.ipv4 === routerIp) return 'now';
+      return discover ? SETTLE_MS : null;
+    },
     // Router asli mengirim dari alamat yang sama dengan IPv4 di TLV-nya; yang berbeda (disiarkan/dipalsukan pihak lain,
-    // atau lewat NAT) dibuang dan tidak dihitung ke batas paket.
-    accept: (packet, sender) => packet.ipv4 !== undefined && packet.ipv4 === sender,
+    // atau lewat NAT) dibuang dan tidak dihitung ke batas paket. Tanpa IPv4 = port router belum beralamat.
+    accept: (packet, sender) => packet.ipv4 === undefined || packet.ipv4 === sender,
   });
   return { listening, devices: groupMndpDevices(packets) };
 }

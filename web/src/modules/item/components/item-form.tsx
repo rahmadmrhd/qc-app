@@ -487,7 +487,7 @@ export function ItemForm({
                 }}
               />
               <Label htmlFor="item-country-lock" className="font-normal">
-                Country lock (wajib)
+                Country lock
               </Label>
             </div>
           )}
@@ -538,7 +538,7 @@ export function ItemForm({
                       }}
                     />
                     <p className="text-xs text-muted-foreground">
-                      Saat mencatat Serial Number, item ini baru bisa disimpan kalau fotonya cukup
+                      Saat mencatat Serial Number, tipe ini baru bisa disimpan kalau fotonya cukup
                       (1–
                       {SERIAL_PROOF_LIMITS.perEntryMax}).
                     </p>

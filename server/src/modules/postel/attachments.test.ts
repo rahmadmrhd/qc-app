@@ -124,7 +124,7 @@ beforeEach(async () => {
     name: 'Sticker edit',
     permissions: { sticker: 'edit', item: 'view' },
   });
-  await seedRole(env, { id: 'r-item', name: 'Item', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-item', name: 'Tipe', permissions: { item: 'view' } });
   await seedUser(env, { id: 'u-sv', email: VIEWER, roleIds: ['r-sv'] });
   for (const [id, email] of [
     ['u-se', EDITOR],

@@ -128,7 +128,7 @@ export function BusinessUnitDetailView({
                 'Belum ada logo'
               ),
             },
-            { label: 'Jumlah item', value: businessUnit.itemCount },
+            { label: 'Jumlah tipe', value: businessUnit.itemCount },
             { label: 'User yang berhak', value: businessUnit.userCount },
           ]}
         />

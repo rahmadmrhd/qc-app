@@ -8,6 +8,7 @@ vi.mock('electron', () => {
     constructor(opts: Record<string, unknown>) {
       created.push(opts);
     }
+    on(): void {}
     removeMenu(): void {}
     isFullScreen(): boolean {
       return false;
@@ -43,5 +44,6 @@ describe('createMainWindow', () => {
     expect(created[0]?.minHeight).toBe(WINDOW_MIN.height);
     expect(created[0]?.width).toBe(1280);
     expect(created[0]?.height).toBe(800);
+    expect(created[0]?.title).toBe('QC App (Desktop)');
   });
 });

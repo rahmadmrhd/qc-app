@@ -204,7 +204,7 @@ export function MarkRow({
       {inactiveTarget ? (
         <p role="status" className="text-sm text-warning-text">
           {target.kind === 'sticker' ? 'Stiker' : 'Jenis'} nonaktif: simpan akan ditolak bila
-          penanda ini baru bagi item. Pilih sasaran lain.
+          penanda ini baru bagi tipe. Pilih sasaran lain.
         </p>
       ) : null}
       {error ? (

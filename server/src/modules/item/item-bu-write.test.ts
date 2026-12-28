@@ -480,13 +480,13 @@ describe('konkurensi pada himpunan BU', () => {
       saveItem(env, input({ model: 'Baru', aliases: ['ZX-1'] }), user),
     );
     expect(alias.code).toBe('CONFLICT');
-    expect(alias.fields?.aliases).toBe('Nama lain "ZX-1" sudah dipakai item lain');
+    expect(alias.fields?.aliases).toBe('Nama lain "ZX-1" sudah dipakai tipe lain');
     expect(text(alias)).not.toContain('rahasia');
 
     // merk+tipe user sama dengan nama lain item BU B
     const model = await captureAppErrorAsync(() => saveItem(env, input({ model: 'ZX9' }), user));
     expect(model.code).toBe('CONFLICT');
-    expect(model.fields?.model).toBe('Merk dan tipe sama dengan nama lain item lain');
+    expect(model.fields?.model).toBe('Merk dan tipe sama dengan nama lain tipe lain');
     expect(text(model)).not.toContain('rahasia');
 
     // nama lain user sama dengan merk+tipe item BU B: hanya menggaungkan ketikan user sendiri
@@ -495,7 +495,7 @@ describe('konkurensi pada himpunan BU', () => {
       saveItem(env, input({ model: 'Baru2', aliases: [typed] }), user),
     );
     expect(key.code).toBe('CONFLICT');
-    expect(key.fields?.aliases).toBe(`Nama lain "${typed}" sudah dipakai item lain`);
+    expect(key.fields?.aliases).toBe(`Nama lain "${typed}" sudah dipakai tipe lain`);
   });
 });
 

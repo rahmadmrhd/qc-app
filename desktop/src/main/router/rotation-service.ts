@@ -16,6 +16,7 @@
 
 import {
   type BridgePortEntry,
+  defaultCandidates,
   detectDrift,
   planSwitch,
   type RotationResult,
@@ -28,6 +29,7 @@ import {
   type listBridgeHosts,
   type listBridgePorts,
   type listInterfaces,
+  type listPortConflicts,
   type ProbeRouterOptions,
   type removeBridgePort,
   SAFE_INTERFACE_NAME,
@@ -42,6 +44,7 @@ export interface RotationServiceDeps {
     removeBridgePort: typeof removeBridgePort;
     clearArp: typeof clearArp;
     listBridgeHosts: typeof listBridgeHosts;
+    listPortConflicts: typeof listPortConflicts;
   };
   store: RotationStore;
   tryAcquire(): boolean;
@@ -134,6 +137,9 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
       if (!known.interfaces.some((iface) => iface.name === target && iface.type === 'ether')) {
         return { ok: false, outcome: 'verify-failed' };
       }
+      const conflicts = await deps.rest.listPortConflicts(options);
+      if (!conflicts.ok) return { ok: false, outcome: 'unreachable' };
+      if (conflicts.blocked.has(target)) return { ok: false, outcome: 'verify-failed' };
 
       const before = await deps.rest.listBridgePorts(options);
       if (!before.ok) return { ok: false, outcome: 'unreachable' };
@@ -159,7 +165,17 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
             bridge: step.bridge,
             interface: step.interface,
           });
-          if (!result.ok) return { ok: false, outcome: 'unreachable' };
+          if (!result.ok) {
+            // Target sudah dilepas dari bridge asalnya: kembalikan, jangan tinggalkan port di luar bridge.
+            const from = plan.find((s) => s.op === 'remove' && s.interface === step.interface);
+            if (from?.op === 'remove') {
+              await deps.rest.addBridgePort(options, {
+                bridge: from.bridge,
+                interface: from.interface,
+              });
+            }
+            return { ok: false, outcome: 'unreachable' };
+          }
         } else if (step.op === 'remove') {
           const result = await deps.rest.removeBridgePort(options, step.id);
           if (!result.ok) return { ok: false, outcome: 'unreachable' };
@@ -310,17 +326,22 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
   }
 
   async function interfaces(options: ProbeRouterOptions): Promise<RouterInterface[]> {
-    const [list, ports] = await Promise.all([
+    const [list, ports, conflicts] = await Promise.all([
       deps.rest.listInterfaces(options),
       deps.rest.listBridgePorts(options),
+      deps.rest.listPortConflicts(options),
     ]);
-    if (!list.ok || !ports.ok) return [];
+    if (!list.ok || !ports.ok || !conflicts.ok) return [];
     const bridgeByInterface = new Map<string, string>();
     for (const port of ports.ports) bridgeByInterface.set(port.interface, port.bridge);
-    return list.interfaces.map((iface) => ({
-      ...iface,
-      bridge: bridgeByInterface.get(iface.name) ?? null,
-    }));
+    return list.interfaces.map((iface) => {
+      const blocked = conflicts.blocked.get(iface.name);
+      return {
+        ...iface,
+        bridge: bridgeByInterface.get(iface.name) ?? null,
+        ...(blocked === undefined ? {} : { blocked }),
+      };
+    });
   }
 
   async function candidates(
@@ -334,8 +355,14 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
     // operator memindah kabel PC ke port yang dulu dicentang) -- renderer memakai daftar ini apa adanya untuk
     // menampilkan dan untuk G6, jadi penyaringan di sini mencegah port komputer pernah jadi target rotasi
     // lewat jalur ini, selain gerbang di `switchTo` sendiri.
+    if (computerPort === null) return { computerPort, selected: stored };
+    const saved = stored.filter((name) => name !== computerPort);
+    // Belum pernah disimpan: pakai usulan yang sama dengan yang dicentang dialog, supaya panah dan rotasi otomatis
+    // langsung bekerja tanpa harus membuka dialog. Usulan tidak disimpan.
     const selected =
-      computerPort === null ? stored : stored.filter((name) => name !== computerPort);
+      saved.length > 0
+        ? saved
+        : defaultCandidates(await interfaces(options), computerPort, bridgeName);
     return { computerPort, selected };
   }
 

@@ -517,7 +517,7 @@ export function RowEditDialog({
           <DialogHeader>
             <DialogTitle>Ubah baris {row.serial}</DialogTitle>
             <DialogDescription>
-              Serial, item, lokasi, stiker, dan foto bukti baris ini. Stok stiker dipotong sebanyak
+              Serial, tipe, lokasi, stiker, dan foto bukti baris ini. Stok stiker dipotong sebanyak
               jumlah yang dicentang saat disimpan.
             </DialogDescription>
           </DialogHeader>
@@ -614,7 +614,7 @@ export function RowEditDialog({
             ) : null}
             <ItemBuField
               idPrefix="detail"
-              label="Item baris"
+              label="Tipe baris"
               buFieldLabel="Business Unit baris"
               required
               value={

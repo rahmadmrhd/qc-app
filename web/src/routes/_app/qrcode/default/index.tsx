@@ -210,8 +210,8 @@ function QrPresetsRoute() {
         }
       >
         <p className="mb-3 text-sm text-muted-foreground">
-          Tiap Business Unit punya satu konfigurasi default. Saat membuat QR baru dari item, default
-          BU item ditarik otomatis (item lintas BU: user memilih satu); semua isian (kecuali sumber
+          Tiap Business Unit punya satu konfigurasi default. Saat membuat QR baru dari tipe, default
+          BU tipe ditarik otomatis (tipe lintas BU: user memilih satu); semua isian (kecuali sumber
           link) langsung terisi darinya. Mengubah atau menghapus default tidak mengubah QR yang
           sudah dibuat. Logo di tengah QR mengikuti logo Business Unit (diatur di Akses &gt;
           Business Unit).

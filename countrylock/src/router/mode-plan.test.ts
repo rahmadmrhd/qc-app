@@ -124,10 +124,17 @@ describe('planMode', () => {
     ).toEqual([]);
   });
 
+  test('port di bridge lain boleh dipilih dan dipindah', () => {
+    const state = snap([port('ether3', 'Lain')]);
+    expect(planMode(goalOf('mik', 'single'), state, ['ether3'])).toContainEqual(
+      expect.objectContaining({ op: 'move-port', interface: 'ether3', from: 'Lain' }),
+    );
+  });
+
   test('pilihan port tidak sah ditolak', () => {
     const goal = goalOf('mik', 'single');
     const state = snap([port('ether3', 'Lain')]);
-    for (const ports of [[], ['ether5'], ['ether1', 'ether2'], ['ether3']]) {
+    for (const ports of [[], ['ether5'], ['ether1', 'ether2']]) {
       expect(planMode(goal, state, ports)).toBeNull();
     }
   });

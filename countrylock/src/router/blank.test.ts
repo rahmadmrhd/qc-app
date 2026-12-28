@@ -103,8 +103,14 @@ describe('blankSetupScript', () => {
     ).toBe(true);
   });
 
+  test('nama berspasi tetap di dalam kutip', () => {
+    const script = blankSetupScript({ ...goal, bridge: 'bridge komputer' }, 'ether 5') ?? '';
+    expect(script).toContain('add bridge="bridge komputer" interface="ether 5"');
+    expect(script).toContain('name!="ether 5"');
+  });
+
   test('nama atau alamat tak aman = null', () => {
-    for (const port of ['', 'ether 5', 'a"b', 'BridgeAll/ether5', 'x'.repeat(33)]) {
+    for (const port of ['', 'a"b', 'BridgeAll/ether5', 'x'.repeat(65)]) {
       expect(blankSetupScript(goal, port)).toBeNull();
     }
     expect(blankSetupScript({ ...goal, bridge: 'a;b' }, 'ether5')).toBeNull();

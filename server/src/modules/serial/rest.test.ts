@@ -434,7 +434,7 @@ describe('stiker mengikuti BU serial, bukan BU item (butir N)', () => {
     const [result] = await save([row({ stickers: [{ stickerId: 'seg-a', qty: 1 }] })]);
     expect(result).toMatchObject({
       result: 'invalid',
-      message: 'Stiker tidak berlaku bagi item ini',
+      message: 'Stiker tidak berlaku bagi tipe ini',
     });
     expect(await stock('seg-a')).toBe(10);
     expect(await stock('seg-b')).toBe(10);
@@ -590,7 +590,7 @@ describe('serials.saveBatch', () => {
     for (const out of rejected) {
       expect(resultsOf(out)[0]).toMatchObject({
         result: 'invalid',
-        message: 'Item tidak ditemukan atau tidak bisa dipakai',
+        message: 'Tipe tidak ditemukan atau tidak bisa dipakai',
       });
     }
     expect(await count('serials')).toBe(0);
@@ -715,7 +715,7 @@ describe('serials.saveBatch', () => {
     const results = resultsOf(out);
     expect(results.map((r) => r.result)).toEqual(['invalid', 'invalid', 'created']);
     expect(JSON.stringify(results[1])).not.toContain('Gamma');
-    expect(results[1].message).toBe('Item tidak ditemukan atau tidak bisa dipakai');
+    expect(results[1].message).toBe('Tipe tidak ditemukan atau tidak bisa dipakai');
   });
 
   test('hak: serial view saja FORBIDDEN; BU lain invalid; 201 baris VALIDATION; stiker tak berlaku invalid', async () => {
@@ -730,7 +730,7 @@ describe('serials.saveBatch', () => {
     const foreign = await save(WRITER, [row({ stickers: [{ stickerId: 'tidak-ada', qty: 1 }] })]);
     expect(resultsOf(foreign)[0]).toMatchObject({
       result: 'invalid',
-      message: 'Stiker tidak berlaku bagi item ini',
+      message: 'Stiker tidak berlaku bagi tipe ini',
     });
     expect(await count('serials')).toBe(0);
   });

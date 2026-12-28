@@ -82,7 +82,7 @@ export function missingDefaults(
 }
 
 export function missingMessage(missing: readonly MissingField[]): string {
-  return missing.includes('item') ? 'Pilih Item dulu' : '';
+  return missing.includes('item') ? 'Pilih Tipe dulu' : '';
 }
 
 export interface DraftSummary {

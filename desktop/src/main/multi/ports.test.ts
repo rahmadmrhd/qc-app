@@ -1,6 +1,9 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCredentialStore } from '@countrylock/credentials/pool';
+import { createMultiEngine } from '@countrylock/multi/engine';
+import { createFakePorts } from '@countrylock/multi/fakes';
 import { LEASE_COMMAND } from '@countrylock/multi/lease';
 import type { InjectedEvent } from '@countrylock/multi/types';
 import type { ClSettings } from '@shared/countrylock-bundle';
@@ -10,6 +13,7 @@ import { activateBundle, defaultSettings, makeBundle } from '../../../test-suppo
 import { removeTempDirSync } from '../../../test-support/safe-rm';
 import { BundleError, createBundleSession, type LoadedBundle } from '../bundle/bundle-session';
 import { createBundleStore } from '../bundle/bundle-store';
+import { createRememberedCredentials } from '../device/remembered-credentials';
 import type { InjectRunner } from '../inject-runner';
 import { execCommands, type SshTarget } from '../ssh/exec';
 import { openMultiEventStore } from '../store/multi-event-store';
@@ -280,5 +284,51 @@ describe('events, waktu, dan id', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     await expect(ports.sleep(5, new AbortController().signal)).resolves.toBeUndefined();
     events.close();
+  });
+});
+
+describe('kredensial yang diingat di Multi', () => {
+  test('dicoba sesudah ditolak, dipakai inject, dan diingat di bawah serial perangkat', async () => {
+    const ip = '10.0.0.2';
+    const remembered = createRememberedCredentials(join(tmp, 'device-credentials.json'), null);
+    remembered.add({ serial: 'SN-LAMA', host: ip, username: 'admin', password: DEVICE_PASSWORD });
+    const fake = createFakePorts();
+    const credentialStore = createCredentialStore(fake.ports.now);
+    const real = setup({
+      credentialStore,
+      remembered,
+      readDeviceInfo: async (_brand, target) =>
+        target.password === DEVICE_PASSWORD
+          ? { ok: true, info: { model: 'M', serial: 'SN-BARU', country: 'ID' } as never }
+          : { ok: false, error: 'PERMISSION_DENIED' },
+    });
+    fake.state.leases = [{ ip, mac: 'AA:AA:AA:AA:AA:01' }];
+    const engine = createMultiEngine({
+      ...fake.ports,
+      credentialStore,
+      readInfo: real.ports.readInfo,
+      readRemembered: real.ports.readRemembered,
+    });
+    engine.start({
+      parallel: true,
+      firmwareCode: 'XW',
+      concurrency: 1,
+      excludeIp: '',
+      autoInject: true,
+      target: {
+        itemId: 'i',
+        itemLabel: 'M',
+        buId: 'b',
+        buLabel: 'BU',
+        locationId: 'l',
+        locationLabel: 'L',
+      },
+      base: { username: 'ubnt', password: 'bawaan' },
+    });
+    await fake.advance(20_000);
+    expect(fake.calls.inject[0]?.cred.password).toBe(DEVICE_PASSWORD);
+    expect(remembered.forHost(ip).map((e) => e.serial)).toContain('SN-BARU');
+    engine.stop();
+    real.events.close();
   });
 });

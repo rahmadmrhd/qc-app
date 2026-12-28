@@ -157,11 +157,11 @@ test('hasil salinan tidak berbagi referensi dengan item sumber', async () => {
 test('gagal membaca item sumber: galat tampil dan tidak menyalin', async () => {
   apiMock.mockImplementation(async (id: string) => {
     if (id === 'stickerGuides.usages') return USAGES;
-    throw new ApiError('NOT_FOUND', 'Item tidak ditemukan', '-');
+    throw new ApiError('NOT_FOUND', 'Tipe tidak ditemukan', '-');
   });
   const { onCopy, onClose } = setup();
   await userEvent.click(await screen.findByRole('button', { name: 'Salin penanda dari Lama XR' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Item tidak ditemukan');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tipe tidak ditemukan');
   expect(onCopy).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });

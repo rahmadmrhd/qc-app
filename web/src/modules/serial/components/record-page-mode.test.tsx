@@ -39,7 +39,7 @@ function existing(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     serial: 'OLD001',
     id: 'sn-old',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     buName: 'Business Unit 2',
@@ -178,7 +178,7 @@ function renderPage(props: { onAllSaved?: (created: number) => void } = {}) {
 }
 
 async function pickDefaults() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await expectLinkValue(screen, 'Business Unit', 'BU1 - Business Unit 1');
 }

@@ -85,7 +85,7 @@ test('tabel tetap tiga kolom; sel Serial Number memuat dua field dan slot aktif 
   expect(screen.getByRole('columnheader', { name: 'Serial Number' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Action' })).toBeInTheDocument();
   expect(screen.getAllByRole('columnheader')).toHaveLength(3);
-  expect(screen.getByText('Item: Pair Bridge XG')).toBeInTheDocument();
+  expect(screen.getByText('Tipe: Pair Bridge XG')).toBeInTheDocument();
   expect(screen.getByText('Berikutnya: baris baru, SN 1')).toBeInTheDocument();
 
   await scan(ctx, 'AAA1', () => expect(sn(1, 1)).toHaveValue('AAA1'));

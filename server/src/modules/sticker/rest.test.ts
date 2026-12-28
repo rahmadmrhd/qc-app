@@ -41,8 +41,8 @@ beforeEach(async () => {
   await seedRole(env, { id: 'r-edit', name: 'Edit Stiker', permissions: { sticker: 'edit' } });
   await seedUser(env, { id: 'u-lihat', email: 'lihat@gmail.com', roleIds: ['r-lihat'] });
   await seedUser(env, { id: 'u-edit', email: 'edit@gmail.com', roleIds: ['r-edit'] });
-  await seedRole(env, { id: 'r-item-edit', name: 'Edit Item', permissions: { item: 'edit' } });
-  await seedRole(env, { id: 'r-item-view', name: 'Lihat Item', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-item-edit', name: 'Edit Tipe', permissions: { item: 'edit' } });
+  await seedRole(env, { id: 'r-item-view', name: 'Lihat Tipe', permissions: { item: 'view' } });
   await seedUser(env, { id: 'u-item-edit', email: 'itemedit@gmail.com', roleIds: ['r-item-edit'] });
   await seedUser(env, { id: 'u-item-view', email: 'itemview@gmail.com', roleIds: ['r-item-view'] });
   await seedUser(env, { id: 'u-polos', email: 'polos@gmail.com' });

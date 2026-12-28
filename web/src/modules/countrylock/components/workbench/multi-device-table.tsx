@@ -2,7 +2,7 @@
 // Hapus lewat `BulkBar`), kolom Aksi berisi SATU dropdown per baris dari `rowActions(row)`. Klik badan baris (bukan
 // checkbox/sel Aksi) memilihnya sebagai baris yang ditampilkan di penampil dan panel bawah (menggantikan tombol
 // "Lihat" dan tab-per-perangkat lama). Baris `credentialsExhausted` menampilkan badge "Ditolak" dan tombol inline
-// "Isi kredensial…" (butir dinamis kredensial, §5.10).
+// tombol kunci di aksi baris membuka dialog kredensial (keputusan pemilik 2026-12-28).
 
 import {
   BulkBar,
@@ -12,6 +12,8 @@ import {
   type RowSelection,
   useBulkAction,
 } from '@/components/data-table';
+import { Spinner } from '@/components/spinner';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +23,12 @@ export interface MultiRow {
   model: string;
   serial: string;
   status: string;
+  /** Warna badge status; tiada = netral. */
+  tone?: 'secondary' | 'primary' | 'info' | 'warning' | 'success' | 'destructive';
+  /** Inject sedang berjalan: badge memuat ikon berputar. */
+  busy?: boolean;
+  country?: string;
+  pingable?: boolean;
   credentialsExhausted: boolean;
 }
 
@@ -53,7 +61,6 @@ export function MultiDeviceTable(p: {
   selection: RowSelection;
   onBulk: BulkActions;
   rowActions(row: MultiRow): RowAction[];
-  onFillCredential(mac: string): void;
 }) {
   const inject = useBulkAction<{ mac: string }>({
     selection: p.selection,
@@ -78,8 +85,27 @@ export function MultiDeviceTable(p: {
 
   const columns: DataColumn<MultiRow>[] = [
     {
+      id: 'ping',
+      header: 'Ping',
+      cell: (row) => {
+        const label = row.pingable ? 'Merespon ping' : 'Tidak merespon ping';
+        return (
+          <span
+            role="img"
+            aria-label={label}
+            title={label}
+            className={cn(
+              'inline-block size-2.5 rounded-full',
+              row.pingable ? 'bg-success' : 'bg-muted-foreground/40',
+            )}
+          />
+        );
+      },
+    },
+    {
       id: 'ip',
       header: 'Alamat',
+      mobile: 'title',
       cell: (row) => <span className="font-mono text-xs">{row.ip}</span>,
     },
     { id: 'model', header: 'Tipe', cell: (row) => (row.model === '' ? '—' : row.model) },
@@ -90,35 +116,20 @@ export function MultiDeviceTable(p: {
         <span className="font-mono text-xs">{row.serial === '' ? '—' : row.serial}</span>
       ),
     },
+    { id: 'country', header: 'Negara', cell: (row) => row.country || '—' },
     {
       id: 'status',
       header: 'Status',
       mobile: 'badge',
       cell: (row) => (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={cn(
-              'inline-block rounded px-1.5 py-0.5 text-xs font-medium',
-              row.credentialsExhausted
-                ? 'bg-destructive-text/15 text-destructive-text'
-                : 'bg-muted text-muted-foreground',
-            )}
+          <Badge
+            variant="soft"
+            color={row.credentialsExhausted ? 'destructive' : (row.tone ?? 'secondary')}
           >
+            {row.busy ? <Spinner /> : null}
             {row.credentialsExhausted ? 'Ditolak' : row.status === '' ? '—' : row.status}
-          </span>
-          {row.credentialsExhausted ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              color="primary"
-              data-no-open=""
-              aria-label={`Isi kredensial perangkat ${row.mac}`}
-              onClick={() => p.onFillCredential(row.mac)}
-            >
-              Isi kredensial…
-            </Button>
-          ) : null}
+          </Badge>
         </div>
       ),
     },

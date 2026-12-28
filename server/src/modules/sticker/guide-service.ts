@@ -161,7 +161,7 @@ const GUIDE_IN_USE_MESSAGE = 'Gambar masih dipakai';
 const ER_ROW_IS_REFERENCED = 1451;
 const GUIDE_GONE_MESSAGE = 'Gambar tidak ditemukan';
 const GUIDE_FORBIDDEN_MESSAGE =
-  'Hanya pengunggah atau pengelola item yang dapat mengubah gambar ini';
+  'Hanya pengunggah atau pengelola tipe yang dapat mengubah gambar ini';
 
 /** Ganti nama (terakhir-menang, tanpa If-Match): UPDATE + audit dalam satu transaksi dengan baris terkunci. */
 export async function renameGuide(

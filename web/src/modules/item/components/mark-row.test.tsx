@@ -102,7 +102,7 @@ test('daftar: Jenis beraturan dulu (label Berdasarkan BU/Item), lalu Stiker; jen
   await userEvent.click(target());
   expect(optionNames()).toEqual([
     'Postel (Berdasarkan BU)',
-    'Manual (Berdasarkan Item)',
+    'Manual (Berdasarkan Tipe)',
     'Stiker PostelPostel',
   ]);
 });

@@ -3,7 +3,6 @@
 // dibatalkan 2026-12-07, keputusan pemilik produk langsung): ini kredensial router/perangkat untuk operator
 // tepercaya, bukan rahasia akun; dialog "Ubah" menampilkan nilai tersimpan, bukan mulai kosong.
 
-import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ActionButton } from '@/components/action-button';
 import {
@@ -14,6 +13,7 @@ import {
   FormDialogHeader,
   FormDialogTitle,
 } from '@/components/form-dialog';
+import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,7 +29,12 @@ export interface CredentialRow {
   id: number;
   username: string;
   password: string;
+  /** Perangkat yang pernah berhasil masuk dengan pasangan ini. */
+  devices?: readonly { serial: string; mac?: string }[];
 }
+
+/** Badge perangkat per kredensial; selebihnya diringkas "+N". */
+const DEVICE_BADGES_MAX = 3;
 
 export interface CredentialSectionProps {
   rows: readonly CredentialRow[];
@@ -39,6 +44,7 @@ export interface CredentialSectionProps {
   onAdd(c: { username: string; password: string }): void;
   onUpdate(id: number, c: { username: string; password: string }): void;
   onRemove(id: number): void;
+  onRemoveAll(ids: number[]): void;
   open: boolean;
   onToggle(): void;
 }
@@ -123,10 +129,12 @@ export function CredentialSection({
   onAdd,
   onUpdate,
   onRemove,
+  onRemoveAll,
   open,
   onToggle,
 }: CredentialSectionProps) {
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [clearing, setClearing] = useState(false);
   const editingRow =
     dialog?.kind === 'edit' ? (rows.find((row) => row.id === dialog.id) ?? null) : null;
 
@@ -146,16 +154,22 @@ export function CredentialSection({
         }
         action={
           supported ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              color="primary"
-              onClick={() => setDialog({ kind: 'add' })}
-            >
-              <Plus aria-hidden />
-              Tambah
-            </Button>
+            <span className="flex items-center gap-1">
+              {rows.length > 0 ? (
+                <ActionButton
+                  action="delete"
+                  compact
+                  label="Hapus semua"
+                  onClick={() => setClearing(true)}
+                />
+              ) : null}
+              <ActionButton
+                action="create"
+                compact
+                label="Tambah"
+                onClick={() => setDialog({ kind: 'add' })}
+              />
+            </span>
           ) : undefined
         }
       >
@@ -172,36 +186,64 @@ export function CredentialSection({
                 key={row.id}
                 className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
               >
-                <div className="min-w-0 flex-1 truncate font-mono text-sm">
-                  {row.username} / {row.password}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-mono text-sm">
+                    {row.username} / {row.password}
+                  </div>
+                  {row.devices?.length ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {row.devices.slice(0, DEVICE_BADGES_MAX).map((device) => (
+                        <span key={device.serial} className="flex flex-wrap gap-1">
+                          <Badge variant="soft" color="info" className="font-mono">
+                            SN {device.serial}
+                          </Badge>
+                          {device.mac ? (
+                            <Badge variant="soft" color="secondary" className="font-mono">
+                              MAC {device.mac}
+                            </Badge>
+                          ) : null}
+                        </span>
+                      ))}
+                      {row.devices.length > DEVICE_BADGES_MAX ? (
+                        <Badge variant="soft" color="secondary">
+                          +{row.devices.length - DEVICE_BADGES_MAX}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    color="secondary"
+                  <ActionButton
+                    action="edit"
+                    compact
+                    label={`Ubah ${row.username}`}
                     onClick={() => setDialog({ kind: 'edit', id: row.id })}
-                  >
-                    <Pencil aria-hidden />
-                    Ubah
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    color="destructive"
+                  />
+                  <ActionButton
+                    action="delete"
+                    compact
+                    label={`Hapus ${row.username}`}
                     onClick={() => onRemove(row.id)}
-                  >
-                    <Trash2 aria-hidden />
-                    Hapus
-                  </Button>
+                  />
                 </div>
               </li>
             ))}
           </ul>
         )}
       </ControlSection>
+
+      <ConfirmDeleteDialog
+        open={clearing}
+        onOpenChange={setClearing}
+        count={rows.length}
+        subject="kredensial"
+        permanent
+        consequence="Sandi yang tersimpan di komputer ini untuk kredensial tersebut ikut dihapus."
+        onConfirm={() => {
+          onRemoveAll(rows.map((row) => row.id));
+          setClearing(false);
+        }}
+      />
 
       <FormDialog
         open={dialog !== null}

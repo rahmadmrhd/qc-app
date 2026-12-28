@@ -86,7 +86,7 @@ describe('saveBatch: unit berpasangan', () => {
   test('tanpa serial2 pada item pair = invalid dengan pesan jelas', async () => {
     const [result] = resultsOf(await save([row()]));
     expect(result.result).toBe('invalid');
-    expect(result.message).toBe('Item ini berpasangan: isi serial ke-2');
+    expect(result.message).toBe('Tipe ini berpasangan: isi serial ke-2');
     expect(await countSerials()).toBe(0);
   });
 

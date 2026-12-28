@@ -150,7 +150,7 @@ export async function stickerRaise(
       throw validationError('stickerIds', 'Stiker nonaktif tidak bisa ditempel');
     }
     if (!existing && !applicable.has(stickerId)) {
-      throw validationError('stickerIds', 'Stiker tidak berlaku bagi item ini');
+      throw validationError('stickerIds', 'Stiker tidak berlaku bagi tipe ini');
     }
     const from = existing?.qty ?? 0;
     const qty = qtyById?.get(stickerId) ?? 1;
@@ -654,7 +654,7 @@ async function applyAct(
             })
           : 0;
         if (proofMin > (input.proofPhotoIds?.length ?? 0)) {
-          throw validationError('proofPhotoIds', `Item ini wajib foto bukti minimal ${proofMin}`);
+          throw validationError('proofPhotoIds', `Tipe ini wajib foto bukti minimal ${proofMin}`);
         }
         const planned = qcResultStmts(env, {
           serialId,

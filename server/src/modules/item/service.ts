@@ -354,7 +354,7 @@ export async function listItemPage(
   const limit = input.limit ?? ITEM_PAGE_DEFAULT_LIMIT;
   const deletedOnly = input.status === 'deleted';
   if (deletedOnly && buIdsWithLevel(user.businessUnits, 'item', 'manage').length === 0) {
-    throw appError('FORBIDDEN', 'Anda tidak berhak melihat item terhapus');
+    throw appError('FORBIDDEN', 'Anda tidak berhak melihat tipe terhapus');
   }
   const visible = visibleBuIds(user);
   if (!deletedOnly && visible.length === 0) return { items: [], nextCursor: null };
@@ -491,14 +491,14 @@ function assertItemRecordReadable(
 ): void {
   assertItemVisible(user, buIds);
   if (found.deletedAt !== '' && !canActOnItem(user, buIds, 'manage')) {
-    throw appError('NOT_FOUND', 'Item tidak ditemukan');
+    throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   }
 }
 
 /** Gerbang baca ringan (tanpa membangun DTO) untuk `activity.list`: aturan yang sama dengan `items.get`. */
 export async function assertItemReadable(env: Env, id: string, user: UserContext): Promise<void> {
   const found = await findItemAny(env, id);
-  if (!found) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (!found) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   const buIds = ((await itemBusinessUnitsOf(env.DB, [id])).get(id) ?? []).map((bu) => bu.id);
   assertItemRecordReadable(user, found, buIds);
 }
@@ -513,7 +513,7 @@ export async function getItemDto(
   user: UserContext,
 ): Promise<ItemDto> {
   const found = await findItemAny(env, input.id);
-  if (!found) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (!found) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   const view = await viewOf(env, found);
   assertItemRecordReadable(
     user,
@@ -602,26 +602,26 @@ function nameOwnersFrom(result: { results: unknown[] } | undefined): NameOwners 
 /** Merk+tipe dan nama lain harus unik terhadap item lain (kunci ternormalisasi). */
 function assertItemNamesFree(input: SaveItemInput, key: string, owners: NameOwners): void {
   if (owners.byItemKey.get(key)) {
-    throw appError('CONFLICT', 'Merk dan tipe sudah dipakai item lain', {
-      model: 'Merk dan tipe sudah dipakai item lain',
+    throw appError('CONFLICT', 'Merk dan tipe sudah dipakai tipe lain', {
+      model: 'Merk dan tipe sudah dipakai tipe lain',
     });
   }
   const holderRow = owners.byAliasKey.get(key);
   if (holderRow) {
-    throw appError('CONFLICT', 'Merk dan tipe sama dengan nama lain item lain', {
-      model: 'Merk dan tipe sama dengan nama lain item lain',
+    throw appError('CONFLICT', 'Merk dan tipe sama dengan nama lain tipe lain', {
+      model: 'Merk dan tipe sama dengan nama lain tipe lain',
     });
   }
   for (const [index, aliasKey] of nameKeysOf(input, key).aliasKeys.entries()) {
     const alias = input.aliases[index] as string;
     if (aliasKey === key) {
       throw appError('VALIDATION', 'Nama lain sama dengan merk dan tipe', {
-        aliases: 'Nama lain tidak boleh sama dengan merk dan tipe item ini',
+        aliases: 'Nama lain tidak boleh sama dengan merk dan tipe ini',
       });
     }
     const owner = owners.byItemKey.get(aliasKey) ?? owners.byAliasKey.get(aliasKey);
     if (owner) {
-      const message = `Nama lain "${alias}" sudah dipakai item lain`;
+      const message = `Nama lain "${alias}" sudah dipakai tipe lain`;
       throw appError('CONFLICT', message, { aliases: message });
     }
   }
@@ -668,7 +668,7 @@ async function assertItemFilesUsable(
     const message =
       kind === 'unknown'
         ? `${subject} tidak dikenal; unggah ulang`
-        : `${subject} sudah dipakai item lain`;
+        : `${subject} sudah dipakai tipe lain`;
     throw appError(kind === 'unknown' ? 'VALIDATION' : 'CONFLICT', message, { [field]: message });
   };
   for (const fileId of input.attachments) {
@@ -697,7 +697,7 @@ async function resolveItemFirmware(
 ): Promise<string> {
   if (!input.isCountryLock) {
     if (input.firmware !== undefined && input.firmware !== '') {
-      const message = 'Firmware hanya untuk item Country lock';
+      const message = 'Firmware hanya untuk tipe Country lock';
       throw appError('VALIDATION', message, { firmware: message });
     }
     return '';
@@ -977,8 +977,8 @@ export interface WriteItemOptions {
  * lain; MariaDB tidak menyebut tabel, jadi duplikat PRIMARY mana pun di batch penulisan item dipetakan ke sini).
  */
 export const ITEM_CONFLICTS = {
-  items_key: { field: 'model', message: 'Merk dan tipe sudah dipakai item lain' },
-  PRIMARY: { field: 'aliases', message: 'Nama lain sudah dipakai item lain' },
+  items_key: { field: 'model', message: 'Merk dan tipe sudah dipakai tipe lain' },
+  PRIMARY: { field: 'aliases', message: 'Nama lain sudah dipakai tipe lain' },
 };
 
 /**
@@ -1014,7 +1014,7 @@ const ER_NO_REFERENCED_ROW = 1452;
 /** Nama constraint FK foto instruksi -> pustaka gambar (migrasi 0007); FK lain tidak dilabeli salah. */
 const GUIDE_FK_NAME = 'item_sticker_photos_guide_fk';
 
-const STALE_MESSAGE = 'Item sudah diubah orang lain; muat ulang halaman lalu ulangi perubahan Anda';
+const STALE_MESSAGE = 'Tipe sudah diubah orang lain; muat ulang halaman lalu ulangi perubahan Anda';
 
 /** Hasil baca awal penulisan item (satu `batch()`): item, BU-nya, merk yang dipilih, semua BU, dan berkas. */
 interface WriteContext {
@@ -1101,11 +1101,11 @@ export async function planItemWrite(
   const { actor } = options;
   const context = await loadWriteContext(env, input, options.existing);
   const { existing, currentBuIds } = context;
-  if (input.id && !existing) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (input.id && !existing) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   if (existing) {
     // NOT_FOUND bila tak beririsan BU terlihat, FORBIDDEN bila tak berhak ubah di SEMUA BU item.
     assertItemVisible(actor, currentBuIds ?? []);
-    assertCanActOnItem(actor, currentBuIds ?? [], 'edit', 'Anda tidak berhak mengubah item ini');
+    assertCanActOnItem(actor, currentBuIds ?? [], 'edit', 'Anda tidak berhak mengubah tipe ini');
     if (input.expectedUpdatedAt && input.expectedUpdatedAt !== existing.updatedAt) {
       throw staleError(STALE_MESSAGE);
     }
@@ -1413,7 +1413,7 @@ export interface LoadedItem {
 }
 
 const ITEM_BATCH = { conflicts: ITEM_CONFLICTS, stale: STALE_MESSAGE };
-const ITEM_NOT_FOUND = 'Item tidak ditemukan';
+const ITEM_NOT_FOUND = 'Tipe tidak ditemukan';
 const EMPTY_POSTEL: ItemPostelState = { has: false, detail: null };
 
 /**
@@ -1532,7 +1532,7 @@ export function planItemRemove(
   const { item, brandKey } = loaded.found;
   if (item.deletedAt !== '') return { unchanged: { id: item.id } };
   if (item.status !== 'inactive') {
-    throw appError('CONFLICT', 'Nonaktifkan item dulu sebelum dihapus');
+    throw appError('CONFLICT', 'Nonaktifkan tipe dulu sebelum dihapus');
   }
   const now = nextItemUpdatedAt(env, item.updatedAt);
   return {
@@ -1559,7 +1559,7 @@ export function planItemRemove(
 }
 
 const RESTORE_COLLISION_MESSAGE =
-  'Item tidak dapat dipulihkan: merk dan tipe atau nama lainnya kini dipakai item lain';
+  'Tipe tidak dapat dipulihkan: merk dan tipe atau nama lainnya kini dipakai tipe lain';
 
 /**
  * Perencana pulihkan: kembali Nonaktif; belum terhapus = `unchanged`. Tabrakan merk+tipe atau nama lain dengan item
@@ -1621,9 +1621,9 @@ export async function planItemRestore(
   };
 }
 
-const STATUS_DENIED = 'Anda tidak berhak mengubah status item ini';
-const REMOVE_DENIED = 'Anda tidak berhak menghapus item ini';
-const RESTORE_DENIED = 'Anda tidak berhak memulihkan item ini';
+const STATUS_DENIED = 'Anda tidak berhak mengubah status tipe ini';
+const REMOVE_DENIED = 'Anda tidak berhak menghapus tipe ini';
+const RESTORE_DENIED = 'Anda tidak berhak memulihkan tipe ini';
 
 const statusPlanner =
   (env: Env, status: ItemStatus, actor: UserContext) =>

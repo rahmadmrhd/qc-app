@@ -157,6 +157,18 @@ describe('probe gagal', () => {
     expect(v.found).toHaveLength(1);
   });
 
+  test('perangkat tanpa alamat = found-elsewhere yang menyebut port', () => {
+    const v = judgeRouter(
+      input({
+        probe: failProbe('unreachable'),
+        search: search([{ ...device('R1', []), port: 'ether3' }]),
+      }),
+    );
+    expect(v.kind).toBe('found-elsewhere');
+    expect(v.message).toContain('port ether3');
+    expect(v.message).toContain('belum punya alamat IP');
+  });
+
   test('empat perangkat = tiga didaftar dan "+1 lainnya"', () => {
     const devices = [1, 2, 3, 4].map((n) => device(`R${n}`, [`10.0.0.${n}`]));
     const v = judgeRouter(input({ probe: failProbe('unreachable'), search: search(devices) }));

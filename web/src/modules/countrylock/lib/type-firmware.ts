@@ -32,7 +32,7 @@ export function resolveTypeApplication(
   if (code === '') {
     return {
       ok: false,
-      message: 'Firmware belum diisi di Data Item. Pilih merk dan firmware secara manual.',
+      message: 'Firmware belum diisi di Data Tipe. Pilih merk dan firmware secara manual.',
     };
   }
   const entry = bundle.firmwares.find(

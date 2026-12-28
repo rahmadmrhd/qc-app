@@ -33,10 +33,17 @@ function open(patch: Partial<RouterModeStatus>, result: RouterModeResult = { ok:
   return { onApply, onApplied, onClose };
 }
 
-test('mode Tunggal: memilih port lain mengganti pilihan, bukan menambah', async () => {
-  const { onApply, onApplied, onClose } = open({});
+test('mode Tunggal: kandidat boleh banyak, port aktif = kandidat teratas yang ada perangkatnya', async () => {
+  const { onApply, onApplied, onClose } = open({
+    ports: [
+      { name: 'ether2', running: false, active: false },
+      { name: 'ether3', running: true, active: false },
+      { name: 'ether4', running: true, active: false },
+    ],
+    suggested: ['ether4'],
+  });
   await userEvent.click(screen.getByRole('checkbox', { name: 'ether3' }));
-  expect(screen.getByRole('checkbox', { name: 'ether2' })).not.toBeChecked();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'ether2' }));
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan' }));
   expect(onApply).toHaveBeenCalledWith(['ether3']);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -67,4 +74,39 @@ test('peringatan hanya tampil bila tidak sesuai, dan menyebut perubahan yang ter
     <RouterModeAlert status={status({ interrupted: true })} disabled={false} onApply={vi.fn()} />,
   );
   expect(screen.getByText(/terputus di tengah jalan/)).toBeInTheDocument();
+});
+
+test('kandidat disimpan hanya sesudah apply berhasil, menurut status segar', async () => {
+  for (const ok of [false, true]) {
+    const order: string[] = [];
+    const onApply = vi.fn(async (): Promise<RouterModeResult> => {
+      order.push('apply');
+      return ok ? { ok: true } : { ok: false, outcome: 'busy' };
+    });
+    const onSave = vi.fn(async () => {
+      order.push('save');
+      return true;
+    });
+    const view = render(
+      <RouterModeDialog
+        status={status()}
+        candidates={['ether2', 'ether3']}
+        read={async () => status({ ports: [{ name: 'ether3', running: true, active: false }] })}
+        onSaveCandidates={onSave}
+        onApply={onApply}
+        onApplied={() => order.push('applied')}
+        onClose={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Terapkan' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(['ether3']));
+    if (ok) {
+      await waitFor(() => expect(order).toEqual(['apply', 'save', 'applied']));
+      expect(onSave).toHaveBeenCalledWith(['ether3']);
+    } else {
+      await screen.findByRole('alert');
+      expect(onSave).not.toHaveBeenCalled();
+    }
+    view.unmount();
+  }
 });

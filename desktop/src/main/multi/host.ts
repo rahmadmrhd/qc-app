@@ -108,7 +108,7 @@ export interface MultiHost {
 
 const MSG_SINGLE_BUSY = 'Hentikan inject tunggal dulu';
 const MSG_MIKROTIK_SINGLE =
-  'Tipe Mikrotik ini belum dicentang "Boleh inject paralel" di Data Item. Pakai mode Tunggal.';
+  'Tipe Mikrotik ini belum dicentang "Boleh inject paralel" di Data Tipe. Pakai mode Tunggal.';
 const MSG_DRAINING = 'Inject yang dibatalkan masih ditutup. Tunggu sebentar lalu mulai lagi.';
 
 export function createMultiHost(deps: MultiHostDeps): MultiHost {

@@ -148,7 +148,7 @@ function renderPage() {
 }
 
 async function pickStrictDefaults() {
-  await pickLink(screen, 'Item', 'Aruba Wajib Foto');
+  await pickLink(screen, 'Tipe', 'Aruba Wajib Foto');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)'); // satu lokasi: terkunci dan terisi otomatis
   await waitFor(() => expect(scanField()).toBeEnabled());
 }
@@ -251,14 +251,14 @@ test('tombol kamera pada item wajib foto membuka dialog dua langkah (bukan dialo
   await pickStrictDefaults();
   await userEvent.click(screen.getByRole('button', { name: 'Scan dengan kamera' }));
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Scan serial item wajib foto');
+  expect(dialog).toHaveTextContent('Scan serial tipe wajib foto');
   expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: /^Simpan/ })).not.toBeInTheDocument();
 });
 
 test('item biasa tidak berubah: tempel langsung menambah baris tanpa dialog', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)'); // satu lokasi: terkunci dan terisi otomatis
   await waitFor(() => expect(scanField()).toBeEnabled());
   await typeSerial('n1');
@@ -306,7 +306,7 @@ async function clickSaveRow(namePattern: RegExp) {
 
 test('item pair wajib foto: dua serial (satu sel tab) membuka dialog; Simpan menambah SATU baris lengkap dengan foto per pasangan', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Router Pair Foto');
+  await pickLink(screen, 'Tipe', 'Router Pair Foto');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
   await userEvent.click(scanField());
@@ -335,7 +335,7 @@ test('item pair wajib foto: dua serial (satu sel tab) membuka dialog; Simpan men
 
 test('item pair wajib foto: satu serial saja membuka dialog dengan SN 2 kosong yang wajib diisi', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Router Pair Foto');
+  await pickLink(screen, 'Tipe', 'Router Pair Foto');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
   await typeSerial('solo1');
@@ -350,7 +350,7 @@ test('item pair wajib foto: satu serial saja membuka dialog dengan SN 2 kosong y
 
 test('item pair wajib foto: nomor yang sudah ada di draft menolak sebelum dialog dibuka', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Router Pair Foto');
+  await pickLink(screen, 'Tipe', 'Router Pair Foto');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
   await userEvent.click(scanField());

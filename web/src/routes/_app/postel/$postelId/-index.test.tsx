@@ -149,7 +149,7 @@ test('View: empat tab; klik tab mengganti search param dengan replace', async ()
   const { router } = await mount();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     'Detail',
-    'Item',
+    'Tipe',
     'Lampiran',
     'Riwayat',
   ]);
@@ -169,7 +169,7 @@ test('Hapus dari View: konfirmasi menyebut jumlah item, removeBatch, kembali ke 
   const { router } = await mount();
   await clickMoreAction('Hapus');
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Memuat 1 item');
+  expect(dialog).toHaveTextContent('Memuat 1 tipe');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/postel'));
   expect(callsOf('postels.removeBatch')[0]?.input).toEqual({ ids: ['p1'] });

@@ -18,7 +18,7 @@ export function visibleBuIds(user: UserContext): string[] {
  */
 export function assertItemVisible(user: UserContext, itemBuIds: readonly string[]): void {
   const visible = new Set(visibleBuIds(user));
-  if (!itemBuIds.some((id) => visible.has(id))) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (!itemBuIds.some((id) => visible.has(id))) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
 }
 
 /** Mengubah/menonaktifkan item multi-BU butuh `level` pada SEMUA BU item itu (keputusan pemilik 2026-11-08). */
@@ -70,6 +70,6 @@ export function assertRequestedBusinessUnits(
     }
   }
   if (added.length > 0 && !canActOnAllBus(user.businessUnits, 'item', 'edit', added)) {
-    throw appError('FORBIDDEN', 'Anda tidak berhak menambah item ke BU ini');
+    throw appError('FORBIDDEN', 'Anda tidak berhak menambah tipe ke BU ini');
   }
 }

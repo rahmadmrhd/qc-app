@@ -188,7 +188,7 @@ describe('source', () => {
 });
 
 describe('item wajib foto bukti (spek 2026-11-18 D)', () => {
-  const NEED = (n: number) => `Item ini wajib foto bukti minimal ${n}`;
+  const NEED = (n: number) => `Tipe ini wajib foto bukti minimal ${n}`;
   const setProof = (itemId: string, required: boolean, min: number) =>
     env.DB.prepare('UPDATE items SET proof_required = ?, proof_min = ? WHERE id = ?')
       .bind(required ? 1 : 0, min, itemId)

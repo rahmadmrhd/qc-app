@@ -20,9 +20,10 @@
  * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik. v22: berkas router `/temp`. v23: `routerMode`
  * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
  * `UI_MIN_BRIDGE_VERSION` tidak naik. v24: `routerSetup` juga menyiapkan router tanpa konfigurasi (`inspect` membawa
- * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
+ * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 25;
+export const BRIDGE_VERSION = 26;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -80,6 +81,9 @@ export const BRIDGE_CHANNELS = {
   credentialList: 'qc:credentials:list',
   credentialUpdate: 'qc:credentials:update',
   credentialRemove: 'qc:credentials:remove',
+  credentialTry: 'qc:credentials:try',
+  routerPortInspect: 'qc:routerport:inspect',
+  routerPortAdd: 'qc:routerport:add',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -264,3 +268,7 @@ export const ROUTER_FILES_BRIDGE_VERSION = 22;
 export const ROUTER_MODE_BRIDGE_VERSION = 23;
 /** Jembatan paling rendah yang menyiapkan router kosong. */
 export const ROUTER_BLANK_BRIDGE_VERSION = 24;
+/** v26: `credentials.tryDevice` (uji lalu ingat kredensial perangkat target). */
+export const CREDENTIAL_TRY_BRIDGE_VERSION = 26;
+/** v26: `routerPort.inspect|add` (masukkan port tanpa IP ke bridge komputer). */
+export const ROUTER_PORT_BRIDGE_VERSION = 26;

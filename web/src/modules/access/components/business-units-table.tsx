@@ -93,7 +93,7 @@ export function BusinessUnitsTable({
           },
           {
             id: 'items',
-            header: 'Item',
+            header: 'Tipe',
             align: 'right',
             className: 'tabular-nums',
             cell: (bu) => bu.itemCount,

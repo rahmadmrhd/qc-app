@@ -169,7 +169,7 @@ export function StickerInstructionsField({
     const skipped = items.length - added.length;
     setNotice(
       skipped > 0
-        ? `${skipped} gambar tidak ditambahkan (sudah dipakai pada item ini atau melebihi batas ${INSTRUCTION_LIMITS.photos} foto).`
+        ? `${skipped} gambar tidak ditambahkan (sudah dipakai pada tipe ini atau melebihi batas ${INSTRUCTION_LIMITS.photos} foto).`
         : null,
     );
     if (added.length === 0) return 0;

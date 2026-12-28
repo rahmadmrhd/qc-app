@@ -56,8 +56,8 @@ beforeEach(async () => {
   env.clock.set(Date.parse('2026-11-22T03:00:00.000Z'));
   await seedBusinessUnit(env, { id: 'bu-a', code: 'AAA' });
   await seedBusinessUnit(env, { id: 'bu-b', code: 'BBB' });
-  await seedRole(env, { id: 'r-iv', name: 'Item view', permissions: { item: 'view' } });
-  await seedRole(env, { id: 'r-im', name: 'Item manage', permissions: { item: 'manage' } });
+  await seedRole(env, { id: 'r-iv', name: 'Tipe view', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-im', name: 'Tipe manage', permissions: { item: 'manage' } });
   await seedRole(env, { id: 'r-sv', name: 'Sticker view', permissions: { sticker: 'view' } });
   await seedRole(env, { id: 'r-qv', name: 'QR view', permissions: { qrcode: 'view' } });
   await seedRole(env, { id: 'r-av', name: 'Access view', permissions: { access: 'view' } });

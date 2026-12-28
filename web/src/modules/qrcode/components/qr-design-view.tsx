@@ -214,12 +214,12 @@ export function QrDesignView({
   );
 
   const itemsTab = (
-    <ViewSection title="Item tergabung">
+    <ViewSection title="Tipe tergabung">
       {design.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {totalItems === 0
-            ? 'Belum ada item yang tergabung.'
-            : 'Tidak ada item yang dapat Anda lihat.'}
+            ? 'Belum ada tipe yang tergabung.'
+            : 'Tidak ada tipe yang dapat Anda lihat.'}
         </p>
       ) : (
         <ul className="space-y-1 text-sm">
@@ -243,7 +243,7 @@ export function QrDesignView({
       )}
       {design.hiddenItemCount > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {`${design.hiddenItemCount} item lain tergabung di sini tetapi tidak terlihat oleh Anda`}
+          {`${design.hiddenItemCount} tipe lain tergabung di sini tetapi tidak terlihat oleh Anda`}
         </p>
       ) : null}
     </ViewSection>
@@ -257,7 +257,7 @@ export function QrDesignView({
       onTabChange={(id) => onTabChange?.(id as QrViewTab)}
       tabs={[
         { id: 'detail', label: 'Detail', content: detail },
-        { id: 'item', label: 'Item', content: itemsTab },
+        { id: 'item', label: 'Tipe', content: itemsTab },
         {
           id: 'versi',
           label: 'Versi stiker',

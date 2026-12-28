@@ -219,7 +219,7 @@ export function GuideLibraryPage({
           }
         >
           <p className="mb-3 text-sm text-muted-foreground">
-            Gambar acuan penempelan stiker pada item. Seret berkas ke halaman ini untuk mengunggah.
+            Gambar acuan penempelan stiker pada tipe. Seret berkas ke halaman ini untuk mengunggah.
           </p>
           <AttachmentView
             items={[]}

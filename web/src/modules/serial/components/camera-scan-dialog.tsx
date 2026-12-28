@@ -384,7 +384,7 @@ function CameraScanBody({
                 </fieldset>
                 {pair?.itemLabel ? (
                   <span className="truncate text-xs text-muted-foreground">
-                    Item: {pair.itemLabel}
+                    Tipe: {pair.itemLabel}
                   </span>
                 ) : null}
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">

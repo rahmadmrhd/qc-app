@@ -98,7 +98,7 @@ test('empat tab; judul memakai nama turunan; tab Detail memuat identitas dan nom
   expect(screen.getByRole('heading', { level: 1, name: 'M5-200/400' })).toBeInTheDocument();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     'Detail',
-    'Item',
+    'Tipe',
     'Lampiran',
     'Riwayat',
   ]);
@@ -152,19 +152,19 @@ test('tab Item: merk model, penanda Terhapus pada item terhapus, kalimat item te
       ],
     }),
   });
-  await openTab('Item');
+  await openTab('Tipe');
   expect(screen.getByText('PBE M5-400')).toBeInTheDocument();
   const rows = screen.getAllByRole('listitem');
   expect(within(rows[0] as HTMLElement).queryByText('Terhapus')).toBeNull();
   expect(within(rows[1] as HTMLElement).getByText('Terhapus')).toBeInTheDocument();
   expect(
-    screen.getByText('3 item lain tergabung di sini tetapi tidak terlihat oleh Anda'),
+    screen.getByText('3 tipe lain tergabung di sini tetapi tidak terlihat oleh Anda'),
   ).toBeInTheDocument();
 });
 
 test('tab Item tanpa item tersembunyi: kalimat itu tidak muncul', async () => {
   await renderView();
-  await openTab('Item');
+  await openTab('Tipe');
   expect(screen.queryByText(/tidak terlihat oleh Anda/)).not.toBeInTheDocument();
 });
 
@@ -317,11 +317,11 @@ test('ponsel (360 px): nomor sertifikat menjadi kartu, aksi lewat menu', async (
 
 test('tab Item: item menaut ke View item hanya bila pengguna berhak', async () => {
   await renderView({ canOpenItem: true });
-  await openTab('Item');
+  await openTab('Tipe');
   expect(screen.getByRole('link', { name: 'PBE M5-400' })).toHaveAttribute('href', '/item/i1');
   cleanup();
   await renderView({ canOpenItem: false });
-  await openTab('Item');
+  await openTab('Tipe');
   expect(screen.queryByRole('link', { name: 'PBE M5-400' })).toBeNull();
   expect(screen.getByText('PBE M5-400')).toBeInTheDocument();
 });
@@ -338,7 +338,7 @@ test('tab Item: item terhapus menaut hanya bagi pemulih (canOpenDeletedItem)', a
     canOpenItem: true,
     canOpenDeletedItem: false,
   });
-  await openTab('Item');
+  await openTab('Tipe');
   expect(screen.queryByRole('link', { name: 'PBE Lama' })).toBeNull();
   cleanup();
   await renderView({
@@ -346,6 +346,6 @@ test('tab Item: item terhapus menaut hanya bagi pemulih (canOpenDeletedItem)', a
     canOpenItem: true,
     canOpenDeletedItem: true,
   });
-  await openTab('Item');
+  await openTab('Tipe');
   expect(screen.getByRole('link', { name: 'PBE Lama' })).toBeInTheDocument();
 });

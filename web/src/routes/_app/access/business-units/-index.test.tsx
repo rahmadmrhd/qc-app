@@ -89,7 +89,7 @@ test('Hapus massal: konfirmasi menyebut pemakaian, lalu access.businessUnits.rem
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih semua' }));
   await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 2 BU?' });
-  expect(dialog).toHaveTextContent('Dipakai 12 item, 3 pengguna');
+  expect(dialog).toHaveTextContent('Dipakai 12 tipe, 3 pengguna');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('access.businessUnits.removeBatch')).toHaveLength(1));
   expect(callsOf('access.businessUnits.removeBatch')[0]?.input).toEqual({ ids: ['a', 'b'] });
@@ -100,7 +100,7 @@ test('menonaktifkan BU yang masih dipakai dari baris meminta konfirmasi dengan j
   await mount();
   await userEvent.click(screen.getByRole('button', { name: 'Nonaktifkan BU a' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Nonaktifkan BU BU a?' });
-  expect(dialog).toHaveTextContent('12 item');
+  expect(dialog).toHaveTextContent('12 tipe');
   expect(dialog).toHaveTextContent('3 user');
   expect(callsOf('access.businessUnits.setStatus')).toHaveLength(0);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Nonaktifkan' }));

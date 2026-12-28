@@ -177,7 +177,7 @@ describe('merk', () => {
       saveBrand(env, { id: 'brand-ab', name: 'A b', businessUnitIds: [] }, admin),
     );
     expect(error.code).toBe('CONFLICT');
-    expect(error.fields?.name).toBe('Nama baru membuat merk dan tipe dua item bentrok');
+    expect(error.fields?.name).toBe('Nama baru membuat merk dan tipe dua tipe bentrok');
     expect((await brandRow('brand-ab'))?.name).toBe('Ab');
     expect((await itemRow('i1'))?.key).toBe('ab c d');
     expect(await auditCount()).toBe(before);
@@ -192,7 +192,7 @@ describe('merk', () => {
       saveBrand(env, { id: 'brand-ubiquity', name: 'Ubiquiti', businessUnitIds: [] }, admin),
     );
     expect(other.code).toBe('CONFLICT');
-    expect(other.fields?.name).toBe('Nama baru bentrok dengan nama lain item');
+    expect(other.fields?.name).toBe('Nama baru bentrok dengan nama lain tipe');
     await seedItem(env, { id: 'i3', brand: 'Ubiquity', model: 'AF', aliases: ['Ubiquiti AF'] });
     expect(
       (
@@ -322,7 +322,7 @@ describe('ganti nama merk: tabrakan sementara dan perubahan himpunan item', () =
     const error = await captureAppErrorAsync(() =>
       saveBrand(env, { id: 'brand-ubiquity', name: 'Ubiquiti', businessUnitIds: [] }, admin),
     );
-    expect(error.fields?.name).toBe('Nama baru bentrok dengan nama lain item');
+    expect(error.fields?.name).toBe('Nama baru bentrok dengan nama lain tipe');
     expect((await itemRow('i1'))?.key).toBe('ubiquity es 24');
   });
 });

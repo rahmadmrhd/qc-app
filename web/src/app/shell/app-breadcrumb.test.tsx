@@ -69,9 +69,9 @@ async function renderAt(path: string, queryClient: QueryClient) {
 test('tautan butir menu, induk tanpa tautan, tingkat terakhir tanpa tautan; label dari cache menyusul', async () => {
   const queryClient = new QueryClient();
   await renderAt('/item/1', queryClient);
-  expect(screen.getByRole('link', { name: 'Daftar Item' })).toHaveAttribute('href', '/item');
-  expect(screen.queryByRole('link', { name: 'Item' })).toBeNull();
-  expect(screen.getByText('Item')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Daftar Tipe' })).toHaveAttribute('href', '/item');
+  expect(screen.queryByRole('link', { name: 'Tipe' })).toBeNull();
+  expect(screen.getByText('Tipe')).toBeInTheDocument();
   const last = screen.getByText('Detail');
   expect(last).toHaveAttribute('aria-current', 'page');
   expect(last.closest('a')).toBeNull();
@@ -87,17 +87,17 @@ test('ponsel: hanya judul tingkat terakhir, tanpa tombol kembali dan tanpa tauta
   await renderAt('/item/1', new QueryClient());
   expect(screen.queryByRole('link', { name: /Kembali ke/ })).toBeNull();
   expect(screen.getByText('Detail')).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Daftar Item' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Daftar Tipe' })).toBeNull();
 });
 
 test('ponsel 360 px: label panjang dipotong (truncate), tanpa pembungkusan baris, dan bisa menyusut', async () => {
   setViewport(360);
   const queryClient = new QueryClient();
   queryClient.setQueryData(['items', 'detail', '1'], {
-    name: 'Nama item yang sangat panjang sekali sampai tidak muat di header ponsel 360 px',
+    name: 'Nama tipe yang sangat panjang sekali sampai tidak muat di header ponsel 360 px',
   });
   await renderAt('/item/1', queryClient);
-  const label = await screen.findByText(/Nama item yang sangat panjang/);
+  const label = await screen.findByText(/Nama tipe yang sangat panjang/);
   expect(label.className).toContain('truncate');
   expect(label.closest('li')?.className).toContain('min-w-0');
   const list = label.closest('ol');

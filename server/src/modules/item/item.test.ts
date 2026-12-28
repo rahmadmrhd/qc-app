@@ -134,7 +134,7 @@ describe('simpan', () => {
       );
       expect(error).toMatchObject({
         code: 'CONFLICT',
-        fields: { model: 'Merk dan tipe sudah dipakai item lain' },
+        fields: { model: 'Merk dan tipe sudah dipakai tipe lain' },
       });
     }
     expect(await itemCount()).toBe(1);
@@ -204,7 +204,7 @@ describe('simpan', () => {
       ),
     ).toMatchObject({
       code: 'VALIDATION',
-      fields: { aliases: 'Nama lain tidak boleh sama dengan merk dan tipe item ini' },
+      fields: { aliases: 'Nama lain tidak boleh sama dengan merk dan tipe ini' },
     });
     expect(
       (
@@ -212,7 +212,7 @@ describe('simpan', () => {
           saveItem(env, { ...other, aliases: ['ubiquiti es 24 250w'] }, admin),
         )
       ).fields?.aliases,
-    ).toBe('Nama lain "ubiquiti es 24 250w" sudah dipakai item lain');
+    ).toBe('Nama lain "ubiquiti es 24 250w" sudah dipakai tipe lain');
     expect(
       (
         await captureAppErrorAsync(() =>
@@ -223,14 +223,14 @@ describe('simpan', () => {
     expect(
       (await captureAppErrorAsync(() => saveItem(env, { ...other, aliases: ['AIRSWITCH'] }, admin)))
         .fields?.aliases,
-    ).toBe('Nama lain "AIRSWITCH" sudah dipakai item lain');
+    ).toBe('Nama lain "AIRSWITCH" sudah dipakai tipe lain');
     const holder = await captureAppErrorAsync(() =>
       saveItem(env, { ...baseInput, model: 'ES24' }, admin),
     );
     expect(holder).toMatchObject({
       code: 'CONFLICT',
-      message: 'Merk dan tipe sama dengan nama lain item lain',
-      fields: { model: 'Merk dan tipe sama dengan nama lain item lain' },
+      message: 'Merk dan tipe sama dengan nama lain tipe lain',
+      fields: { model: 'Merk dan tipe sama dengan nama lain tipe lain' },
     });
     // tidak membocorkan merk/tipe item pemegang (hanya ketikan user sendiri yang boleh muncul)
     expect(JSON.stringify([holder.message, holder.fields])).not.toMatch(/ubiquiti|250w/i);
@@ -261,7 +261,7 @@ describe('simpan', () => {
 
   test('rujukan berkas yang gagal membatalkan seluruh simpan: tidak ada item, pemilik tak berubah, tak ada baris BU yatim', async () => {
     const [free, taken] = [await newFile(), await newFile()];
-    await saveItem(env, { ...baseInput, model: 'Item', attachments: [taken] }, admin);
+    await saveItem(env, { ...baseInput, model: 'Tipe', attachments: [taken] }, admin);
     const filesBefore = JSON.stringify(
       (await env.DB.prepare('SELECT * FROM files ORDER BY id').all()).results,
     );

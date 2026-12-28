@@ -397,7 +397,7 @@ describe('sidebar di layar sempit', () => {
     return openMobile ? (
       <nav data-sidebar="sidebar">
         <button type="button" data-tour="menu-item">
-          Item menu
+          Tipe menu
         </button>
       </nav>
     ) : null;
@@ -415,7 +415,7 @@ describe('sidebar di layar sempit', () => {
     );
     await startTour();
     expect(await screen.findByText('Pilih menu ini')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Item menu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tipe menu' })).toBeInTheDocument();
   });
 
   test('M11: langkah yang bukan menu tidak membuka sidebar walau targetnya hilang', async () => {
@@ -567,14 +567,14 @@ describe('ketahanan mesin (putaran perbaikan review)', () => {
             text: 'Bagian ini belum ada',
             route: '/form',
             langsung: true,
-            teksJikaKosong: 'Pilih item dulu, lalu mulai lagi.',
+            teksJikaKosong: 'Pilih tipe dulu, lalu mulai lagi.',
           }),
           step({ target: 'a', text: 'Ada di sini' }),
         ])}
       />,
     );
     await startTour();
-    expect(await screen.findByText('Pilih item dulu, lalu mulai lagi.')).toBeInTheDocument();
+    expect(await screen.findByText('Pilih tipe dulu, lalu mulai lagi.')).toBeInTheDocument();
     expect(screen.queryByText('Ada di sini')).toBeNull();
     expect(state.navigate).not.toHaveBeenCalled();
   });

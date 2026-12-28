@@ -180,7 +180,7 @@ export function HandoverLinkPicker({
                       ) : null}
                       {row.mentionsItem ? (
                         <Badge variant="soft" color="success">
-                          Menyebut Item ini
+                          Menyebut Tipe ini
                         </Badge>
                       ) : null}
                       {locked.has(row.id) ? (

@@ -458,3 +458,19 @@ describe('useMulti: aksi dan galat', () => {
     expect(JSON.stringify(snapshot)).not.toMatch(/password|sandi/i);
   });
 });
+
+describe('useMulti: verifikasi negara sesudah inject (keputusan pemilik 2026-12-27)', () => {
+  test('perangkat success terbaca Indonesia memverifikasi baris draftnya; negara lain tidak', async () => {
+    const bridge = createFakeBridge();
+    bridge.multiEvents.push(injected('e1', 'ABC123'));
+    const { result } = await setup(bridge);
+    await waitFor(() => expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true));
+    const read = (country: string) =>
+      createFakeMultiDevice({ status: 'success', serial: 'ABC123', country });
+    act(() => bridge.emitMulti({ devices: [read('united states')] }));
+    expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
+    act(() => bridge.emitMulti({ devices: [read('indonesia')] }));
+    await waitFor(() => expect(result.current.draft.needsRecheck.size).toBe(0));
+    expect(result.current.draft.rows[0]?.inject?.country).toBe('Indonesia');
+  });
+});

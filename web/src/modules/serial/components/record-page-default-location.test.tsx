@@ -153,7 +153,7 @@ test('lokasi terkunci dihitung terisi: gerbang Default tidak menyebut Lokasi', a
   renderPage();
   await waitFor(() => expect(field()).toHaveValue('Jakarta (JKT)'));
   expect(await screen.findByRole('status')).toHaveTextContent(
-    'Isi Default dulu: Item, Business Unit',
+    'Isi Default dulu: Tipe, Business Unit',
   );
   expect(screen.getByRole('status')).not.toHaveTextContent('Lokasi');
 });

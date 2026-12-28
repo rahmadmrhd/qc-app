@@ -148,7 +148,7 @@ describe('users', () => {
 
   test('buAssignments: wajib ada (422), round-trip lewat REST, BU tak dikenal 422', async () => {
     await seedBusinessUnit(env, { id: 'bu-x', code: 'XX', name: 'X' });
-    await seedRole(env, { id: 'r-bu', name: 'Item BU', permissions: { item: 'view' } });
+    await seedRole(env, { id: 'r-bu', name: 'Tipe BU', permissions: { item: 'view' } });
     const user = { email: 'bu@gmail.com', name: 'BU', status: 'active', assignments: [] };
     const missing = await rest.post('/users', { body: user });
     expect(missing.status).toBe(422);

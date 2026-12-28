@@ -376,12 +376,12 @@ const NEXUS = presetOf('p2', 'Standar Nexus', { buId: 'bu2', namePlacement: 'foo
 
 test('QR baru: isian tersembunyi sampai item dipilih; satu BU menarik preset otomatis, nama dibuat dari tipe item', async () => {
   renderForm({ presets: [SPECTRUM, NEXUS], defaultValues: toQrFormDefaults() });
-  expect(screen.getByRole('combobox', { name: 'Item' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Tipe' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Title')).toBeNull();
   expect(screen.queryByText('Bingkai QR')).toBeNull();
   expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
-  await pickLink(screen, 'Item', 'PBE M5-400');
-  await pickLink(screen, 'Item', 'PBE M5-200');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-200');
   expect(screen.getByText(/Standar Spectrum/)).toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: 'Pilih konfigurasi default' })).toBeNull();
   expect(screen.getByLabelText('Nama Manual Book')).toHaveValue('M5-400/200');
@@ -392,24 +392,24 @@ test('QR baru: isian tersembunyi sampai item dipilih; satu BU menarik preset oto
 
 test('QR baru: satu tab Detail (item dan sumber link) sebelum Isi label', async () => {
   renderForm({ presets: [SPECTRUM], defaultValues: URL_DEFAULTS });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
   expect(tabs).toEqual(['Detail', 'Isi label', 'Logo dan bingkai', 'Ukuran']);
   // Item dan Sumber link satu tab: keduanya tampil bersama tanpa berpindah tab.
-  expect(screen.getByRole('combobox', { name: 'Item' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Tipe' })).toBeInTheDocument();
   expect(screen.getByText('Sumber link')).toBeInTheDocument();
 });
 
 test('bagian yang ditampung nama terkunci (disabled) dan selalu sama dengan nama; nama yang sudah diedit tidak ditimpa', async () => {
   const { onSubmit } = renderForm({ presets: [SPECTRUM], defaultValues: URL_DEFAULTS });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.getByLabelText('Subtitle')).toBeDisabled();
   expect(screen.getByLabelText('Subtitle')).toHaveValue('M5-400');
   const name = screen.getByLabelText('Nama Manual Book');
   await userEvent.clear(name);
   await userEvent.type(name, 'Nama Saya');
   expect(screen.getByLabelText('Subtitle')).toHaveValue('Nama Saya');
-  await pickLink(screen, 'Item', 'PBE M5-200');
+  await pickLink(screen, 'Tipe', 'PBE M5-200');
   expect(name).toHaveValue('Nama Saya');
   expect(screen.getByLabelText('Subtitle')).toHaveValue('Nama Saya');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
@@ -423,8 +423,8 @@ test('bagian yang ditampung nama terkunci (disabled) dan selalu sama dengan nama
 
 test('item lintas BU: pengguna memilih satu preset dari BU item; isian tersembunyi sampai dipilih', async () => {
   renderForm({ presets: [SPECTRUM, NEXUS, presetOf('p3', 'Lain', { buId: 'bu9' })] });
-  await pickLink(screen, 'Item', 'PBE M5-400');
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   expect(screen.getByRole('combobox', { name: 'Pilih konfigurasi default' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Title')).toBeNull();
   expect(await linkOptionNames(screen, 'Pilih konfigurasi default')).toEqual([
@@ -442,7 +442,7 @@ test('BU item tanpa preset: boleh memilih preset mana pun atau "Tanpa preset" (n
     presets: [presetOf('p3', 'Lain', { buId: 'bu9' })],
     defaultValues: URL_DEFAULTS,
   });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.queryByLabelText('Title')).toBeNull();
   await pickLink(screen, 'Pilih konfigurasi default', /Tanpa preset/);
   expect(screen.getByLabelText('Nama Manual Book')).toHaveValue('M5-400');
@@ -456,14 +456,14 @@ test('BU item tanpa preset: boleh memilih preset mana pun atau "Tanpa preset" (n
 
 test('QR baru tanpa konfigurasi default sama sekali: tetap dapat dibuat setelah memilih item', async () => {
   renderForm({ presets: [], defaultValues: toQrFormDefaults() });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.getByText(/nilai bawaan aplikasi/)).toBeInTheDocument();
   expect(screen.getByLabelText('Title')).toBeInTheDocument();
 });
 
 test('item milik Manual Book lain tidak dapat dipilih', async () => {
   renderForm({ presets: [SPECTRUM] });
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   const row = await screen.findByRole('option', { name: /Lama L1/ });
   expect(row).toHaveAttribute('aria-disabled', 'true');
   expect(row).toHaveTextContent('Manual Lama');
@@ -471,7 +471,7 @@ test('item milik Manual Book lain tidak dapat dipilih', async () => {
 
 test('banner penyimpangan muncul saat gaya diubah dari preset dan tidak memblokir simpan', async () => {
   renderForm({ presets: [SPECTRUM], defaultValues: toQrFormDefaults() });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.queryByRole('status')).toBeNull();
   await openTab('Isi label');
   await userEvent.click(screen.getByRole('button', { name: 'Miring Title' }));
@@ -505,7 +505,7 @@ test('ubah: item tergabung tampil, nama tidak dibuat ulang, bagian terkunci meng
     },
   });
   expect(screen.getByRole('button', { name: 'Hapus PBE M5-400' })).toBeInTheDocument();
-  expect(screen.getByText(/2 item lain tergabung/)).toBeInTheDocument();
+  expect(screen.getByText(/2 tipe lain tergabung/)).toBeInTheDocument();
   expect(screen.getByLabelText('Nama Manual Book')).toHaveValue('Nama Tersimpan');
   expect(screen.getByLabelText('Subtitle')).toBeDisabled();
   expect(screen.getByLabelText('Subtitle')).toHaveValue('Nama Tersimpan');
@@ -533,7 +533,7 @@ test('ubah tanpa item tak terlihat: menghapus semua item ditolak', async () => {
   await openTab('Isi label');
   await userEvent.type(screen.getByLabelText('Title'), 'x');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
-  expect(await screen.findByText('Pilih minimal satu item')).toBeInTheDocument();
+  expect(await screen.findByText('Pilih minimal satu tipe')).toBeInTheDocument();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
@@ -608,7 +608,7 @@ test('peringatan perubahan label: muncul hanya pada konfigurasi yang pernah diek
   const edit = { ...EDIT, namePlacement: '' as const, presetId: '', exportedHash };
   const first = renderForm({ edit, defaultValues: base });
   // hanya item berubah: tanpa dialog
-  await pickLink(screen, 'Item', 'PBE M5-200');
+  await pickLink(screen, 'Tipe', 'PBE M5-200');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(first.onSubmit).toHaveBeenCalledTimes(1);

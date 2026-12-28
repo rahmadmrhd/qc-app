@@ -116,7 +116,7 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
     enabled: unlabeled.length > 0,
   });
   for (const item of byId.data?.items ?? []) itemLabels.current.set(item.id, item.label);
-  const itemLabel = (id: string) => itemLabels.current.get(id) ?? 'Item tidak dikenal';
+  const itemLabel = (id: string) => itemLabels.current.get(id) ?? 'Tipe tidak dikenal';
   // Pencatat: "Saya" (email akun) selalu jadi saran pertama; sisanya dicari di server (mulai 2 karakter).
   const creators = creatorList(search, me.email);
   // Opsi pencatat HANYA dimuat saat chip terbuka (CreatorField terpasang bersama isi chip). Di luar itu hanya nama nilai
@@ -282,16 +282,16 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
           ) : null}
         </FilterChip>
         <FilterChip
-          label="Item"
+          label="Tipe"
           display={multiFilterDisplay(lists.itemIds.map(itemLabel))}
           onClear={() => onChange({ itemIds: undefined, item: undefined, itemLabel: undefined })}
         >
           <LinkMultiField
             maxSelected={FILTER_LIST_MAX}
             id="serial-filter-item"
-            label="Filter item"
+            label="Filter tipe"
             hideLabel
-            placeholder="Semua item"
+            placeholder="Semua tipe"
             value={lists.itemIds}
             labelOf={itemLabel}
             options={itemOptions}

@@ -219,7 +219,7 @@ test('campuran unit terdaftar + unit baru (pilih Item & Lokasi per baris) + cata
   expect(await screen.findByText('NEW-001')).toBeInTheDocument();
 
   // Unit baru memilih Item dan Lokasi di barisnya.
-  await pickLink(screen, 'Item baris 2', 'Cisco C9200');
+  await pickLink(screen, 'Tipe baris 2', 'Cisco C9200');
   await pickLink(screen, 'Lokasi baris 2', 'Surabaya (SBY)');
 
   // Catatan global editor disallow gambar inline (`maxImages=0`) & memblokir submit saat ada mention tak dikenal.
@@ -278,7 +278,7 @@ test('Item berpasangan: field SN 2 muncul, wajib diisi, dan terkirim sebagai ser
   renderPage();
   await userEvent.type(screen.getByLabelText('Serial Number'), 'PAIR-1{Enter}');
   expect(await screen.findByText('PAIR-1')).toBeInTheDocument();
-  await pickLink(screen, 'Item baris 1', 'Radio Pair');
+  await pickLink(screen, 'Tipe baris 1', 'Radio Pair');
   await pickLink(screen, 'Lokasi baris 1', 'Jakarta (JKT)');
   const sn2 = await screen.findByLabelText(/SN 2/);
   await userEvent.type(sn2, 'pair-2{Enter}');

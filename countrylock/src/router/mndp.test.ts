@@ -202,10 +202,16 @@ describe('groupMndpDevices', () => {
     expect(devices[0]?.addresses).toEqual(['10.0.0.1', '10.0.0.2']);
   });
 
-  test('paket bukan MikroTik atau tanpa ipv4 dibuang', () => {
+  test('tanpa ipv4 = perangkat tanpa alamat, dengan port asalnya', () => {
+    const [device] = groupMndpDevices([
+      packet({ platform: 'MikroTik', softwareId: 'Y', interfaceName: 'ether3' }),
+    ]);
+    expect(device).toMatchObject({ addresses: [], port: 'ether3' });
+  });
+
+  test('paket bukan MikroTik dibuang', () => {
     const devices = groupMndpDevices([
       packet({ platform: 'Lainnya', softwareId: 'X', ipv4: '10.0.0.1' }),
-      packet({ platform: 'MikroTik', softwareId: 'Y' }),
     ]);
     expect(devices).toEqual([]);
   });

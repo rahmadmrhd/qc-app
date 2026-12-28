@@ -88,7 +88,7 @@ function GroupSection({
         </p>
       ) : stickers.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Tidak ada stiker yang berlaku bagi item ini; kelompok ini dilewati.
+          Tidak ada stiker yang berlaku bagi tipe ini; kelompok ini dilewati.
         </p>
       ) : (
         <RecheckStickerList
@@ -315,7 +315,7 @@ export function ApplyStickersDialog({
           </div>
           {groups.length > 1 ? (
             <p className="text-xs text-muted-foreground">
-              Serial terpilih punya {groups.length} kombinasi Item dan BU, jadi stikernya dipilih
+              Serial terpilih punya {groups.length} kombinasi Tipe dan BU, jadi stikernya dipilih
               per kelompok. Kelompok tanpa centang dilewati.
             </p>
           ) : null}

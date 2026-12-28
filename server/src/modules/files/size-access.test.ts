@@ -47,7 +47,7 @@ for (const storage of ['local', 'drive'] as const) {
       await seedSerialWorld(env);
       await seedRole(env, {
         id: 'r-item-manage',
-        name: 'Item manage',
+        name: 'Tipe manage',
         permissions: { item: 'manage' },
       });
       await seedRole(env, {

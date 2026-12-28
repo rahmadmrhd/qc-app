@@ -85,7 +85,7 @@ function Body({ settings, users, onSave, serverError, onServerError, onBusyChang
       <h2 className="text-base font-semibold">Email Serial Number rusak</h2>
       <p className="text-sm text-muted-foreground">
         Saat tim servis menyatakan sebuah Serial Number rusak, email dikirim ke penerima di bawah.
-        Isinya Serial Number, item, BU, nomor laporan, lokasi, tanggal, catatan lengkap dari update
+        Isinya Serial Number, tipe, BU, nomor laporan, lokasi, tanggal, catatan lengkap dari update
         Rusak, dan tautan baca-saja ke laporan (berlaku 60 hari setelah laporan selesai). Daftar ini
         berlaku untuk semua BU.
       </p>

@@ -305,3 +305,32 @@ describe('discoverBlank', () => {
     expect(found).toBeNull();
   });
 });
+
+describe('listenMndp dengan permintaan penemuan', () => {
+  /** Router palsu di loopback yang menjawab tiap permintaan dengan `reply`. */
+  async function fakeRouter(reply: Buffer) {
+    const router = createSocket('udp4');
+    sockets.push(router);
+    await new Promise<void>((resolve) => router.bind(0, LOOPBACK, resolve));
+    router.on('message', (_message, remote) => router.send(reply, remote.port, remote.address));
+    return { address: LOOPBACK, port: router.address().port };
+  }
+
+  test.each([
+    ['router bundel menjawab: selesai seketika', LOOPBACK, 500],
+    ['perangkat lain menjawab: selesai sesudah jeda singkat', '10.0.0.1', 4_000],
+  ])('%s', async (_name, routerIp, limitMs) => {
+    const target = await fakeRouter(packetFor(1));
+    const port = await freePort();
+    const started = Date.now();
+    const result = await listenMndp({
+      seconds: 65,
+      port,
+      routerIp,
+      discover: { bindAddress: LOOPBACK, target },
+    });
+    expect(Date.now() - started).toBeLessThan(limitMs);
+    expect(result.devices[0]?.addresses).toEqual([LOOPBACK]);
+    expect(await portIsFree(port)).toBe(true);
+  });
+});

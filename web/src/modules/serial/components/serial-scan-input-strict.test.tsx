@@ -98,7 +98,7 @@ test('strict: tempelan banyak serial ditolak dengan catatan, tanpa dialog', asyn
   const { onSubmit, field } = setup(strictContext());
   await userEvent.click(field);
   await userEvent.paste(`A1${String.fromCharCode(10)}B2`);
-  expect(await screen.findByText(/Item ini wajib foto: satu serial per kali/)).toBeInTheDocument();
+  expect(await screen.findByText(/Tipe ini wajib foto: satu serial per kali/)).toBeInTheDocument();
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   expect(onSubmit).not.toHaveBeenCalled();
 });
@@ -134,7 +134,7 @@ test('strict: tombol kamera membuka dialog dua langkah (langkah 1)', async () =>
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   setup(strictContext());
   await userEvent.click(screen.getByRole('button', { name: 'Scan dengan kamera' }));
-  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Scan serial item wajib foto');
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Scan serial tipe wajib foto');
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
 });
 

@@ -144,7 +144,7 @@ async function mount({
       </QueryClientProvider>,
     );
   });
-  await screen.findByRole('table', { name: 'Daftar item' });
+  await screen.findByRole('table', { name: 'Daftar tipe' });
   return { router, client };
 }
 
@@ -165,7 +165,7 @@ test('pilih dua baris: "2 dipilih" dan Nonaktifkan memanggil items.setStatusBatc
   });
   await waitFor(() =>
     expect(toast.success).toHaveBeenCalledWith(
-      '2 item dinonaktifkan',
+      '2 tipe dinonaktifkan',
       expect.objectContaining({ action: expect.objectContaining({ label: 'Urungkan' }) }),
     ),
   );
@@ -175,13 +175,13 @@ test('Hapus massal membuka konfirmasi "Hapus 2 item?" lalu memanggil items.remov
   await mount();
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
-  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 2 item?' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 2 tipe?' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('items.removeBatch')).toHaveLength(1));
   expect(callsOf('items.removeBatch')[0]?.input).toEqual({ ids: ['i1', 'i2'] });
   await waitFor(() =>
     expect(toast.success).toHaveBeenCalledWith(
-      '2 item dihapus',
+      '2 tipe dihapus',
       expect.objectContaining({ action: expect.objectContaining({ label: 'Pulihkan' }) }),
     ),
   );
@@ -195,7 +195,7 @@ test('pilihan campuran Aktif + Nonaktif: Aktifkan dan Nonaktifkan tampil, Hapus 
   expect(within(bar).getByRole('button', { name: 'Aktifkan' })).toBeInTheDocument();
   expect(within(bar).getByRole('button', { name: 'Nonaktifkan' })).toBeInTheDocument();
   await userEvent.click(within(bar).getByRole('button', { name: 'Hapus' }));
-  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 item?' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 tipe?' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('items.removeBatch')).toHaveLength(1));
   expect(callsOf('items.removeBatch')[0]?.input).toEqual({ ids: ['i2'] });
@@ -287,7 +287,7 @@ test('tampilan Terhapus: bar massal hanya Pulihkan dan memanggil items.restoreBa
 
 test('tombol Tambah item tampil bagi yang boleh membuat, tanpa "Kelola merk"', async () => {
   await mount();
-  expect(screen.getByRole('button', { name: 'Tambah item' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tambah tipe' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Kelola merk' })).toBeNull();
 });
 

@@ -1,4 +1,4 @@
-// Kerangka panel bawah ruang kerja (butir 60): empat tab tetap TERPASANG (hidden, bukan dilepas) agar keadaan tiap
+// Kerangka panel bawah ruang kerja (butir 60): tiga tab tetap TERPASANG (hidden, bukan dilepas) agar keadaan tiap
 // tab (gulir log, dst.) tidak hilang saat berpindah tab. Toolbar kanan: perbesar/kembalikan ukuran dan tutup.
 
 import { cn } from 'cn';
@@ -16,7 +16,6 @@ const TABS: readonly { id: BottomPanelTab; label: string }[] = [
   { id: 'hasil', label: 'Hasil inject' },
   { id: 'log', label: 'Log' },
   { id: 'draft', label: 'Draft Serial' },
-  { id: 'data', label: 'Data perangkat' },
 ];
 
 function Tip({ label, children }: { label: string; children: ReactNode }) {
@@ -35,9 +34,12 @@ export function BottomPanel(p: {
   maximized: boolean;
   onToggleMax(): void;
   onClose(): void;
-  /** Asal data tab Hasil inject, Log, dan Data perangkat (`DeviceStamp`). */
+  /** Asal data tab Hasil inject dan Log (`DeviceStamp`). */
   stamp?: ReactNode;
+  /** Tahap dan hasil inject; di kolom kiri, di atas data perangkat. */
   result: ReactNode;
+  /** Log SSH: satu-satunya isi kolom kanan. */
+  ssh: ReactNode;
   log: ReactNode;
   draft: ReactNode;
   data: ReactNode;
@@ -115,9 +117,24 @@ export function BottomPanel(p: {
           role="tabpanel"
           aria-label="Hasil inject"
           hidden={p.tab !== 'hasil'}
-          className="h-full min-h-0"
+          className="@container h-full min-h-0"
         >
-          {p.result}
+          {/* Sempit = ditumpuk dan digulir bersama; lebar = dua kolom yang menggulir sendiri-sendiri. */}
+          <div className="flex h-full min-h-0 flex-col overflow-auto @2xl:flex-row @2xl:overflow-hidden">
+            <section
+              aria-label="Data perangkat"
+              className="shrink-0 @2xl:min-h-0 @2xl:w-1/2 @2xl:overflow-auto @2xl:border-r"
+            >
+              {p.result}
+              {p.data}
+            </section>
+            <section
+              aria-label="Log SSH inject"
+              className="h-48 shrink-0 border-t @2xl:h-auto @2xl:min-h-0 @2xl:flex-1 @2xl:border-t-0"
+            >
+              {p.ssh}
+            </section>
+          </div>
         </div>
         <div role="tabpanel" aria-label="Log" hidden={p.tab !== 'log'} className="h-full min-h-0">
           {p.log}
@@ -129,14 +146,6 @@ export function BottomPanel(p: {
           className="h-full min-h-0"
         >
           {p.draft}
-        </div>
-        <div
-          role="tabpanel"
-          aria-label="Data perangkat"
-          hidden={p.tab !== 'data'}
-          className="h-full min-h-0"
-        >
-          {p.data}
         </div>
       </div>
     </div>

@@ -62,6 +62,7 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
         })),
       };
     },
+    listPortConflicts: async () => ({ ok: true as const, blocked: new Map<string, string>() }),
     listBridgePorts: async () => {
       requests += 1;
       listCalls += 1;
@@ -465,6 +466,28 @@ describe('createRotationService: status', () => {
 });
 
 describe('createRotationService: candidates', () => {
+  test('belum pernah disimpan: semua port ethernet selain port komputer menjadi kandidat (sama dengan usulan dialog)', async () => {
+    const store = openRotationStore(tmpFile());
+    const service = createRotationService(
+      deps(createFakeRotationRest(), store, { computerPort: async () => 'ether5' }),
+    );
+    const result = await service.candidates(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
+    expect(result.selected).toEqual(['ether1', 'ether2', 'ether3', 'ether4']);
+    // Usulan tidak disimpan: hanya tombol Simpan operator yang menyimpan.
+    expect(store.candidates.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
+    store.close();
+  });
+
+  test('port komputer tak diketahui: tidak ada kandidat bawaan', async () => {
+    const store = openRotationStore(tmpFile());
+    const service = createRotationService(
+      deps(createFakeRotationRest(), store, { computerPort: async () => null }),
+    );
+    const result = await service.candidates(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
+    expect(result.selected).toEqual([]);
+    store.close();
+  });
+
   test('dua pasangan (routerKey, bridgeName) BERBEDA yang jika digabung dengan separator ":" menghasilkan string sama PERSIS, tetap TIDAK saling menimpa kandidat (Minor, review akhir: collision storeKey -- routerKey cadangan "ib:<identity>::<board>" masih memuat ":" untuk router tanpa serial number)', async () => {
     const store = openRotationStore(tmpFile());
     const service = createRotationService(
@@ -589,12 +612,12 @@ describe('createRotationService: moveBridge (ganti Merk beda bridge)', () => {
     ['bridge sama', PORTS, 'ether3', 'UBNTSingle', 'UBNTSingle'],
     ['bridge tujuan kosong', PORTS, 'ether3', 'UBNTSingle', ''],
     // Klien REST menolak nama ini: tanpa pemeriksaan di awal port sudah terhapus dan tak bisa dikembalikan.
-    ['nama bridge tujuan tak didukung', PORTS, 'ether3', 'UBNTSingle', 'Bridge_Mikrotik'],
+    ['nama bridge tujuan tak didukung', PORTS, 'ether3', 'UBNTSingle', 'Bridge"Mikrotik'],
     [
       'nama bridge asal tak didukung',
-      [{ id: '*1', bridge: 'UBNT_Single', interface: 'ether3' }],
+      [{ id: '*1', bridge: 'UBNT;Single', interface: 'ether3' }],
       'ether3',
-      'UBNT_Single',
+      'UBNT;Single',
       'BridgeMikrotik',
     ],
     [

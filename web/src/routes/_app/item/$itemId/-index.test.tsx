@@ -100,7 +100,7 @@ async function mount({ manage = true, path = '/_app/item/i1/' } = {}) {
   const index = createRoute({
     getParentRoute: () => root,
     path: '/item',
-    component: () => <p>Daftar item</p>,
+    component: () => <p>Daftar tipe</p>,
   });
   const router = createRouter({
     routeTree: root.addChildren([detail, index]),
@@ -137,7 +137,7 @@ test('?tab= di URL memilih tab; nilai tak dikenal jatuh ke tab pertama', async (
 test('Hapus dari View: konfirmasi, items.removeBatch, kembali ke /item, toast "Dihapus" dengan Pulihkan', async () => {
   const { router } = await mount();
   await clickMoreAction('Hapus');
-  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 item?' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 tipe?' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/item'));
   expect(calls.find((call) => call.id === 'items.removeBatch')?.input).toEqual({ ids: ['i1'] });
@@ -164,13 +164,13 @@ test('item terhapus: banner Pulihkan memanggil items.restoreBatch', async () => 
   await waitFor(() =>
     expect(calls.find((call) => call.id === 'items.restoreBatch')?.input).toEqual({ ids: ['i1'] }),
   );
-  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Item dipulihkan (Nonaktif)'));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Tipe dipulihkan (Nonaktif)'));
 });
 
 test('Pulihkan dari toast "Dihapus" setelah navigasi tetap memberi toast sukses atau galat', async () => {
   const { router } = await mount();
   await clickMoreAction('Hapus');
-  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 item?' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 1 tipe?' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/item'));
   const options = toast.success.mock.calls.find((call) => call[0] === 'Dihapus')?.[1] as {
@@ -178,7 +178,7 @@ test('Pulihkan dari toast "Dihapus" setelah navigasi tetap memberi toast sukses 
   };
   toast.success.mockClear();
   options.action.onClick();
-  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Item dipulihkan (Nonaktif)'));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Tipe dipulihkan (Nonaktif)'));
   // Galat (mis. CONFLICT nama sudah dipakai) juga tampil.
   const original = apiMock.getMockImplementation();
   apiMock.mockImplementation(async (id: string, input: unknown) => {

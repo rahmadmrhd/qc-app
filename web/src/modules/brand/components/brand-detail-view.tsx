@@ -113,7 +113,7 @@ export function BrandDetailView({
         <>
           <ViewMeta
             updatedAt={brand.updatedAt}
-            links={[{ label: 'Lihat item merk ini', to: '/item', search: { brandId: brand.id } }]}
+            links={[{ label: 'Lihat tipe merk ini', to: '/item', search: { brandId: brand.id } }]}
           />
           <ActivityLog kind="brand" id={brand.id} />
         </>
@@ -149,7 +149,7 @@ export function BrandDetailView({
                 ),
             },
             {
-              label: 'Jumlah item',
+              label: 'Jumlah tipe',
               value:
                 brand.itemCount === 0 ? (
                   0

@@ -12,6 +12,7 @@ import {
   FolderPlus,
   GripVertical,
   History,
+  KeyRound,
   LoaderCircle,
   type LucideIcon,
   PackageCheck,
@@ -44,6 +45,7 @@ import type { UiColor, UiVariant } from '@/components/ui/variant-style';
 
 export type ActionKind =
   | 'create'
+  | 'credential'
   | 'save'
   | 'edit'
   | 'delete'
@@ -193,6 +195,13 @@ export const ACTIONS: Record<ActionKind, ActionSpec> = {
     label: 'Pilih',
     color: 'secondary',
     variant: 'ghost',
+    compactVariant: 'ghost',
+  },
+  credential: {
+    icon: KeyRound,
+    label: 'Isi kredensial',
+    color: 'primary',
+    variant: 'soft',
     compactVariant: 'ghost',
   },
   view: {

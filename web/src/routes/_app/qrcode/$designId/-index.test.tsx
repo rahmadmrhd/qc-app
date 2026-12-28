@@ -148,11 +148,11 @@ test('View: tab Detail, Item, dan Versi stiker; klik tab mengganti search param 
   const { router } = await mount();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     'Detail',
-    'Item',
+    'Tipe',
     'Versi stiker',
   ]);
   const before = router.history.length;
-  await userEvent.click(screen.getByRole('tab', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'Tipe' }));
   await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'item' }));
   expect(router.history.length).toBe(before);
   expect(screen.getByRole('link', { name: 'PBE M5-400' })).toHaveAttribute('href', '/item/i1');
@@ -168,7 +168,7 @@ test('Hapus dari View: konfirmasi, qrcodes.removeBatch, kembali ke /qrcode, toas
   const { router } = await mount();
   await clickMoreAction('Hapus');
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Memuat 1 item');
+  expect(dialog).toHaveTextContent('Memuat 1 tipe');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/qrcode'));
   expect(calls.find((call) => call.id === 'qrcodes.removeBatch')?.input).toEqual({ ids: ['d1'] });

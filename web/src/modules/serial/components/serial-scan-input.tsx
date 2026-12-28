@@ -22,7 +22,7 @@ import {
 } from './camera-scan-button';
 import { StrictScanHost } from './strict-scan-host';
 
-const STRICT_MANY_NOTE = 'Item ini wajib foto: satu serial per kali';
+const STRICT_MANY_NOTE = 'Tipe ini wajib foto: satu serial per kali';
 const PAIR_BOTH_NOTE =
   'Tipe pair: isi SN 1 dan SN 2 sekaligus (pisahkan dengan tab), atau pindai dengan kamera';
 

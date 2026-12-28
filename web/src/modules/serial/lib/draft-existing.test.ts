@@ -49,7 +49,7 @@ function dto(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     serial: 'AAA111',
     id: 'sn1',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     status: 'good',
@@ -65,7 +65,7 @@ test('applyLookup: serial yang sudah ada ditempeli data tersimpan; isian baris t
   const rows = seed(['AAA111', 'BBB222']).map((row) => ({ ...row, sample: true, note: 'catatan' }));
   const next = applyLookup(rows, new Set(['AAA111', 'BBB222']), [dto()]);
   expect(next[0]).toEqual({ ...rows[0], existing: expect.objectContaining({ id: 'sn1' }) });
-  expect(storedDifferences(next[0] as StagingRow)).toEqual(['Item', 'Business Unit']);
+  expect(storedDifferences(next[0] as StagingRow)).toEqual(['Tipe', 'Business Unit']);
   // Baris yang serialnya belum ada tidak berubah.
   expect(next[1]).toBe(rows[1]);
 });
@@ -133,7 +133,7 @@ test('applyBulk: baris Cek ulang mengikuti ubah massal seperti baris lain', () =
   const rows = applyLookup(seed(['AAA111']), new Set(['AAA111']), [dto()]);
   const next = applyBulk(rows, new Set(rows.map((row) => row.clientId)), {
     itemId: 'i2',
-    itemLabel: 'Item Bulk',
+    itemLabel: 'Tipe Bulk',
     sample: true,
     buId: 'b3',
     buLabel: 'BU3',

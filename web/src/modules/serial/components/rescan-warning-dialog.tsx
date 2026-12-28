@@ -50,7 +50,7 @@ function GroupCards({ groups }: { groups: readonly SaveConfirmGroup[] }) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
             <dt className="text-muted-foreground">BU</dt>
             <dd>{group.bu || '-'}</dd>
-            <dt className="text-muted-foreground">Item</dt>
+            <dt className="text-muted-foreground">Tipe</dt>
             <dd>{group.item || '-'}</dd>
             <dt className="text-muted-foreground">Lokasi</dt>
             <dd>{group.location || '-'}</dd>

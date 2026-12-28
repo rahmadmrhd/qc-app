@@ -84,6 +84,18 @@ export function MultiForm({
       : '';
   const target = useInjectTarget(catalog, tipeId);
 
+  // Tampilan dipasang ulang di tengah batch (muat ulang UI, panel dibangun lagi): isian dipulihkan dari proses utama.
+  const batch = running ? multi.snapshot?.batch : undefined;
+  const batchKey = batch ? JSON.stringify(batch) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dipulihkan hanya saat isi batch atau Merk berubah.
+  useEffect(() => {
+    if (!batch || (batch.brandId !== undefined && batch.brandId !== brandId)) return;
+    setTipeId(batch.itemId);
+    setManualFirmware(batch.firmwareCode);
+    target.setBu(batch.buId);
+    target.setLocation(batch.locationId);
+  }, [batchKey, brandId]);
+
   const concurrency = parseConcurrency(concurrencyText);
   const autoInject = running ? multi.snapshot?.autoInject === true : localAuto;
 
@@ -247,7 +259,7 @@ export function MultiForm({
       ) : null}
       {oneByOne ? (
         <p role="status" className="text-sm text-warning-text">
-          Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Tipe, jadi perangkat diproses satu
           per satu.
         </p>
       ) : null}

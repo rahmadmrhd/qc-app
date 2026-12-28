@@ -75,7 +75,7 @@ export function markLabel(
 /** Label jenis sebagai sasaran: "<nama> (Berdasarkan BU|Item)"; jenis tanpa aturan (data lama) hanya namanya. */
 export function typeTargetLabel(type: Pick<StickerTypeDto, 'name' | 'rule'>): string {
   if (type.rule === 'bu') return `${type.name} (Berdasarkan BU)`;
-  if (type.rule === 'group') return `${type.name} (Berdasarkan Item)`;
+  if (type.rule === 'group') return `${type.name} (Berdasarkan Tipe)`;
   return type.name;
 }
 

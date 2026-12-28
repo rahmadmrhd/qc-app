@@ -140,7 +140,7 @@ describe('ganti nama merk: perilaku (pengganti tes yang dihapus)', () => {
       saveBrand(env, { id: 'brand-lama', name: 'Baru', businessUnitIds: [] }, admin),
     );
     expect(error.code).toBe('CONFLICT');
-    expect(error.fields).toEqual({ name: 'Nama baru membuat merk dan tipe dua item bentrok' });
+    expect(error.fields).toEqual({ name: 'Nama baru membuat merk dan tipe dua tipe bentrok' });
     expect((await brandRow('brand-lama'))?.name).toBe('Lama');
     const keys = (
       await env.DB.prepare('SELECT `key` FROM items WHERE brand_id = ? ORDER BY id')

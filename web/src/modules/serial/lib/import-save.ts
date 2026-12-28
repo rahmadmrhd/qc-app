@@ -17,11 +17,11 @@ export function importRejection(
   row: { serial2?: string | undefined },
   item: ImportItemRule | undefined,
 ): string | null {
-  if (!item) return 'Item belum dipilih atau tidak bisa dipakai';
-  if (item.proofRequired) return 'Item ini wajib foto bukti; catat manual';
-  if (item.qcForm) return 'Item ini memakai Form QC; catat manual';
-  if (item.serialCount === 2 && !row.serial2) return 'Item berpasangan: SN 2 kosong';
-  if (item.serialCount !== 2 && row.serial2) return 'Item ini hanya punya satu nomor, SN 2 terisi';
+  if (!item) return 'Tipe belum dipilih atau tidak bisa dipakai';
+  if (item.proofRequired) return 'Tipe ini wajib foto bukti; catat manual';
+  if (item.qcForm) return 'Tipe ini memakai Form QC; catat manual';
+  if (item.serialCount === 2 && !row.serial2) return 'Tipe berpasangan: SN 2 kosong';
+  if (item.serialCount !== 2 && row.serial2) return 'Tipe ini hanya punya satu nomor, SN 2 terisi';
   return null;
 }
 
@@ -42,7 +42,7 @@ export function stickerPicks(choice: ReadonlyMap<string, number>): SerialSticker
   return [...choice].map(([stickerId, qty]) => ({ stickerId, qty }));
 }
 
-export const TOO_MANY_STICKERS_MESSAGE = `Maksimal ${SERIAL_LIMITS.picksMax} stiker per Item; kurangi pilihan stiker`;
+export const TOO_MANY_STICKERS_MESSAGE = `Maksimal ${SERIAL_LIMITS.picksMax} stiker per Tipe; kurangi pilihan stiker`;
 
 /** Data tersimpan per nomor (`serials.lookupMany`); tiap nomor unit menjadi kunci. */
 export function existingByNumber(

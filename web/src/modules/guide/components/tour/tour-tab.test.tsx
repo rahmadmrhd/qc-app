@@ -68,7 +68,7 @@ function Page({ entry, onTab }: { entry: GuideEntry; onTab?: (id: string) => voi
       <FormTabs
         {...(onTab ? { onValueChange: onTab } : {})}
         tabs={[
-          { id: 'item', label: 'Item', content: <div data-tour="qr-items">item</div> },
+          { id: 'item', label: 'Tipe', content: <div data-tour="qr-items">item</div> },
           { id: 'logo', label: 'Logo', content: <div data-tour="qr-logo">logo</div> },
           { id: 'ukuran', label: 'Ukuran', content: <div data-tour="qr-size">ukuran</div> },
         ]}
@@ -105,7 +105,7 @@ describe('langkah buka: { tab }', () => {
         ])}
       />,
     );
-    expect(screen.getByRole('tab', { name: 'Item' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Tipe' })).toHaveAttribute('aria-selected', 'true');
     await startTour();
     expect(await screen.findByText('Ini logo')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Logo' })).toHaveAttribute('aria-selected', 'true');
@@ -118,15 +118,15 @@ describe('langkah buka: { tab }', () => {
       <Page
         entry={entryOf([
           { target: 'qr-logo', text: 'Logo tersembunyi', advance: 'next' },
-          { target: 'qr-items', text: 'Item terlihat', advance: 'next' },
+          { target: 'qr-items', text: 'Tipe terlihat', advance: 'next' },
         ])}
       />,
     );
     await startTour();
-    expect(await screen.findByText('Item terlihat')).toBeInTheDocument();
+    expect(await screen.findByText('Tipe terlihat')).toBeInTheDocument();
     expect(screen.queryByText('Logo tersembunyi')).toBeNull();
     // Tab Logo tidak dibuka diam-diam oleh langkah tanpa `buka`.
-    expect(screen.getByRole('tab', { name: 'Item' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Tipe' })).toHaveAttribute('aria-selected', 'true');
   });
 
   test('tab berpindah antar langkah: Logo lalu Ukuran', async () => {

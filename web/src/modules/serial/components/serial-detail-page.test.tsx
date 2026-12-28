@@ -547,7 +547,7 @@ test('dialog ubah data mengirim data lengkap dan menampilkan "Serial sudah terda
     locationId: 'l1',
   });
   // Item tidak lagi dibatasi pada BU serial (BU tidak terikat BU item): semua item yang terlihat ditawarkan.
-  const names = await linkOptionNames(within(dialog), 'Item');
+  const names = await linkOptionNames(within(dialog), 'Tipe');
   expect(names).toContain('Aruba 2930');
   expect(names).toContain('Lain BU');
 });
@@ -643,7 +643,7 @@ test('dialog ubah data setelah 412: lokasi dan item yang juga diubah orang lain 
   await userEvent.click(await screen.findByRole('button', { name: 'Ubah data' }));
   const dialog = await screen.findByRole('dialog');
   await pickLink(within(dialog), 'Lokasi', 'Surabaya (SBY)');
-  await pickLink(within(dialog), 'Item', 'Aruba 2930');
+  await pickLink(within(dialog), 'Tipe', 'Aruba 2930');
   await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Sample' }));
 
   // Orang lain mengubah lokasi (ke Bandung), item (ke Lain BU), dan sample (ke true) juga.

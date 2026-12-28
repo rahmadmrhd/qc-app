@@ -124,7 +124,7 @@ export function PostelView({
         <DetailList
           items={[
             { label: 'Nama', value: postel.name },
-            { label: 'Jumlah item', value: String(postel.itemCount) },
+            { label: 'Jumlah tipe', value: String(postel.itemCount) },
             {
               label: 'Catatan',
               value:
@@ -149,12 +149,12 @@ export function PostelView({
   );
 
   const itemsTab = (
-    <ViewSection title="Item tergabung">
+    <ViewSection title="Tipe tergabung">
       {postel.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {postel.hiddenItemCount === 0
-            ? 'Belum ada item yang tergabung.'
-            : 'Tidak ada item yang dapat Anda lihat.'}
+            ? 'Belum ada tipe yang tergabung.'
+            : 'Tidak ada tipe yang dapat Anda lihat.'}
         </p>
       ) : (
         <ul className="space-y-1 text-sm">
@@ -178,7 +178,7 @@ export function PostelView({
       )}
       {postel.hiddenItemCount > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {`${postel.hiddenItemCount} item lain tergabung di sini tetapi tidak terlihat oleh Anda`}
+          {`${postel.hiddenItemCount} tipe lain tergabung di sini tetapi tidak terlihat oleh Anda`}
         </p>
       ) : null}
     </ViewSection>
@@ -206,7 +206,7 @@ export function PostelView({
       onTabChange={(id) => onTabChange?.(id as PostelViewTab)}
       tabs={[
         { id: 'detail', label: 'Detail', content: detail },
-        { id: 'item', label: 'Item', content: itemsTab },
+        { id: 'item', label: 'Tipe', content: itemsTab },
         { id: 'lampiran', label: 'Lampiran', content: attachmentsTab },
         ...(deleted
           ? []

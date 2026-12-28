@@ -110,7 +110,7 @@ function renderPage() {
 
 test('isKnown pemindai kamera mengikuti isi draft (bentuk ternormalisasi, termasuk MAC); onScan menambah baris draft', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)'); // satu lokasi: terkunci dan terisi otomatis
   expect(captured.props?.isKnown).toBeTypeOf('function');
   expect(captured.props?.isKnown?.('AAA1')).toBe(false);
@@ -137,7 +137,7 @@ test('isKnown pemindai kamera mengikuti isi draft (bentuk ternormalisasi, termas
 
 test('setelah Simpan dialog, notice halaman meringkas SEMUA baris (bukan hanya yang terakhir)', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)'); // satu lokasi: terkunci dan terisi otomatis
   const onSaved = captured.props?.onSaved;
   expect(onSaved).toBeTypeOf('function');
@@ -161,7 +161,7 @@ test('ringkasan Simpan dialog kamera yang murni sukses memakai toast yang sama (
   const { toast } = await import('sonner');
   vi.mocked(toast.success).mockClear();
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)'); // satu lokasi: terkunci dan terisi otomatis
   act(() => {
     captured.props?.onScan('OK1');
@@ -191,7 +191,7 @@ test('Lapor Rusak: pemindai kamera mendukung banyak unit sesuai kuota LP (tanpa 
 
 test('kapasitas draft diberikan ke pemindai kamera (sisa baris) dan Simpan yang terbentur batas diringkas jujur', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)'); // satu lokasi: terkunci dan terisi otomatis
   expect(captured.props?.draftCapacity?.()).toBe(1000);
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
@@ -211,13 +211,13 @@ test('kapasitas draft diberikan ke pemindai kamera (sisa baris) dan Simpan yang 
 
 test('item pair: dialog kamera memakai tabel dua field dan Simpan memasukkan unit lengkap lewat satu onScan', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Router Pair');
+  await pickLink(screen, 'Tipe', 'Router Pair');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   expect(captured.props?.pair).toMatchObject({ mode: 'pairwise', itemLabel: 'Router Pair' });
   // Item bukan pair tidak membawa konfigurasi pair.
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   expect(captured.props?.pair).toBeUndefined();
-  await pickLink(screen, 'Item', 'Router Pair');
+  await pickLink(screen, 'Tipe', 'Router Pair');
 
   let feedback: unknown;
   act(() => {
@@ -233,7 +233,7 @@ test('item pair: dialog kamera memakai tabel dua field dan Simpan memasukkan uni
 
 test('rentetan scan diperiksa sekaligus: sedikit permintaan dan semua baris masuk', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   apiMock.mockClear();
   act(() => {
@@ -247,7 +247,7 @@ test('rentetan scan diperiksa sekaligus: sedikit permintaan dan semua baris masu
 
 test('pencarian yang menggantung: semua scan tetap masuk sesudah satu kali batas waktu', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   const base = apiMock.getMockImplementation();
   apiMock.mockImplementation((id: string, input: unknown) =>
@@ -270,7 +270,7 @@ test('pencarian yang menggantung: semua scan tetap masuk sesudah satu kali batas
 
 test('pencarian latar yang gagal dicoba lagi sendiri tanpa event online', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   const base = apiMock.getMockImplementation();
   let calls = 0;

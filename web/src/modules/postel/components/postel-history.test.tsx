@@ -128,7 +128,7 @@ test('tautan, catatan, jumlah item dan lampiran berubah', async () => {
   const item = (await screen.findAllByRole('listitem'))[0] as HTMLElement;
   expect(item).toHaveTextContent('Tautan AB-1 diubah');
   expect(item).toHaveTextContent('Catatan diubah');
-  expect(item).toHaveTextContent('Item: 2 → 4');
+  expect(item).toHaveTextContent('Tipe: 2 → 4');
   expect(item).toHaveTextContent('Lampiran: 0 → 1');
 });
 

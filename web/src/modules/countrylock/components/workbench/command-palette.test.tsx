@@ -21,6 +21,8 @@ function setup(commands: WorkbenchCommand[] = commandsOf(), open = true) {
 test('tertutup: tidak merender isi palet', () => {
   setup(commandsOf(), false);
   expect(screen.queryByPlaceholderText('Cari perintah…')).not.toBeInTheDocument();
+  // Judul tersembunyi pun tak boleh tertinggal di halaman: ia dulu membuat halaman bisa digulir.
+  expect(document.body.textContent).toBe('');
 });
 
 test('terbuka: semua perintah tampil', () => {

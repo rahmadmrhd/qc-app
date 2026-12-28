@@ -7,7 +7,7 @@ const row = (over: Partial<StagingRow>): StagingRow =>
     clientId: 'c',
     serial: 'S',
     itemId: 'i1',
-    itemLabel: 'Item A',
+    itemLabel: 'Tipe A',
     buId: 'b1',
     buLabel: 'BU A',
     testDate: '2026-11-01',
@@ -87,7 +87,7 @@ describe('saveConfirmSummaryOf', () => {
     expect(summary.groups).toEqual([
       {
         bu: 'BU A',
-        item: 'Item A',
+        item: 'Tipe A',
         location: 'Gudang',
         testDate: '2026-11-01',
         stickers: [{ name: 'Stiker A', qty: 2 }],
@@ -95,7 +95,7 @@ describe('saveConfirmSummaryOf', () => {
       },
       {
         bu: 'BU A',
-        item: 'Item A',
+        item: 'Tipe A',
         location: 'Gudang',
         testDate: '2026-11-01',
         stickers: [],
@@ -147,7 +147,7 @@ describe('saveConfirmSummaryOf', () => {
     expect(summary.groups).toEqual([
       {
         bu: 'A - Alfa',
-        item: 'Item A',
+        item: 'Tipe A',
         location: 'Gudang',
         testDate: '2026-11-01',
         stickers: [{ name: 'Segel A', qty: 1 }],

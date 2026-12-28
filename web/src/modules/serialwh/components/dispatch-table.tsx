@@ -400,7 +400,7 @@ export function DispatchTable({
       ),
       mobile: 'title',
     },
-    { id: 'item', header: 'Item', cell: (row) => row.itemLabel },
+    { id: 'item', header: 'Tipe', cell: (row) => row.itemLabel },
     { id: 'bu', header: 'BU', cell: (row) => row.buCode },
     { id: 'location', header: 'Lokasi', cell: (row) => row.locationName },
     {

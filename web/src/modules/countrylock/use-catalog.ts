@@ -84,6 +84,8 @@ export function useCatalog(bridge: QcBridge): UseCatalog {
       })
       .catch(() => undefined);
     loadSnapshot();
+    // Halaman Country Lock dibuka = katalog langsung disinkronkan (keputusan pemilik 2026-12-27).
+    void bridge.catalog.refresh().catch(() => undefined);
     const stop = bridge.catalog.onChange((next) => {
       setStatus(next);
       // Potret baru hanya ada setelah sinkron sukses.

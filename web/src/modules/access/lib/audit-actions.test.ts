@@ -6,10 +6,10 @@ test('label field batasan tipe jenis stiker', () => {
 });
 
 test('label aksi item dalam bahasa Indonesia', () => {
-  expect(auditActionLabel('item.create')).toBe('Item dibuat');
-  expect(auditActionLabel('item.update')).toBe('Item diubah');
-  expect(auditActionLabel('item.activate')).toBe('Item diaktifkan');
-  expect(auditActionLabel('item.deactivate')).toBe('Item dinonaktifkan');
+  expect(auditActionLabel('item.create')).toBe('Tipe dibuat');
+  expect(auditActionLabel('item.update')).toBe('Tipe diubah');
+  expect(auditActionLabel('item.activate')).toBe('Tipe diaktifkan');
+  expect(auditActionLabel('item.deactivate')).toBe('Tipe dinonaktifkan');
 });
 
 test('label aksi customer dan serah terima', () => {

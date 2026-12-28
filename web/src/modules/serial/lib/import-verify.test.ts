@@ -34,7 +34,7 @@ function rowsFor(items: { id: string; label?: string }[]): StagingRow[] {
   );
 }
 
-const lookup = (id: string, label = `Item ${id}`): ItemLookup => ({
+const lookup = (id: string, label = `Tipe ${id}`): ItemLookup => ({
   id,
   label,
   buOptions: [{ id: 'b1', code: 'BU1' }],
@@ -81,7 +81,7 @@ test('item dicocokkan menurut id (label berkas tidak dipakai), dipotong 50 id pe
   );
   expect(report.unresolved).toBe(0);
   expect(report.unverified).toBe(0);
-  expect(report.rows[0]?.itemLabel).toBe('Item i0');
+  expect(report.rows[0]?.itemLabel).toBe('Tipe i0');
 });
 
 test('berkas tanpa itemLabel tidak bermasalah; id yang tak kembali ditandai tidak ditemukan', async () => {
@@ -92,7 +92,7 @@ test('berkas tanpa itemLabel tidak bermasalah; id yang tak kembali ditandai tida
     buOptions: bus,
   });
   expect(report.rows[0]?.unresolved).toBeUndefined();
-  expect(report.rows[0]?.itemLabel).toBe('Item i1');
+  expect(report.rows[0]?.itemLabel).toBe('Tipe i1');
   expect(report.rows[1]?.unresolved).toEqual(['item']);
   expect(report.unresolved).toBe(1);
 });

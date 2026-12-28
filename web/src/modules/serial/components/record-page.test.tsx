@@ -154,7 +154,7 @@ function renderPage(
 }
 
 async function pickDefaults() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
 }
 
@@ -268,7 +268,7 @@ test('mengganti item pada baris mengosongkan stiker; detail memuat ulang dengan 
   // Ganti item lewat ubah massal: pilihan stiker dikosongkan (bawaan semua yang berlaku).
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih baris A1' }));
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  await pickLink(screen, 'Item (ubah massal)', 'Aruba 2930');
+  await pickLink(screen, 'Tipe (ubah massal)', 'Aruba 2930');
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 1 baris' }));
   expect(screen.queryByText(/^Stiker A ×/)).toBeNull();
 
@@ -369,7 +369,7 @@ test('simpan ditolak bila ada baris tanpa item atau lokasi', async () => {
   await clickSaveRow(/^Simpan/);
   expect(screen.getByText(/1 baris belum lengkap/)).toBeInTheDocument();
   expect(saveCalls).toHaveLength(0);
-  expect(screen.getByText('Item belum dipilih')).toBeInTheDocument();
+  expect(screen.getByText('Tipe belum dipilih')).toBeInTheDocument();
 });
 
 function stagingRows(serials: string[]): StagingRow[] {
@@ -399,7 +399,7 @@ test('impor berkas sah menambah baris; baris dengan item yang tak ditemukan waji
     ...row,
     clientId: 'row-missing01',
     itemId: 'ghost',
-    itemLabel: 'Item Hantu',
+    itemLabel: 'Tipe Hantu',
   }));
   const text = await exportQcsn([...ok, ...missing], { name: 'qc-web', version: '1' }, new Date());
   renderPage();
@@ -409,7 +409,7 @@ test('impor berkas sah menambah baris; baris dengan item yang tak ditemukan waji
   );
   await waitFor(() => expect(serialValues()).toEqual(['IMP1', 'IMP2']));
   expect(screen.getByText(/serial\.qcsn: 2 baris baru/)).toBeInTheDocument();
-  expect(screen.getByText('Pilih ulang item (tidak ditemukan)')).toBeInTheDocument();
+  expect(screen.getByText('Pilih ulang tipe (tidak ditemukan)')).toBeInTheDocument();
   await clickSaveRow(/^Simpan/);
   expect(screen.getByText(/1 baris belum lengkap/)).toBeInTheDocument();
   expect(saveCalls).toHaveLength(0);

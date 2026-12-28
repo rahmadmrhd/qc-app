@@ -81,13 +81,13 @@ test('ubah massal: ganti ke item wajib foto memunculkan "Butuh n foto lagi", gan
   renderPage();
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih baris AAA111' }));
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  await pickLink(screen, 'Item (ubah massal)', 'Strict Router');
+  await pickLink(screen, 'Tipe (ubah massal)', 'Strict Router');
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 1 baris' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getAllByText('Butuh 3 foto lagi')).toHaveLength(1);
 
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  await pickLink(screen, 'Item (ubah massal)', 'Aruba 2930');
+  await pickLink(screen, 'Tipe (ubah massal)', 'Aruba 2930');
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 1 baris' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.queryByText(/Butuh \d foto lagi/)).toBeNull();
@@ -99,7 +99,7 @@ test('Ubah baris: ganti item ke item wajib foto memunculkan "Butuh n foto lagi" 
   renderPage();
   await userEvent.click(await screen.findByRole('button', { name: 'Ubah baris AAA111' }));
   let dialog = await screen.findByRole('dialog');
-  await pickLink(within(dialog), 'Item baris', 'Strict Router');
+  await pickLink(within(dialog), 'Tipe baris', 'Strict Router');
   let apply = within(dialog).getByRole('button', { name: 'Terapkan' });
   await waitFor(() => expect(apply).toBeEnabled());
   await userEvent.click(apply);
@@ -108,7 +108,7 @@ test('Ubah baris: ganti item ke item wajib foto memunculkan "Butuh n foto lagi" 
 
   await userEvent.click(screen.getByRole('button', { name: 'Ubah baris AAA111' }));
   dialog = await screen.findByRole('dialog');
-  await pickLink(within(dialog), 'Item baris', 'Aruba 2930');
+  await pickLink(within(dialog), 'Tipe baris', 'Aruba 2930');
   apply = within(dialog).getByRole('button', { name: 'Terapkan' });
   await waitFor(() => expect(apply).toBeEnabled());
   await userEvent.click(apply);

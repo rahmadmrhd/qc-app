@@ -193,7 +193,7 @@ function QrCodesPage() {
             search={{
               value: text,
               onChange: setText,
-              placeholder: 'Cari nama, judul, atau item',
+              placeholder: 'Cari nama, judul, atau tipe',
               label: 'Cari konfigurasi',
             }}
           >
@@ -304,7 +304,7 @@ function QrCodesPage() {
         }}
         count={deleteTarget?.kind === 'bulk' ? remove.eligibleCount : 1}
         subject="konfigurasi"
-        {...(usedItems > 0 ? { usage: `Memuat ${usedItems} item` } : {})}
+        {...(usedItems > 0 ? { usage: `Memuat ${usedItems} tipe` } : {})}
         onConfirm={confirmDelete}
         busy={remove.busy || removeDesigns.isPending}
       />

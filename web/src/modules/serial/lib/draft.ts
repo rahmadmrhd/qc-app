@@ -195,7 +195,7 @@ export function missingDefaults(d: {
   const missing: string[] = [];
   if (d.locationId === '') missing.push('Lokasi');
   if (d.testDate === '') missing.push('Tanggal uji');
-  if (d.itemId === '') missing.push('Item');
+  if (d.itemId === '') missing.push('Tipe');
   if (d.buId === '') missing.push('Business Unit');
   return missing;
 }
@@ -319,7 +319,7 @@ export function pairSlotTarget(
 }
 
 const TWO_COLUMNS_WARNING =
-  'Baris dua kolom diperlakukan sebagai dua serial terpisah karena item ini tidak berpasangan.';
+  'Baris dua kolom diperlakukan sebagai dua serial terpisah karena tipe ini tidak berpasangan.';
 const NO_SLOT_MESSAGE = 'Semua baris sudah terisi nomor ke-2';
 
 /** Baris baru dari satu unit hasil pemecahan, dengan bawaan rombongan. */
@@ -618,7 +618,7 @@ export function storedDifferences(
   const differs = (value: string, stored: string | undefined) =>
     value !== '' && stored !== undefined && stored !== '' && value !== stored;
   return [
-    differs(row.itemId, existing.itemId) ? 'Item' : null,
+    differs(row.itemId, existing.itemId) ? 'Tipe' : null,
     differs(row.buId, existing.buId) ? 'Business Unit' : null,
     differs(row.locationId, existing.unitLocationId) ? 'Lokasi' : null,
     differs(row.testDate, existing.testDate) ? 'Tanggal uji' : null,
@@ -662,7 +662,7 @@ export function existingFailReportProblem(
   if (!existing || row.mode !== 'recheck' || rowVerdict(row) !== 'fail') return null;
   // Lapor Rusak tidak mengubah Item (spek revisi UI §8).
   if (row.itemId !== existing.itemId) {
-    return 'Item berbeda dari data tersimpan: samakan Item lewat Ubah data dulu';
+    return 'Tipe berbeda dari data tersimpan: samakan tipe lewat Ubah data dulu';
   }
   const buId = existing.buId;
   const buLabel = formatBuLabel({ code: existing.buCode, name: existing.buName }) || buId;

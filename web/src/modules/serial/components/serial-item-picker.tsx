@@ -99,7 +99,7 @@ export function SerialItemPicker({
       label={label}
       hideLabel={hideLabel}
       required={required}
-      placeholder="Cari merk/tipe item…"
+      placeholder="Cari merk/tipe…"
       value={value.itemId === '' ? null : value.itemId}
       labelOf={(optionId) =>
         optionId === value.itemId ? value.itemLabel : (known.get(optionId)?.label ?? optionId)

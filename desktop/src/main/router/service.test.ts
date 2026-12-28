@@ -396,7 +396,11 @@ describe('pemeriksaan', () => {
       { identity: 'Router B', board: 'RB850Gx2', addresses: ['192.168.88.7'] },
     ]);
     expect(status.busy).toBe(false);
-    expect(t.listen).toHaveBeenCalledWith({ seconds: 65, signal: expect.any(AbortSignal) });
+    expect(t.listen).toHaveBeenCalledWith({
+      seconds: 65,
+      routerIp: expect.any(String),
+      signal: expect.any(AbortSignal),
+    });
   });
 
   test('unreachable + perangkat beralamat routerIp = rest-off; tanpa perangkat = not-found', async () => {

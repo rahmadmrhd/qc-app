@@ -22,7 +22,7 @@ export const MODE_FAILURE: Record<Extract<RouterModeResult, { ok: false }>['outc
   unreachable: 'Router berhenti menjawab. Cek kabel dan daya router, lalu coba lagi.',
   'verify-failed': 'Sesudah diterapkan, keadaan router belum sesuai. Coba lagi.',
   'invalid-ports':
-    'Tidak ada port yang bisa dipakai. Port komputer dan port milik bridge di luar bundel tidak ikut.',
+    'Tidak ada port yang bisa dipakai. Port komputer dan port berkonfigurasi sendiri tidak ikut.',
 };
 
 export function supportsRouterMode(bridge: QcBridge | null): bridge is QcBridge {
@@ -41,12 +41,28 @@ export function routerModeBlockerOf(status: RouterModeStatus | null): string | n
     : null;
 }
 
+/**
+ * Port aktif mode Tunggal (keputusan pemilik 2026-12-28): kandidat teratas yang ada perangkatnya. Belum ada perangkat di
+ * kandidat mana pun = port yang sekarang aktif bila ia kandidat, selain itu kandidat teratas.
+ */
+export function pickActivePort(
+  ports: RouterModeStatus['ports'],
+  candidates: ReadonlySet<string>,
+): string | null {
+  const offered = ports.filter((port) => candidates.has(port.name));
+  const picked =
+    offered.find((port) => port.running) ?? offered.find((port) => port.active) ?? offered[0];
+  return picked?.name ?? null;
+}
+
 export interface UseRouterMode {
+  /** Baca status router saat ini, tanpa mengubah yang tampil. */
+  read(): Promise<RouterModeStatus | null>;
   dialogOpen: boolean;
   setDialogOpen(open: boolean): void;
   /** Operator baru berganti mode: bila router belum sesuai, `start` dijalankan begitu keadaannya terbaca. */
   offer(): void;
-  /** Tunggal: buka dialog pilih port. Multi: langsung terapkan ke semua port. */
+  /** Tunggal: buka dialog pilih port. Multi: langsung terapkan; ada port di bridge lain = dialog konfirmasi dulu. */
   start(): void;
   applying: boolean;
   apply(ports: string[]): Promise<RouterModeResult>;
@@ -78,6 +94,8 @@ export function useRouterMode(input: {
   const offerRef = useRef(false);
   /** Hanya bacaan terbaru yang boleh dipakai. */
   const turnRef = useRef(0);
+  /** Multi: ada port di bridge lain yang pemindahannya perlu disetujui. */
+  const foreignRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!supported || brandId === null) return;
@@ -87,10 +105,12 @@ export function useRouterMode(input: {
     if (turnRef.current !== turn) return;
     // Gagal dibaca: yang terakhir diketahui tetap menahan, supaya peringatan tidak hilang saat router terputus.
     if (next === null) return;
+    foreignRef.current = next.ports.some((port) => port.from !== undefined);
     setStatus(next);
     if (!offerRef.current) return;
     offerRef.current = false;
-    if (next.mismatches.length > 0) startRef.current();
+    // Multi: port di bridge lain tak menahan inject, tetapi tetap ditawarkan lewat dialog.
+    if (next.mismatches.length > 0 || (mode === 'multi' && foreignRef.current)) startRef.current();
   }, [bridge, supported, brandId, mode, setStatus]);
   /** Milik Merk dan mode yang sedang tampil; penerapan yang selesai sesudah layar berpindah memakai yang ini. */
   const loadRef = useRef(load);
@@ -100,6 +120,7 @@ export function useRouterMode(input: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: Merk, mode, dan bundel sengaja menjadi pemicu
   useEffect(() => {
     setStatus(null);
+    foreignRef.current = false;
     setDialogOpen(false);
     return () => {
       turnRef.current += 1;
@@ -129,7 +150,7 @@ export function useRouterMode(input: {
   );
 
   const start = useCallback(async () => {
-    if (mode === 'single') {
+    if (mode === 'single' || foreignRef.current) {
       setDialogOpen(true);
       return;
     }
@@ -149,5 +170,13 @@ export function useRouterMode(input: {
   }, [apply, mode]);
   startRef.current = start;
 
-  return { dialogOpen, setDialogOpen, offer, start, applying, apply };
+  const read = useCallback(
+    async () =>
+      !supported || brandId === null
+        ? null
+        : bridge.routerMode.status(brandId, mode).catch(() => null),
+    [bridge, supported, brandId, mode],
+  );
+
+  return { read, dialogOpen, setDialogOpen, offer, start, applying, apply };
 }

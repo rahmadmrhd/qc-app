@@ -135,13 +135,13 @@ test('Default kosong: kolom scan terkunci dan petunjuk menyebut field yang koson
   renderPage();
   expect(scanField()).toBeDisabled();
   expect(await screen.findByRole('status')).toHaveTextContent(
-    'Isi Default dulu: Lokasi, Item, Business Unit',
+    'Isi Default dulu: Lokasi, Tipe, Business Unit',
   );
 });
 
 test('petunjuk menyempit sesuai field yang masih kosong dan hilang setelah Default lengkap', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   // Item satu BU: BU otomatis; tinggal Lokasi.
   expect(await screen.findByRole('status')).toHaveTextContent('Isi Default dulu: Lokasi');
   expect(scanField()).toBeDisabled();
@@ -152,7 +152,7 @@ test('petunjuk menyempit sesuai field yang masih kosong dan hilang setelah Defau
 
 test('tanggal uji dikosongkan: scan terkunci lagi dan petunjuk menyebut Tanggal uji', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
   await waitFor(() => expect(scanField()).toBeEnabled());
   await userEvent.clear(screen.getByLabelText('Tanggal uji'));
@@ -190,10 +190,10 @@ test('baris item wajib foto yang fotonya kurang berstatus "Butuh n foto lagi" da
 test('penolakan server "wajib foto bukti" tampil di baris tanpa mengosongkan foto atau menghilangkan baris', async () => {
   const photo = { id: 'p1', mime: 'image/webp', size: 1, thumbUrl: '/api/v1/serial-proofs/p1' };
   seedRow({ proofPhotos: [photo] });
-  respond = () => ({ result: 'invalid', message: 'Item ini wajib foto bukti minimal 2' });
+  respond = () => ({ result: 'invalid', message: 'Tipe ini wajib foto bukti minimal 2' });
   renderPage();
   await clickSaveRow(/^Simpan 1 serial/);
-  expect(await screen.findByText('Item ini wajib foto bukti minimal 2')).toBeInTheDocument();
+  expect(await screen.findByText('Tipe ini wajib foto bukti minimal 2')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Serial AAA111' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Foto (1), AAA111' })).toBeInTheDocument();
   expect(apiMock.mock.calls.some((call) => call[0] === 'serialProofs.remove')).toBe(false);

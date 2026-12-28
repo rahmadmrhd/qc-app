@@ -42,7 +42,7 @@ export function RecordDialog({
   draft: DraftControl;
   /** Potret katalog offline tersinkron (termasuk definisi Form QC); `null` = belum tersinkron, tanpa fallback offline. */
   catalog?: DesktopCatalogDto | null;
-  /** Baris yang langsung dibuka form ubahnya; dialog ikut tertutup sesudah form itu selesai. */
+  /** Baris yang diubah: hanya form ubah baris itu yang tampil (tanpa dialog Catat), dan selesai = tertutup. */
   editId?: string | null;
 }) {
   const parentClient = useQueryClient();
@@ -77,6 +77,21 @@ export function RecordDialog({
     [uploadsPending, onOpenChange],
   );
 
+  // Ubah dari tab Draft Serial: satu dialog. Unggahan foto milik form itu; Terapkan ditahan sampai selesai.
+  if (editId !== null) {
+    return open ? (
+      <QueryClientProvider client={client}>
+        <RecordPage
+          key={editId}
+          editOnly
+          draft={draft}
+          initialEditId={editId}
+          onInitialEditDone={() => onOpenChange(false)}
+        />
+      </QueryClientProvider>
+    ) : null;
+  }
+
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -95,11 +110,6 @@ export function RecordDialog({
               draft={draft}
               onAllSaved={() => onOpenChange(false)}
               onUploadsPendingChange={setUploadsPending}
-              initialEditId={editId ?? undefined}
-              onInitialEditDone={() => {
-                // Foto yang masih diunggah batal bila dialog dilepas: biarkan terbuka sampai selesai.
-                if (!uploadsPending) onOpenChange(false);
-              }}
             />
           </QueryClientProvider>
         </DialogContent>

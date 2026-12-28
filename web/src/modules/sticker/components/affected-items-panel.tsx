@@ -47,7 +47,7 @@ export function AffectedItemsPanel({ filter, enabled = true }: AffectedItemsPane
     }
     return (
       <p className="text-sm text-muted-foreground" data-testid="affected-empty">
-        Tanpa batasan tipe: berlaku bagi semua tipe item menurut aturan jenis.
+        Tanpa batasan tipe: berlaku bagi semua tipe menurut aturan jenis.
       </p>
     );
   }

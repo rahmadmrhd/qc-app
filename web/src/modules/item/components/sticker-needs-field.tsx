@@ -111,7 +111,7 @@ export function StickerNeedsField({
             />
             {isInactiveTarget(need.target, stickers, types) ? (
               <p role="status" className="text-sm text-warning-text">
-                Sasaran nonaktif: simpan akan ditolak bila baru bagi item. Pilih yang lain.
+                Sasaran nonaktif: simpan akan ditolak bila baru bagi tipe. Pilih yang lain.
               </p>
             ) : null}
             {problem ? (

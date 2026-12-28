@@ -119,7 +119,7 @@ test('tab menurut alur: Detail (item + sumber link) bukan untuk mode default', (
 test('QR baru sebelum item dipilih hanya punya tab Detail; empat tab muncul setelah siap', async () => {
   renderForm({ presets: [preset], defaultValues: toQrFormDefaults() });
   expect(tabNames()).toEqual(['Detail']);
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(tabNames()).toEqual(['Detail', 'Isi label', 'Logo dan bingkai', 'Ukuran']);
 });
 

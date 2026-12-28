@@ -72,7 +72,7 @@ test('filter instruksi: chip kosong membuka Select Semua / Belum ada; memilih me
   const { onChange } = setup();
   await openChip('Instruksi stiker');
   expect(await selectOptionNames(screen, 'Filter instruksi stiker')).toEqual([
-    'Semua item',
+    'Semua tipe',
     'Belum ada instruksi stiker',
   ]);
   await pickSelect(screen, 'Filter instruksi stiker', 'Belum ada instruksi stiker');
@@ -158,7 +158,7 @@ test('filter Postel: Semua item / Belum ada Postel; memilih memanggil onChange',
     'item-filter-postel',
   );
   expect(await selectOptionNames(screen, 'Filter Postel')).toEqual([
-    'Semua item',
+    'Semua tipe',
     'Belum ada Postel',
   ]);
   await pickSelect(screen, 'Filter Postel', 'Belum ada Postel');
@@ -169,7 +169,7 @@ test('filter Manual Book: Semua / Belum ada QR Manual Book; memilih memanggil on
   const { onChange } = setup();
   await openChip('Manual Book');
   expect(await selectOptionNames(screen, 'Filter Manual Book')).toEqual([
-    'Semua item',
+    'Semua tipe',
     'Belum ada QR Manual Book',
   ]);
   await pickSelect(screen, 'Filter Manual Book', 'Belum ada QR Manual Book');

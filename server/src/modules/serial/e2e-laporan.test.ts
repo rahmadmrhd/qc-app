@@ -370,7 +370,7 @@ describe('e2e laporan rusak: jalur 2 (serial B sampai Rusak, surel, halaman publ
     expect(mail.subject).toBe('Serial Number rusak: E2E-B1 (Alfa, A)');
     const text = mail.text ?? '';
     expect(text).toContain('Serial Number: E2E-B1');
-    expect(text).toContain('Item: Merk Alfa');
+    expect(text).toContain('Tipe: Merk Alfa');
     expect(text).toContain('Nomor LP: LP/A/2611-0002');
     expect(text).toContain('Dilaporkan: 2026-11-14');
     expect(text).toContain('Dinyatakan rusak: 2026-11-14');

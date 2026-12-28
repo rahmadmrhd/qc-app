@@ -90,7 +90,7 @@ describe('AppSidebar titik panduan', () => {
   test('titik muncul pada item yang punya panduan belum selesai, tidak pada item lain', () => {
     state.offers = [offer('item-dasar', '/item')];
     renderSidebar();
-    const dataItem = screen.getByRole('link', { name: /Daftar Item/ });
+    const dataItem = screen.getByRole('link', { name: /Daftar Tipe/ });
     expect(within(dataItem).getByLabelText('Ada panduan')).toBeInTheDocument();
     const merk = screen.getByRole('link', { name: /Merk/ });
     expect(within(merk).queryByLabelText('Ada panduan')).toBeNull();
@@ -117,8 +117,8 @@ describe('AppSidebar submenu', () => {
   test('klik induk membuka submenu sementara dan TIDAK menyimpannya ke qc.sidebar', async () => {
     renderSidebar();
     expect(screen.queryByRole('link', { name: 'Merk' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Item' }));
-    expect(await screen.findByRole('link', { name: 'Daftar Item' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Tipe' }));
+    expect(await screen.findByRole('link', { name: 'Daftar Tipe' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Merk' })).toBeInTheDocument();
     expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBeNull();
   });
@@ -133,7 +133,7 @@ describe('AppSidebar submenu', () => {
   test('induk yang dibuka pengguna menutup lagi saat rute berubah; hanya induk aktif yang terbuka', async () => {
     state.path = '/';
     const view = renderSidebar();
-    await userEvent.click(screen.getByRole('button', { name: 'Item' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tipe' }));
     expect(await screen.findByRole('link', { name: 'Merk' })).toBeInTheDocument();
     // Pindah ke rute yang BUKAN di bawah Item: submenu Item yang dibuka sementara menutup lagi.
     state.path = '/serial';
@@ -143,8 +143,8 @@ describe('AppSidebar submenu', () => {
 
   test('butir induk bukan tautan (tanpa href)', () => {
     renderSidebar();
-    expect(screen.queryByRole('link', { name: 'Item' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Item' })).not.toHaveAttribute('href');
+    expect(screen.queryByRole('link', { name: 'Tipe' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tipe' })).not.toHaveAttribute('href');
   });
 
   test('mode ikon: Enter pada induk membuka menu anak, Escape menutupnya', async () => {
@@ -173,7 +173,7 @@ describe('AppSidebar submenu', () => {
   test('titik panduan pada induk bila salah satu anak punya panduan', () => {
     state.offers = [offer('item-dasar', '/item/brands')];
     renderSidebar();
-    const parent = screen.getByRole('button', { name: /Item/ });
+    const parent = screen.getByRole('button', { name: /Tipe/ });
     expect(within(parent).getByLabelText('Ada panduan')).toBeInTheDocument();
   });
 });

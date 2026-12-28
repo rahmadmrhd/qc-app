@@ -64,6 +64,8 @@ import { isParallelTipe } from './catalog/parallel-tipe';
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
+import { createRememberedCredentials } from './device/remembered-credentials';
+import { createRememberedDevices } from './device/remembered-devices';
 import { createElectronDeviceView } from './device-web/electron-view';
 import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
 import { resolveDeviceTarget } from './device-web/target';
@@ -94,12 +96,14 @@ import { runMacTelnet } from './router/mactelnet-client';
 import { discoverBlank, listenMndp } from './router/mndp-listener';
 import { createModeService } from './router/mode-service';
 import { networkInputKey } from './router/network-key';
+import { createPortSetup } from './router/port-setup';
 import {
   addBridgePort,
   clearArp,
   listBridgeHosts,
   listBridgePorts,
   listInterfaces,
+  listPortConflicts,
   type ProbeRouterOptions,
   probeRouter,
   removeBridgePort,
@@ -303,7 +307,8 @@ const ROOT_FILLED_SCRIPT = "(document.getElementById('app')?.childElementCount ?
 function runApp(): void {
   // Identitas aplikasi untuk notifikasi Windows (harus sama dengan `appId` electron-builder agar toast tampil
   // dengan nama/ikon QC App dan kliknya sampai ke proses ini).
-  app.setAppUserModelId('id.my.rhd.qc-app');
+  // Mode dev memakai ID lain: Electron membuat `Electron.lnk` untuk ID itu, yang menimpa nama/ikon aplikasi terpasang.
+  app.setAppUserModelId(app.isPackaged ? 'id.my.rhd.qc-app' : 'id.my.rhd.qc-app.dev');
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
@@ -674,6 +679,24 @@ function runApp(): void {
         }
       },
     });
+    // Kredensial perangkat target yang terbukti berhasil: terenkripsi, sama dengan sandi router di atas.
+    const rememberedCredentials = createRememberedCredentials(
+      join(userData, 'device-credentials.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+      // Daftar kredensial memuat badge perangkat: dimuat ulang saat ingatannya berubah.
+      () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, {
+            count: credentialPool.count(),
+          });
+        }
+      },
+    );
     /** Sandi yang terbukti dipakai router didahulukan dari sandi bundel (bisa belum dirotasi). */
     const routerOptionsOf = (loaded: LoadedBundle): ProbeRouterOptions => {
       const base = routerSyncOptionsFromBundle(loaded);
@@ -691,6 +714,9 @@ function runApp(): void {
         events: multiEvents,
         logError: (scope, error) => console.error(`[${scope}]`, error),
         credentialStore: credentialPool.store,
+        remembered: rememberedCredentials,
+        computerArp: readArp,
+        deviceMemory: createRememberedDevices(join(userData, 'multi-devices.json')),
       }),
       ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
@@ -751,7 +777,14 @@ function runApp(): void {
     // header `Authorization`; ke renderer hanya `RouterStatus` (tanpa sandi).
     const routerService = createRouterService({
       probe: probeRouter,
-      listen: listenMndp,
+      // Adapter QC siap = minta penemuan lewat adapter itu (cepat); belum = dengar pasif.
+      listen: (options) => {
+        const adapter = networkService.adapter();
+        return listenMndp({
+          ...options,
+          ...(adapter ? { discover: { bindAddress: adapter.ip } } : {}),
+        });
+      },
       bundle: () => {
         const loaded = clBundles.peek();
         return loaded
@@ -847,6 +880,7 @@ function runApp(): void {
     const rotationService = createRotationService({
       rest: {
         listInterfaces,
+        listPortConflicts,
         listBridgePorts,
         addBridgePort,
         removeBridgePort,
@@ -876,6 +910,14 @@ function runApp(): void {
         discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
         macTelnet: runMacTelnet,
       },
+    });
+    const portSetup = createPortSetup({
+      adapter: () => networkService.adapter(),
+      discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
+      macTelnet: runMacTelnet,
+      router: () => clBundles.peek()?.settings.router ?? null,
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
     });
     const currentSetupGoal = () => {
       const loaded = clBundles.peek();
@@ -982,6 +1024,8 @@ function runApp(): void {
       bundles: clBundles,
       bundleSync: clSync,
       multi: multiHost,
+      remembered: rememberedCredentials,
+      computerArp: readArp,
       credentials: {
         add: (cred) => multiHost.addCredential(cred),
         count: () => credentialPool.count(),
@@ -1031,6 +1075,7 @@ function runApp(): void {
       currentModeOptions,
       setupService,
       currentSetupGoal,
+      portSetup,
       injectPreflight,
       ping: pingOnce,
       readDeviceInfo,
@@ -1329,7 +1374,8 @@ function runApp(): void {
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) void runCheck(0);
     }, UI_POLL_MS).unref();
-    // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam. `refresh` tak
+    // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 30 dtk), tiap menit selama jendela terlihat,
+    // dan tiap jam selama tersembunyi (keputusan pemilik 2026-12-27). `refresh` tak
     // pernah melempar dan tanpa token (build tanpa katalog) tak menyentuh jaringan.
     let lastCatalog = 0;
     const runCatalog = (minGapMs: number): void => {
@@ -1338,7 +1384,7 @@ function runApp(): void {
       void catalog.refresh();
     };
     runCatalog(0);
-    mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
+    mainWindow.on('focus', () => runCatalog(30 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
     // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat, supaya
     // bundel baru sampai tanpa membuka ulang aplikasi. Manifest (juga 304) dan unduhan berbagi batas 600 permintaan per
@@ -1359,6 +1405,7 @@ function runApp(): void {
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) {
         void clSync.refresh({ quiet: true });
+        runCatalog(0);
       }
     }, BUNDLE_POLL_MS).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci

@@ -192,7 +192,7 @@ test('kolom diringkas: tanpa kolom Sample, Catatan, dan Stiker; Lokasi dan tangg
     'Aksi',
     '#',
     'Serial',
-    'Item',
+    'Tipe',
     'Lokasi dan tanggal uji',
     'Foto',
     'Hasil',

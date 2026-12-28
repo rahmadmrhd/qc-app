@@ -1,32 +1,30 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { type DraftRow, DraftTable } from './draft-table';
+import type { StagingRow } from '@/modules/serial/lib/draft';
+import { makeRow } from '@/modules/serial/test-support';
+import { DraftTable } from './draft-table';
 
-const ROWS: DraftRow[] = [
-  {
-    id: '1',
-    serial: 'SN0001',
-    type: 'Router A',
-    bu: 'BU1',
-    location: 'Jakarta',
+const row = (clientId: string, serial: string, patch: Partial<StagingRow> = {}) =>
+  makeRow(serial, {
+    clientId,
+    itemLabel: 'RB750',
+    buLabel: 'BU1',
+    locationLabel: 'Jakarta',
     source: 'countrylock',
-  },
-  {
-    id: '2',
-    serial: 'SN0002',
-    type: 'Router B',
-    bu: 'BU1',
-    location: 'Jakarta',
-    source: 'countrylock',
-    needsRecheck: true,
-  },
-];
+    ...patch,
+  });
+
+const ROWS = [row('1', 'SN0001'), row('2', 'SN0002')];
+const TWO = [row('a', 'AAA111'), row('b', 'BBB222', { itemLabel: 'LiteBeam' })];
+const recheckSecond = (entry: StagingRow) => entry.clientId === '2';
+const none = () => false;
 
 test('baris needsRecheck=true menampilkan badge "Perlu dicek ulang" berwarna beda dari status centang biasa', () => {
   render(
     <DraftTable
       rows={ROWS}
+      needsRecheck={recheckSecond}
       canRecord={true}
       note=""
       onRecord={vi.fn()}
@@ -47,6 +45,7 @@ test('tombol "Catat Serial Number" hanya bila canRecord', () => {
   render(
     <DraftTable
       rows={ROWS}
+      needsRecheck={none}
       canRecord={false}
       note=""
       onRecord={vi.fn()}
@@ -62,6 +61,7 @@ test('canRecord=true: klik tombol memanggil onRecord', async () => {
   render(
     <DraftTable
       rows={ROWS}
+      needsRecheck={none}
       canRecord={true}
       note=""
       onRecord={onRecord}
@@ -77,6 +77,7 @@ test('tanpa baris: pesan kosong, bukan tabel kosong', () => {
   render(
     <DraftTable
       rows={[]}
+      needsRecheck={none}
       canRecord={true}
       note=""
       onRecord={vi.fn()}
@@ -92,6 +93,7 @@ test('kolom Business Unit dan Lokasi tampil (diport dari DraftSummary lama, regr
   render(
     <DraftTable
       rows={ROWS}
+      needsRecheck={none}
       canRecord={true}
       note=""
       onRecord={vi.fn()}
@@ -108,6 +110,7 @@ test('note tampil sebagai status beralasan di bawah judul', () => {
   render(
     <DraftTable
       rows={[]}
+      needsRecheck={none}
       canRecord={false}
       note="Masuk dulu untuk mencatat ke Daftar Serial Number. Hasil inject disimpan di komputer ini."
       onRecord={vi.fn()}
@@ -118,23 +121,13 @@ test('note tampil sebagai status beralasan di bawah judul', () => {
   expect(screen.getByRole('status')).toHaveTextContent(/Masuk dulu untuk mencatat/);
 });
 
-const ROW = {
-  type: 'RB750',
-  bu: 'JKT - Jakarta',
-  location: 'Gudang',
-  source: 'Country Lock',
-};
-const TWO = [
-  { ...ROW, id: 'a', serial: 'AAA111' },
-  { ...ROW, id: 'b', serial: 'BBB222', type: 'LiteBeam' },
-];
-
 function renderTwo(canRecord = true) {
   const onEdit = vi.fn();
   const onRemove = vi.fn();
   render(
     <DraftTable
       rows={TWO}
+      needsRecheck={none}
       canRecord={canRecord}
       note=""
       onRecord={vi.fn()}
@@ -179,10 +172,11 @@ test('tanpa izin mencatat: Ubah tidak ditawarkan, Hapus tetap ada', () => {
 });
 
 test('draft panjang: 100 baris dulu, sisanya lewat tombol; pencarian mencakup semua baris', async () => {
-  const rows = Array.from({ length: 150 }, (_, i) => ({ ...ROW, id: `r${i}`, serial: `SN${i}X` }));
+  const rows = Array.from({ length: 150 }, (_, i) => row(`r${i}`, `SN${i}X`));
   render(
     <DraftTable
       rows={rows}
+      needsRecheck={none}
       canRecord={false}
       note=""
       onRecord={vi.fn()}
@@ -196,4 +190,34 @@ test('draft panjang: 100 baris dulu, sisanya lewat tombol; pencarian mencakup se
   await userEvent.clear(screen.getByRole('searchbox', { name: 'Cari di draft' }));
   await userEvent.click(screen.getByRole('button', { name: 'Tampilkan lagi (50 baris lain)' }));
   expect(screen.getByText('SN149X')).toBeInTheDocument();
+});
+
+test('Tipe berform dan wajib foto di katalog: tidak ditulis Tersimpan atau Lolos', () => {
+  render(
+    <DraftTable
+      rows={[row('a', 'AAA111', { itemId: 'i1' })]}
+      needsRecheck={none}
+      catalogItems={[
+        {
+          id: 'i1',
+          brand: 'Ubiquiti',
+          model: 'AF',
+          aliases: [],
+          qcFormId: 'form-1',
+          businessUnits: [],
+          stickerIds: [],
+          stickerPhotos: [],
+        },
+      ]}
+      canRecord={false}
+      note=""
+      onRecord={vi.fn()}
+      onEdit={vi.fn()}
+      onRemove={vi.fn()}
+    />,
+  );
+  const [, line] = screen.getAllByRole('row');
+  expect(line).toHaveTextContent('Lengkapi Form QC');
+  expect(line).not.toHaveTextContent('Tersimpan');
+  expect(line).not.toHaveTextContent('Lolos');
 });

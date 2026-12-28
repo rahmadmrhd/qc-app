@@ -18,6 +18,8 @@ export type RouterInfoResult =
   | { ok: false; error: SshFailure };
 
 const INFO_TIMEOUT_MS = 5000;
+/** Perangkat yang baru hidup dapat menelan SYN; menyerah cepat agar percobaan berikutnya tak menunggu 5 detik. */
+const INFO_CONNECT_MS = 1500;
 const SERIAL_TIMEOUT_MS = 2000;
 const INFO_KEEPALIVE_MS = 60_000;
 const PINGER_KEEPALIVE_MS = 20_000;
@@ -47,6 +49,7 @@ export async function readDeviceInfo(
   try {
     const [infoOut = '', countryOut = ''] = await execCommands(conn, [cmd.info, cmd.country], {
       timeoutMs: INFO_TIMEOUT_MS,
+      connectMs: INFO_CONNECT_MS,
       keepaliveMs: INFO_KEEPALIVE_MS,
     });
     if (brand === 'mikrotik') {

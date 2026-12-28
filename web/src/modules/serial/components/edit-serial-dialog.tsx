@@ -271,7 +271,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
                 />
                 {baseSerial2 === '' && normalized2 === '' ? (
                   <p className="text-xs text-warning-text">
-                    Item ini berpasangan: serial ke-2 belum diisi.
+                    Tipe ini berpasangan: serial ke-2 belum diisi.
                   </p>
                 ) : null}
               </>
@@ -297,8 +297,8 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
           <LinkField
             id="edit-item"
             required
-            label="Item"
-            placeholder="Cari merk atau tipe item…"
+            label="Tipe"
+            placeholder="Cari merk atau tipe…"
             value={item.id === '' ? null : item.id}
             labelOf={(id) => (id === item.id ? item.label : id)}
             options={itemOptions}

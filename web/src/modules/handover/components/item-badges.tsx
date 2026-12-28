@@ -44,13 +44,13 @@ export function ItemSummaryBadges({ detected }: { detected: readonly DetectedIte
   if (detected.length === 0) return null;
   return (
     <div data-note-meta="" className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="text-muted-foreground">Item terdeteksi:</span>
+      <span className="text-muted-foreground">Tipe terdeteksi:</span>
       {detected.map((d) => (
         <Badge
           key={d.item.id}
           variant="soft"
           color="info"
-          title={d.ambiguous ? 'Nama ini juga cocok dengan Item lain' : undefined}
+          title={d.ambiguous ? 'Nama ini juga cocok dengan Tipe lain' : undefined}
         >
           {d.label}
           {d.lines > 1 ? ` · ${d.lines} baris` : ''}

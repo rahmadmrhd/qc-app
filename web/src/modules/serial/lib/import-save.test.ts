@@ -6,7 +6,7 @@ const plain = { proofRequired: false };
 
 describe('importRejection', () => {
   test('wajib foto, berform QC, dan tanpa Item ditolak', () => {
-    expect(importRejection({}, undefined)).toContain('Item belum');
+    expect(importRejection({}, undefined)).toContain('Tipe belum');
     expect(importRejection({}, { proofRequired: true })).toContain('foto');
     expect(importRejection({}, { ...plain, qcForm: {} as never })).toContain('Form QC');
     expect(importRejection({}, plain)).toBeNull();

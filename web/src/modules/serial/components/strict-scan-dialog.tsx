@@ -126,7 +126,7 @@ export interface StrictScanDialogProps {
   now?: () => number;
 }
 
-const NOTE_MANY = 'Item ini wajib foto: satu serial per kali, arahkan ke satu kode';
+const NOTE_MANY = 'Tipe ini wajib foto: satu serial per kali, arahkan ke satu kode';
 const NOTE_SAME_1 = 'sama dengan SN 1';
 
 /** Tindakan yang dibuka isi dialog bagi cangkangnya (Escape = Batal; ketukan pertama menyiapkan bunyi). */
@@ -320,11 +320,11 @@ function StrictBody({
 
   return (
     <>
-      <AlertDialogTitle className="sr-only">Scan serial item wajib foto</AlertDialogTitle>
+      <AlertDialogTitle className="sr-only">Scan serial tipe wajib foto</AlertDialogTitle>
       <AlertDialogDescription className="sr-only">
         {step === 1
           ? 'Arahkan kamera ke satu QR atau barcode, atau ketik serialnya. Setelah itu lanjut ke verifikasi dan foto bukti.'
-          : 'Periksa informasi item dan serial, tambahkan foto bukti, lalu Simpan.'}
+          : 'Periksa informasi tipe dan serial, tambahkan foto bukti, lalu Simpan.'}
       </AlertDialogDescription>
 
       {isPair ? <PairSteps step={step} /> : null}

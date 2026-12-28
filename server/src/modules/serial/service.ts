@@ -283,7 +283,7 @@ export async function stickerOptions(
     !(await activeItemWritableForBu(env.DB, input.itemId, input.buId, user)) &&
     !(await activeItemInBuForWarehouse(env, user, input.itemId, input.buId))
   ) {
-    throw appError('NOT_FOUND', 'Item tidak ditemukan');
+    throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   }
   return { stickers: await applicableStickersOf(env, input.itemId, input.buId) };
 }
@@ -328,11 +328,11 @@ export async function locationOptions(env: Env): Promise<SerialLocationOptionsDt
 }
 
 const DUPLICATE_MESSAGE = 'Serial sudah terdaftar';
-export const ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
+export const ITEM_MESSAGE = 'Tipe tidak ditemukan atau tidak bisa dipakai';
 export const LOCATION_MESSAGE = 'Lokasi tidak ditemukan';
 const LOCATION_LOCKED_MESSAGE =
   'Lokasi tidak bisa diubah selama Serial Number masih dalam pengiriman atau di servis';
-export const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const STICKER_MESSAGE = 'Stiker tidak berlaku bagi tipe ini';
 export const QC_FAIL_REPORT_REQUIRED_MESSAGE =
   'Unit Tidak lolos wajib dibuatkan laporan rusak sebelum disimpan';
 export const SERIAL_CONFLICTS = {
@@ -351,7 +351,7 @@ export const SERIAL_CONFLICTS = {
 const NOT_FOUND_MESSAGE = 'Serial Number tidak ditemukan';
 
 /** Rujukan baris yang sudah terhapus (keputusan T7): dinamai agar pengguna tahu mana yang harus diganti. */
-type DeletedRef = 'Item' | 'Lokasi' | 'BU';
+type DeletedRef = 'Tipe' | 'Lokasi' | 'BU';
 
 function deletedMessage(ref: DeletedRef, rowNumber: number | undefined): string {
   return `${rowNumber === undefined ? '' : `Baris ${rowNumber}: `}${ref} sudah dihapus`;
@@ -389,7 +389,7 @@ async function deletedReferenceOf(
   )
     .bind(row.itemId, ...scope)
     .first<{ ok: number }>();
-  return item ? 'Item' : null;
+  return item ? 'Tipe' : null;
 }
 
 /** Kejadian cek ulang berpengenal ini ada pada serial yang kini TERHAPUS (kiriman ulang ke serial terhapus). */
@@ -422,8 +422,8 @@ async function hasRecordedNumber(env: Env, row: SerialNumbersOfRow): Promise<boo
 }
 
 /** Pesan unit berpasangan yang nomor ke-2-nya belum diisi (klien lama atau draf Country Lock yang belum lengkap). */
-export const PAIR_REQUIRED_MESSAGE = 'Item ini berpasangan: isi serial ke-2';
-export const PAIR_NOT_ALLOWED_MESSAGE = 'Item ini tidak berpasangan: serial ke-2 tidak dipakai';
+export const PAIR_REQUIRED_MESSAGE = 'Tipe ini berpasangan: isi serial ke-2';
+export const PAIR_NOT_ALLOWED_MESSAGE = 'Tipe ini tidak berpasangan: serial ke-2 tidak dipakai';
 
 /** `items.serial_count` (1 bila item tak ditemukan). */
 export async function serialCountOfItem(db: Preparer, itemId: string): Promise<1 | 2> {
@@ -688,7 +688,7 @@ export async function createSerialOnce(
   // Pesan sengaja tidak diawali kalimat penolakan foto web (`isProofRejection`), supaya foto baris tak dikosongkan.
   const proofMin = await memo.proofMinOf(row.itemId);
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
-    return failRow(row, `Item ini wajib foto bukti minimal ${proofMin}`);
+    return failRow(row, `Tipe ini wajib foto bukti minimal ${proofMin}`);
   }
   // Form QC (item berform wajib, item tanpa form menolak); divalidasi sebelum menulis apa pun.
   const qc = await resolveQcResult(env, row.itemId, row.qcForm);
@@ -1356,7 +1356,7 @@ async function updateOnce(
     if ((await serialCountOfItem(env.DB, finalItemId)) !== 2) {
       throw validationError(
         fields.itemId !== undefined && nextSerial2 === undefined ? 'itemId' : 'serial2',
-        'Unit ini punya dua serial; item harus berpasangan',
+        'Unit ini punya dua serial; tipe harus berpasangan',
       );
     }
   }

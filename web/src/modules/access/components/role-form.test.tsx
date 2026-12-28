@@ -25,7 +25,7 @@ test('menampilkan arti level yang dipilih di tiap modul', async () => {
     <RoleForm formId="f" defaultValues={toRoleFormDefaults()} onSubmit={async () => undefined} />,
   );
   expect(screen.getAllByText(LEVEL_HINTS.none)).toHaveLength(MODULES.length);
-  const itemGroup = screen.getByRole('group', { name: 'Level Data Item' });
+  const itemGroup = screen.getByRole('group', { name: 'Level Data Tipe' });
   await userEvent.click(within(itemGroup).getByRole('button', { name: 'Kelola' }));
   expect(screen.getByText(levelHint('item', 'manage'))).toBeInTheDocument();
   expect(screen.getAllByText(LEVEL_HINTS.none)).toHaveLength(MODULES.length - 1);
@@ -41,7 +41,7 @@ test('tiap modul hanya menampilkan level yang bermakna baginya', () => {
       .map((button) => button.textContent);
   expect(names('Pengaturan Akses')).toEqual(['Tidak ada', 'Lihat', 'Kelola']);
   expect(names('Monitoring Stok')).toEqual(['Tidak ada', 'Lihat']);
-  expect(names('Data Item')).toEqual(['Tidak ada', 'Lihat', 'Ubah', 'Kelola']);
+  expect(names('Data Tipe')).toEqual(['Tidak ada', 'Lihat', 'Ubah', 'Kelola']);
 });
 
 test('matriks level per modul dikirim lengkap', async () => {
@@ -55,7 +55,7 @@ test('matriks level per modul dikirim lengkap', async () => {
     </>,
   );
   await userEvent.type(screen.getByLabelText('Nama role'), ' QC Staff ');
-  const itemGroup = screen.getByRole('group', { name: 'Level Data Item' });
+  const itemGroup = screen.getByRole('group', { name: 'Level Data Tipe' });
   await userEvent.click(within(itemGroup).getByRole('button', { name: 'Kelola' }));
   expect(within(itemGroup).getByRole('button', { name: 'Kelola' })).toHaveAttribute(
     'aria-pressed',
