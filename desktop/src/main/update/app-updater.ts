@@ -17,8 +17,11 @@ const CHECK_NOTES_MAX_CHARS = 10_000;
 /** Netral: server juga menjawab 404 saat folder rilis tak terbaca, jadi "sudah terbaru" tak bisa dipastikan. */
 const NO_UPDATE = 'Tidak ada pembaruan yang ditemukan';
 const CHECK_FAILED = 'Gagal memeriksa pembaruan';
-/** Unduhan tanpa kemajuan selama ini dibatalkan; `net` Electron tak menjalankan batas waktu soket bawaan updater. */
-export const DOWNLOAD_STALL_MS = 60 * 1000;
+/**
+ * Batas TOTAL unduhan, agar unduhan macet tak mengunci dialog selamanya. Bukan batas "tanpa kemajuan": server (Bun) tak
+ * mengirim `content-length`, jadi `download-progress` tak pernah dipancarkan. 125 MB dalam 30 menit = sekitar 0,6 Mbps.
+ */
+export const DOWNLOAD_MAX_MS = 30 * 60 * 1000;
 
 /** Subset `autoUpdater` (electron-updater) yang dipakai; fake di tes. */
 export interface AppUpdaterLike {
@@ -31,7 +34,6 @@ export interface AppUpdaterLike {
     cancellationToken?: DownloadToken;
   } | null>;
   downloadUpdate(token?: DownloadToken): Promise<unknown>;
-  on?(event: 'download-progress', listener: () => void): unknown;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
 }
 
@@ -121,22 +123,13 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
    */
   const downloaded = new Set<string>();
 
-  let onProgress = (): void => {};
-  updater.on?.('download-progress', () => onProgress());
-
   async function download(token: DownloadToken | undefined): Promise<void> {
-    let stall: unknown = null;
-    const arm = () => {
-      if (stall !== null) clearTimer(stall);
-      stall = setTimer(() => token?.cancel(), DOWNLOAD_STALL_MS);
-    };
-    onProgress = arm;
-    arm();
+    // `cancel()` hanya menolak promise; permintaan HTTP lama tak diputus dan mengalir di latar sampai selesai.
+    const limit = setTimer(() => token?.cancel(), DOWNLOAD_MAX_MS);
     try {
       await updater.downloadUpdate(token);
     } finally {
-      onProgress = () => {};
-      clearTimer(stall);
+      clearTimer(limit);
     }
   }
 

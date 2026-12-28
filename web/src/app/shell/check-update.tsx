@@ -80,7 +80,9 @@ export function CheckUpdate({
       setTimeout(() => {
         setBusy(false);
         onLockChange(false);
-        setMessage('Aplikasi belum mulai ulang. Tutup aplikasi untuk memasang pembaruan.');
+        setMessage(
+          'Aplikasi belum mulai ulang. Keluar lewat ikon tray, lalu buka lagi. Bila versinya belum berubah, coba lagi.',
+        );
       }, RESTART_WAIT_MS);
     }
   }

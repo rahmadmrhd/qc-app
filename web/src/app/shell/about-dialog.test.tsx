@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
@@ -111,6 +111,22 @@ test.each([
     expect(update).toHaveBeenCalledWith('9.9.9');
   },
 );
+
+test('desktop: kunci lepas 15 detik bila aplikasi tak mulai ulang', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const bridge = desktopBridge();
+  bridge.app.check = async () => offered('9.9.9');
+  bridge.app.update = async () => ({ status: 'restarting' as const, message: 'Memasang' });
+  show();
+  await screen.findByRole('button', { name: 'Periksa pembaruan' });
+  await confirmInstall();
+  await screen.findByText('Memasang');
+  expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  expect(screen.getByText(/Aplikasi belum mulai ulang/)).toBeInTheDocument();
+  vi.useRealTimers();
+});
 
 test('desktop: isian belum tersimpan menahan pemasangan', async () => {
   const bridge = desktopBridge();

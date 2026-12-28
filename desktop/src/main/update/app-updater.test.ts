@@ -3,7 +3,7 @@ import {
   type AppUpdaterLike,
   CHECK_INTERVAL_MS,
   createAppUpdater,
-  DOWNLOAD_STALL_MS,
+  DOWNLOAD_MAX_MS,
   START_DELAY_MS,
   shouldRunAppUpdater,
 } from './app-updater';
@@ -419,7 +419,6 @@ describe('check()', () => {
 
 describe('unduhan', () => {
   function setup() {
-    let progress = () => {};
     const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
     let reject: (error: Error) => void = () => {};
     const cancel = vi.fn(() => reject(new Error('dibatalkan')));
@@ -437,9 +436,6 @@ describe('unduhan', () => {
         disableDifferentialDownload: false,
         checkForUpdates: async () => ({ ...available('1.1.0'), cancellationToken: { cancel } }),
         downloadUpdate,
-        on: (_event, listener) => {
-          progress = listener;
-        },
         quitAndInstall,
       },
       dialog: { showMessageBox: async () => ({ response: 1 }) },
@@ -454,19 +450,16 @@ describe('unduhan', () => {
         if (entry) entry.cleared = true;
       },
     });
-    return { api, timers, cancel, downloadUpdate, quitAndInstall, progress: () => progress() };
+    return { api, timers, cancel, downloadUpdate, quitAndInstall };
   }
 
-  it('tanpa kemajuan dibatalkan; kemajuan memperpanjang batas waktu', async () => {
-    const { api, timers, cancel, progress } = setup();
+  it('unduhan tanpa event progress tetap berjalan; dibatalkan hanya sesudah batas total', async () => {
+    const { api, timers, cancel } = setup();
     const result = api.updateNow('1.1.0');
     await new Promise((resolve) => setImmediate(resolve));
-    progress();
-    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([
-      [DOWNLOAD_STALL_MS, true],
-      [DOWNLOAD_STALL_MS, false],
-    ]);
-    timers[1]?.fn();
+    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([[DOWNLOAD_MAX_MS, false]]);
+    expect(cancel).not.toHaveBeenCalled();
+    timers[0]?.fn();
     expect(cancel).toHaveBeenCalledOnce();
     expect((await result).status).toBe('failed');
   });

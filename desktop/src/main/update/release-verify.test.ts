@@ -94,7 +94,10 @@ describe('evaluateRelease', () => {
   });
 
   it('rilis tanpa berkas untuk arch yang diminta = none', () => {
-    expect(evaluate(manifestOf('1.1.0', ['arm64']), { arch: 'x64' }).kind).toBe('none');
+    expect(evaluate(manifestOf('1.1.0', ['arm64']), { arch: 'x64' })).toMatchObject({
+      kind: 'none',
+      failed: true,
+    });
   });
 
   it('alasan penolakan tidak memuat identitas repo atau isi manifest', () => {
