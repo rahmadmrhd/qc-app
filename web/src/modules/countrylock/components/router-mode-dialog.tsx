@@ -73,7 +73,7 @@ export function RouterModeDialog({
   candidates?: readonly string[];
   /** Status segar: perangkat bisa dicolok selagi dialog terbuka. */
   read?(): Promise<RouterModeStatus | null>;
-  onSaveCandidates?(selected: string[]): void | Promise<void>;
+  onSaveCandidates?(selected: string[]): void | Promise<boolean>;
   onApply(ports: string[]): Promise<RouterModeResult>;
   onApplied(): void;
   onClose(): void;
@@ -103,13 +103,16 @@ export function RouterModeDialog({
       }
       // Kandidat disimpan hanya bila mode berhasil diterapkan, dan hanya port yang masih ada.
       if (!multi) {
-        await onSaveCandidates?.(
+        const saved = await onSaveCandidates?.(
           fresh.ports.filter((port) => selected.has(port.name)).map((port) => port.name),
         );
+        if (saved === false) toast.warning('Kandidat rotasi belum tersimpan.');
       }
       toast.success(MODE_APPLIED[status.mode]);
       onApplied();
       onClose();
+    } catch {
+      setError(MODE_FAILURE['verify-failed']);
     } finally {
       setBusy(false);
     }
