@@ -463,7 +463,7 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 |---|---|---|---|
 | V1 | Pindah dari Tunggal ke Multi saat router masih dalam keadaan Tunggal | Layar langsung Multi dan mode diterapkan sendiri tanpa dialog port; Mulai tertahan sampai selesai | LOLOS 2026-12-26 (1,2 detik) |
 | V2 | Lihat port sesudah V1 | Semua port selain port komputer masuk bridge Multi, DHCP Server "All" aktif, peringatan "interface belum konsisten" tidak muncul | LOLOS 2026-12-26 |
-| V3 | Kembali ke Tunggal, pilih satu port | Hanya port itu tersisa di bridge; DHCP Server Mikrotik aktif bila bundel mengaturnya | LOLOS 2026-12-26 (`ether1`) |
+| V3 | Kembali ke Tunggal, centang dua kandidat, colok perangkat di kandidat kedua saja | Hanya port berperangkat itu tersisa di bridge (keduanya kosong: port aktif sebelumnya atau kandidat teratas); DHCP Server Mikrotik aktif bila bundel mengaturnya | (sebelumnya LOLOS 2026-12-26 dengan pilihan satu port; uji ulang) |
 | V4 | Pindah ke Tunggal, lalu tekan Batal pada dialog port | Layar tetap Tunggal, peringatan "Terapkan mode" menetap, inject tertahan | LOLOS 2026-12-26 |
 | V5 | Cabut kabel router di tengah Terapkan mode, lalu pasang lagi | Peringatan menyebut perubahan terputus; Terapkan ulang berhasil | LOLOS 2026-12-26 dengan koneksi REST diputus di router sesudah dua port masuk; cabut kabel belum dicoba |
 | V6 | Ubah port lewat Winbox sesudah mode diterapkan, lalu tekan Inject | Inject ditahan dengan alasannya; perangkat tidak tersentuh | LOLOS 2026-12-26 (port diubah lewat REST, bukan Winbox; terdeteksi sesudah "Periksa lagi") |
@@ -510,6 +510,9 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | X13 | Hapus kredensial dari daftar, buka ulang aplikasi | Sandi itu tidak dipakai lagi | |
 | X14 | Masukkan satu port ke bridge lain, lalu terapkan mode Multi | Dialog konfirmasi menyebut bridge asal; Batal = tidak ada yang dipindah dan inject Multi tetap bisa jalan | |
 | X15 | Bridge bernama berspasi: rotasi dan terapkan mode | Berjalan tanpa ditolak | |
+| X16 | Multi: inject sampai perangkat reboot dan terbaca lagi | Kolom ping dan negara terisi; badge biru berputar saat inject, lalu "Selesai" hanya sesudah negara Indonesia terbaca | |
+| X17 | Buka daftar kredensial sesudah perangkat berhasil masuk | Badge SN dan MAC muncul pada kredensial yang dipakai | |
+| X18 | "Hapus semua" lalu buka ulang aplikasi | Sandi yang tadi tampil tidak dipakai lagi | |
 
 ## Pengisian hasil
 

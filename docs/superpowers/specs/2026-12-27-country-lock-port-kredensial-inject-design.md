@@ -49,6 +49,13 @@ Alasan: operator tidak perlu mengetik ulang.
 - Pencocokan sebelum login (keputusan pemilik 2026-12-28), karena nomor seri baru diketahui sesudah login: **MAC** menurut tabel ARP komputer, hanya 1 sandi terbaru; tanpa kecocokan MAC, maksimum **5 yang terakhir berhasil** menurut **interface router** (Mode Tunggal, karena alamat perangkat selalu sama) atau **alamat IP** (Multi). Alamat lewat NAT tidak dipakai untuk MAC (yang menjawab ARP adalah router). Interface belum diketahui = menurut alamat. Alamat selalu ikut dicocokkan bersama interface, karena nama interface dikirim renderer.
 - Mode Multi memakai dan menyimpan kredensial yang diingat sama seperti Tunggal (keputusan pemilik 2026-12-28): sesudah ditolak, sandi tersimpan masuk antrean dan dicoba.
 - Menghapus atau mengubah kredensial dari daftar juga membuang sandi lama itu dari disk (keputusan pemilik 2026-12-28).
+- Daftar kredensial (keputusan pemilik 2026-12-28): tiap entri memuat badge nomor seri dan MAC perangkat yang pernah berhasil dengannya (maksimum 3, selebihnya "+N"); Tambah, Ubah, dan Hapus berupa tombol ikon; ada "Hapus semua" dengan konfirmasi, yang menghapus entri yang tampil beserta sandinya di disk. Sandi tersimpan yang belum masuk daftar tidak ikut terhapus.
 - Menggantikan, khusus kredensial yang terbukti berhasil, aturan "kredensial tambahan hanya di memori" (spek Multi-Device dan bundel §9). Masa berlaku 30 menit kolam di memori tidak berubah; kredensial tersimpan masuk lagi ke kolam saat terbukti cocok.
 - Tombol "Kredensial" di panel kontrol kini membuka dialog, atau menggulir ke daftar kredensial bila tak ada perangkat yang bisa diuji.
 - Data perangkat Mode Multi juga diingat (keputusan pemilik 2026-12-28, alasan: baris yang dibuang sesudah 60 detik terputus membawa datanya ikut hilang): model, nomor seri, negara, log, dan log SSH disimpan di `multi-devices.json` (`userData`, maksimum 200, tanpa sandi), dikunci **MAC** saja (MAC selalu diketahui di Multi; mencocokkan menurut IP akan menampilkan data perangkat lain pada alamat yang dipakai ulang). Saat MAC itu muncul lagi, juga sesudah aplikasi dibuka ulang, datanya langsung tampil; status tetap dimulai dari "Menunggu" dan info dibaca ulang. Baris perangkat terputus tetap dibuang sesudah 60 detik.
+
+## 6. Tabel perangkat Multi (keputusan pemilik 2026-12-28)
+
+- Kolom indikator ping dan negara ditambahkan.
+- Badge status berwarna; saat inject berwarna biru (info) dengan ikon berputar.
+- "Selesai" = sudah di-inject (sesi ini atau tercatat berhasil di draft) dan negara Indonesia terbaca, termasuk sesudah perangkat muncul lagi karena reboot. Inject berhasil yang negaranya belum Indonesia = "Perlu dicek ulang". Ini hanya tampilan: status mesin tidak berubah.

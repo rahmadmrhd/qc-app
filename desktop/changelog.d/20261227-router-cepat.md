@@ -11,3 +11,6 @@ change(countrylock): mode router dapat memindahkan port dari bridge lain sesudah
 change(countrylock): port di bridge lain tidak lagi menahan inject mode Multi
 fix(countrylock): nama bridge dan port berspasi diterima
 feat(countrylock): data perangkat mode Multi diingat dan tampil lagi saat perangkat tersambung ulang
+feat(countrylock): tabel Multi memuat ping, negara, dan badge status berwarna dengan status Selesai terverifikasi
+feat(countrylock): daftar kredensial memuat SN dan MAC perangkat, tombol ikon, dan hapus semua
+change(countrylock): mode Tunggal memilih kandidat rotasi dan port aktif dipilih sendiri
