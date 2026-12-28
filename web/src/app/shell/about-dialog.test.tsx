@@ -8,7 +8,10 @@ import { mockMatchMedia } from '@/test/match-media';
 import { AboutDialog } from './about-dialog';
 
 mockMatchMedia(false);
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const show = () =>
   render(
@@ -87,7 +90,7 @@ test('desktop: selama mengunduh dialog tak bisa ditutup', async () => {
   );
   await screen.findByRole('button', { name: 'Periksa pembaruan' });
   await confirmInstall();
-  await screen.findByText('Mengunduh pembaruan...');
+  await screen.findByText(/Mengunduh pembaruan/);
   await userEvent.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
@@ -125,7 +128,6 @@ test('desktop: kunci lepas 15 detik bila aplikasi tak mulai ulang', async () => 
   await act(() => vi.advanceTimersByTimeAsync(15_000));
   expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   expect(screen.getByText(/Aplikasi belum mulai ulang/)).toBeInTheDocument();
-  vi.useRealTimers();
 });
 
 test('desktop: isian belum tersimpan menahan pemasangan', async () => {

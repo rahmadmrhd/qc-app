@@ -111,7 +111,7 @@ menolak berjalan tanpanya. Server tidak memegang kunci apa pun dan hanya menerus
   yang dikonfirmasi dikirim ke proses utama dan pemasangan dibatalkan bila rilisnya sudah berganti. Cek yang gagal (jaringan, server
   selain 404, jawaban atau tanda tangan tak sah, rilis tanpa berkas untuk arsitektur ini) dilaporkan "Gagal memeriksa
   pembaruan"; selain itu pesannya netral "Tidak ada pembaruan yang ditemukan" (404 seragam juga dipakai saat folder rilis tak
-  terbaca). Unduhan yang belum selesai sesudah 30 menit dibatalkan (batas total: server tak mengirim `content-length`, jadi kemajuan tak terukur), dan kunci dialog lepas bila aplikasi tak mulai ulang dalam 15 detik. Sesi Mode Multi yang berjalan, termasuk
+  terbaca). Unduhan yang belum selesai sesudah 30 menit dibatalkan (batas total: server tak mengirim `content-length`, jadi kemajuan tak terukur; berlaku juga bagi unduhan dari cek berkala, sehingga koneksi di bawah sekitar 0,6 Mbps tak dapat memperbarui otomatis), dan kunci dialog lepas bila aplikasi tak mulai ulang dalam 15 detik. Sesi Mode Multi yang berjalan, termasuk
   menunggu perangkat, dihitung sibuk (tak ada cek, pemasangan, atau mulai ulang). Footer halaman login desktop memuat versi server
   dan versi desktop. Deskripsi installer "QC App Desktop" (beta "QC App Desktop Beta").
 - Pengalaman pengguna (cek berkala): dialog bawaan OS (tanpa kanal jembatan) berisi versi dan ringkasan

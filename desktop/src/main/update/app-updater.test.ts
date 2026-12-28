@@ -462,6 +462,14 @@ describe('unduhan', () => {
     timers[0]?.fn();
     expect(cancel).toHaveBeenCalledOnce();
     expect((await result).status).toBe('failed');
+    expect(timers[0]?.cleared).toBe(true);
+  });
+
+  it('unduhan sukses membersihkan pewaktu batas', async () => {
+    const { api, timers, downloadUpdate } = setup();
+    downloadUpdate.mockResolvedValue(undefined);
+    expect((await api.updateNow('1.1.0')).status).toBe('restarting');
+    expect(timers.map((entry) => entry.cleared)).toEqual([true]);
   });
 
   it('versi beda dari yang dikonfirmasi tak diunduh', async () => {

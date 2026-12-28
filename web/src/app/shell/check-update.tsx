@@ -64,7 +64,7 @@ export function CheckUpdate({
     }
     setBusy(true);
     onLockChange(true);
-    setMessage('Mengunduh pembaruan...');
+    setMessage('Mengunduh pembaruan, paling lama 30 menit...');
     let restarting = false;
     try {
       const result = await bridge.app.update(confirmed);
