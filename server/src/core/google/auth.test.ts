@@ -183,3 +183,58 @@ describe('berkas kunci dan kerahasiaan', () => {
     expect(calls).toBe(2);
   });
 });
+
+describe('login pemilik (authorized_user, penerbit rilis desktop)', () => {
+  const key = JSON.stringify({
+    type: 'authorized_user',
+    client_id: 'id-uji',
+    client_secret: 'RAHASIA-KLIEN',
+    refresh_token: 'RAHASIA-REFRESH',
+  });
+  const provider = (respond: () => Response, bodies: URLSearchParams[]) =>
+    createTokenProvider({
+      keyFile: KEY_PATH,
+      scopes: GOOGLE_SCOPES,
+      fetch: (async (_url: unknown, init?: RequestInit) => {
+        bodies.push(new URLSearchParams(String(init?.body)));
+        return respond();
+      }) as unknown as typeof fetch,
+      readKeyFile: async () => key,
+      now: () => 0,
+      sleep: async () => {},
+    });
+
+  test('menukar refresh token tanpa scope', async () => {
+    const bodies: URLSearchParams[] = [];
+    const tokens = provider(
+      () => Response.json({ access_token: 'ya29.x', expires_in: 3600 }),
+      bodies,
+    );
+    expect(await tokens.getAccessToken()).toBe('ya29.x');
+    expect(Object.fromEntries(bodies[0] as URLSearchParams)).toEqual({
+      grant_type: 'refresh_token',
+      client_id: 'id-uji',
+      client_secret: 'RAHASIA-KLIEN',
+      refresh_token: 'RAHASIA-REFRESH',
+    });
+  });
+
+  test('invalid_grant: UNAVAILABLE dengan petunjuk, tanpa rahasia di log atau galat', async () => {
+    const logs: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void logs.push(args.join(' '));
+    try {
+      const error = await provider(
+        () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+        [],
+      )
+        .getAccessToken()
+        .catch((e: unknown) => e);
+      expect(isAppError(error) && error.code).toBe('UNAVAILABLE');
+      expect(logs.join()).toContain('google-publisher-login.ts');
+      expect(`${logs.join()} ${String(error)}`).not.toContain('RAHASIA');
+    } finally {
+      console.error = original;
+    }
+  });
+});

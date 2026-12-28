@@ -9,13 +9,15 @@ Semua nilai di bawah disimpan pada **environment GitHub `desktop-release`** (Set
 | Nama | Isi | Jenis | Dipakai oleh |
 |---|---|---|---|
 | `DESKTOP_RELEASE_SIGNING_KEY` | Kunci **privat** Ed25519 penandatangan rilis (PEM PKCS8, berbaris banyak) | **Secret** | Job `publish` (menandatangani `release-<versi>.json`) |
-| `DESKTOP_DRIVE_PUBLISHER_KEY` | Isi JSON kunci **service account penerbit** (hanya berhak menulis folder rilis) | **Secret** | Job `publish` dan `withdraw` |
+| `DESKTOP_DRIVE_PUBLISHER_KEY` | Isi `publisher.json` hasil `scripts/google-publisher-login.ts` (login OAuth pemilik Drive, scope `drive.file`) | **Secret** | Job `publish` dan `withdraw` |
 | `DESKTOP_CATALOG_TOKEN` | Token katalog Tipe offline (nilai SAMA dengan `DESKTOP_CATALOG_TOKEN` di `.env` VPS) | **Secret** | Langkah build installer (tertanam di installer; `CATALOG_TOKEN` pada build lokal). WAJIB sejak sinkron bundel Country Lock: build rilis gagal bila kosong atau tak sah (bundel dan katalog memakai token ini) |
 | `DESKTOP_RELEASE_PUBLIC_KEY_PEM` | Kunci **publik** rilis, bentuk **satu baris** (isi base64) | **Variable** | Build installer (ditanam di aplikasi) dan `publish` (memeriksa pasangan sebelum menandatangani) |
 | `DESKTOP_RELEASES_FOLDER_ID` | Id folder Drive rilis | **Variable** | `publish` dan `withdraw` |
 | `UI_PUBLIC_KEY_PEM` | Kunci publik manifest UI (sama dengan yang dipakai build image server) | **Variable** | Build installer (pembaruan UI web; lihat `docs/desktop-ui-signing.md`) |
 
 Kunci privat penandatangan **tidak** ada di job `build` (yang menjalankan kode dependensi dan electron-builder) dan **tidak** ada di server. Job `publish` tidak memasang dependensi apa pun.
+
+**Versi beta** memakai environment `desktop-beta` dengan kunci dan folder sendiri (login penerbit yang sama) (`docs/superpowers/specs/2026-12-29-desktop-beta-design.md`).
 
 ## 1. Bangkitkan kunci rilis (sekali, di mesin pribadi)
 
@@ -28,17 +30,19 @@ bun run scripts/gen-release-signing-key.ts C:\jalur\pribadi\qc.release-signing-k
 - Di Windows izin `0600` tidak berlaku: simpan di folder pribadi, jangan di dalam repositori atau folder yang disinkronkan publik. Buat **cadangan** kunci privat di tempat aman. Kunci privat hilang atau bocor = harus merilis aplikasi dengan kunci publik baru (lihat "Rotasi").
 - Kunci ini **berbeda** dari kunci manifest UI; jangan memakai berkas yang sama.
 
-## 2. Siapkan folder Drive dan service account penerbit
+## 2. Login penerbit dan folder Drive
 
-1. Buat folder Drive khusus rilis (mis. `QC App Rilis Desktop`) di akun pemilik. Catat **id folder** (bagian terakhir URL). Folder ini **bukan** anak folder induk aplikasi: server hanya mengenalnya lewat `DESKTOP_RELEASES_FOLDER_ID`.
-2. Buat service account **penerbit** terpisah dari service account server (`docs/setup-google.md` S1, tanpa peran IAM project): kuncinya hanya dipakai CI dan hanya perlu menulis folder ini. Unduh kunci JSON-nya.
-3. Bagikan folder: service account **penerbit** sebagai **Editor**, dan service account **server** (yang sudah ada) sebagai **Viewer** (server hanya membaca; `docs/setup-google.md` S9).
+Service account tidak punya kuota Drive, jadi unggahannya ditolak (`storageQuotaExceeded`). Penerbit memakai **login OAuth pemilik Drive** dengan scope `drive.file` (keputusan pemilik 2026-12-29): hanya berkas buatan penerbit yang dapat disentuh, dan berkasnya memakai kuota Drive pemilik.
+
+1. Google Cloud Console, project yang dipakai server, **Google Auth Platform**: isi *Branding*; *Audience* = External lalu **Publish app** sampai "In production" (mode Testing mematikan refresh token setelah 7 hari); *Data access* tambah `.../auth/drive.file`; *Clients* > Create client > **Desktop app**, unduh JSON-nya. Pastikan Google Drive API aktif.
+2. Dari akar repo: `bun run scripts/google-publisher-login.ts --client <oauth-client.json> --out <publisher.json>` (simpan keduanya di luar repo). Peramban terbuka; login dengan akun pemilik Drive. Skrip menulis `publisher.json` dan mencetak id folder `QC Rilis` dan `QC Beta` (dibuat bila belum ada). Folder buatan tangan tidak dapat dipakai. `publisher.json` memuat refresh token: hapus dari komputer setelah isinya masuk secret (bila hilang, jalankan skrip ini lagi).
+3. Bagikan kedua folder ke service account **server** sebagai **Viewer** (server hanya membaca; `docs/setup-google.md` S9).
 4. Folder harus berisi hanya berkas rilis: `QC-App-Setup-<versi>-<arch>.exe`, `release-<versi>.json`, `release-<versi>.sig` (tata letak **datar**, keputusan pemilik 2026-11-18). Berkas lain diabaikan server dan penyapu retensi.
 
 ## 3. Isi environment `desktop-release`
 
 1. Settings > Environments > New environment `desktop-release`; *Deployment branches* = hanya `main`.
-2. **Secret**: `DESKTOP_RELEASE_SIGNING_KEY` (ISI berkas `.release-signing-key.pem`), `DESKTOP_DRIVE_PUBLISHER_KEY` (ISI JSON kunci service account penerbit), `DESKTOP_CATALOG_TOKEN` (nilai yang sama dengan `.env` VPS, minimal 32 karakter; WAJIB: `dist` memakai `--require-catalog-token`, karena sinkron bundel Country Lock dan katalog Tipe offline memakai token ini).
+2. **Secret**: `DESKTOP_RELEASE_SIGNING_KEY` (ISI berkas `.release-signing-key.pem`), `DESKTOP_DRIVE_PUBLISHER_KEY` (ISI `publisher.json` dari langkah 2), `DESKTOP_CATALOG_TOKEN` (nilai yang sama dengan `.env` VPS, minimal 32 karakter; WAJIB: `dist` memakai `--require-catalog-token`, karena sinkron bundel Country Lock dan katalog Tipe offline memakai token ini).
 3. **Variable**: `DESKTOP_RELEASE_PUBLIC_KEY_PEM` (nilai satu baris dari langkah 1), `DESKTOP_RELEASES_FOLDER_ID`, dan `UI_PUBLIC_KEY_PEM` (Variable repositori yang sudah ada boleh dipakai).
 4. Jangan menempelkan kunci ke issue, PR, log, atau obrolan.
 
@@ -67,7 +71,7 @@ Actions > Release > Run workflow, input `tarik` = versi (mis. `1.2.0`), **kosong
 ## 7. Rotasi dan pencabutan
 
 - **Kunci rilis bocor atau hilang**: bangkitkan pasangan baru (langkah 1), perbarui secret dan Variable, lalu rilis aplikasi baru dengan kunci publik baru. Aplikasi lama (kunci publik lama) tidak akan menerima manifest yang ditandatangani kunci baru: pengguna harus memasang installer baru secara manual satu kali.
-- **Kunci service account penerbit bocor**: hapus kunci itu di Google Cloud Console, buat yang baru, ganti secret `DESKTOP_DRIVE_PUBLISHER_KEY`. Penyerang dengan kunci ini hanya dapat menaruh berkas di Drive; tanpa kunci rilis ia tidak dapat membuat manifest yang diterima aplikasi.
+- **Login penerbit bocor atau mati** (`invalid_grant`): cabut akses aplikasi di akun Google (Keamanan > Koneksi pihak ketiga), jalankan ulang skrip login, ganti secret `DESKTOP_DRIVE_PUBLISHER_KEY` di `desktop-release` DAN `desktop-beta`. Penyerang hanya dapat mengubah atau menghapus berkas di folder rilis dan beta; tanpa kunci rilis ia tidak dapat membuat manifest yang diterima aplikasi. Kedua environment memakai login yang sama, jadi di sisi Drive kedua kanal tidak terisolasi.
 - **Token GitHub dicabut atau repositori dijadikan privat**: tidak berdampak pada pembaruan (hanya GitHub Release arsip bagi pemilik).
 
 ## 8. Build lokal untuk uji

@@ -120,7 +120,8 @@ export function parseQcUrl(url: string): QcUrl | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'qc:') return null;
+  // `qc-beta:` = versi beta; tiap aplikasi hanya meneruskan skemanya sendiri (index.ts, `DEEP_LINK`).
+  if (parsed.protocol !== 'qc:' && parsed.protocol !== 'qc-beta:') return null;
   if (parsed.hostname === 'auth') return parseAuth(parsed);
   if (parsed.hostname !== 'country-lock') return null;
   if (parsed.pathname !== '' && parsed.pathname !== '/') return null;

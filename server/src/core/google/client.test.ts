@@ -228,6 +228,30 @@ describe('penjaga folder (parents)', () => {
     expect((await failure(rig.client.listFolder(RELEASES_ID))).code).toBe('UNAVAILABLE');
   });
 
+  test('folder rilis desktop hanya-baca: unggah, salin, ganti, buang, bagikan, dan hapus ditolak', async () => {
+    rig = await createGoogleRig();
+    const id = rig.fake.addFile('RELEASEFILE00001', {
+      name: 'release-1.0.0.json',
+      parents: [RELEASES_ID],
+      bytes: BYTES,
+    }).id;
+    const writes = [
+      () => rig.client.createFile(RELEASES_ID, 'x.txt', 'text/plain', 'eA=='),
+      () => rig.client.uploadFile(RELEASES_ID, 'x.txt', 'text/plain', BYTES),
+      () => rig.client.copyFile(id, RELEASES_ID, 'x.txt'),
+      () => rig.client.renameFile(id, 'lain.json'),
+      () => rig.client.replaceFileContent(id, 'text/plain', 'eA=='),
+      () => rig.client.shareAnyoneWithLink(id),
+      () => rig.client.revokeSharing(id),
+      () => rig.client.trashFile(id),
+      () => rig.client.deleteFile(id),
+    ];
+    for (const write of writes) expect((await failure(write())).code).toBe('UNAVAILABLE');
+    expect(
+      rig.fake.requests.every((r) => r.method === 'GET' || r.url.hostname.startsWith('oauth2')),
+    ).toBe(true);
+  });
+
   test('folder lama yang dipindah ke bawah induk (id tak berubah) otomatis diizinkan', async () => {
     rig = await createGoogleRig();
     rig.fake.addFolder('LEGACYFOLDER0001', [ROOT_ID]);

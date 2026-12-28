@@ -1,6 +1,6 @@
 # Pengemasan QC App (Windows x64 dan arm64, NSIS per pengguna tanpa hak admin). Hasil: desktop/dist-app/.
 # Nama installer dipatok (dipakai manifest rilis `release-<versi>.json`; shared/desktop-release.ts `installerName`).
-appId: id.my.rhd.qc-app
+appId: RHDev.QC
 # "(Desktop)" membedakan aplikasi ini dari PWA "QC App" di shortcut, taskbar, dan daftar aplikasi Windows.
 productName: QC App (Desktop)
 directories:

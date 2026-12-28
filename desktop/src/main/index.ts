@@ -59,8 +59,17 @@ import { createBundleStore } from './bundle/bundle-store';
 import { createBundleSync } from './bundle/bundle-sync';
 import { createCatalogStore } from './catalog/catalog-store';
 import { createCatalogSync } from './catalog/catalog-sync';
-import { CATALOG_TOKEN } from './catalog/catalog-token';
+import { CATALOG_TOKEN, CATALOG_TOKEN_PRODUCTION } from './catalog/catalog-token';
 import { isParallelTipe } from './catalog/parallel-tipe';
+import {
+  APP_ID,
+  APP_TITLE,
+  BETA_SERVERS,
+  DEEP_LINK,
+  IS_BETA,
+  readBetaServer,
+  writeBetaServer,
+} from './channel';
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
@@ -162,7 +171,7 @@ function devIconPath(): string | undefined {
 
 function routeFromArgv(argv: readonly string[]): string | null {
   for (const arg of argv) {
-    const parsed = arg.startsWith('qc://') ? parseQcUrl(arg) : null;
+    const parsed = arg.startsWith(`${DEEP_LINK}://`) ? parseQcUrl(arg) : null;
     if (parsed?.route) return parsed.route;
   }
   return null;
@@ -227,7 +236,7 @@ async function runSmokeUi(): Promise<void> {
 /** URL `qc://auth?...` pada argumen proses (cold start atau second-instance). */
 function authUrlsFromArgv(argv: readonly string[]): string[] {
   return argv.filter((arg) => {
-    if (!arg.startsWith('qc://')) return false;
+    if (!arg.startsWith(`${DEEP_LINK}://`)) return false;
     const parsed = parseQcUrl(arg);
     return parsed?.auth !== undefined || parsed?.authError !== undefined;
   });
@@ -237,7 +246,7 @@ function authUrlsFromArgv(argv: readonly string[]): string[] {
 function handoffsFromArgv(argv: readonly string[]): HandoffInput[] {
   const found: HandoffInput[] = [];
   for (const arg of argv) {
-    const handoff = arg.startsWith('qc://') ? parseQcUrl(arg)?.handoff : undefined;
+    const handoff = arg.startsWith(`${DEEP_LINK}://`) ? parseQcUrl(arg)?.handoff : undefined;
     if (handoff) found.push(handoff);
   }
   return found;
@@ -308,7 +317,13 @@ function runApp(): void {
   // Identitas aplikasi untuk notifikasi Windows (harus sama dengan `appId` electron-builder agar toast tampil
   // dengan nama/ikon QC App dan kliknya sampai ke proses ini).
   // Mode dev memakai ID lain: Electron membuat `Electron.lnk` untuk ID itu, yang menimpa nama/ikon aplikasi terpasang.
-  app.setAppUserModelId(app.isPackaged ? 'id.my.rhd.qc-app' : 'id.my.rhd.qc-app.dev');
+  app.setAppUserModelId(app.isPackaged ? APP_ID : `${APP_ID}.dev`);
+  // Beta: folder data dipisah per server SEBELUM kunci instans tunggal dan sebelum `ready`, supaya draft, token, dan
+  // bundel staging tak pernah terbawa ke production.
+  const betaFile = join(app.getPath('userData'), 'beta-server.json');
+  const betaServer = IS_BETA ? readBetaServer(betaFile) : null;
+  if (betaServer) app.setPath('userData', join(app.getPath('userData'), betaServer));
+  const catalogToken = betaServer === 'production' ? CATALOG_TOKEN_PRODUCTION : CATALOG_TOKEN;
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
@@ -372,10 +387,32 @@ function runApp(): void {
 
   app.whenReady().then(() => {
     lockDownSession();
+    if (betaServer) {
+      const other = betaServer === 'staging' ? 'production' : 'staging';
+      const choice = dialog.showMessageBoxSync({
+        type: betaServer === 'production' ? 'warning' : 'question',
+        title: APP_TITLE,
+        message: `Server: ${betaServer.toUpperCase()}`,
+        detail:
+          betaServer === 'production'
+            ? 'Ini data asli. Versi beta dapat memuat fitur yang belum selesai diuji.'
+            : 'Data uji. Ganti server akan membuka ulang aplikasi.',
+        buttons: ['Lanjut', `Ganti ke ${other}`],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (choice === 1) {
+        writeBetaServer(betaFile, other);
+        app.relaunch();
+        app.exit(0);
+        return;
+      }
+    }
     // `qc://` didaftarkan pada aplikasi terkemas; saat pengembangan registri TIDAK ditulis kecuali diminta lewat
     // `QC_DEV_REGISTER_PROTOCOL=1` (tanpa pendaftaran, login Google desktop menggantung di peramban).
+    // Beta mendaftarkan `qc-beta://`, rilis `qc://` (`DEEP_LINK`).
     if (app.isPackaged) {
-      app.setAsDefaultProtocolClient('qc');
+      app.setAsDefaultProtocolClient(DEEP_LINK);
     } else {
       const dev = devProtocolRegistration(
         process.env,
@@ -383,11 +420,14 @@ function runApp(): void {
         process.argv[1],
         app.getPath('userData'),
       );
-      if (dev) app.setAsDefaultProtocolClient('qc', dev.execPath, dev.args);
+      if (dev) app.setAsDefaultProtocolClient(DEEP_LINK, dev.execPath, dev.args);
     }
 
     const userData = app.getPath('userData');
-    const settings = createSettingsStore(join(userData, 'settings.json'));
+    const settings = createSettingsStore(
+      join(userData, 'settings.json'),
+      betaServer ? BETA_SERVERS[betaServer] : undefined,
+    );
     // Token Bearer: terenkripsi safeStorage bila tersedia; bila tidak, hanya di memori.
     const tokens = createTokenStore(
       join(userData, 'auth.json'),
@@ -433,6 +473,7 @@ function runApp(): void {
           openExternal: (target) => shell.openExternal(target),
         });
       },
+      requireLoopback: IS_BETA,
       startLoopback: (onCallback, onError) =>
         startLoopback({
           onCallback,
@@ -488,7 +529,7 @@ function runApp(): void {
     const catalog = createCatalogSync({
       store: catalogStore,
       settings: () => settings.get(),
-      token: CATALOG_TOKEN,
+      token: catalogToken,
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -638,7 +679,7 @@ function runApp(): void {
     let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
-      token: CATALOG_TOKEN,
+      token: catalogToken,
       appVersion: app.getVersion(),
       store: clStore,
       fetchImpl: net.fetch as typeof fetch,
@@ -1126,7 +1167,8 @@ function runApp(): void {
                 message: 'Pembaruan otomatis tidak aktif di instalasi ini',
               },
         openDownloads: async () => {
-          const url = downloadsPageUrl(settings.get().serverUrl);
+          // Pembaruan beta selalu dari staging, apa pun server yang dipilih.
+          const url = downloadsPageUrl(IS_BETA ? BETA_SERVERS.staging : settings.get().serverUrl);
           if (url === null) throw new Error('alamat server tidak sah');
           await shell.openExternal(url);
         },
@@ -1158,6 +1200,10 @@ function runApp(): void {
     });
 
     mainWindow = createMainWindow({
+      // Beta: server aktif selalu terlihat di bilah judul dan taskbar.
+      ...(betaServer
+        ? { title: `${APP_TITLE} · ${betaServer === 'production' ? 'PRODUCTION' : 'Staging'}` }
+        : {}),
       preloadPath: PRELOAD_PATH,
       route: initialRoute,
       iconPath: devIconPath(),
@@ -1410,7 +1456,7 @@ function runApp(): void {
     }, BUNDLE_POLL_MS).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci
     // rilis tertanam dan alamat server sah. Alamat server yang diubah pengguna berlaku setelah aplikasi dimulai ulang.
-    const updateServerUrl = settings.get().serverUrl;
+    const updateServerUrl = IS_BETA ? BETA_SERVERS.staging : settings.get().serverUrl;
     if (
       RELEASE_PUBLIC_KEY_PEM !== null &&
       shouldRunAppUpdater({

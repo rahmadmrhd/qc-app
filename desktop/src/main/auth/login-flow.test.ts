@@ -44,7 +44,7 @@ beforeEach(() => {
     });
 });
 
-const flow = () =>
+const flow = (extra: Partial<Parameters<typeof createLoginFlow>[0]> = {}) =>
   createLoginFlow({
     settings: (): Pick<Settings, 'serverUrl'> => ({ serverUrl }),
     tokens,
@@ -59,6 +59,7 @@ const flow = () =>
     random,
     now: () => clock,
     onChange: (s) => changes.push(s),
+    ...extra,
   });
 
 const callbackUrl = (state: string, code = CODE) => `qc://auth?code=${code}&state=${state}`;
@@ -93,6 +94,17 @@ describe('start', () => {
     serverUrl = 'http://localhost:8788';
     await flow().start();
     expect(opened[0]?.startsWith('http://localhost:8788/auth/desktop/start?')).toBe(true);
+  });
+
+  test('requireLoopback: port gagal dibuka = login gagal, peramban tak dibuka', async () => {
+    const f = flow({
+      requireLoopback: true,
+      startLoopback: async () => {
+        throw new Error('port');
+      },
+    });
+    await expect(f.start()).rejects.toThrow('port lokal');
+    expect(opened).toHaveLength(0);
   });
 
   test('openExternal gagal: galat aman (tanpa detail), tidak ada login berjalan', async () => {

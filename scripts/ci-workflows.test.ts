@@ -2395,3 +2395,32 @@ describe('dokumentasi rilis (server, desktop, gabungan) dan sync-dev bersama', (
     expect(read('docs/e2e-checklist-desktop.md')).toContain('Pembaruan otomatis');
   });
 });
+
+describe('desktop-beta.yml (spek 2026-12-29)', () => {
+  const wf = parse(rawOf('desktop-beta.yml'));
+  const text = rawOf('desktop-beta.yml');
+
+  test('hanya push ke dev dan dispatch; tanpa pull_request', () => {
+    expect(Object.keys(wf.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch']);
+    expect(wf.on?.push).toMatchObject({ branches: ['dev'] });
+  });
+
+  test('mati tanpa saklar, hanya ref dev, environment desktop-beta, izin baca saja', () => {
+    expect(wf.jobs.build?.if).toContain("vars.DESKTOP_BETA_ENABLED == 'true'");
+    expect(wf.jobs.build?.if).toContain("github.ref == 'refs/heads/dev'");
+    expect(wf.jobs.build?.environment).toBe('desktop-beta');
+    expect(wf.jobs.publish?.environment).toBe('desktop-beta');
+    expect(wf.jobs.publish?.needs).toBe('build');
+    expect(wf.permissions).toEqual({ contents: 'read' });
+  });
+
+  test('kunci penandatangan hanya di job publish, yang tak memasang dependensi', () => {
+    const build = JSON.stringify(wf.jobs.build);
+    const publish = JSON.stringify(wf.jobs.publish);
+    expect(build).not.toContain('DESKTOP_RELEASE_SIGNING_KEY');
+    expect(build).not.toContain('DESKTOP_DRIVE_PUBLISHER_KEY');
+    expect(publish).not.toContain('actions/setup');
+    expect(publish).not.toContain('bun install');
+    expect(text).not.toContain('environment: desktop-release');
+  });
+});

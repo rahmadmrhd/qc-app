@@ -2,6 +2,7 @@
 // berkas lain yang murni dan teruji; berkas ini hanya memanggil API Electron.
 
 import { app, Menu, Notification, Tray } from 'electron';
+import { APP_TITLE } from '../channel';
 import type { ShownNotice } from './notifier';
 
 export interface TrayController {
@@ -33,7 +34,7 @@ export function createTrayController(actions: {
         .then((icon) => {
           if (!creating || tray) return;
           tray = new Tray(icon);
-          tray.setToolTip('QC App (Desktop)');
+          tray.setToolTip(APP_TITLE);
           tray.setContextMenu(
             Menu.buildFromTemplate([
               { label: 'Buka QC App', click: () => actions.openWindow() },

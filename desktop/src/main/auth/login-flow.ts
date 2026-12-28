@@ -18,6 +18,8 @@ export interface LoginFlowDeps {
   tokens: TokenStore;
   /** `shell.openExternal` di aplikasi (pembungkus yang hanya mengizinkan https/localhost). */
   openExternal(url: string): Promise<void>;
+  /** Beta: gagal membuka loopback = login gagal, tanpa cadangan `qc://auth`. */
+  requireLoopback?: boolean;
   /**
    * Membuka penerima callback loopback; dipanggil sebelum peramban dibuka. Tanpa dep ini atau bila gagal,
    * login memakai `qc://auth`.
@@ -231,6 +233,8 @@ export function createLoginFlow(deps: LoginFlowDeps): LoginFlow {
         } catch {
           // Tak dapat membuka port: jatuh ke `qc://auth` (aplikasi terkemas mendaftarkannya).
           loopback = null;
+          // Server hanya mengenal cadangan `qc://`, milik versi rilis.
+          if (deps.requireLoopback) throw new Error('Tidak dapat membuka port lokal untuk login');
         }
       }
       pending = { verifier, state, serverUrl, startedAt: now() };
