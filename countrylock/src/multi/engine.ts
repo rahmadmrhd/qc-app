@@ -724,7 +724,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (r.sessionMacs.has(mac)) d.injectedThisSession = true;
       const kept = ports.deviceMemory?.get(mac);
       if (kept) {
-        Object.assign(d, kept, { log: [...kept.log], sshLog: [...kept.sshLog] });
+        // Field disebut satu per satu: isi berkas tak boleh menimpa status atau kredensial.
+        d.model = kept.model;
+        d.serial = kept.serial;
+        d.country = kept.country;
+        d.log = kept.log.slice(-MAX_LOG_LINES);
+        d.sshLog = kept.sshLog.slice(-MAX_LOG_LINES);
       }
       log(d, `Perangkat terdeteksi (${d.ip})`);
       const ctl = child(r.ctl.signal);

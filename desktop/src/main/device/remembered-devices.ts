@@ -24,7 +24,10 @@ export function createRememberedDevices(file: string): DeviceMemory {
   const entries = new Map<string, RememberedDevice>();
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (Array.isArray(parsed)) for (const e of parsed.filter(isEntry)) entries.set(e.mac, e);
+    // Hanya enam field yang dikenal yang diambil; properti lain di berkas dibuang.
+    if (Array.isArray(parsed))
+      for (const { mac, model, serial, country, log, sshLog } of parsed.filter(isEntry))
+        entries.set(mac, { mac, model, serial, country, log, sshLog });
   } catch {
     // Berkas tak ada atau rusak: anggap kosong.
   }

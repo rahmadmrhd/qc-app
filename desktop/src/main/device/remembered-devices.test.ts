@@ -34,6 +34,12 @@ describe('data perangkat yang diingat', () => {
     expect(loaded.get(`m${DEVICES_MAX}`)).toEqual(device(`m${DEVICES_MAX}`));
   });
 
+  it('properti tak dikenal di berkas dibuang', () => {
+    const path = file();
+    writeFileSync(path, JSON.stringify([{ ...device('m0'), status: 'ready' }]), 'utf8');
+    expect(createRememberedDevices(path).get('m0')).toEqual(device('m0'));
+  });
+
   it('berkas rusak dianggap kosong', () => {
     const path = file();
     writeFileSync(path, '{', 'utf8');
