@@ -462,3 +462,29 @@ async function clickSaveRow(namePattern: RegExp) {
     );
   }
 }
+
+test('unit satu nomor ke Item pair: baris tertahan sampai SN 2 diisi di dialog, lalu ikut dikirim', async () => {
+  found = [existing()];
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
+    const result = await base?.(id, input);
+    if (id !== 'serials.itemOptions') return result;
+    const data = result as { items: object[] };
+    return { ...data, items: data.items.map((item) => ({ ...item, serialCount: 2 })) };
+  });
+  renderPage();
+  await pickDefaults();
+  await paste('OLD001');
+  await waitFor(() => expect(screen.getByText('SN ke-2 belum diisi')).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.type(within(dialog).getByLabelText('Serial ke-2'), 'NEW002');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }));
+  await waitFor(() => expect(screen.queryByText('SN ke-2 belum diisi')).toBeNull());
+
+  await clickSaveRow(/^Simpan/);
+  await waitFor(() =>
+    expect(saved[0]).toMatchObject({ serial: 'OLD001', serial2: 'NEW002', itemId: 'i1' }),
+  );
+});

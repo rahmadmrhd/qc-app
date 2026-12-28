@@ -376,6 +376,52 @@ describe('penolakan', () => {
     expect(await itemOf()).toBe('i-a2');
   });
 
+  test('unit satu nomor pindah ke Item pair: wajib SN 2, SN 2 disimpan dan tercatat di riwayat', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    const missing = resultsOf(await save(W, [row({ itemId: 'i-a1' })]))[0];
+    expect(missing).toMatchObject({
+      result: 'invalid',
+      message: 'Item ini berpasangan: isi serial ke-2',
+    });
+    expect(await count('serial_events')).toBe(1);
+
+    // Nomor ke-2 milik unit lain tetap ditolak.
+    await save(W, [row({ serial: 'OTHER-1', itemId: 'i-a2' })]);
+    const taken = resultsOf(await save(W, [row({ itemId: 'i-a1', serial2: 'OTHER-1' })]))[0];
+    expect(taken).toMatchObject({ result: 'invalid', message: 'Dua nomor ini milik unit berbeda' });
+
+    const input = row({ itemId: 'i-a1', serial2: 'NEW-2' });
+    expect(resultsOf(await save(W, [input]))[0]).toMatchObject({ result: 'rechecked' });
+    expect(resultsOf(await save(W, [input]))[0]).toMatchObject({ result: 'rechecked' });
+    const numbers = await env.DB.prepare(
+      "SELECT serial FROM serial_numbers WHERE serial_id = 'sn1' ORDER BY slot",
+    ).all<{ serial: string }>();
+    expect(numbers.results.map((entry) => entry.serial)).toEqual(['AB12', 'NEW-2']);
+    const events = await eventsOf('sn1');
+    expect(events).toHaveLength(2);
+    expect(JSON.parse(events[1]?.changes_json ?? '[]')).toContainEqual({
+      field: 'serial2',
+      from: null,
+      to: 'NEW-2',
+    });
+  });
+
+  test('gerbang Barang Masuk memeriksa SN 2 yang baru ditambahkan', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    await env.DB.prepare(
+      "INSERT INTO arrival_entries (id, number, status, import_client_id, arrived_on, po_number, brand_id, bu_id, note, file_name, row_count, created_at, created_by, updated_at, updated_by) VALUES ('arr-2', 'BM/A/2611-0002', 'active', 'imp-2', '2026-11-12', '', ?, 'bu-a', '', 'f.xlsx', 1, '2026-11-12T01:00:00.000Z', 'x', '2026-11-12T01:00:00.000Z', 'x')",
+    )
+      .bind(brandIdOf('Merk'))
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO arrival_rows (id, entry_id, serial, sku, item_id, carton_id, seq, chunk_index) VALUES ('r2', 'arr-2', 'NEW-2', 'Beta', 'i-a2', 'CTN-1', 1, 0)",
+    ).run();
+    const gated = resultsOf(await save(W, [row({ itemId: 'i-a1', serial2: 'NEW-2' })]))[0];
+    expect(gated.result).toBe('invalid');
+    expect(gated.message).toContain('BM/A/2611-0002');
+    expect(await count('serial_events')).toBe(1);
+  });
+
   test('syarat item aktif/terlihat TIDAK berlaku: item catatan nonaktif tetap dapat dicek ulang', async () => {
     await env.DB.prepare("UPDATE items SET status = 'inactive' WHERE id = 'i-a2'").run();
     const out = await save(W, [row({ itemId: 'i-a2' })]);

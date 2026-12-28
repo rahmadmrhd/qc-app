@@ -33,6 +33,7 @@ import { qcResultStmts, resolveQcResult } from './qc-result';
 import { loadActiveQcFormsByItemIds, loadLatestQcResultSeeds } from './qc-result-read';
 import {
   insertNextEventStmt,
+  insertSerialNumberStmt,
   itemLabelOf,
   loadSerialRow,
   loadSerialRowByNumber,
@@ -45,6 +46,7 @@ import {
 import {
   LOCATION_MESSAGE,
   nextStamp,
+  PAIR_REQUIRED_MESSAGE,
   QC_FAIL_REPORT_REQUIRED_MESSAGE,
   type SerialLookupMemo,
   STICKER_MESSAGE,
@@ -120,6 +122,8 @@ export async function planRecheckFromRow(
     if (!target) return fail(BU_MESSAGE);
   }
 
+  // Unit bernomor satu yang dipindah ke Item pair wajib dilengkapi SN 2 di cek ulang ini (keputusan pemilik 2026-12-28).
+  let addedSerial2 = '';
   if (itemChanged) {
     if (!(await memo.activeItemWritableForBu(row.itemId, row.buId, user))) {
       return fail(GENERIC_ITEM_MESSAGE);
@@ -127,10 +131,15 @@ export async function planRecheckFromRow(
     if (existing.serial2 !== '' && (await memo.serialCountOf(row.itemId)) !== 2) {
       return fail(PAIR_ITEM_MESSAGE);
     }
+    if (existing.serial2 === '' && (await memo.serialCountOf(row.itemId)) === 2) {
+      if (row.serial2 === undefined) return fail(PAIR_REQUIRED_MESSAGE);
+      addedSerial2 = row.serial2;
+    }
+    const serial2 = existing.serial2 || addedSerial2;
     // Gerbang atas SEMUA nomor unit: baris bisa hanya memuat salah satu nomor unit berpasangan.
     const hit = await memo.arrivalMismatchFor({
       serial: existing.serial,
-      ...(existing.serial2 !== '' ? { serial2: existing.serial2 } : {}),
+      ...(serial2 !== '' ? { serial2 } : {}),
       itemId: row.itemId,
     });
     if (hit !== null) {
@@ -182,7 +191,10 @@ export async function planRecheckFromRow(
       serialId,
       eventId,
       snapshot: {
-        serial: serialsOf({ serial: existing.serial, serial2: existing.serial2 }).join(' / '),
+        serial: serialsOf({
+          serial: existing.serial,
+          serial2: existing.serial2 || addedSerial2,
+        }).join(' / '),
         ...(await loadStampItemInfo(env.DB, row.itemId, row.buId)),
         locationName,
         actorName: user.name,
@@ -205,6 +217,7 @@ export async function planRecheckFromRow(
         to: (await itemLabelOf(env.DB, row.itemId)) ?? '',
       });
     }
+    if (addedSerial2 !== '') changes.push({ field: 'serial2', from: null, to: addedSerial2 });
     if (row.testDate !== existing.test_date) {
       set.test_date = row.testDate;
       changes.push({ field: 'testDate', from: existing.test_date, to: row.testDate });
@@ -255,7 +268,11 @@ export async function planRecheckFromRow(
         set,
       }),
       // Item pengganti bagi unit dua nomor harus masih berpasangan saat komit.
-      ...(itemChanged && existing.serial2 !== '' ? [pairItemGuardStmt(env.DB, row.itemId)] : []),
+      ...(itemChanged && (existing.serial2 !== '' || addedSerial2 !== '')
+        ? [pairItemGuardStmt(env.DB, row.itemId)]
+        : []),
+      // Nomor yang direbut unit lain di sela = duplikat indeks unik, dinilai ulang oleh pemanggil.
+      ...(addedSerial2 !== '' ? [insertSerialNumberStmt(env.DB, serialId, 2, addedSerial2)] : []),
       ...(moves
         ? moveBuStatements(env, { serialId, fromBuId: currentBuId, toBuId: row.buId, now })
         : []),
@@ -383,7 +400,12 @@ export async function recheckExistingSerial(
       }
       // Unit ditemukan tetapi nomor ke-2 baris bukan miliknya (kosong di unit, atau nomor lain): ditolak. Unit lama
       // dilengkapi lewat Ubah data, bukan lewat Catat (keputusan pemilik 2026-12-14).
-      if (existing && !other) {
+      const completesPair =
+        existing !== null &&
+        existing.serial2 === '' &&
+        row.itemId !== existing.item_id.trim() &&
+        (await memo.serialCountOf(row.itemId)) === 2;
+      if (existing && !other && !completesPair) {
         return {
           clientId: row.clientId,
           result: 'invalid',

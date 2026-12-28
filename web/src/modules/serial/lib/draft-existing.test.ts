@@ -5,10 +5,12 @@ import {
   applyBulk,
   applyLookup,
   applyLookupCounted,
+  completesPair,
   type Defaults,
   existingBuProblem,
   existingProblem,
   isExistingBlocked,
+  isIncomplete,
   lookupKeyOf,
   rowsToLookup,
   type StagingRow,
@@ -182,4 +184,25 @@ test('applyLookupCounted: hanya metadata peringatan berubah = disegarkan tanpa d
     dto({ ...fresh, status: 'broken' }),
   ]);
   expect(third.changed).toBe(1);
+});
+
+test('cek ulang unit satu nomor ke Item pair: SN 2 wajib, dan SN 2 baru bukan pertentangan', () => {
+  const [base] = seed(['AAA111']);
+  const row = {
+    ...(base as StagingRow),
+    mode: 'recheck' as const,
+    itemId: 'item-pair',
+    serialCount: 2 as const,
+  };
+  const [held] = applyLookup([row], new Set(['AAA111']), [dto()]);
+  expect(completesPair(held as StagingRow)).toBe(true);
+  expect(isIncomplete(held as StagingRow)).toBe(true);
+  const [filled] = applyLookup(
+    [{ ...(held as StagingRow), serial2: 'CD34' }],
+    new Set(['AAA111', 'CD34']),
+    [dto()],
+  );
+  expect(filled?.result).toBeUndefined();
+  expect(filled?.existing).toBeDefined();
+  expect(isIncomplete(filled as StagingRow)).toBe(false);
 });

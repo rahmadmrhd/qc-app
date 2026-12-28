@@ -34,6 +34,8 @@ Logo aplikasi di kepala (termasuk keadaan memuat dan galat, bukan tautan); tombo
 
 ## 5. Cap foto
 
+Keputusan pemilik produk 2026-12-28: kontainer `qc-app` production memakai `QC_APP_MEM_LIMIT=512m` (puncak memori cap foto besar 235-264 MB melebihi bawaan 256m); langkah di `docs/deploy-vps.md`.
+
 - QR dihapus dari cap (dan dari pratinjau kamera).
 - Foto yang lebarnya < 1600 px diperbesar di server sebelum dicap, dijepit batas sisi 4000, luas foto 4,2 juta, kanvas 6,3 juta.
 - `snapshot_json` menyimpan versi tata letak cap supaya "Perbarui cap foto" mencap ulang cap lama; tidak ada pembaruan massal. `legacyFooterHeight` tidak diubah.
@@ -41,13 +43,14 @@ Logo aplikasi di kepala (termasuk keadaan memuat dan galat, bukan tautan); tombo
 
 ## 6. Penampil gambar tunggal
 
-Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoom (ctrl+scroll, cubit, tombol), putar (tombol, gestur putar dua jari; hanya tampilan), geser antar gambar (hanya pada zoom pas; juga panah keyboard), layar penuh, unduh berkas asli (juga di halaman publik bila URL-nya publik), reset, hitungan "n / N". Sumber gambar per butir (URL cookie, blob, atau URL bertoken) dan lapisan `overlay` (penanda instruksi stiker, rotasi tersimpan). Pratinjau label QR dan lembar QR juga memakai penampil ini (rentang zoom label 50–400% sesuai PRD QR FQR22 dipertahankan). Tidak termasuk: editor penanda (`marker-canvas`).
+Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoom (ctrl+scroll, cubit, tombol), putar (tombol, gestur putar dua jari; hanya tampilan), geser antar gambar (hanya pada zoom pas; juga panah keyboard), layar penuh, unduh berkas asli (juga di halaman publik bila URL-nya publik), reset, hitungan "n / N". Sumber gambar per butir (URL cookie, blob, atau URL bertoken) dan lapisan `overlay` (penanda instruksi stiker, rotasi tersimpan). Pratinjau label QR dan lembar QR juga memakai penampil ini (rentang zoom label 50–400% sesuai PRD QR FQR22 dipertahankan). Kedua pratinjau QR itu juga punya tombol unduh (keputusan pemilik produk 2026-12-28): gambar pratinjau diunduh apa adanya sebagai `pratinjau-label.png` / `pratinjau-lembar.png`, awalan `pratinjau-` agar tak tertukar dengan ekspor resmi; alur ekspor resmi tidak berubah. Tidak termasuk: editor penanda (`marker-canvas`).
 
 ## 7. Impor Serial Number (halaman sendiri)
 
 - Rute `/serial/import` (`serial: edit`), tata letak sama dengan Impor Barang Masuk (stepper, pilih berkas, pemetaan kolom, periksa, simpan); komponen stepper, pemilih sumber, dan pemetaan kolom dipakai bersama.
 - Sumber: Excel dan Google Spreadsheet (aturan keamanan lama `serials.fetchSheet` tidak berubah). Impor dan ekspor `.qcsn` **tetap di form Catat** (bagian draft), termasuk di dialog Country Lock desktop.
 - Pengguna memilih mode (Catat Baru atau Cek Ulang) dan Default (BU, lokasi, tanggal uji, stiker). Simpan langsung lewat `serials.saveBatch`, bertahap, `clientId` per baris stabil saat diulang.
+- Bawaan stiker di halaman impor = "Tanpa stiker" (disetujui pemilik produk 2026-12-28). Tabel pratinjau dan hasil merender 100 baris dengan "Muat lebih banyak", baris bermasalah atau akan ditimpa didahulukan (agar berkas besar tidak membekukan halaman).
 - Tipe wajib foto atau berform QC aktif tidak dapat diimpor: baris ditolak dengan alasan (catat manual). Hasil per baris ditampilkan.
 - Form Catat tidak lagi punya tombol impor Excel/Spreadsheet, dialog impornya, atau `?import=1`.
 
@@ -65,7 +68,8 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 ### Cek Ulang menimpa data
 
 - Nilai baris (Default) dipakai: Item, BU, lokasi, tanggal uji, sample, catatan, stiker. Perbedaan dengan data tersimpan = badge warning di baris dan toast warning saat ditambahkan. `serials.lookupMany` menambah tanggal uji dan sample tersimpan (hanya bila BU serial terbaca, aturan pengungkapan lama).
-- Server (`recheck-entry.ts`): Item berbeda diterima bila Item baru hidup, aktif, tertaut ke BU baris; lolos gerbang Barang Masuk (gagal = baris ditolak penuh); cocok jumlah nomor unit (unit dua nomor hanya ke Item pair); foto wajib dan Form QC mengikuti Item baru; stiker mengikuti Item baru. Perubahan dicatat di riwayat.
+- Disetujui pemilik produk 2026-12-28: pengguna ber-`serial: edit` hanya di BU tujuan boleh menimpa Item, catatan, tanggal uji, dan sample unit Lolos milik BU lain lewat Cek Ulang (unit pindah ke BU-nya). Cek Ulang lolos tetap memotong stok sebanyak qty Default.
+- Server (`recheck-entry.ts`): Item berbeda diterima bila Item baru hidup, aktif, tertaut ke BU baris; lolos gerbang Barang Masuk (gagal = baris ditolak penuh); cocok jumlah nomor unit (unit dua nomor hanya ke Item pair; unit bernomor satu boleh pindah ke Item pair HANYA bila SN 2 disertakan, keputusan pemilik 2026-12-28, karena unit pada Item pair tidak boleh bernomor satu: SN 2 wajib, nomor itu tidak boleh milik unit lain, gerbang Barang Masuk berlaku untuk kedua nomor, penjaga pasangan diperiksa saat komit, SN 2 tersimpan dan tercatat di riwayat; tanpa SN 2 ditolak "Item ini berpasangan: isi serial ke-2"; di form Catat baris tertahan dan SN 2 diisi lewat dialog ubah baris); foto wajib dan Form QC mengikuti Item baru; stiker mengikuti Item baru. Perubahan dicatat di riwayat.
 - Tetap ditolak: laporan aktif, unit rusak, BU yang pernah ditinggalkan, nomor ke-2 milik unit lain.
 - Keputusan implementasi: baris ber-verdict Tidak lolos dengan Item berbeda ditahan ("samakan Item lewat Ubah data dulu"), karena jalur Lapor Rusak tidak mengubah Item.
 
@@ -76,6 +80,8 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 - Per Serial: baris grup bertingkat dimuat malas. Tingkat 1 (50 per muat) dengan hitungan sebenarnya, anak dimuat saat dibuka, serial 100 per muat. Dua urutan grup lama (Kode BM → Tipe, Tipe → Kode BM) tetap; mulai tertutup.
 
 ## 10. Tombol (seluruh aplikasi)
+
+Dikonfirmasi pemilik produk 2026-12-28: FAB dashboard di ponsel dan aksi utama ketiga halaman detail masuk "Aksi lainnya".
 
 - Desktop (daftar, detail, form): kiri ke kanan = More, secondary…, **Primary paling kanan**.
 - Ponsel, halaman form, dialog form, dan halaman detail: **bar bawah** dengan urutan sama seperti desktop (More paling kiri, Primary paling kanan; footer dialog satu baris, tidak bertumpuk terbalik). Aksi halaman di form dan detail tidak mengambang.

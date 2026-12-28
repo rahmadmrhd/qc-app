@@ -8,3 +8,5 @@ feat(handover): filter tanggal di papan Serah Terima dan tombol Balas yang lebih
 feat(ui): satu penampil gambar dengan zoom, putar, geser, layar penuh, dan unduh
 change(ui): tombol utama di kanan, tombol mengambang di daftar ponsel, dan tombol kembali ke atas
 change(dashboard): logo aplikasi dan tombol utama di halaman publik dashboard
+feat(qrcode): pratinjau label dan lembar QR dapat diunduh
+change(serial): Cek Ulang ke Item pair wajib SN 2; halaman impor lebih ringan untuk berkas besar

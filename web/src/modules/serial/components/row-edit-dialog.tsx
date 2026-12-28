@@ -39,6 +39,7 @@ import {
   type StagingRow,
   type StagingSticker,
   storedDifferences,
+  unitHasTwo,
 } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
@@ -295,7 +296,7 @@ export function RowEditDialog({
     // Dari item berpasangan ke item bernomor satu sementara SN 2 terisi: minta konfirmasi dulu (Batal = tetap item lama).
     if (
       next.itemId !== item.itemId &&
-      existing === undefined &&
+      !unitHasTwo(existing) &&
       (item.serialCount === 2 || pairBeforeClear.current) &&
       next.serialCount !== 2 &&
       serial2.trim() !== ''
@@ -325,8 +326,11 @@ export function RowEditDialog({
 
   const current = chosen ?? new Map<string, number>();
   const normalizedSerial = normalizeSerial(serial);
-  // Unit berpasangan baru (bukan Cek ulang, bukan dari perangkat): nomor ke-2 dapat diisi; boleh kosong sementara.
-  const pair = item.serialCount === 2 && existing === undefined;
+  // Unit berpasangan baru, atau Cek ulang yang memindah unit bernomor satu ke Item pair: nomor ke-2 dapat diisi; boleh
+  // kosong sementara (baris tertahan).
+  const pair =
+    item.serialCount === 2 &&
+    (existing === undefined || (!unitHasTwo(existing) && item.itemId !== existing.itemId));
   const normalizedSerial2 = pair ? normalizeSerial(serial2) : '';
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>

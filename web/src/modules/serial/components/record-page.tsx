@@ -66,6 +66,7 @@ import {
   storedDifferences,
   toBatches,
   toRowInput,
+  unitHasTwo,
 } from '../lib/draft';
 import {
   clearDraft,
@@ -1343,6 +1344,11 @@ function RecordPageInner({
       dropAmbiguousFor(new Set([clientId]));
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
+        // Hanya SN 2 unit bernomor satu yang diisi: unitnya tetap sama, data tersimpan & stiker dipertahankan.
+        if (serial === row.serial && row.existing && !unitHasTwo(row.existing)) {
+          const { attempted: _sent, ...kept } = clearOutcome(row);
+          return { ...kept, ...(serial2 !== undefined ? { serial2 } : {}) };
+        }
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
         return {
@@ -1524,9 +1530,10 @@ function RecordPageInner({
       } = clearOutcome(row);
       // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
       const singleNow =
-        !(result.mode === 'recheck' && row.existing) &&
-        result.item.serialCount !== 2 &&
-        result.serial2 === undefined;
+        result.serial2 === undefined &&
+        (result.mode === 'recheck' && row.existing
+          ? !unitHasTwo(row.existing)
+          : result.item.serialCount !== 2);
       const { serial2: _dropped, ...withoutSerial2 } = cleared;
       const rest = singleNow ? withoutSerial2 : cleared;
       return {

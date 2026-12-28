@@ -453,9 +453,24 @@ export function incompleteCount(rows: readonly StagingRow[], serialCount: 1 | 2 
   return rows.filter((row) => isIncomplete(row, serialCount)).length;
 }
 
-/** Baris pair yang belum punya nomor ke-2 (bukan Cek ulang). */
+/** Unit tercatat sudah punya dua nomor. */
+export function unitHasTwo(existing: StagingExisting | undefined): boolean {
+  return (existing?.serials?.length ?? 0) > 1;
+}
+
+/** Cek ulang yang memindah unit bernomor satu ke Item pair: SN 2 wajib diisi (keputusan pemilik 2026-12-28). */
+export function completesPair(row: StagingRow): boolean {
+  return (
+    isRecheck(row) &&
+    !unitHasTwo(row.existing) &&
+    row.serialCount === 2 &&
+    row.itemId !== row.existing?.itemId
+  );
+}
+
+/** Baris pair yang belum punya nomor ke-2 (unit tercatat hanya dihitung bila `completesPair`). */
 export function isIncomplete(row: StagingRow, serialCount: 1 | 2 = 1): boolean {
-  if (row.existing !== undefined) return false;
+  if (row.existing !== undefined && !completesPair(row)) return false;
   const count = row.serialCount ?? serialCount;
   return count === 2 && (row.serial2 ?? '') === '';
 }
@@ -466,7 +481,10 @@ export function isIncomplete(row: StagingRow, serialCount: 1 | 2 = 1): boolean {
  */
 export function serial2HolderCount(rows: readonly StagingRow[], ids: ReadonlySet<string>): number {
   return rows.filter(
-    (row) => ids.has(row.clientId) && row.existing === undefined && (row.serial2 ?? '') !== '',
+    (row) =>
+      ids.has(row.clientId) &&
+      (row.existing === undefined || (isRecheck(row) && !unitHasTwo(row.existing))) &&
+      (row.serial2 ?? '') !== '',
   ).length;
 }
 
@@ -486,8 +504,8 @@ export function applyBulk(
     if (!ids.has(row.clientId)) return row;
     const effective: BulkPatch = fieldPatch;
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14). Baris
-    // Cek ulang dikecualikan: nomor unitnya dari catatan.
-    const dropSerial2 = !isRecheck(row) && losesSerial2(effective);
+    // Cek ulang atas unit dua nomor dikecualikan: nomor unitnya dari catatan.
+    const dropSerial2 = !(isRecheck(row) && unitHasTwo(row.existing)) && losesSerial2(effective);
     const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
     const unresolved = row.unresolved?.filter(
       (key) =>
@@ -801,7 +819,16 @@ export function applyLookupCounted(
     const hits = keys.map((key) => byKey.get(key));
     const existing = hits.find((entry) => entry !== undefined);
     // Hanya dinilai bila semua nomor baris ikut ditanyakan (nomor di potongan lain belum bisa dibandingkan).
-    const conflict = keys.every((key) => queried.has(key)) ? lookupConflict(keys, hits) : null;
+    // Unit bernomor satu yang dipindah ke Item pair: SN 2 baru pada baris Cek ulang bukan pertentangan.
+    const completing =
+      row.mode === 'recheck' &&
+      row.serialCount === 2 &&
+      hits[0] !== undefined &&
+      hits[1] === undefined &&
+      !unitHasTwo(hits[0]) &&
+      row.itemId !== hits[0].itemId;
+    const conflict =
+      !completing && keys.every((key) => queried.has(key)) ? lookupConflict(keys, hits) : null;
     if (conflict) {
       if (!row.existing && row.result === conflict.result && row.message === conflict.message) {
         return row;
