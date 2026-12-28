@@ -2401,16 +2401,16 @@ describe('desktop-beta.yml (spek 2026-12-29)', () => {
   const text = rawOf('desktop-beta.yml');
 
   test('hanya push ke dev dan dispatch; tanpa pull_request', () => {
-    expect(Object.keys(wf.on).sort()).toEqual(['push', 'workflow_dispatch']);
-    expect(wf.on.push.branches).toEqual(['dev']);
+    expect(Object.keys(wf.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch']);
+    expect(wf.on?.push).toMatchObject({ branches: ['dev'] });
   });
 
   test('mati tanpa saklar, hanya ref dev, environment desktop-beta, izin baca saja', () => {
-    expect(wf.jobs.build.if).toContain("vars.DESKTOP_BETA_ENABLED == 'true'");
-    expect(wf.jobs.build.if).toContain("github.ref == 'refs/heads/dev'");
-    expect(wf.jobs.build.environment).toBe('desktop-beta');
-    expect(wf.jobs.publish.environment).toBe('desktop-beta');
-    expect(wf.jobs.publish.needs).toBe('build');
+    expect(wf.jobs.build?.if).toContain("vars.DESKTOP_BETA_ENABLED == 'true'");
+    expect(wf.jobs.build?.if).toContain("github.ref == 'refs/heads/dev'");
+    expect(wf.jobs.build?.environment).toBe('desktop-beta');
+    expect(wf.jobs.publish?.environment).toBe('desktop-beta');
+    expect(wf.jobs.publish?.needs).toBe('build');
     expect(wf.permissions).toEqual({ contents: 'read' });
   });
 

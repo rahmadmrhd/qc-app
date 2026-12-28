@@ -81,7 +81,8 @@ async function main(): Promise<number> {
     QR_FOLDER_ID: '',
     QR_DOC_FOLDER_ID: '',
     BACKUP_FOLDER_ID: '',
-    DESKTOP_RELEASES_FOLDER_ID: args.folderId,
+    // Kosong: di server folder ini hanya-baca; penerbit menulisnya lewat ALLOWED_FOLDER_IDS.
+    DESKTOP_RELEASES_FOLDER_ID: '',
     ALLOWED_FOLDER_IDS: [args.folderId],
   });
   if (args.mode === 'withdraw') {

@@ -40,7 +40,7 @@ function colorAt(x: number, y: number, bar: Color): Color | null {
 }
 
 /** Bilah jingga = beta. */
-const BETA_BAR: Color = [234, 88, 12, 255];
+const BETA_BAR: Color = [234, 88, 12];
 
 export function renderDesktopIconRgba(size: number, bar: Color = LOGO_COLORS.c): Uint8Array {
   return rasterize(size, (x, y) => colorAt(x, y, bar));
