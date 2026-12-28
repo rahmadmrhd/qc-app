@@ -420,6 +420,14 @@ function runApp(): void {
             decrypt: (data) => safeStorage.decryptString(data),
           }
         : null,
+      // Daftar kredensial memuat badge perangkat: dimuat ulang saat ingatannya berubah.
+      () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, {
+            count: credentialPool.count(),
+          });
+        }
+      },
     );
     const emitAuth = (status: unknown): void => {
       if (mainWindow && !mainWindow.isDestroyed()) {

@@ -137,3 +137,19 @@ describe('CredentialSection', () => {
     expect(screen.getByText('op1 / Sandi1')).toBeInTheDocument();
   });
 });
+
+test('badge perangkat, dan "Hapus semua" baru menghapus sesudah dikonfirmasi', async () => {
+  const onRemove = vi.fn();
+  const user = userEvent.setup();
+  const rows = [
+    { ...ROWS[0], devices: [{ serial: 'SN1', mac: 'AA' }] },
+    ROWS[1],
+  ] as CredentialRow[];
+  render(<CredentialSection {...baseProps({ rows, onRemove })} />);
+  expect(screen.getByText('SN SN1')).toBeInTheDocument();
+  expect(screen.getByText('MAC AA')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Hapus semua' }));
+  expect(onRemove).not.toHaveBeenCalled();
+  await user.click(within(dialog()).getByRole('button', { name: 'Hapus' }));
+  expect(onRemove.mock.calls.map(([id]) => id)).toEqual([1, 2]);
+});

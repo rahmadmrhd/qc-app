@@ -293,6 +293,8 @@ export interface CredentialListDto {
   id: number;
   username: string;
   password: string;
+  /** Perangkat yang pernah berhasil masuk dengan pasangan ini; tiada dari desktop lama. */
+  devices?: { serial: string; mac?: string }[];
 }
 
 /**

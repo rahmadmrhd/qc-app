@@ -1056,7 +1056,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.credentialList, async (_event, ...args): Promise<CredentialListDto[]> => {
     parseArgs(BRIDGE_ARGS.credentialList, args);
-    return deps.credentials.list();
+    const rows = await deps.credentials.list();
+    return rows.map((row) => {
+      const devices = deps.remembered?.devicesOf(row.username, row.password) ?? [];
+      return devices.length > 0 ? { ...row, devices } : row;
+    });
   });
 
   handle(BRIDGE_CHANNELS.credentialUpdate, async (_event, ...args): Promise<boolean> => {

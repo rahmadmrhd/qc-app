@@ -28,6 +28,8 @@ export interface RememberedCredentials {
    */
   forHost(host: string, port?: string, mac?: string): RememberedCredential[];
   add(entry: RememberedCredential): void;
+  /** Perangkat yang tercatat memakai pasangan itu, terbaru dulu. */
+  devicesOf(username: string, password: string): { serial: string; mac?: string }[];
   /** Membuang semua entri dengan pasangan itu; melempar bila sandinya tak bisa dibuang dari disk. */
   remove(username: string, password: string): void;
 }
@@ -56,6 +58,8 @@ const isEntry = (value: unknown): value is RememberedCredential => {
 export function createRememberedCredentials(
   file: string,
   crypto: RouterCredentialCrypto | null,
+  /** Isi berubah (bukan sekadar urutan): daftar kredensial di layar perlu dimuat ulang. */
+  onChange?: () => void,
 ): RememberedCredentials {
   let entries: RememberedCredential[] = [];
   if (crypto) {
@@ -105,6 +109,12 @@ export function createRememberedCredentials(
         REMEMBERED_MAX,
       );
       if (crypto) persist(crypto);
+      if (JSON.stringify(previous) !== JSON.stringify(entry)) onChange?.();
+    },
+    devicesOf(username, password) {
+      return entries
+        .filter((e) => e.username === username && e.password === password)
+        .map(({ serial, mac }) => ({ serial, ...(mac ? { mac } : {}) }));
     },
     remove(username, password) {
       const kept = entries.filter((e) => e.username !== username || e.password !== password);

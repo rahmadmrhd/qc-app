@@ -57,3 +57,16 @@ describe('createRememberedCredentials', () => {
     expect(() => readFileSync(file, 'utf8')).toThrow();
   });
 });
+
+test('devicesOf memuat perangkat pasangan itu; onChange hanya saat isi berubah, bukan urutan', () => {
+  let changes = 0;
+  const store = createRememberedCredentials('tak-dipakai', null, () => changes++);
+  store.add({ ...entry, mac: 'aa' });
+  store.add({ ...entry, serial: 'SN2' });
+  store.add({ ...entry, mac: 'aa' });
+  expect(changes).toBe(2);
+  expect(store.devicesOf(entry.username, entry.password)).toEqual([
+    { serial: 'SN1', mac: 'aa' },
+    { serial: 'SN2' },
+  ]);
+});
