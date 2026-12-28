@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { CredentialStore } from '@countrylock/credentials/pool';
-import type { MultiPorts } from '@countrylock/multi/engine';
+import type { DeviceMemory, MultiPorts } from '@countrylock/multi/engine';
 import { LEASE_COMMAND, parseDhcpLeases } from '@countrylock/multi/lease';
 import { abortError } from '@countrylock/multi/scheduler';
 import type { LoadedBundle } from '../bundle/bundle-session';
@@ -36,6 +36,7 @@ export interface MultiPortsDeps {
   /** Kredensial perangkat yang pernah berhasil, sama dengan jalur Tunggal (keputusan pemilik 2026-12-28). */
   remembered?: RememberedCredentials;
   computerArp?(ip: string): Promise<string | null>;
+  deviceMemory?: DeviceMemory;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -78,6 +79,7 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
     newId: () => randomUUID(),
     ...(deps.logError ? { logError: deps.logError } : {}),
     ...(deps.credentialStore ? { credentialStore: deps.credentialStore } : {}),
+    ...(deps.deviceMemory ? { deviceMemory: deps.deviceMemory } : {}),
 
     async readLeases() {
       try {

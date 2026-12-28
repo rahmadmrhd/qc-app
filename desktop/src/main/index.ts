@@ -65,6 +65,7 @@ import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
 import { createRememberedCredentials } from './device/remembered-credentials';
+import { createRememberedDevices } from './device/remembered-devices';
 import { createElectronDeviceView } from './device-web/electron-view';
 import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
 import { resolveDeviceTarget } from './device-web/target';
@@ -707,6 +708,7 @@ function runApp(): void {
         credentialStore: credentialPool.store,
         remembered: rememberedCredentials,
         computerArp: readArp,
+        deviceMemory: createRememberedDevices(join(userData, 'multi-devices.json')),
       }),
       ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {

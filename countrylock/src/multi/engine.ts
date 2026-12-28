@@ -33,6 +33,17 @@ import { abortError, clampConcurrency, createScheduler, isAbortError } from './s
 import { countDevices, type MultiSnapshot, toDeviceDto } from './snapshot';
 import type { Credential, DeviceStatus, InjectedEvent, Lease, MultiTarget } from './types';
 
+/** Data perangkat yang diingat antar sesi, dikunci MAC. Tanpa sandi: baris log sudah disamarkan. */
+export type RememberedDevice = Pick<
+  DeviceRecord,
+  'mac' | 'model' | 'serial' | 'country' | 'log' | 'sshLog'
+>;
+
+export interface DeviceMemory {
+  get(mac: string): RememberedDevice | undefined;
+  save(devices: readonly RememberedDevice[]): void;
+}
+
 export interface MultiPorts {
   now(): number;
   /** Menolak `AbortError` bila dibatalkan. */
@@ -67,6 +78,8 @@ export interface MultiPorts {
    * kolamnya sendiri. Engine hanya memakai `add`, `entries`, `touchMany`, `prune`, `retain`, dan `count`.
    */
   credentialStore?: CredentialStore;
+  /** Tak diisi = data perangkat hilang begitu barisnya dibuang. */
+  deviceMemory?: DeviceMemory;
   /** Detail galat internal (bisa memuat jalur lokal): hanya untuk log proses utama, TIDAK pernah masuk snapshot. */
   logError?(scope: string, error: unknown): void;
 }
@@ -634,6 +647,21 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     })();
   }
 
+  /** Hanya perangkat yang infonya pernah terbaca: sisanya tak punya data untuk diingat. */
+  function remember(r: Run): void {
+    const read = [...r.devices.values()].filter((d) => d.serial !== '');
+    ports.deviceMemory?.save(
+      read.map(({ mac, model, serial, country, log, sshLog }) => ({
+        mac,
+        model,
+        serial,
+        country,
+        log: [...log],
+        sshLog: [...sshLog],
+      })),
+    );
+  }
+
   // --- Pemindaian lease ----------------------------------------------------------------------
 
   function abortJob(job: InjectJob): void {
@@ -653,6 +681,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const holders = [...r.devices.values()]
       .filter((d) => d.credentialHeld)
       .map((d) => ({ mac: d.mac, credentialId: d.credentialId }));
+    remember(r);
     const before = new Map<string, DeviceStatus>();
     for (const [mac, d] of r.devices) before.set(mac, d.status);
     const res = reconcileLeases([...r.devices.values()], leases, now, {
@@ -693,6 +722,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const d = next.get(mac);
       if (!d) continue;
       if (r.sessionMacs.has(mac)) d.injectedThisSession = true;
+      const kept = ports.deviceMemory?.get(mac);
+      if (kept) {
+        Object.assign(d, kept, { log: [...kept.log], sshLog: [...kept.sshLog] });
+      }
       log(d, `Perangkat terdeteksi (${d.ip})`);
       const ctl = child(r.ctl.signal);
       r.loops.set(mac, ctl);
@@ -1491,6 +1524,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         if (d.credentialHeld && evidenceFresh(d)) present.add(d.credentialId);
       }
       touch(present);
+      // Sekarang, bukan hanya sesudah tugas selesai: saat aplikasi ditutup `stop()` tak ditunggu.
+      remember(r);
       run = null;
       notice = '';
       // Snapshot berhenti sibuk sebelum sesinya tertutup: pendengar `onIdle` diberi tahu setelahnya.
@@ -1503,6 +1538,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         while (r.tasks.size > 0) await Promise.allSettled([...r.tasks]);
       } finally {
         draining.delete(r);
+        remember(r);
       }
       flushEmit();
       notifyIfIdle();

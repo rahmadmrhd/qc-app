@@ -184,6 +184,7 @@ Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), bundel aktif yang memua
 | J14 | Server SSH router mati atau perintah lease gagal | Pesan galat tampil, batch yang berjalan tidak crash, pemindaian dicoba lagi berjenjang | |
 | J15 | Jalankan di build dengan jembatan lama (< 9) | Tombol mode Multi tidak tampil; mode tunggal normal | |
 | J16 | Tambah kredensial di panel, inject satu perangkat yang butuh kredensial itu, biarkan ia reboot lebih dari 60 dtk, lalu cabut semua perangkat, tunggu sampai hilang dari daftar (bergantung masa sewa DHCP router: catat nilainya dan lamanya), lalu tunggu lagi lebih dari 33 menit | Sesudah reboot perangkat masuk lagi dengan "Antrian #N"; lebih dari 33 menit sesudah semua perangkat hilang dari daftar, jumlah antrean kredensial menjadi 0. Selama lease router masih "bound", perangkat yang sudah dicabut tetap di daftar dan password-nya belum mulai dihitung | |
+| J17 | Mode Multi: tunggu satu perangkat terbaca, cabut lebih dari 60 dtk sampai barisnya hilang, pasang lagi; ulangi dengan aplikasi ditutup di antaranya | Model, Serial Number, negara, dan log lama langsung tampil pada baris itu, lalu info dibaca ulang; perangkat lain yang mendapat IP bekas tidak menampilkan data itu | |
 
 ## K. Pembaruan otomatis (rilis desktop)
 

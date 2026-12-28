@@ -10,3 +10,4 @@ fix(countrylock): kredensial yang dihapus dari daftar tidak muncul lagi sesudah 
 change(countrylock): mode router dapat memindahkan port dari bridge lain sesudah konfirmasi
 change(countrylock): port di bridge lain tidak lagi menahan inject mode Multi
 fix(countrylock): nama bridge dan port berspasi diterima
+feat(countrylock): data perangkat mode Multi diingat dan tampil lagi saat perangkat tersambung ulang
