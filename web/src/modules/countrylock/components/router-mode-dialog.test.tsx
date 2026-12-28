@@ -75,3 +75,38 @@ test('peringatan hanya tampil bila tidak sesuai, dan menyebut perubahan yang ter
   );
   expect(screen.getByText(/terputus di tengah jalan/)).toBeInTheDocument();
 });
+
+test('kandidat disimpan hanya sesudah apply berhasil, menurut status segar', async () => {
+  for (const ok of [false, true]) {
+    const order: string[] = [];
+    const onApply = vi.fn(async (): Promise<RouterModeResult> => {
+      order.push('apply');
+      return ok ? { ok: true } : { ok: false, outcome: 'busy' };
+    });
+    const onSave = vi.fn(async () => {
+      order.push('save');
+      return true;
+    });
+    const view = render(
+      <RouterModeDialog
+        status={status()}
+        candidates={['ether2', 'ether3']}
+        read={async () => status({ ports: [{ name: 'ether3', running: true, active: false }] })}
+        onSaveCandidates={onSave}
+        onApply={onApply}
+        onApplied={() => order.push('applied')}
+        onClose={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Terapkan' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(['ether3']));
+    if (ok) {
+      await waitFor(() => expect(order).toEqual(['apply', 'save', 'applied']));
+      expect(onSave).toHaveBeenCalledWith(['ether3']);
+    } else {
+      await screen.findByRole('alert');
+      expect(onSave).not.toHaveBeenCalled();
+    }
+    view.unmount();
+  }
+});
