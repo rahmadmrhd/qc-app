@@ -144,7 +144,9 @@ export function createModeService(deps: ModeServiceDeps): ModeService {
     const active = devicePortsOf(goal, snapshot);
     const ports = selectable(snapshot, interfaces.interfaces, conflicts.blocked);
     const names = ports.map((port) => port.name);
-    const mismatches = modeMismatches(goal, snapshot, names);
+    // Port di bridge lain tak wajib aktif, jadi tak ikut menahan inject (keputusan pemilik 2026-12-28).
+    const required = names.filter((name) => !foreignBridge(goal, snapshot, name));
+    const mismatches = modeMismatches(goal, snapshot, required);
     const live = ports.filter((port) => port.running).map((port) => port.name);
     const suggested =
       goal.mode === 'multi'

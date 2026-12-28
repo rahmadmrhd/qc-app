@@ -93,7 +93,8 @@ export function useRouterMode(input: {
     setStatus(next);
     if (!offerRef.current) return;
     offerRef.current = false;
-    if (next.mismatches.length > 0) startRef.current();
+    // Multi: port di bridge lain tak menahan inject, tetapi tetap ditawarkan lewat dialog.
+    if (next.mismatches.length > 0 || (mode === 'multi' && foreignRef.current)) startRef.current();
   }, [bridge, supported, brandId, mode, setStatus]);
   /** Milik Merk dan mode yang sedang tampil; penerapan yang selesai sesudah layar berpindah memakai yang ini. */
   const loadRef = useRef(load);

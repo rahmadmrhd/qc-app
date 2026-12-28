@@ -204,3 +204,15 @@ test('apply yang melempar menjadi unreachable dan keadaan tetap dibaca ulang', a
   });
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+test('Multi sudah sesuai tetapi ada port di bridge lain: pindah mode tetap menawarkan dialog', async () => {
+  const foreign = { name: 'ether3', running: true, active: false, from: 'BridgeKantor' };
+  const { result, rerender } = mount(async (_brand, mode) =>
+    status(mode === 'multi' ? { mode: 'multi', ports: [foreign] } : {}),
+  );
+  await waitFor(() => expect(result.current.current).not.toBeNull());
+  act(() => result.current.offer());
+  rerender({ ...START, mode: 'multi' });
+  await waitFor(() => expect(result.current.dialogOpen).toBe(true));
+  expect(routerModeBlockerOf(result.current.current)).toBeNull();
+});

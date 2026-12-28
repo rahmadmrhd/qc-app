@@ -122,7 +122,8 @@ describe('mode router', () => {
     expect(store.journal.get(`${KEY}\u001fUBNTSingle`)).toBeNull();
     expect(store.candidates.get(`${KEY}\u001fBridgeAll`)).toBeNull();
     expect(release).toHaveBeenCalledTimes(1);
-    expect((await service.status(options, KEY, multi))?.mismatches).toEqual(['missing-ports']);
+    // Port bridge asing yang ditinggal tak menahan inject.
+    expect((await service.status(options, KEY, multi))?.mismatches).toEqual([]);
     // Sesudah disetujui operator, port bridge asing ikut dipindah.
     expect(await service.apply(options, KEY, multi, ['ether3'])).toEqual({ ok: true });
     expect(members('BridgeKantor')).toEqual([]);

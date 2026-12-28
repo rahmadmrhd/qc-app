@@ -8,4 +8,5 @@ fix(countrylock): tombol Kredensial di panel kontrol menampilkan dialog atau daf
 feat(countrylock): sandi perangkat diingat menurut MAC, interface, atau alamat, juga di mode Multi
 fix(countrylock): kredensial yang dihapus dari daftar tidak muncul lagi sesudah aplikasi dibuka ulang
 change(countrylock): mode router dapat memindahkan port dari bridge lain sesudah konfirmasi
+change(countrylock): port di bridge lain tidak lagi menahan inject mode Multi
 fix(countrylock): nama bridge dan port berspasi diterima
