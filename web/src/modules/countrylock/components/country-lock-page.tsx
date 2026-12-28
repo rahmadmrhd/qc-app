@@ -268,9 +268,11 @@ export function CountryLockPage({
   // Merk batch yang berjalan dipulihkan sesudah tampilan dipasang ulang.
   const batchBrandId = multiRunning ? multi.snapshot?.batch?.brandId : undefined;
   const pickMultiBrand = multiBrand.pick;
+  // Merk Mikrotik baru tersedia sesudah katalog termuat; memilihnya lebih awal malah mengosongkannya.
+  const batchBrandReady = multiBrandChoices.some((choice) => choice.brandId === batchBrandId);
   useEffect(() => {
-    if (batchBrandId !== undefined) pickMultiBrand(batchBrandId);
-  }, [batchBrandId, pickMultiBrand]);
+    if (batchBrandId !== undefined && batchBrandReady) pickMultiBrand(batchBrandId);
+  }, [batchBrandId, batchBrandReady, pickMultiBrand]);
   const overlayOpen = useOverlayOpen();
   const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
   const multiCredential = useMultiCredential({

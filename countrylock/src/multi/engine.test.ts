@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createCredentialStore } from '../credentials/pool';
 import { createMultiEngine, EMIT_MIN_INTERVAL_MS, type MultiStartConfig } from './engine';
 import { createFakePorts, serialOfIp } from './fakes';
 import type { MultiSnapshot } from './snapshot';
@@ -210,6 +211,34 @@ describe('engine: pemindaian dan loop perangkat', () => {
     release();
     await f.advance(3000);
     expect(device(engine, MAC1)?.status).toBe('ready');
+    await engine.stop();
+  });
+
+  test('berhasil lewat sandi tersimpan: dibaca ulang sesudah ping putus tetap memakai entri itu', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(f.ports.now);
+    let up = true;
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) =>
+      cred.password === Q1_PW
+        ? { ok: true, model: 'M', serial: 'SN', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    const engine = createMultiEngine({
+      ...f.ports,
+      credentialStore: store,
+      ping: async () => up,
+      readRemembered: async () => {
+        const credentialId = store.add({ username: 'admin', password: Q1_PW }, f.ports.now());
+        return { ok: true, model: 'M', serial: 'SN', country: 'ID', credentialId };
+      },
+    });
+    engine.start(cfg());
+    await f.advance(3000);
+    up = false;
+    await f.advance(3000);
+    up = true;
+    await f.advance(3000);
+    expect(device(engine, MAC1)).toMatchObject({ status: 'ready', credentialsExhausted: false });
     await engine.stop();
   });
 

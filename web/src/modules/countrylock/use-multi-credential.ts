@@ -67,7 +67,12 @@ export function useMultiCredential(p: {
       return;
     }
     if (settling.current !== null) {
-      if (devices.some((d) => d.mac === settling.current && d.credentialsExhausted)) return;
+      if (
+        devices.some(
+          (d) => d.mac === settling.current && (d.credentialsExhausted || d.credentialsLapsed),
+        )
+      )
+        return;
       settling.current = null;
     }
     if (!brand || !canAutoOpen) return;

@@ -968,14 +968,21 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (found || d.rememberedRejected) break;
       found = await safeReadRemembered(r, d, ip, signal);
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
-      if (found && (found.ok || found.error !== 'PERMISSION_DENIED')) break;
+      if (found?.ok) break;
+      // Entri yang ditambahkan selagi itu dicoba dulu.
+      if (advanceCredential(d)) {
+        found = null;
+        continue;
+      }
+      if (found && !found.ok && found.error === 'UNAVAILABLE') {
+        // Perangkat tak menjawab: dibatasi, agar tak dibanjiri login.
+        d.rememberedFailures += 1;
+        if (d.rememberedFailures < REMEMBERED_ATTEMPTS) break;
+      } else {
+        d.rememberedRejected = true;
+      }
       found = null;
-      d.rememberedRejected = true;
-    }
-    // Perangkat yang tak menjawab saat sandi tersimpan dicoba: dibatasi, agar tak dibanjiri login.
-    if (found && !found.ok && d.currentRejected) {
-      d.rememberedFailures += 1;
-      if (d.rememberedFailures >= REMEMBERED_ATTEMPTS) found = null;
+      break;
     }
     if (!found || (!found.ok && found.error === 'PERMISSION_DENIED')) {
       endOfQueue(d);
@@ -1054,6 +1061,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       );
       if (res?.ok && live(r, d, signal) && d.ip === ip) {
         d.credentialId = res.credentialId;
+        d.currentRejected = false;
+        d.rememberedFailures = 0;
         markUsed(d, res.credentialId, true);
         ensureSweepLoop();
         // Entri baru di antrean: perangkat lain yang sudah habis mencobanya juga.
