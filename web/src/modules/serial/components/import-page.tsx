@@ -173,13 +173,18 @@ export function SerialImportPage() {
   // Ditunda: ketikan di pengaturan tampil dulu, ekstraksi ribuan baris menyusul.
   const lateSettings = useDeferredValue(settings);
   const lateRoles = useDeferredValue(roles);
-  const extract = useMemo(
-    () =>
-      book
-        ? extractBook(book, tabsOf(book, lateSettings), lateSettings, lateRoles, todayWib())
-        : null,
-    [book, lateSettings, lateRoles],
-  );
+  const extract = useMemo(() => {
+    if (!book) return null;
+    const out = extractBook(book, tabsOf(book, lateSettings), lateSettings, lateRoles, todayWib());
+    const max = SERIAL_LIMITS.importRows;
+    // Lewat batas diperlakukan seperti galat pemetaan: alasan tampil di langkah 1 dan Lanjut tertahan.
+    return out && out.rows.length > max
+      ? {
+          ...out,
+          mappingError: `Berkas berisi ${out.rows.length} baris; maksimal ${max} per impor. Pecah berkas lalu impor bergantian.`,
+        }
+      : out;
+  }, [book, lateSettings, lateRoles]);
   const stale = lateSettings !== settings || lateRoles !== roles;
 
   const typeTexts = new Map<string, string>();

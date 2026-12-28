@@ -141,4 +141,12 @@ describe('SerialImportPage', () => {
     await user.click(screen.getByRole('button', { name: 'Muat lebih banyak' }));
     expect(screen.queryByText(/baris ditampilkan/)).not.toBeInTheDocument();
   }, 60_000);
+
+  test('berkas lebih dari 10.000 baris ditolak di langkah 1', async () => {
+    const lines = Array.from({ length: 10_001 }, (_, i) => `N${i},X1`);
+    await expect(
+      toReview([], [], 'new', `Serial Number,Tipe\n${lines.join('\n')}\n`),
+    ).rejects.toThrow();
+    expect(screen.getByText(/maksimal 10000 per impor/)).toBeInTheDocument();
+  }, 60_000);
 });

@@ -68,6 +68,8 @@ export const SERIAL_LIMITS = {
   inputLines: 1000,
   tableRows: 1000,
   batchRows: 200,
+  /** Maks. baris per berkas di halaman impor (keputusan pemilik 2026-12-28). */
+  importRows: 10_000,
   stickerQtyMax: 99,
   /** Maks. pilihan stiker per baris (server `saveBatch`/`act` dan berkas `.qcsn` memakai batas yang sama). */
   picksMax: 20,

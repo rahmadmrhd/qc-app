@@ -669,12 +669,10 @@ export async function lookupSerialsMany(
     const qcForm = reveal ? qcForms.get(entry.item_id.trim()) : undefined;
     const required = Number(entry.proof_required ?? 0) === 1;
     const allNumbers = numbersOfUnit.get(id) ?? [entry.serial];
-    // Pengungkapan lintas BU minimal (review PR 217-221): unit di BU yang tak terbaca hanya mengembalikan nomor yang
-    // dikirim pengguna sendiri, bukan nomor pasangannya.
-    const numbers = reveal ? allNumbers : allNumbers.filter((number) => serials.includes(number));
     return {
-      serial: reveal ? entry.serial : (numbers[0] ?? entry.serial),
-      ...(numbers.length > 1 ? { serials: numbers } : {}),
+      // Semua nomor unit dikembalikan juga lintas BU: pengirim satu nomor memegang barangnya (keputusan 2026-12-28).
+      serial: entry.serial,
+      ...(allNumbers.length > 1 ? { serials: allNumbers } : {}),
       id,
       itemId: entry.item_id.trim(),
       itemLabel: `${entry.brand_name ?? ''} ${(entry.model ?? '').trim()}`.trim(),
