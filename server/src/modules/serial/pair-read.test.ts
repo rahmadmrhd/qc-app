@@ -72,7 +72,7 @@ describe('serials.lookup dan lookupMany', () => {
     expect(out.data.found[0].serials).toEqual(['PR1', 'XR2']);
   });
 
-  test('unit di BU yang tak terbaca tidak membocorkan nomor pasangannya', async () => {
+  test('unit di BU yang tak terbaca tetap memberi kedua nomor, tanpa data lain', async () => {
     await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-b'").run();
     await seedSerial(env, {
       id: 'sn-x',
@@ -81,19 +81,11 @@ describe('serials.lookup dan lookupMany', () => {
       buId: 'bu-b',
       itemId: 'i-b',
     });
-    // Pencatat hanya berhak di BU A: mengirim nomor ke-2 tak boleh mengembalikan nomor ke-1.
+    // Pencatat hanya berhak di BU A; memegang satu nomor = memegang barangnya.
     const second = await call('serials.lookupMany', { serials: ['BY2'] });
     expect(second.data.found).toHaveLength(1);
-    expect(second.data.found[0].serial).toBe('BY2');
-    expect(second.data.found[0].serials).toBeUndefined();
-    // Mengirim kedua nomor = keduanya sudah diketahui pengguna, jadi boleh dikembalikan.
-    const both = await call('serials.lookupMany', { serials: ['BX1', 'BY2'] });
-    expect(both.data.found[0].serials).toEqual(['BX1', 'BY2']);
-    // Pengguna yang berhak di BU B tetap menerima kedua nomor.
-    const open = (await restCall(env, SERIAL_USERS.both, 'serials.lookupMany', {
-      serials: ['BY2'],
-    })) as CallOut;
-    expect(open.data.found[0].serials).toEqual(['BX1', 'BY2']);
+    expect(second.data.found[0].serials).toEqual(['BX1', 'BY2']);
+    expect(second.data.found[0].testDate).toBeUndefined();
   });
 });
 

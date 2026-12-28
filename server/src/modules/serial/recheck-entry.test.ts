@@ -1,6 +1,7 @@
 // Mencatat serial yang sudah ada lewat Catat = cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1, §5.4).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { seedBusinessUnit, seedUser } from '@server-test/access-fixtures';
+import { brandIdOf } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -113,7 +114,7 @@ describe('serial baru', () => {
 });
 
 describe('serial yang sudah ada di BU yang sama', () => {
-  test('rechecked: kejadian recheck, test_date tak berubah, lokasi pindah, hanya stiker tercentang memotong stok', async () => {
+  test('rechecked: nilai baris menimpa tanggal uji, sample, catatan, lokasi; stiker memotong stok sebanyak jumlahnya', async () => {
     const out = await save(W, [
       row({
         itemId: 'i-a2',
@@ -129,8 +130,8 @@ describe('serial yang sudah ada di BU yang sama', () => {
     expect(stored).toMatchObject({
       bu_id: 'bu-a',
       location_id: 'loc-jkt',
-      test_date: '2026-11-12',
-      note: 'catatan lama',
+      test_date: '2026-11-13',
+      note: 'cek lagi',
       status: 'good',
     });
     const events = await eventsOf('sn1');
@@ -142,11 +143,11 @@ describe('serial yang sudah ada di BU yang sama', () => {
     const data = JSON.parse(events[1]?.data_json ?? '{}');
     expect(data).toMatchObject({ result: 'pass', locationId: 'loc-jkt', locationName: 'Jakarta' });
     expect(data.bu).toBeUndefined();
-    expect(data.stickers).toEqual([{ stickerId: 's1', name: 'Segel A', qtyFrom: 0, qtyTo: 1 }]);
+    expect(data.stickers).toEqual([{ stickerId: 's1', name: 'Segel A', qtyFrom: 0, qtyTo: 3 }]);
     const fields = JSON.parse(events[1]?.changes_json ?? '[]').map((c: Json) => c.field);
-    expect(fields).toEqual(['location', 'stickers']);
-    // Tiap stiker tercentang bertambah SATU (bukan qty baris) dan memotong stok satu di lokasi cek ulang.
-    expect(await stockOf('s1', 'loc-jkt')).toBe(9);
+    expect(fields).toEqual(['location', 'testDate', 'sample', 'note', 'stickers']);
+    // Jumlah pada baris ditempel dan memotong stok sebanyak itu di lokasi cek ulang.
+    expect(await stockOf('s1', 'loc-jkt')).toBe(7);
     expect(await stockOf('s1')).toBe(10);
     expect(await stockOf('s2', 'loc-jkt')).toBe(0);
     expect(await count('serials')).toBe(1);
@@ -328,13 +329,112 @@ describe('penolakan', () => {
     expect(await count('serial_events')).toBe(1);
   });
 
-  test('item beda ditolak dengan menyebut item catatan; item tidak diubah', async () => {
-    const out = await save(W, [row({ itemId: 'i-a1' })]);
-    expect(resultsOf(out)[0].result).toBe('invalid');
-    expect(resultsOf(out)[0].message).toContain('Merk Beta');
-    expect(
-      (await env.DB.prepare('SELECT item_id FROM serials').first<{ item_id: string }>())?.item_id,
-    ).toBe('i-a2');
+  const itemOf = async () =>
+    (
+      await env.DB.prepare("SELECT item_id FROM serials WHERE id = 'sn1'").first<{
+        item_id: string;
+      }>()
+    )?.item_id;
+
+  test('item beda menimpa item tersimpan dan tercatat di riwayat; kiriman ulang tetap rechecked', async () => {
+    const same = row({ itemId: 'i-a1' });
+    expect(resultsOf(await save(W, [same]))[0]).toMatchObject({ result: 'rechecked' });
+    expect(await itemOf()).toBe('i-a1');
+    const changes = JSON.parse((await eventsOf('sn1'))[1]?.changes_json ?? '[]') as Json[];
+    expect(changes.map((c) => c.field)).toContain('item');
+    expect(resultsOf(await save(W, [same]))[0]).toMatchObject({ result: 'rechecked' });
+    expect((await eventsOf('sn1')).length).toBe(2);
+  });
+
+  test('item pengganti tak aktif atau bukan milik BU baris ditolak tanpa efek', async () => {
+    for (const itemId of ['i-off', 'i-b']) {
+      expect(resultsOf(await save(W, [row({ itemId })]))[0]).toMatchObject({ result: 'invalid' });
+    }
+    expect(await itemOf()).toBe('i-a2');
+    expect(await count('serial_events')).toBe(1);
+  });
+
+  test('unit dua nomor: item bernomor satu ditolak, juga gerbang Barang Masuk atas nomor yang tak dikirim', async () => {
+    await env.DB.prepare(
+      "INSERT INTO serial_numbers (serial_id, slot, serial, deleted_at) VALUES ('sn1', 2, 'PAIR-2', '')",
+    ).run();
+    const single = resultsOf(await save(W, [row({ itemId: 'i-a1' })]))[0];
+    expect(single.message).toBe('Unit ini punya dua serial; item harus berpasangan');
+
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    await env.DB.prepare(
+      "INSERT INTO arrival_entries (id, number, status, import_client_id, arrived_on, po_number, brand_id, bu_id, note, file_name, row_count, created_at, created_by, updated_at, updated_by) VALUES ('arr-1', 'BM/A/2611-0001', 'active', 'imp-1', '2026-11-12', '', ?, 'bu-a', '', 'f.xlsx', 1, '2026-11-12T01:00:00.000Z', 'x', '2026-11-12T01:00:00.000Z', 'x')",
+    )
+      .bind(brandIdOf('Merk'))
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO arrival_rows (id, entry_id, serial, sku, item_id, carton_id, seq, chunk_index) VALUES ('r1', 'arr-1', 'PAIR-2', 'Beta', 'i-a2', 'CTN-9', 1, 0)",
+    ).run();
+    const gated = resultsOf(await save(W, [row({ itemId: 'i-a1' })]))[0];
+    expect(gated.result).toBe('invalid');
+    expect(gated.message).toContain('BM/A/2611-0001');
+    expect(await itemOf()).toBe('i-a2');
+  });
+
+  test('unit satu nomor pindah ke Item pair: wajib SN 2, SN 2 disimpan dan tercatat di riwayat', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    const missing = resultsOf(await save(W, [row({ itemId: 'i-a1' })]))[0];
+    expect(missing).toMatchObject({
+      result: 'invalid',
+      message: 'Item ini berpasangan: isi serial ke-2',
+    });
+    expect(await count('serial_events')).toBe(1);
+
+    // Nomor ke-2 milik unit lain tetap ditolak.
+    await save(W, [row({ serial: 'OTHER-1', itemId: 'i-a2' })]);
+    const taken = resultsOf(await save(W, [row({ itemId: 'i-a1', serial2: 'OTHER-1' })]))[0];
+    expect(taken).toMatchObject({ result: 'invalid', message: 'Dua nomor ini milik unit berbeda' });
+
+    const input = row({ itemId: 'i-a1', serial2: 'NEW-2' });
+    expect(resultsOf(await save(W, [input]))[0]).toMatchObject({ result: 'rechecked' });
+    expect(resultsOf(await save(W, [input]))[0]).toMatchObject({ result: 'rechecked' });
+    const numbers = await env.DB.prepare(
+      "SELECT serial FROM serial_numbers WHERE serial_id = 'sn1' ORDER BY slot",
+    ).all<{ serial: string }>();
+    expect(numbers.results.map((entry) => entry.serial)).toEqual(['AB12', 'NEW-2']);
+    const events = await eventsOf('sn1');
+    expect(events).toHaveLength(2);
+    expect(JSON.parse(events[1]?.changes_json ?? '[]')).toContainEqual({
+      field: 'serial2',
+      from: null,
+      to: 'NEW-2',
+    });
+  });
+
+  test('dua unit merebut SN 2 yang sama serentak: satu menang, yang kalah diberi sebabnya', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    await save(W, [row({ serial: 'OTHER-1', itemId: 'i-a2' })]);
+    const outs = await Promise.all([
+      save(W, [row({ itemId: 'i-a1', serial2: 'NEW-2' })]),
+      save(W, [row({ serial: 'OTHER-1', itemId: 'i-a1', serial2: 'NEW-2' })]),
+    ]);
+    const results = outs.flatMap(resultsOf);
+    expect(results.filter((r) => r.result === 'rechecked')).toHaveLength(1);
+    expect(results.find((r) => r.result !== 'rechecked')).toMatchObject({
+      result: 'invalid',
+      message: 'Dua nomor ini milik unit berbeda',
+    });
+  });
+
+  test('gerbang Barang Masuk memeriksa SN 2 yang baru ditambahkan', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
+    await env.DB.prepare(
+      "INSERT INTO arrival_entries (id, number, status, import_client_id, arrived_on, po_number, brand_id, bu_id, note, file_name, row_count, created_at, created_by, updated_at, updated_by) VALUES ('arr-2', 'BM/A/2611-0002', 'active', 'imp-2', '2026-11-12', '', ?, 'bu-a', '', 'f.xlsx', 1, '2026-11-12T01:00:00.000Z', 'x', '2026-11-12T01:00:00.000Z', 'x')",
+    )
+      .bind(brandIdOf('Merk'))
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO arrival_rows (id, entry_id, serial, sku, item_id, carton_id, seq, chunk_index) VALUES ('r2', 'arr-2', 'NEW-2', 'Beta', 'i-a2', 'CTN-1', 1, 0)",
+    ).run();
+    const gated = resultsOf(await save(W, [row({ itemId: 'i-a1', serial2: 'NEW-2' })]))[0];
+    expect(gated.result).toBe('invalid');
+    expect(gated.message).toContain('BM/A/2611-0002');
+    expect(await count('serial_events')).toBe(1);
   });
 
   test('syarat item aktif/terlihat TIDAK berlaku: item catatan nonaktif tetap dapat dicek ulang', async () => {
@@ -413,8 +513,17 @@ describe('serials.lookupMany', () => {
     expect(typeof first.unitLocationLabel).toBe('string');
     expect(first.lastActorName).toBe('Seed');
     expect(typeof first.lastEventAt).toBe('string');
-    const { custody, unitLocationId, unitLocationLabel, lastEventAt, lastActorName, ...core } =
-      first;
+    const {
+      custody,
+      unitLocationId,
+      unitLocationLabel,
+      lastEventAt,
+      lastActorName,
+      testDate,
+      sample,
+      ...core
+    } = first;
+    expect([testDate, sample]).toEqual(['2026-11-12', false]);
     expect(custody).toBe('qc');
     expect(out.data.found).toHaveLength(1);
     expect([core]).toEqual([
@@ -501,6 +610,8 @@ describe('serials.lookupMany', () => {
       'unitLocationLabel',
       'lastEventAt',
       'lastActorName',
+      'testDate',
+      'sample',
     ]) {
       expect(key in hidden).toBe(false);
     }

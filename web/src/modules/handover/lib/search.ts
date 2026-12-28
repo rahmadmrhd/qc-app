@@ -1,4 +1,5 @@
 import type { HandoverStatus } from '@shared/handover';
+import { isIsoDate } from '@shared/serials';
 import { z } from 'zod';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 
@@ -14,6 +15,9 @@ export const handoverSearchSchema = z.object({
    * `customers` lewat `customersOfSearch`.
    */
   customer: z.string().optional().catch(undefined),
+  /** Rentang tanggal dibuat (hari WIB, inklusif; chip Tanggal papan). */
+  from: z.string().refine(isIsoDate).optional().catch(undefined),
+  to: z.string().refine(isIsoDate).optional().catch(undefined),
   /** Tampilan Terhapus (hanya bagi `handover: manage`; fase 4d). */
   deleted: z.literal(true).optional().catch(undefined),
   /** Tab View task (`catatan` bawaan). */
@@ -35,11 +39,14 @@ export const searchFromStatus = (
   loc?: string,
   customers?: readonly string[],
   deleted?: boolean,
+  range: Pick<HandoverSearch, 'from' | 'to'> = {},
 ): HandoverSearch => ({
   ...(status === 'all' ? {} : { status }),
   ...(loc ? { loc } : {}),
   ...(customers && customers.length > 0 ? { customers: [...customers] } : {}),
   ...(deleted ? { deleted: true as const } : {}),
+  ...(range.from ? { from: range.from } : {}),
+  ...(range.to ? { to: range.to } : {}),
 });
 
 /** Lokasi yang dimuat halaman: `loc` dari URL (notifikasi) bila ada, selain itu pilihan lokasi header. */

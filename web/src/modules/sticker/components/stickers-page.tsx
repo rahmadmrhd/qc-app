@@ -36,6 +36,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 import { formatStamp } from '@/lib/format-stamp';
@@ -195,6 +196,7 @@ export function StickersPage({
   isError,
   onRetry,
 }: StickersPageProps) {
+  const desktop = useIsDesktop();
   const deletedView = filter.status === 'deleted';
   // Tampilan Terhapus tanpa stok: stiker terhapus tak muncul di baris stok.
   const stock = deletedView ? undefined : stockProp;
@@ -641,10 +643,23 @@ export function StickersPage({
       : undefined;
   const canEntry = (stock?.canEdit ?? false) || (stock?.canManage ?? false);
 
+  // Ponsel: butir datar di laci aksi (tanpa menu bersarang), "Catat masuk" terdekat ke aksi utama.
+  const entryModes = (
+    [
+      { mode: 'in', label: 'Catat masuk', allowed: stock?.canEdit },
+      { mode: 'out', label: 'Catat keluar', allowed: stock?.canEdit },
+      { mode: 'adjust', label: 'Koreksi', allowed: stock?.canManage },
+    ] as const
+  ).filter((entry) => entry.allowed);
   const headerActions: ReactNode =
     stock && (stock.canManage || canEntry) ? (
       <>
-        {canEntry ? (
+        {stock.canManage ? (
+          <Button type="button" variant="outline" color="primary" onClick={onStartOpname}>
+            Stok opname
+          </Button>
+        ) : null}
+        {!canEntry ? null : desktop ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="outline" color="primary">
@@ -653,25 +668,26 @@ export function StickersPage({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {stock.canEdit ? (
-                <DropdownMenuItem onSelect={() => onStartEntry('in')}>Catat masuk</DropdownMenuItem>
-              ) : null}
-              {stock.canEdit ? (
-                <DropdownMenuItem onSelect={() => onStartEntry('out')}>
-                  Catat keluar
+              {entryModes.map((entry) => (
+                <DropdownMenuItem key={entry.mode} onSelect={() => onStartEntry(entry.mode)}>
+                  {entry.label}
                 </DropdownMenuItem>
-              ) : null}
-              {stock.canManage ? (
-                <DropdownMenuItem onSelect={() => onStartEntry('adjust')}>Koreksi</DropdownMenuItem>
-              ) : null}
+              ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : null}
-        {stock.canManage ? (
-          <Button type="button" variant="outline" color="primary" onClick={onStartOpname}>
-            Stok opname
-          </Button>
-        ) : null}
+        ) : (
+          [...entryModes].reverse().map((entry) => (
+            <Button
+              key={entry.mode}
+              type="button"
+              variant="outline"
+              color="primary"
+              onClick={() => onStartEntry(entry.mode)}
+            >
+              {entry.label}
+            </Button>
+          ))
+        )}
       </>
     ) : null;
 

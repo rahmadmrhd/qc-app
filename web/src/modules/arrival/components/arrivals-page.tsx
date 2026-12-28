@@ -18,7 +18,7 @@ import {
 } from '../lib/access';
 import { type ArrivalsSearch, arrivalFilterOfSearch } from '../lib/list-filter';
 import {
-  arrivalSerialsQueryOptions,
+  arrivalSerialGroupsQueryOptions,
   arrivalsQueryOptions,
   useRemoveArrival,
   useRestoreArrival,
@@ -46,17 +46,15 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
   const serialView = search.view === 'serial';
   const groupBy = search.groupBy === 'item-entry' ? 'item-entry' : 'entry-item';
   const list = useInfiniteQuery({ ...arrivalsQueryOptions(filter), enabled: !serialView });
-  const serialList = useInfiniteQuery(
-    arrivalSerialsQueryOptions(
-      {
-        groupBy,
-        ...(filter.q ? { q: filter.q } : {}),
-        ...(filter.buIds ? { buIds: filter.buIds } : {}),
-      },
-      serialView,
-    ),
+  const serialFilter = {
+    ...(filter.q ? { q: filter.q } : {}),
+    ...(filter.buIds ? { buIds: filter.buIds } : {}),
+    ...(filter.itemIds ? { itemIds: filter.itemIds } : {}),
+  };
+  const groups = useInfiniteQuery(
+    arrivalSerialGroupsQueryOptions({ ...serialFilter, groupBy }, serialView),
   );
-  const serialRows = serialList.data?.pages.flatMap((page) => page.items) ?? [];
+  const serialGroups = groups.data?.pages.flatMap((page) => page.items) ?? [];
   const entries = list.data?.pages.flatMap((page) => page.items) ?? [];
   // Daftar merk dimuat bagi pemegang `item: view` atau `arrival: view` (`brands.list` terbuka bagi keduanya).
   const canReadBrands = can(me, 'item', 'view') || can(me, 'arrival', 'view');
@@ -71,6 +69,7 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
     Boolean(filter.q) ||
     Boolean(filter.brandIds && filter.brandIds.length > 0) ||
     Boolean(filter.buIds && filter.buIds.length > 0) ||
+    Boolean(filter.itemIds) ||
     filter.status === 'deleted';
 
   const pendingId = removeArrival.isPending
@@ -117,8 +116,8 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
         title="Barang Masuk"
         count={
           serialView
-            ? serialList.isSuccess
-              ? `${serialRows.length}${serialList.hasNextPage ? '+' : ''} serial`
+            ? groups.isSuccess
+              ? `${serialGroups.length}${groups.hasNextPage ? '+' : ''} ${groupBy === 'item-entry' ? 'tipe' : 'entry'}`
               : undefined
             : list.isSuccess && (entries.length > 0 || filtered)
               ? `${entries.length}${list.hasNextPage ? '+' : ''} entry`
@@ -146,16 +145,19 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
       >
         {serialView ? (
           <ArrivalSerialsView
-            rows={serialRows}
+            // Filter atau urutan berganti = pohon mulai tertutup lagi.
+            key={JSON.stringify([groupBy, serialFilter])}
+            filter={serialFilter}
             groupBy={groupBy}
-            isLoading={serialList.isPending}
-            isError={serialList.isError}
-            error={serialList.error}
-            filtered={Boolean(filter.q) || Boolean(filter.buIds && filter.buIds.length > 0)}
-            hasMore={serialList.hasNextPage}
-            loadingMore={serialList.isFetchingNextPage}
-            onRetry={() => void serialList.refetch()}
-            onLoadMore={() => void serialList.fetchNextPage()}
+            groups={serialGroups}
+            isLoading={groups.isPending}
+            isError={groups.isError}
+            error={groups.error}
+            filtered={Boolean(filter.q || filter.buIds || filter.itemIds)}
+            hasMore={groups.hasNextPage}
+            loadingMore={groups.isFetchingNextPage}
+            onRetry={() => void groups.refetch()}
+            onLoadMore={() => void groups.fetchNextPage()}
           />
         ) : (
           <ArrivalsTable
@@ -170,6 +172,7 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
                 q: undefined,
                 brandIds: undefined,
                 buIds: undefined,
+                itemIds: undefined,
                 status: undefined,
               })
             }

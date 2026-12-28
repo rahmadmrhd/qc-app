@@ -20,6 +20,7 @@ import {
   hasHandoverControlChars,
   isHandoverClientId,
 } from '@shared/handover';
+import { INVALID_DATE_RANGE_MESSAGE, isIsoDate } from '@shared/serials';
 import { checklistOf } from './checklist';
 
 const MAX_LOCATION_IDS = 50;
@@ -307,6 +308,15 @@ export function validateBoardPage(raw: unknown): BoardPageInput {
   const status = reader.oneOf('status', BOARD_STATUSES);
   const customerId = reader.optionalId('customerId')?.trim() || undefined;
   const customerIds = readFilterList(reader, 'customerIds');
+  const dateOf = (name: 'from' | 'to'): string | undefined => {
+    const value = reader.raw(name);
+    if (value === undefined || value === null || value === '') return undefined;
+    if (typeof value !== 'string' || !isIsoDate(value)) reader.fail(name, 'Tanggal tidak valid');
+    return value as string;
+  };
+  const from = dateOf('from');
+  const to = dateOf('to');
+  if (from && to && from > to) reader.fail('to', INVALID_DATE_RANGE_MESSAGE);
   const deleted = reader.raw('deleted');
   if (deleted !== undefined && deleted !== null && typeof deleted !== 'boolean') {
     reader.fail('deleted', 'Harus berupa true atau false');
@@ -334,6 +344,8 @@ export function validateBoardPage(raw: unknown): BoardPageInput {
     ...(typeof cursor === 'string' ? { cursor } : {}),
     ...(customerId ? { customerId } : {}),
     ...(customerIds ? { customerIds } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
     ...(deleted === true ? { deleted: true } : {}),
   };
 }

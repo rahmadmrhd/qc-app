@@ -40,6 +40,7 @@ import {
   useMutationState,
   useQueryClient,
 } from '@tanstack/react-query';
+import { DEFAULT_REFETCH_INTERVAL_MS } from '@/app/query-client';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/api-error';
 import { markStale } from '@/lib/query-cache';
@@ -58,6 +59,13 @@ export function serialListQueryOptions(filter: SerialListFilter = {}) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: SerialListOutput) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
+    // Cap foto digambar di latar: muat ulang lebih cepat selama ada yang masih diproses.
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.items.some((item) => (item.proofPendingCount ?? 0) > 0),
+      )
+        ? 5_000
+        : DEFAULT_REFETCH_INTERVAL_MS,
   });
 }
 
@@ -336,6 +344,9 @@ export function toSerialSummary(serial: SerialDto): SerialSummaryDto {
       : { openReportId: serial.openReportId }),
     hasProofPhotos: serial.hasProofPhotos,
     proofProblemCount: serial.proofProblemCount,
+    ...(serial.proofPendingCount === undefined
+      ? {}
+      : { proofPendingCount: serial.proofPendingCount }),
     createdAt: serial.createdAt,
   };
 }

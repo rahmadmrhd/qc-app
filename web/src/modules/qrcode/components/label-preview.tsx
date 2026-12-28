@@ -1,13 +1,7 @@
 import type { LabelLayout, QrLayout, QrStyle } from '@shared/qrcode';
 import { layoutLabel } from '@shared/qrcode';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { registerCanvasFonts } from '../lib/fonts';
 import { createCanvasMeasure, fallbackMeasure } from '../lib/measure';
 import { qrMatrix } from '../lib/qr-matrix';
@@ -16,7 +10,7 @@ import { drawLabel } from '../lib/render-canvas';
 import type { LabelStatus } from './label-status-alerts';
 
 const PREVIEW_PX_PER_MM = 12;
-const ZOOM_PX_PER_MM = 20;
+const ZOOM_PX_PER_MM = 40;
 const PLACEHOLDER_LINK = 'https://contoh.com';
 
 export interface LabelPreviewProps {
@@ -50,30 +44,14 @@ export function useLabelMeasure() {
   return measure;
 }
 
-/** Kanvas label berukuran besar (20 px per mm) untuk memeriksa detail; memakai tata letak yang sama. */
-function ZoomCanvas({
-  layout,
-  matrix,
-  logo,
-}: {
-  layout: LabelLayout;
-  matrix: boolean[][];
-  logo: LogoSource | null;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const context = ref.current?.getContext('2d');
-    if (context) drawLabel(context, layout, matrix, logo, ZOOM_PX_PER_MM);
-  }, [layout, matrix, logo]);
-  return (
-    <canvas
-      ref={ref}
-      width={30 * ZOOM_PX_PER_MM}
-      height={30 * ZOOM_PX_PER_MM}
-      aria-label="Pratinjau label diperbesar"
-      className="mx-auto h-auto max-w-full rounded border bg-white"
-    />
-  );
+/** Label beresolusi besar sebagai data URL untuk penampil gambar; memakai tata letak yang sama. */
+function zoomImageUrl(layout: LabelLayout, matrix: boolean[][], logo: LogoSource | null): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = 30 * ZOOM_PX_PER_MM;
+  canvas.height = 30 * ZOOM_PX_PER_MM;
+  const context = canvas.getContext('2d');
+  if (context) drawLabel(context, layout, matrix, logo, ZOOM_PX_PER_MM);
+  return canvas.toDataURL('image/png');
 }
 
 /** Pratinjau realtime label 3 × 3 cm: tata letak dihitung ulang tiap isi/ukuran berubah; klik untuk memperbesar. */
@@ -169,23 +147,38 @@ export function LabelPreview({
           style={{ width: '30mm', height: '30mm', minWidth: 180, minHeight: 180 }}
         />
       </button>
-      <Dialog open={zoomed} onOpenChange={setZoomed}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Pratinjau label</DialogTitle>
-            <DialogDescription>
-              Diperbesar untuk memeriksa detail; ukuran asli 3 × 3 cm.
-            </DialogDescription>
-          </DialogHeader>
-          <ZoomCanvas
-            layout={computed}
-            matrix={matrix}
-            logo={
-              logo ? { image: logo, width: logo.naturalWidth, height: logo.naturalHeight } : null
-            }
-          />
-        </DialogContent>
-      </Dialog>
+      <ImageViewer
+        items={
+          zoomed
+            ? [
+                {
+                  key: 'label',
+                  title: 'Pratinjau label',
+                  alt: 'Pratinjau label diperbesar',
+                  src: zoomImageUrl(
+                    computed,
+                    matrix,
+                    logo
+                      ? { image: logo, width: logo.naturalWidth, height: logo.naturalHeight }
+                      : null,
+                  ),
+                  filename: 'pratinjau-label.png',
+                  width: 30 * ZOOM_PX_PER_MM,
+                  height: 30 * ZOOM_PX_PER_MM,
+                  extra: (
+                    <p className="text-sm text-muted-foreground">
+                      Diperbesar untuk memeriksa detail; ukuran asli 3 × 3 cm.
+                    </p>
+                  ),
+                },
+              ]
+            : []
+        }
+        activeKey={zoomed ? 'label' : null}
+        onActiveKeyChange={(key) => {
+          if (key === null) setZoomed(false);
+        }}
+      />
       {link.trim() === '' ? (
         <p className="text-xs text-muted-foreground">Isi link untuk melihat QR yang sebenarnya.</p>
       ) : null}

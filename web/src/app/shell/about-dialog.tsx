@@ -1,6 +1,7 @@
 import { APP_BRIDGE_VERSION } from '@countrylock/bridge-contract';
 import { useQuery } from '@tanstack/react-query';
 import { isStandalone } from '@/app/pwa/install';
+import { APP_CREATOR, loadServerInfo } from '@/app/shell/app-info';
 import {
   Dialog,
   DialogContent,
@@ -20,8 +21,8 @@ interface AboutInfo {
 
 async function loadAbout(): Promise<AboutInfo> {
   const bridge = getBridge();
-  const [response, desktopVersion, server] = await Promise.all([
-    fetch('/api/ping', { cache: 'no-store' }),
+  const [info, desktopVersion, server] = await Promise.all([
+    loadServerInfo(),
     bridge && bridge.version >= APP_BRIDGE_VERSION ? bridge.app.version().catch(() => null) : null,
     bridge
       ? bridge.auth.status().then(
@@ -30,14 +31,7 @@ async function loadAbout(): Promise<AboutInfo> {
         )
       : window.location.origin,
   ]);
-  if (!response.ok) throw new Error('ping gagal');
-  const body = (await response.json()) as { version?: unknown; build?: unknown };
-  return {
-    version: typeof body.version === 'string' ? body.version : '',
-    build: typeof body.build === 'string' ? body.build : '',
-    desktopVersion,
-    server,
-  };
+  return { ...info, desktopVersion, server };
 }
 
 function platformLabel(): string {
@@ -58,7 +52,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
       : []),
     ...(about.data?.server ? ([['Server', about.data.server]] as [string, string][]) : []),
     ['Dibuka lewat', platformLabel()],
-    ['Pembuat', 'Rahmad Maulana'],
+    ['Pembuat', APP_CREATOR],
   ];
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

@@ -206,6 +206,11 @@ function readExisting(value: unknown): StagingExisting | undefined {
     itemLabel,
     buId,
     buCode,
+    ...(typeof value.testDate === 'string' ? { testDate: value.testDate } : {}),
+    ...(typeof value.sample === 'boolean' ? { sample: value.sample } : {}),
+    ...(typeof value.unitLocationId === 'string' ? { unitLocationId: value.unitLocationId } : {}),
+    ...(typeof value.lastEventAt === 'string' ? { lastEventAt: value.lastEventAt } : {}),
+    ...(typeof value.lastActorName === 'string' ? { lastActorName: value.lastActorName } : {}),
     ...(typeof value.buName === 'string' ? { buName: value.buName } : {}),
     status,
     hasOpenCase,
@@ -281,6 +286,7 @@ function readRow(raw: unknown): StagingRow | null {
     proofPhotos: readProofPhotos(Object.hasOwn(raw, 'proofPhotos') ? raw.proofPhotos : undefined),
     selected: false,
   };
+  if (raw.mode === 'new' || raw.mode === 'recheck') row.mode = raw.mode;
   const inject = readSerialInject(raw.inject);
   if (inject) row.inject = inject;
   const proofMin = Object.hasOwn(raw, 'proofMin') ? raw.proofMin : undefined;
@@ -351,7 +357,13 @@ export function loadDraft(ownerKey: string): StagingRow[] {
   try {
     const raw = localStorage.getItem(key(ownerKey));
     if (raw === null) return [];
-    return parseDraftRows(JSON.parse(raw));
+    // Draf lama tanpa mode per baris memakai mode draf tersimpan; baris Country Lock selalu Catat Baru.
+    const fallback = loadDraftMode(ownerKey);
+    return parseDraftRows(JSON.parse(raw)).map((row) =>
+      row.mode === undefined
+        ? { ...row, mode: row.source === 'countrylock' ? 'new' : fallback }
+        : row,
+    );
   } catch {
     return [];
   }

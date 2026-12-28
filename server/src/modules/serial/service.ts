@@ -926,6 +926,7 @@ export function toSummary(row: SerialRow): SerialSummaryDto {
     openReportId: orNull(row.open_report_id ?? ''),
     hasProofPhotos: Number(row.has_proof) === 1,
     proofProblemCount: Number(row.proof_problem),
+    proofPendingCount: Number(row.proof_pending),
     createdAt: row.created_at,
     ...(row.deleted_at === ''
       ? {}

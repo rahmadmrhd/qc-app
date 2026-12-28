@@ -8,19 +8,23 @@ import {
   serialProblem,
 } from '@shared/serials';
 import { type KeyboardEvent, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
+import { ActionButton } from '@/components/action-button';
 import { ClampedText } from '@/components/clamped-text';
 import { useRangeSelect } from '@/components/data-table';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import {
   existingBuProblem,
   existingProblem,
+  isDuplicateNew,
   isIncomplete,
+  isRecheck,
   type StagingRow,
   type StagingSticker,
+  stickerPairOf,
+  storedDifferences,
 } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { noteSummary } from '../lib/note-summary';
@@ -64,8 +68,6 @@ export interface StagingTableProps {
   qcFormByItem?: ReadonlyMap<string, SerialItemQcFormDto>;
   /** Pesan per `clientId` bagi baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif (tidak menahan baris lain). */
   failReportProblems?: ReadonlyMap<string, string>;
-  /** Per `clientId`: nama field baris yang berbeda dari isian Default saat ini (teks gabungan). */
-  differences?: ReadonlyMap<string, string>;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -90,6 +92,9 @@ export function rowStatus(
   if (blocked !== null) return { tone: 'error', text: blocked };
   if (options?.failReportProblem) {
     return { tone: 'error', text: options.failReportProblem };
+  }
+  if (isDuplicateNew(row)) {
+    return { tone: 'warn', text: 'Serial sudah tercatat: dilewati saat Simpan (duplikat)' };
   }
   if (row.result === 'duplicate') {
     return { tone: 'warn', text: row.message || 'Serial sudah terdaftar' };
@@ -214,13 +219,10 @@ function SerialCell({ clientId, serial, onCommitSerial, disabled, locked }: Seri
 export function RowBadges({
   row,
   defaultStickers,
-  difference,
 }: {
   row: StagingRow;
   /** Daftar stiker bawaan baris ini (hanya dipakai saat pilihan stiker belum diubah). */
   defaultStickers?: readonly StagingSticker[] | undefined;
-  /** Field yang berbeda dari isian Default (mis. "Item, Lokasi"). */
-  difference?: string | undefined;
 }) {
   const stickerList = row.stickers ?? defaultStickers;
   const noSticker = row.stickers !== null && row.stickers.length === 0;
@@ -233,15 +235,9 @@ export function RowBadges({
       : [];
   // Catatan berbentuk Markdown: tabel dan kartu hanya menampilkan ringkasan teks polosnya.
   const note = noteSummary(row.note);
-  const existing = row.existing;
-  if (
-    !existing &&
-    !difference &&
-    !row.sample &&
-    !noSticker &&
-    stickerChips.length === 0 &&
-    note === ''
-  ) {
+  const existing = isRecheck(row) ? row.existing : undefined;
+  const difference = storedDifferences(row).join(', ');
+  if (!existing && !row.sample && !noSticker && stickerChips.length === 0 && note === '') {
     return null;
   }
   const moving = existing && row.buId !== '' && row.buId !== existing.buId;
@@ -249,7 +245,7 @@ export function RowBadges({
     <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
       {difference ? (
         <Badge variant="soft" color="warning" className="h-auto whitespace-normal">
-          Beda dari default: {difference}
+          Beda dari data tersimpan: {difference}
         </Badge>
       ) : null}
       {existing ? (
@@ -291,13 +287,7 @@ export function RowBadges({
 interface RowViewProps
   extends Omit<
     StagingTableProps,
-    | 'rows'
-    | 'onSelectAll'
-    | 'onSelectMany'
-    | 'disabled'
-    | 'showStamp'
-    | 'uploadEntries'
-    | 'differences'
+    'rows' | 'onSelectAll' | 'onSelectMany' | 'disabled' | 'showStamp' | 'uploadEntries'
   > {
   checkboxProps: (id: string) => {
     onClick: (event: MouseEvent<HTMLElement>) => void;
@@ -317,7 +307,6 @@ interface RowViewProps
   formRequired: boolean;
   /** Pesan baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif. */
   failReportProblem: string | null;
-  difference: string | undefined;
   /** Unggahan baris ini saja (identitas tetap bila tak berubah, agar `memo` tidak menggambar ulang baris lain). */
   uploads: readonly UploadEntry[];
 }
@@ -344,7 +333,6 @@ const RowView = memo(function RowView({
   showQc,
   formRequired,
   failReportProblem,
-  difference,
 }: RowViewProps) {
   const status = rowStatus(row, { formRequired, failReportProblem });
   const clientId = row.clientId;
@@ -429,9 +417,25 @@ const RowView = memo(function RowView({
           }}
         />
       </td>
+      <td className="whitespace-nowrap px-2 py-1" data-tour="serial-row-actions">
+        <ActionButton
+          action="edit"
+          compact
+          label={`Detail ${row.serial}`}
+          disabled={disabled}
+          onClick={() => onOpenDetail(row.clientId)}
+        />
+        <ActionButton
+          action="delete"
+          compact
+          label={`Hapus ${row.serial}`}
+          disabled={disabled}
+          onClick={() => onRemove(row.clientId)}
+        />
+      </td>
       <td className="px-2 py-1.5 text-xs text-muted-foreground tabular-nums">{index + 1}</td>
       <td className="px-2 py-1">
-        {row.serialCount === 2 && row.existing === undefined && onCommitPair ? (
+        {row.serialCount === 2 && !isRecheck(row) && onCommitPair ? (
           <PairSerialField
             serial={row.serial}
             serial2={row.serial2 ?? ''}
@@ -456,11 +460,7 @@ const RowView = memo(function RowView({
           {row.itemLabel || '—'}
         </span>
         {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-        <RowBadges
-          row={row}
-          defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
-          difference={difference}
-        />
+        <RowBadges row={row} defaultStickers={defaultStickers?.get(stickerPairOf(row).key)} />
       </td>
       {showQc ? (
         <td className="max-w-56 px-2 py-1.5">
@@ -516,30 +516,6 @@ const RowView = memo(function RowView({
       <td className={cn('min-w-28 max-w-56 px-2 py-1.5 text-xs', TONE_CLASS[status.tone])}>
         {status.text !== '' ? <ClampedText text={status.text} /> : null}
       </td>
-      <td className="whitespace-nowrap px-2 py-1 text-right" data-tour="serial-row-actions">
-        <Button
-          type="button"
-          variant="ghost"
-          color="primary"
-          size="sm"
-          aria-label={`Detail ${row.serial}`}
-          disabled={disabled}
-          onClick={() => onOpenDetail(row.clientId)}
-        >
-          Detail
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          color="primary"
-          size="sm"
-          aria-label={`Hapus ${row.serial}`}
-          disabled={disabled}
-          onClick={() => onRemove(row.clientId)}
-        >
-          Hapus
-        </Button>
-      </td>
     </tr>
   );
 });
@@ -566,7 +542,6 @@ export function StagingTable({
   defaultStickers,
   qcFormByItem,
   failReportProblems,
-  differences,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
   const showQc = useMemo(
@@ -618,6 +593,9 @@ export function StagingTable({
                 onChange={(event) => onSelectAll(event.target.checked)}
               />
             </th>
+            <th scope="col" className="px-2 py-2">
+              <span className="sr-only">Aksi</span>
+            </th>
             <th scope="col" className="px-2 py-2 font-medium">
               #
             </th>
@@ -646,9 +624,6 @@ export function StagingTable({
             <th scope="col" className="px-2 py-2 font-medium">
               Hasil
             </th>
-            <th scope="col" className="px-2 py-2">
-              <span className="sr-only">Aksi</span>
-            </th>
           </tr>
         </thead>
         <tbody>
@@ -660,7 +635,6 @@ export function StagingTable({
               showQc={showQc}
               formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
               failReportProblem={failReportProblems?.get(row.clientId) ?? null}
-              difference={differences?.get(row.clientId)}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}

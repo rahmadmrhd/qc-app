@@ -1,12 +1,24 @@
-import { Camera, CircleAlert } from 'lucide-react';
+import { Camera, Check, CircleAlert, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
-/** Penanda entri yang punya foto bukti QC (daftar, kepala detail, dan kartu riwayat). */
-export function ProofBadge() {
+const STAMP_STATUS = {
+  processing: { Icon: LoaderCircle, className: 'size-3 animate-spin', text: 'masih diproses' },
+  done: { Icon: Check, className: 'size-3', text: 'selesai' },
+  problem: { Icon: TriangleAlert, className: 'size-3 text-warning-text', text: 'bermasalah' },
+} as const;
+
+/**
+ * Penanda entri yang punya foto bukti QC (daftar, kepala detail, dan kartu riwayat). `status` (daftar) mengganti ikon
+ * kamera dengan keadaan capnya.
+ */
+export function ProofBadge({ status }: { status?: keyof typeof STAMP_STATUS }) {
+  const state = status ? STAMP_STATUS[status] : null;
+  const Icon = state?.Icon ?? Camera;
   return (
     <Badge variant="outline" color="primary" className="gap-1">
-      <Camera aria-hidden className="size-3" />
+      <Icon aria-hidden className={state?.className ?? 'size-3'} />
       Bukti foto QC
+      {state ? <span className="sr-only">{` (${state.text})`}</span> : null}
     </Badge>
   );
 }

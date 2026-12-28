@@ -116,14 +116,14 @@ export function GuideBanner() {
           ) : null}
         </p>
         <div className="flex shrink-0 flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => tour.start(entry)}>
-            Mulai
+          <Button type="button" size="sm" variant="ghost" color="primary" onClick={understood}>
+            Sudah paham
           </Button>
           <Button type="button" size="sm" variant="outline" color="primary" onClick={hide}>
             Nanti
           </Button>
-          <Button type="button" size="sm" variant="ghost" color="primary" onClick={understood}>
-            Sudah paham
+          <Button type="button" size="sm" onClick={() => tour.start(entry)}>
+            Mulai
           </Button>
         </div>
       </div>

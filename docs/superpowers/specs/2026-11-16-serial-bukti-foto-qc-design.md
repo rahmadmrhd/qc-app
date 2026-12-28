@@ -12,7 +12,7 @@ Keadaan sekarang: gambar hanya dapat disisipkan di catatan Markdown (maks. 10 pe
 ## 2. Tujuan, bukan tujuan, anti-tujuan
 Tujuan:
 - Lampiran foto **opsional**, lebih dari satu per entri, pada dua momen: **Tambah Serial Number** (per baris draft) dan **Cek ulang** (dialog update).
-- Tiap foto bercap permanen (gambar) dengan SN, tipe, merk, BU, lokasi, dan waktu simpan (server), tanpa nama pelaku, serta QR ke halaman publik hasil QC (diubah 2026-12-26, §5.3a).
+- Tiap foto bercap permanen (gambar) dengan SN, tipe, merk, BU, lokasi, dan waktu simpan (server), tanpa nama pelaku, tanpa QR (keputusan pemilik 2026-12-26; spek revisi 2026-12-26 §5).
 - Entri yang punya foto diberi badge **"Bukti foto QC"** (daftar, detail, kartu riwayat).
 - Unggah lewat dialog Foto bukti tanpa tab Pustaka: Telusuri, kamera di dalam dialog (sejak 2026-11-18, layar penuh dengan pratinjau cap), dan di ponsel tombol **aplikasi kamera bawaan** sebagai cadangan (lihat §5.1; diubah 2026-11-18).
 - Pembersihan rutin untuk foto draft yang tidak jadi disimpan.
@@ -68,14 +68,15 @@ Baris 3 memakai **lokasi serial sesudah kejadian**: pada Tambah = lokasi baris; 
 ### 5.3a Cap untuk dicetak dan "Perbarui cap foto" (keputusan pemilik produk 2026-12-26)
 Alasan: nama pemeriksa adalah data internal, cap lama terlalu kecil saat dicetak, dan salah tipe saat entry meninggalkan cap yang salah.
 - **Tanpa nama**: nama pelaku dan nama pengunggah ulang tidak digambar lagi (tetap tersimpan di `snapshot_json` sebagai catatan internal).
-- **QR**: di kanan footer, menuju halaman publik `/hasil-qc/<token>` hasil Form QC kejadian foto itu, atau hasil terbaru serialnya. Serial tanpa hasil Form QC, atau yang tautannya dicabut, tidak punya halaman publik, jadi capnya tanpa QR. Token dibaca saat cap digambar.
+- **QR**: dihapus dari cap (keputusan pemilik 2026-12-26).
 - **Font**: Poppins Medium (sama dengan label QR Manual Book) menggantikan font bitmap 5 x 9. Glyph dirender sekali oleh `scripts/make-stamp-font.ts` menjadi `font-atlas.json`, karena `sharp` diam-diam memakai font sistem bila berkas font gagal dibaca dan image server tidak punya font.
-- **Ukuran**: skala `floor(min(lebar, 1600) / 200)`; huruf kapital sekitar 42 px pada foto 1600 px, 1,5 kali cap lama; QR 24% lebar foto. Batas kanvas naik menjadi 6,3 juta piksel (§5.5).
+- **Ukuran**: skala `floor(min(lebar, 1600) / 200)`; huruf kapital sekitar 42 px pada foto 1600 px, 1,5 kali cap lama; foto lebih sempit dari 1600 px diperbesar dulu (dibatasi sisi 4000, luas hasil perbesaran 2,6 juta piksel `PROOF_MAX_UPSCALED_PIXELS`, kanvas 6,3 juta piksel). Batas kanvas naik menjadi 6,3 juta piksel (§5.5).
+- **Batas perbesaran dan memori** (diukur 2026-12-27; proses terpisah, empat cap berurutan, delapan kali jalan): foto 900 x 1600 yang diperbesar sampai 4,2 juta piksel memuncak 216 MB; dengan batas perbesaran 2,6 juta piksel (hasil 1209 x 2149) puncaknya 175 sampai 204 MB, dan 1200 x 1600 (hasil 1396 x 1861) 164 sampai 178 MB. Batas ini hanya untuk hasil perbesaran; batas foto asli tetap 4,2 juta. GC dipaksa di awal tiap cap agar puncaknya tidak bergantung pada waktu GC. Foto asli besar yang tidak diperbesar (1599 x 2625) masih memuncak sekitar 235 sampai 264 MB.
 - **Perbarui cap foto** (`serialProofs.restamp`, `POST /serials/{id}/proofs/restamp`; aksi di detail Serial Number): semua foto `done` serial itu dicap ulang dengan SN, merk, tipe, BU, dan lokasi serial SAAT INI; hanya waktu Simpan yang tetap. BU dan lokasi semula dipertahankan seperti saat foto diambil, lalu diubah pemilik produk pada hari yang sama karena cap ulang membuat foto baru dan foto lama tetap ada di riwayat. Butuh `serial: manage` pada BU saat ini, sama dengan "Buat ulang PDF". Diaudit `serial.proof_restamp`.
 - **Foto lama tidak ditimpa.** Cap ulang membuat berkas baru; berkas lama tetap disimpan sebagai riwayat (`snapshot_json.previous`, `SerialProofPhotoDto.previous`) dan dapat dibuka serta diunduh dari galeri lewat `files.get` oleh siapa pun yang boleh membaca serial itu. PDF dan halaman publik hanya memakai versi terbaru.
 - Berkas asli tanpa cap tidak disimpan, jadi sumber setiap cap ulang adalah versi PERTAMA yang footernya dipotong (mutu tidak turun berulang). Tinggi footer dicatat di `snapshot_json.footer`; foto sebelum 2026-12-26 memakai rumus lama (`legacyFooterHeight`).
 - Versi lama tetap terpasang sampai versi baru siap (CAS atas `file_id`); gagal = tidak ada yang berubah dan alasannya tampil di galeri. PDF hasil QC kejadian itu dibangun ulang otomatis.
-- Cap yang isinya dan tujuan QR-nya sudah sama dilewati agar tidak menambah versi kembar.
+- Cap yang isinya dan versi tata letaknya sudah sama dilewati agar tidak menambah versi kembar.
 - Batas diketahui: bila server dikembalikan ke image sebelum 2026-12-26 tepat di antara langkah cap dan langkah selesai, `footer` tidak tercatat dan cap ulang berikutnya memotong dengan rumus lama (sisa footer tertinggal atau tepi bawah foto terpotong).
 - Foto lama TIDAK dicap ulang otomatis: cap lama (dengan nama) bertahan sampai "Perbarui cap foto" ditekan, dan tetap ada di riwayat sesudahnya.
 
@@ -83,7 +84,7 @@ Alasan: nama pemeriksa adalah data internal, cap lama terlalu kecil saat dicetak
 Foto yang gagal diproses (berkas rusak, Drive tak terjangkau berulang) berstatus `failed` dengan alasan singkat. Pelaku yang menyimpan (atau `serial: manage`) dapat "Coba lagi" selama berkas sementaranya masih ada; foto yang tak mungkin pulih (sumber rusak) boleh dibuang agar tak mengganggu. Coba lagi tidak ditawarkan untuk gagal karena ukuran (`canRetry` false; hanya Buang). Foto `failed` yang lewat 14 hari sejak gagal dibuang otomatis oleh penjadwal (`SERIAL_PROOF_LIMITS.failedRetentionDays`, audit sistem `serial.proof_retention`). Buang (`serial.proof_remove`) dan unggah ulang (`serial.proof_reupload`, rancangan tambahan) dicatat di riwayat audit; Coba lagi tidak diaudit. Keputusan pemilik 2026-11-16 (spek induk butir 60b).
 
 ### 5.5 Batas ukuran gambar (ditambahkan 2026-11-16, keputusan pemilik butir 60a dan 60e)
-Server tidak mengubah ukuran foto sebelum cap (tanpa resize); batas ditegakkan lewat penolakan. Satu fungsi `proofSizeError(width, height)` di `server/src/modules/serial/proof/stamp.ts` dipakai saat unggah, di `stampPhoto` (sebelum alokasi), di job (dari ukuran yang tercatat, sebelum berkas dibaca), dan untuk keputusan Coba lagi:
+Server hanya memperbesar foto sempit sebelum cap (2026-12-26) dan tidak pernah mengecilkan; batas ditegakkan lewat penolakan. Satu fungsi `proofSizeError(width, height)` di `server/src/modules/serial/proof/stamp.ts` dipakai saat unggah, di `stampPhoto` (sebelum alokasi), di job (dari ukuran yang tercatat, sebelum berkas dibaca), dan untuk keputusan Coba lagi:
 - sisi terpanjang <= 4000 px (`PROOF_MAX_SIDE`);
 - luas gambar <= 4,2 juta piksel (`PROOF_MAX_PIXELS`);
 - luas kanvas hasil (lebar x (tinggi + footer terbesar, `maxFooterHeight`)) <= 6,3 juta piksel (`PROOF_MAX_CANVAS_PIXELS`; 5,25 juta sebelum 2026-12-26).

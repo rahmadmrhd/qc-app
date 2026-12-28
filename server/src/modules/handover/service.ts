@@ -37,6 +37,7 @@ import type {
   SetCheckInput,
   SetDoneInput,
 } from '@shared/contract';
+import { wibRangeToUtc } from '@shared/dashboard';
 import {
   customerKey,
   dateKeyOf,
@@ -201,8 +202,19 @@ export async function handoverBoard(
   const customerClause = customerFilter
     ? ` AND h.customer_id IN (${customerFilter.map(() => '?').join(',')})`
     : '';
-  const base = `h.location_id IN (${inList}) AND h.board_status = ?${customerClause}`;
-  const baseBinds: unknown[] = [...locationIds, input.status, ...(customerFilter ?? [])];
+  // Rentang hari WIB menurut tanggal dibuat (inklusif), ikut `base` agar hitungan kolom sama dengan isinya.
+  const dateClause = `${input.from ? ' AND h.created_at >= ?' : ''}${input.to ? ' AND h.created_at < ?' : ''}`;
+  const dateBinds = [
+    ...(input.from ? [wibRangeToUtc({ from: input.from, to: input.from }).fromIso] : []),
+    ...(input.to ? [wibRangeToUtc({ from: input.to, to: input.to }).toIso] : []),
+  ];
+  const base = `h.location_id IN (${inList}) AND h.board_status = ?${customerClause}${dateClause}`;
+  const baseBinds: unknown[] = [
+    ...locationIds,
+    input.status,
+    ...(customerFilter ?? []),
+    ...dateBinds,
+  ];
   const cursor = input.cursor ? parseBoardCursor(input.status, input.cursor) : null;
   const where: string[] = [base];
   const binds: unknown[] = [...baseBinds];

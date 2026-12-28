@@ -1,7 +1,16 @@
-import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render as baseRender, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { ArrivalsFilters } from './arrivals-filters';
+
+vi.mock('@/lib/api', async () => ({
+  ...(await vi.importActual<object>('@/lib/api')),
+  api: vi.fn(async () => ({ items: [], nextCursor: null })),
+}));
+
+const render = (ui: React.ReactElement) =>
+  baseRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
 describe('ArrivalsFilters', () => {
   test('placeholder pencarian menyebut nomor entry, No PO, atau nama Brand (bukan serial)', () => {

@@ -1,5 +1,8 @@
 /** Label aksi audit untuk tampilan; kunci harus sama dengan `action` yang ditulis `access/service.ts`. */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'accessrequest.create': 'Permintaan akses dikirim',
+  'accessrequest.approve': 'Permintaan akses disetujui',
+  'accessrequest.reject': 'Permintaan akses ditolak',
   'user.create': 'User dibuat',
   'user.update': 'User diubah',
   'user.activate': 'User diaktifkan',

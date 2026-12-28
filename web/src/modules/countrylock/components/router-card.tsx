@@ -207,6 +207,11 @@ export function RouterCard({
           >
             {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
           </Button>
+          {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
+            <Button type="button" variant="outline" color="primary" onClick={onSetup}>
+              Siapkan router baru…
+            </Button>
+          ) : null}
           {onApply && verdict.kind === 'ok' && !status.paused ? (
             <Button type="button" onClick={onApply}>
               Terapkan konfigurasi…
@@ -225,11 +230,6 @@ export function RouterCard({
                   {advanced.phase === 'waiting' ? 'Menunggu router…' : 'Mengirim…'}
                 </BusyLabel>
               )}
-            </Button>
-          ) : null}
-          {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
-            <Button type="button" variant="outline" color="primary" onClick={onSetup}>
-              Siapkan router baru…
             </Button>
           ) : null}
         </div>

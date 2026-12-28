@@ -314,7 +314,7 @@ test('simpan 450 baris memanggil mutasi 3 kali dan menghapus baris created', asy
   await pickDefaults();
   const text = Array.from({ length: 450 }, (_, index) => `SN${index}`).join('\n');
   await paste(text);
-  expect(dataRows()).toHaveLength(450);
+  await waitFor(() => expect(dataRows()).toHaveLength(450), { timeout: 20_000 });
   await clickSaveRow(/^Simpan 450 serial/);
   await waitFor(() => expect(saveCalls).toHaveLength(3), { timeout: 10_000 });
   expect(saveCalls.map((call) => call.rows.length)).toEqual([200, 200, 50]);

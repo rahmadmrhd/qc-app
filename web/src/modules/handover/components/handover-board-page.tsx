@@ -1,7 +1,10 @@
 import type { HandoverDto } from '@shared/contract';
 import type { HandoverStatus } from '@shared/handover';
+import { wibDateIso } from '@shared/postel';
+import { INVALID_DATE_RANGE_MESSAGE } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { DateRangeFields } from '@/components/date-range-fields';
 import { LinkMultiField } from '@/components/link-field';
 import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
@@ -17,6 +20,8 @@ import { canAt, locationsWith } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { useActiveLocations } from '@/modules/location/active-locations-context';
 import { NoLocationNotice } from '@/modules/location/components/no-location-notice';
+import { formatDay } from '@/modules/serial/lib/labels';
+import { inDateRange } from '../lib/board-cache';
 import { BOARD_STATUSES } from '../lib/group-board';
 import { readableLocationIds } from '../lib/readable-locations';
 import { scopedLocationIds } from '../lib/search';
@@ -42,6 +47,7 @@ export interface HandoverViewPatch {
   status?: HandoverStatus | 'all';
   deleted?: boolean;
   customers?: string[];
+  range?: { from?: string | undefined; to?: string | undefined };
 }
 
 export interface HandoverBoardPageProps {
@@ -53,6 +59,8 @@ export interface HandoverBoardPageProps {
   customerIds?: readonly string[];
   /** Tampilan Terhapus (search param `deleted`): hanya berlaku bagi pemegang `handover: manage`. */
   deleted?: boolean;
+  /** Rentang tanggal dibuat (search param `from`/`to`). */
+  range?: { from?: string | undefined; to?: string | undefined };
   /** Mengganti daftar customer yang disaring (mengganti entri riwayat, bukan menambah); kosong = hapus filter. */
   onCustomersChange?: (customerIds: string[]) => void;
   /**
@@ -76,6 +84,7 @@ export function HandoverBoardPage({
   locationId,
   customerIds = [],
   deleted = false,
+  range = {},
   onCustomersChange,
   onViewChange,
   onStatusChange,
@@ -97,7 +106,10 @@ export function HandoverBoardPage({
   const canSeeDeleted = manageIds.length > 0;
   const deletedView = deleted && canSeeDeleted;
   const boardLocations = deletedView ? manageIds : readable;
-  const board = useHandoverBoard(boardLocations, customerIds, deletedView);
+  // Rentang terbalik (Terapkan atau URL) ditolak server: jangan diminta, tampilkan alasannya.
+  const badRange = Boolean(range.from && range.to && range.from > range.to);
+  const board = useHandoverBoard(badRange ? [] : boardLocations, customerIds, deletedView, range);
+  const ranged = Boolean(range.from || range.to);
   // Nama customer pada chip: dari task yang termuat, lalu daftar customer lokasi (dimuat hanya bila ada filter customer
   // atau chip dibuka), selain itu label umum.
   const options = useQuery({
@@ -118,7 +130,7 @@ export function HandoverBoardPage({
   // Task baru yang masih di antrean perangkat (hanya lokasi terpilih): kartu sementara di kolom Baru. Tidak di tampilan
   // Terhapus.
   const pendingCreates = usePendingCreates(me.email, readable).flatMap((entry) =>
-    deletedView
+    deletedView || !inDateRange(wibDateIso(entry.at), range)
       ? []
       : entry.tasks.map((task) => ({
           key: `${entry.id}:${task.clientId}`,
@@ -215,10 +227,11 @@ export function HandoverBoardPage({
 
   // Ponsel menampilkan daftar kartu yang disaring menurut status alur; di desktop kolom kanban sudah per status.
   const statusFiltered = !desktop && status !== 'all' && !deletedView;
-  const filtered = customerIds.length > 0 || deletedView || statusFiltered;
+  const filtered = customerIds.length > 0 || ranged || deletedView || statusFiltered;
   const clearFilters = () => {
     const patch: HandoverViewPatch = {};
     if (customerIds.length > 0) patch.customers = [];
+    if (ranged) patch.range = {};
     if (deletedView) patch.deleted = false;
     if (statusFiltered) patch.status = 'all';
     if (Object.keys(patch).length > 0) onViewChange(patch);
@@ -273,6 +286,28 @@ export function HandoverBoardPage({
                 />
               </FilterChip>
             ) : null}
+            <FilterChip
+              label="Tanggal"
+              display={
+                range.from && range.to
+                  ? `${formatDay(range.from)} - ${formatDay(range.to)}`
+                  : range.from
+                    ? `Sejak ${formatDay(range.from)}`
+                    : range.to
+                      ? `Sampai ${formatDay(range.to)}`
+                      : null
+              }
+              onClear={() => onViewChange({ range: {} })}
+            >
+              <DateRangeFields
+                idPrefix="handover-filter"
+                fromLabel="Tanggal dibuat dari"
+                toLabel="Tanggal dibuat sampai"
+                from={range.from}
+                to={range.to}
+                onCommit={(next) => onViewChange({ range: next })}
+              />
+            </FilterChip>
             {statusOptions.length > 0 ? (
               <FilterChip
                 label="Status"
@@ -303,6 +338,10 @@ export function HandoverBoardPage({
         {readable.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Pilih lokasi di header yang Anda punya akses serah terima atau QC-nya.
+          </p>
+        ) : badRange ? (
+          <p role="alert" className="text-sm text-destructive-text">
+            {INVALID_DATE_RANGE_MESSAGE}
           </p>
         ) : board.isPending ? (
           <Skeleton className="h-40 w-full" />

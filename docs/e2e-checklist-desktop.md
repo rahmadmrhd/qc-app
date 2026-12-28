@@ -487,6 +487,13 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
 | W7 | Router kosong dengan dua kabel ke jaringan komputer (dua port mengumumkan IPv6 berbeda, mis. lewat switch) | Ditolak "lebih dari satu router kosong"; sandi tidak dikirim. Cabut kabel lain, lalu berhasil | |
 
+## X. Request akses dari desktop (2026-12-26; BELUM diuji)
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| X1 | Login dengan akun Google yang tidak terdaftar | Tampil tawaran kirim permintaan akses untuk email itu |
+| X2 | Kirim, lalu setujui di web, lalu login lagi di desktop | Masuk berhasil |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 

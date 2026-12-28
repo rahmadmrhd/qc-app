@@ -37,6 +37,7 @@ import { Route as AppQcformNewRouteImport } from './routes/_app/qcform/new'
 import { Route as AppQrcodeIndexRouteImport } from './routes/_app/qrcode/index'
 import { Route as AppQrcodeNewRouteImport } from './routes/_app/qrcode/new'
 import { Route as AppSerialIndexRouteImport } from './routes/_app/serial/index'
+import { Route as AppSerialImportRouteImport } from './routes/_app/serial/import'
 import { Route as AppSerialNewRouteImport } from './routes/_app/serial/new'
 import { Route as AppSerialReportRouteImport } from './routes/_app/serial/report'
 import { Route as AppSerialSettingsRouteImport } from './routes/_app/serial/settings'
@@ -235,6 +236,11 @@ const AppQrcodeNewRoute = AppQrcodeNewRouteImport.update({
 const AppSerialIndexRoute = AppSerialIndexRouteImport.update({
   id: '/serial/',
   path: '/serial/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSerialImportRoute = AppSerialImportRouteImport.update({
+  id: '/serial/import',
+  path: '/serial/import',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSerialNewRoute = AppSerialNewRouteImport.update({
@@ -583,6 +589,7 @@ export interface FileRoutesByFullPath {
   '/postel/new': typeof AppPostelNewRoute
   '/qcform/new': typeof AppQcformNewRoute
   '/qrcode/new': typeof AppQrcodeNewRoute
+  '/serial/import': typeof AppSerialImportRoute
   '/serial/new': typeof AppSerialNewRoute
   '/serial/report': typeof AppSerialReportRoute
   '/serial/settings': typeof AppSerialSettingsRoute
@@ -672,6 +679,7 @@ export interface FileRoutesByTo {
   '/postel/new': typeof AppPostelNewRoute
   '/qcform/new': typeof AppQcformNewRoute
   '/qrcode/new': typeof AppQrcodeNewRoute
+  '/serial/import': typeof AppSerialImportRoute
   '/serial/new': typeof AppSerialNewRoute
   '/serial/report': typeof AppSerialReportRoute
   '/serial/settings': typeof AppSerialSettingsRoute
@@ -763,6 +771,7 @@ export interface FileRoutesById {
   '/_app/postel/new': typeof AppPostelNewRoute
   '/_app/qcform/new': typeof AppQcformNewRoute
   '/_app/qrcode/new': typeof AppQrcodeNewRoute
+  '/_app/serial/import': typeof AppSerialImportRoute
   '/_app/serial/new': typeof AppSerialNewRoute
   '/_app/serial/report': typeof AppSerialReportRoute
   '/_app/serial/settings': typeof AppSerialSettingsRoute
@@ -854,6 +863,7 @@ export interface FileRouteTypes {
     | '/postel/new'
     | '/qcform/new'
     | '/qrcode/new'
+    | '/serial/import'
     | '/serial/new'
     | '/serial/report'
     | '/serial/settings'
@@ -943,6 +953,7 @@ export interface FileRouteTypes {
     | '/postel/new'
     | '/qcform/new'
     | '/qrcode/new'
+    | '/serial/import'
     | '/serial/new'
     | '/serial/report'
     | '/serial/settings'
@@ -1033,6 +1044,7 @@ export interface FileRouteTypes {
     | '/_app/postel/new'
     | '/_app/qcform/new'
     | '/_app/qrcode/new'
+    | '/_app/serial/import'
     | '/_app/serial/new'
     | '/_app/serial/report'
     | '/_app/serial/settings'
@@ -1308,6 +1320,13 @@ declare module '@tanstack/react-router' {
       path: '/serial'
       fullPath: '/serial/'
       preLoaderRoute: typeof AppSerialIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/serial/import': {
+      id: '/_app/serial/import'
+      path: '/serial/import'
+      fullPath: '/serial/import'
+      preLoaderRoute: typeof AppSerialImportRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/serial/new': {
@@ -1748,6 +1767,7 @@ interface AppRouteChildren {
   AppPostelNewRoute: typeof AppPostelNewRoute
   AppQcformNewRoute: typeof AppQcformNewRoute
   AppQrcodeNewRoute: typeof AppQrcodeNewRoute
+  AppSerialImportRoute: typeof AppSerialImportRoute
   AppSerialNewRoute: typeof AppSerialNewRoute
   AppSerialReportRoute: typeof AppSerialReportRoute
   AppSerialSettingsRoute: typeof AppSerialSettingsRoute
@@ -1833,6 +1853,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPostelNewRoute: AppPostelNewRoute,
   AppQcformNewRoute: AppQcformNewRoute,
   AppQrcodeNewRoute: AppQrcodeNewRoute,
+  AppSerialImportRoute: AppSerialImportRoute,
   AppSerialNewRoute: AppSerialNewRoute,
   AppSerialReportRoute: AppSerialReportRoute,
   AppSerialSettingsRoute: AppSerialSettingsRoute,

@@ -1,9 +1,15 @@
-import type { AuthErrorCode, QcBridge } from '@countrylock/bridge-contract';
+import {
+  ACCESS_REQUEST_BRIDGE_VERSION,
+  type AuthErrorCode,
+  type QcBridge,
+} from '@countrylock/bridge-contract';
 import type { MeDto } from '@shared/contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadMeState as defaultLoadMeState, type MeState } from '@/app/boot';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { AccessRequestOffer } from './access-request-offer';
+import { GoogleLogo } from './google-logo';
 
 export interface DesktopLoginActionProps {
   bridge: QcBridge;
@@ -28,7 +34,7 @@ const LOGIN_FAILED_MESSAGE = 'Login belum berhasil. Coba lagi.';
  */
 export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
   NOT_WHITELISTED:
-    'Akun Google ini belum terdaftar di QC App. Minta admin mendaftarkan emailmu dulu, lalu coba masuk lagi.',
+    'Akun Google ini belum terdaftar di QC App. Minta akses di sini atau minta admin mendaftarkannya, lalu coba masuk lagi.',
   LOGIN_FAILED: 'Login Google gagal. Coba masuk lagi.',
 };
 
@@ -56,6 +62,7 @@ export function DesktopLoginAction({
     setPhaseState(next);
   }, []);
   const [error, setError] = useState<string | null>(null);
+  const [requestEmail, setRequestEmail] = useState<string | null>(null);
   // Pendengar dipasang sekali; versi terbaru callback dibaca lewat ref agar tak perlu berlangganan ulang.
   const latest = useRef({ loadMeState, onSignedIn });
   latest.current = { loadMeState, onSignedIn };
@@ -68,6 +75,7 @@ export function DesktopLoginAction({
         if (phaseRef.current === 'waiting') {
           setPhase('idle');
           setError(messageForError(status.error));
+          setRequestEmail(status.accessRequest?.email ?? null);
         }
         return;
       }
@@ -118,6 +126,7 @@ export function DesktopLoginAction({
 
   async function start() {
     setError(null);
+    setRequestEmail(null);
     try {
       await bridge.auth.login();
       setPhase('waiting');
@@ -129,7 +138,9 @@ export function DesktopLoginAction({
 
   return (
     <div className="space-y-3">
-      {error ? (
+      {requestEmail && bridge.version >= ACCESS_REQUEST_BRIDGE_VERSION ? (
+        <AccessRequestOffer email={requestEmail} send={() => bridge.auth.requestAccess()} />
+      ) : error ? (
         <Alert color="destructive" icon={false}>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
@@ -140,8 +151,21 @@ export function DesktopLoginAction({
         disabled={phase === 'checking'}
         onClick={() => void start()}
       >
+        <GoogleLogo />
         Masuk dengan Google
       </Button>
+      {bridge.version >= ACCESS_REQUEST_BRIDGE_VERSION ? (
+        <Button
+          type="button"
+          variant="ghost"
+          color="primary"
+          className="w-full"
+          disabled={phase === 'checking'}
+          onClick={() => void start()}
+        >
+          Request akses
+        </Button>
+      ) : null}
       {phase === 'waiting' ? (
         <p className="text-center text-sm text-muted-foreground" role="status">
           Lanjutkan login di browser…

@@ -17,6 +17,7 @@ const row = (over: Partial<StagingRow>): StagingRow =>
     note: '',
     capturedAt: '',
     source: 'manual',
+    mode: 'recheck',
     stickers: [],
     proofPhotos: [],
     selected: false,

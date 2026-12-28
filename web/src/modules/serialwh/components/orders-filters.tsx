@@ -3,12 +3,10 @@ import type { WarehouseDispatchListItemDto } from '@shared/contract';
 import { WAREHOUSE_KIND_LABEL } from '@shared/serial-warehouse';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { DateRangeFields } from '@/components/date-range-fields';
 import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/filter-bar';
-import { useChipDraft } from '@/components/page/filter-draft';
 import { Select } from '@/components/select';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import { buIdsWithLevelOf, canUseWarehouse } from '@/modules/auth/permissions';
@@ -36,53 +34,6 @@ const KIND_OPTIONS = [
   { value: 'ready', label: WAREHOUSE_KIND_LABEL.ready },
   { value: 'note', label: WAREHOUSE_KIND_LABEL.note },
 ];
-
-interface DateRange {
-  from: string | undefined;
-  to: string | undefined;
-}
-
-/** Dua kolom tanggal keluar; di dalam chip ditahan sebagai SATU draf dan diterapkan sekali saat chip menutup. */
-function DateRangeFields({
-  from,
-  to,
-  onCommit,
-}: {
-  from: string | undefined;
-  to: string | undefined;
-  onCommit: (range: DateRange) => void;
-}) {
-  const [range, setRange] = useChipDraft<DateRange>(
-    { from: from || undefined, to: to || undefined },
-    onCommit,
-  );
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label htmlFor="wh-orders-from" className="text-xs text-muted-foreground">
-          Tanggal dari
-        </Label>
-        <Input
-          id="wh-orders-from"
-          type="date"
-          value={range.from ?? ''}
-          onChange={(event) => setRange({ ...range, from: event.target.value || undefined })}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="wh-orders-to" className="text-xs text-muted-foreground">
-          Tanggal sampai
-        </Label>
-        <Input
-          id="wh-orders-to"
-          type="date"
-          value={range.to ?? ''}
-          onChange={(event) => setRange({ ...range, to: event.target.value || undefined })}
-        />
-      </div>
-    </div>
-  );
-}
 
 function rangeDisplay(from: string | undefined, to: string | undefined): string | null {
   if (from && to) return `${formatDay(from)} - ${formatDay(to)}`;
@@ -238,6 +189,9 @@ export function OrdersFilters({ search, onChange, rows }: OrdersFiltersProps) {
         onClear={() => onChange({ from: undefined, to: undefined })}
       >
         <DateRangeFields
+          idPrefix="wh-orders"
+          fromLabel="Tanggal dari"
+          toLabel="Tanggal sampai"
           from={search.from}
           to={search.to}
           onCommit={(range) => onChange({ from: range.from, to: range.to })}

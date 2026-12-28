@@ -14,7 +14,12 @@ import {
   type QcResultView,
   shownPhotos,
 } from './qc-pdf/repo';
-import { loadQcResultPdfFile, readProofFileBytes } from './qc-pdf/store';
+import {
+  findBuLogo,
+  loadBuLogoForPdf,
+  loadQcResultPdfFile,
+  readProofFileBytes,
+} from './qc-pdf/store';
 import { cleanQcText } from './qc-result';
 
 /**
@@ -132,7 +137,7 @@ function cleanAnswers(answers: QcAnswers): QcAnswers {
   return out;
 }
 
-function toPublicDto(view: QcResultView): SerialQcPublicDto {
+function toPublicDto(view: QcResultView, hasLogo: boolean): SerialQcPublicDto {
   const { record } = view;
   const failNote = cleanQcText(record.failNote);
   const moveFrom = view.buMove ? oneLine(view.buMove.from) : '';
@@ -156,6 +161,7 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
     testDate: oneLine(view.testDate),
     photos: shownPhotos(view.photos).map(({ id, label }) => ({ id, label })),
     pdfAvailable: record.pdfFileId !== '',
+    hasLogo,
   };
 }
 
@@ -163,7 +169,8 @@ publicQcResultApp.get('/qc-results/:token', async (c) => {
   try {
     const view = await resolveTarget(c, c.req.param('token'));
     if (!view) return await rejectToken(c);
-    return secured(c.json(toPublicDto(view)));
+    const hasLogo = (await findBuLogo(c.env, view.buId)) !== null;
+    return secured(c.json(toPublicDto(view, hasLogo)));
   } catch (error) {
     return secured(problemResponse(toProblem(error, newRequestId())));
   }
@@ -189,6 +196,28 @@ publicQcResultApp.get('/qc-results/:token/files/:fileId', async (c) => {
         status: 200,
         headers: {
           'Content-Type': file.mime,
+          'Content-Disposition': 'inline',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }),
+    );
+  } catch (error) {
+    return secured(problemResponse(toProblem(error, newRequestId())));
+  }
+});
+
+publicQcResultApp.get('/qc-results/:token/logo', async (c) => {
+  try {
+    const view = await resolveTarget(c, c.req.param('token'));
+    if (!view) return await rejectToken(c);
+    // BU hanya dari hasil milik token; klien tak mengirim id apa pun.
+    const logo = await loadBuLogoForPdf(c.env, view.buId);
+    if (!logo) return notFound();
+    return secured(
+      new Response(logo.bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': logo.mime,
           'Content-Disposition': 'inline',
           'X-Content-Type-Options': 'nosniff',
         },

@@ -13,8 +13,15 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
+const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: toastError, dismiss: vi.fn(), loading: vi.fn() },
+  toast: {
+    success: toastSuccess,
+    warning: toastWarning,
+    error: toastError,
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
 }));
 
 // Pencarian serial memakai jeda (debounce): di bawah beban tes paralel waktu tunggu bawaan 1 dtk terlalu sempit.
@@ -76,6 +83,7 @@ beforeEach(() => {
   saveModes = [];
   toastSuccess.mockClear();
   toastError.mockClear();
+  toastWarning.mockClear();
   apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
     if (id === 'serials.locationOptions') {
       return Promise.resolve({ locations: [{ id: 'l1', code: 'JKT', name: 'Jakarta' }] });
@@ -208,26 +216,86 @@ test('bawaan Catat Baru: serial yang sudah tercatat tidak masuk draft dan alasan
   await paste('OLD001\nNEW002');
   await waitFor(() => expect(screen.queryByLabelText('Pilih baris OLD001')).toBeNull());
   expect(screen.getByLabelText('Pilih baris NEW002')).toBeInTheDocument();
-  expect(toastError).toHaveBeenCalledWith(expect.stringContaining('OLD001'), expect.anything());
+  // Satu toast gabungan: tanpa toast "ditambahkan" terpisah.
+  expect(toastWarning).toHaveBeenCalledTimes(1);
+  expect(toastWarning).toHaveBeenCalledWith(expect.stringContaining('OLD001'), expect.anything());
+  expect(toastSuccess).not.toHaveBeenCalled();
 });
 
-test('draft lama berisi serial tercatat tidak dibuang: ditandai dan menahan Simpan sampai ganti mode', async () => {
+test('draft berisi serial tercatat tidak dibuang: ditandai, dilewati saat Simpan, baris lain tetap tersimpan', async () => {
   found = [existing()];
   resumeDraftWrites();
-  saveDraft('a@gmail.com', [makeRow('OLD001', { itemId: 'i1', itemLabel: 'Cisco C9200' })]);
+  const base = { itemId: 'i1', itemLabel: 'Cisco C9200' };
+  saveDraft('a@gmail.com', [makeRow('OLD001', base), makeRow('NEW002', base)]);
   renderPage();
   const old = await rowOf('OLD001');
   await waitFor(() =>
-    expect(
-      within(old).getByText(/Ganti ke mode Cek Ulang atau hapus baris ini/),
-    ).toBeInTheDocument(),
+    expect(within(old).getByText(/dilewati saat Simpan \(duplikat\)/)).toBeInTheDocument(),
   );
-  expect(saveButton()).toBeDisabled();
+  // Mengganti mode layar tidak mengubah baris yang sudah ada.
   await userEvent.click(recheckMode());
-  await waitFor(() => expect(saveButton()).toBeEnabled());
-  await userEvent.click(newMode());
-  await waitFor(() => expect(saveButton()).toBeDisabled());
+  expect(within(old).getByText(/dilewati saat Simpan \(duplikat\)/)).toBeInTheDocument();
+  await save();
+  await waitFor(() => expect(saved.map((row) => row.serial)).toEqual(['NEW002']));
+  await waitFor(() =>
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringContaining('1 serial duplikat'),
+      expect.anything(),
+    ),
+  );
   expect(screen.getByLabelText('Pilih baris OLD001')).toBeInTheDocument();
+});
+
+test('mode tersimpan per baris: Simpan mengirim satu permintaan per mode', async () => {
+  found = [existing({ recheckBuIds: ['b1'] })];
+  saveResult = 'rechecked';
+  renderPage();
+  await pickDefaults();
+  await paste('NEW002');
+  await rowOf('NEW002');
+  await userEvent.click(recheckMode());
+  await paste('OLD001');
+  await rowOf('OLD001');
+  await userEvent.click(newMode());
+  await save();
+  await waitFor(() => expect(saveModes).toEqual(['new', 'recheck']));
+  expect(saved.map((row) => row.serial)).toEqual(['NEW002', 'OLD001']);
+});
+
+test('offline: baris langsung ditambahkan, lalu diperiksa saat online kembali', async () => {
+  found = [existing()];
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  lookupFails = true;
+  renderPage();
+  await pickDefaults();
+  await paste('OLD001');
+  expect(screen.getByLabelText('Pilih baris OLD001')).toBeInTheDocument();
+  await waitFor(() => expect(lookupCalls.length).toBeGreaterThan(0));
+  lookupFails = false;
+  online.mockReturnValue(true);
+  window.dispatchEvent(new Event('online'));
+  const row = await rowOf('OLD001');
+  await waitFor(() =>
+    expect(within(row).getByText(/dilewati saat Simpan \(duplikat\)/)).toBeInTheDocument(),
+  );
+});
+
+test('serial yang sama dipindai lagi selagi diperiksa: tetap satu baris, satu toast', async () => {
+  let release: () => void = () => undefined;
+  lookupGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  renderPage();
+  await pickDefaults();
+  await paste('NEW002');
+  await paste('NEW002');
+  expect(screen.queryByLabelText('Pilih baris NEW002')).toBeNull();
+  release();
+  await rowOf('NEW002');
+  expect(screen.getAllByLabelText('Pilih baris NEW002')).toHaveLength(1);
+  // Satu pengumuman gabungan (ada duplikat, jadi inline).
+  expect(await screen.findByText('1 serial ditambahkan; 1 duplikat dilewati')).toBeInTheDocument();
+  expect(toastSuccess).not.toHaveBeenCalled();
 });
 
 test('Catat Baru: kirim ulang setelah jawaban hilang tetap terkirim (server yang mengenali replay)', async () => {
@@ -264,17 +332,7 @@ test('impor .qcsn di Catat Baru: serial tercatat ditolak', async () => {
   expect(screen.getByLabelText('Pilih baris NEW002')).toBeInTheDocument();
 });
 
-test('baris yang berbeda dari isian Default diberi badge peringatan', async () => {
-  renderPage();
-  await pickDefaults();
-  await paste('NEW002');
-  const row = await rowOf('NEW002');
-  expect(within(row).queryByText(/Beda dari default/)).toBeNull();
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Sample' }));
-  expect(within(row).getByText('Beda dari default: Sample')).toBeInTheDocument();
-});
-
-test('Catat Baru: serial yang baru tercatat saat Simpan ditandai dan tidak dikirim', async () => {
+test('Catat Baru: serial yang baru tercatat saat Simpan ditandai duplikat dan tidak dikirim', async () => {
   renderPage();
   await pickDefaults();
   await paste('NEW002');
@@ -282,7 +340,9 @@ test('Catat Baru: serial yang baru tercatat saat Simpan ditandai dan tidak dikir
   found = [existing({ serial: 'NEW002', id: 'sn-new' })];
   await save();
   const row = await rowOf('NEW002');
-  await waitFor(() => expect(within(row).getByText(/Ganti ke mode Cek Ulang/)).toBeInTheDocument());
-  expect(saveButton()).toBeDisabled();
+  await waitFor(() =>
+    expect(within(row).getByText(/dilewati saat Simpan \(duplikat\)/)).toBeInTheDocument(),
+  );
+  await waitFor(() => expect(toastError).toHaveBeenCalled());
   expect(saved).toHaveLength(0);
 });

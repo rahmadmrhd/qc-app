@@ -18,6 +18,7 @@ const SERIAL_EDIT: GuidePermission = { module: 'serial', level: 'edit' };
 const SERIAL_LIST_EXCEPT = [
   '/serial/$serialId',
   '/serial/gudang',
+  '/serial/import',
   '/serial/new',
   '/serial/report',
   '/serial/reports',
@@ -136,7 +137,7 @@ export const SERIAL_CATAT: GuideEntry = {
     {
       target: 'serial-defaults',
       route: '/serial/new',
-      text: 'Pilih mode catat: Catat Baru (bawaan) menolak serial yang sudah tercatat, Cek Ulang mengizinkannya. Lalu isi Default, urutannya: lokasi, tanggal uji, item, dan BU wajib terisi sebelum kamu bisa scan; sample, stiker yang ditempel, dan catatan opsional (semua stiker yang berlaku tercentang; tiap serial yang disimpan memotong stok stikernya). Lokasi terkunci otomatis kalau lokasi aktif di header cuma satu. BU terisi sendiri bila item hanya punya satu BU, dan boleh kamu ganti ke BU mana pun. Catatan memakai editor Markdown. Kolom scan tetap abu-abu dengan petunjuk "Isi Default dulu" selama masih ada yang kosong. Dipakai untuk serial yang ditambahkan sesudahnya. Panduan tidak mengisi apa pun, jadi isi sendiri.',
+      text: 'Pilih mode catat: Catat Baru (bawaan) menolak serial yang sudah tercatat, Cek Ulang mengizinkannya. Lalu isi Default, urutannya: lokasi, tanggal uji, item, dan BU wajib terisi sebelum kamu bisa scan; sample, stiker yang ditempel, dan catatan opsional (semua stiker yang berlaku tercentang; tiap serial yang disimpan memotong stok stikernya). Lokasi terkunci otomatis kalau lokasi aktif di header cuma satu. BU terisi sendiri bila item hanya punya satu BU, dan boleh kamu ganti ke BU mana pun. Catatan memakai editor Markdown. Kolom scan tetap abu-abu dengan petunjuk "Isi Default dulu" selama masih ada yang kosong. Mode dan Default dipakai untuk serial yang ditambahkan sesudahnya; tiap baris menyimpan modenya sendiri, yang bisa diganti lewat dialog Ubah baris. Panduan tidak mengisi apa pun, jadi isi sendiri.',
       advance: 'next',
     },
     {
@@ -147,7 +148,7 @@ export const SERIAL_CATAT: GuideEntry = {
     },
     {
       target: 'serial-draft',
-      text: 'Tiap serial jadi satu baris draft (di ponsel berupa kartu). Serial dan tanggal uji bisa diubah langsung di tabel; item, lokasi, sample, catatan, stiker, dan foto bukti (maksimal 5) lewat dialog Ubah baris. Item wajib foto yang fotonya kurang ditandai "Butuh n foto lagi" dan menahan Simpan. Serial yang sudah tercatat berlencana "Cek ulang": item terkunci mengikuti catatannya, BU bisa dipilih bila perlu (hanya BU yang boleh), dan tidak ada stiker yang tercentang, jadi centang hanya stiker yang kamu tempel lagi lewat Ubah baris. Serial yang sedang punya laporan aktif atau sudah Rusak tidak bisa disimpan dari sini. Kolom Hasil juga memberi tahu hasil sesudah Simpan (gagal atau bermasalah). Draft tersimpan otomatis di perangkat ini; Impor/Ekspor .qcsn untuk pindah perangkat.',
+      text: 'Tiap serial jadi satu baris draft (di ponsel berupa kartu). Serial dan tanggal uji bisa diubah langsung di tabel; item, lokasi, sample, catatan, stiker, dan foto bukti (maksimal 5) lewat dialog Ubah baris. Item wajib foto yang fotonya kurang ditandai "Butuh n foto lagi" dan menahan Simpan. Di mode Cek Ulang, serial yang sudah tercatat berlencana "Cek ulang" dan nilai barisnya (dari Default) menimpa data tersimpan; yang berbeda diberi lencana peringatan, jadi periksa dulu lewat Ubah baris, termasuk stikernya. Serial yang sedang punya laporan aktif atau sudah Rusak tidak bisa disimpan dari sini. Kolom Hasil juga memberi tahu hasil sesudah Simpan (gagal atau bermasalah). Draft tersimpan otomatis di perangkat ini; Impor/Ekspor .qcsn untuk pindah perangkat.',
       advance: 'next',
     },
     {

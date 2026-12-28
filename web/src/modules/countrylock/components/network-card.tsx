@@ -207,6 +207,25 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
+          {verdict.kind === 'unavailable' && !status.bypassed ? (
+            <Button
+              type="button"
+              variant="ghost"
+              color="primary"
+              onClick={() => setConfirmBypass(true)}
+            >
+              Lanjut tanpa pemeriksaan
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            disabled={status.busy}
+            onClick={checkAgain}
+          >
+            Periksa lagi
+          </Button>
           {canFix || status.busy ? (
             <Button
               type="button"
@@ -236,25 +255,6 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
                 : dhcpFix
                   ? 'Matikan DHCP dan perbaiki'
                   : 'Perbaiki jaringan'}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            color="primary"
-            disabled={status.busy}
-            onClick={checkAgain}
-          >
-            Periksa lagi
-          </Button>
-          {verdict.kind === 'unavailable' && !status.bypassed ? (
-            <Button
-              type="button"
-              variant="ghost"
-              color="primary"
-              onClick={() => setConfirmBypass(true)}
-            >
-              Lanjut tanpa pemeriksaan
             </Button>
           ) : null}
         </div>

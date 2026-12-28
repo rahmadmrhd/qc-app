@@ -209,6 +209,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       status: vi.fn(() => ({ signedIn: false, email: null, serverUrl: DEFAULT_SERVER_URL })),
       start: vi.fn(async () => undefined),
       logout: vi.fn(),
+      requestAccess: vi.fn(async () => 'sent' as const),
     },
     catalog: {
       snapshot: vi.fn(() => null),
@@ -959,6 +960,7 @@ describe('registerIpc', () => {
             throw new Error('rinci dengan TOKEN-RAHASIA');
           },
           logout: () => undefined,
+          requestAccess: async () => 'sent' as const,
         },
       });
       const error = (await call(BRIDGE_CHANNELS.authLogin).catch((e: unknown) => e)) as Error;

@@ -56,6 +56,11 @@ export interface DesktopStart {
    * tangan ini, tak pernah dari parameter callback.
    */
   port?: number;
+  /**
+   * Aplikasi dapat menerima bukti permintaan akses pada callback gagal. Opt-in: aplikasi lama menolak parameter yang
+   * tak dikenalnya.
+   */
+  proof?: boolean;
 }
 
 /** Perbandingan waktu-konstan untuk string; panjang berbeda langsung tidak sama (panjangnya bukan rahasia). */
@@ -80,6 +85,7 @@ export async function signDesktopStart(env: Env, start: DesktopStart): Promise<s
     challenge: start.challenge,
     state: start.state,
     ...(start.port === undefined ? {} : { port: start.port }),
+    ...(start.proof ? { proof: true } : {}),
     exp: nowOf(env) + DESKTOP_START_TTL_MS,
   });
 }
@@ -100,6 +106,7 @@ export async function readDesktopStart(
     challenge: payload.challenge,
     state: payload.state,
     ...(payload.port === undefined ? {} : { port: payload.port }),
+    ...(payload.proof === true ? { proof: true } : {}),
   };
 }
 

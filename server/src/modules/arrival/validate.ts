@@ -13,8 +13,10 @@ import type {
   ImportArrivalStartInput,
   ListArrivalItemOptionsInput,
   ListArrivalRowsInput,
+  ListArrivalSerialGroupsInput,
   ListArrivalSerialsInput,
   ListArrivalsInput,
+  ListArrivalTypeOptionsInput,
   RemoveArrivalInput,
   RestoreArrivalInput,
   UpdateArrivalInput,
@@ -32,6 +34,7 @@ export const ARRIVAL_CHECK_SKUS_MAX = 500;
 export const ARRIVAL_CHECK_SERIALS_MAX = 100;
 export const ARRIVAL_SERIALS_DEFAULT_LIMIT = 50;
 export const ARRIVAL_SERIALS_MAX_LIMIT = 100;
+export const ARRIVAL_SERIAL_GROUPS_LIMIT = 50;
 export const ARRIVAL_SKU_MAP_MAX = 500;
 /** Batas atas kolom `INT` bertanda MariaDB (`chunk_index`, `row_count`, `seq`): melampauinya ditolak 400 bukan 500. */
 const MAX_INT32 = 2_147_483_647;
@@ -96,6 +99,7 @@ export function validateListArrivals(raw: unknown): ListArrivalsInput {
   const q = reader.str('q', { max: 100 });
   const brandIds = readFilterList(reader, 'brandIds');
   const buIds = readFilterList(reader, 'buIds');
+  const itemIds = readFilterList(reader, 'itemIds');
   const statusRaw = reader.raw('status');
   let status: 'live' | 'deleted' | undefined;
   if (statusRaw !== undefined && statusRaw !== null && statusRaw !== '') {
@@ -109,6 +113,7 @@ export function validateListArrivals(raw: unknown): ListArrivalsInput {
     ...(q !== '' ? { q } : {}),
     ...(brandIds ? { brandIds } : {}),
     ...(buIds ? { buIds } : {}),
+    ...(itemIds ? { itemIds } : {}),
     ...(status ? { status } : {}),
     ...(cursor !== '' ? { cursor } : {}),
     ...(limit !== undefined ? { limit } : {}),
@@ -425,25 +430,57 @@ export function validateCheckArrivalSerials(raw: unknown): CheckArrivalSerialsIn
   return { items };
 }
 
-export function validateListArrivalSerials(raw: unknown): ListArrivalSerialsInput {
-  const reader = readObject(raw ?? {});
+/** Field bersama `arrivals.serials` dan `arrivals.serialGroups`. */
+function readArrivalSerialQuery(reader: ReturnType<typeof readObject>, maxLimit: number) {
   const q = reader.str('q', { max: 100 });
   const groupBy = reader.str('groupBy', { max: 20 });
   if (groupBy !== '' && groupBy !== 'entry-item' && groupBy !== 'item-entry') {
     reader.fail('groupBy', 'Pengelompokan tidak valid');
   }
   const buIds = readFilterList(reader, 'buIds');
+  const itemIds = readFilterList(reader, 'itemIds');
   // Kursor = offset baris, dibatasi agar tak memindai seluruh tabel (maks. 1.000.000).
   const cursor = reader.str('cursor', { max: 7 });
   if (cursor !== '' && (!/^\d+$/.test(cursor) || Number(cursor) > 1_000_000)) {
     reader.fail('cursor', 'Kursor tidak valid');
   }
-  const limit = readLimit(reader, ARRIVAL_SERIALS_MAX_LIMIT);
-  reader.done();
+  const limit = readLimit(reader, maxLimit);
   return {
     ...(q !== '' ? { q } : {}),
     ...(groupBy !== '' ? { groupBy: groupBy as ArrivalSerialGroupBy } : {}),
     ...(buIds ? { buIds } : {}),
+    ...(itemIds ? { itemIds } : {}),
+    ...(cursor !== '' ? { cursor } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+export function validateListArrivalSerials(raw: unknown): ListArrivalSerialsInput {
+  const reader = readObject(raw ?? {});
+  const entryId = reader.str('entryId', { max: 100 });
+  const query = readArrivalSerialQuery(reader, ARRIVAL_SERIALS_MAX_LIMIT);
+  reader.done();
+  return { ...query, ...(entryId !== '' ? { entryId } : {}) };
+}
+
+export function validateListArrivalSerialGroups(raw: unknown): ListArrivalSerialGroupsInput {
+  const reader = readObject(raw ?? {});
+  const parentId = reader.str('parentId', { max: 100 });
+  const query = readArrivalSerialQuery(reader, ARRIVAL_SERIAL_GROUPS_LIMIT);
+  reader.done();
+  return { ...query, ...(parentId !== '' ? { parentId } : {}) };
+}
+
+export function validateListArrivalTypeOptions(raw: unknown): ListArrivalTypeOptionsInput {
+  const reader = readObject(raw ?? {});
+  const query = reader.str('query', { max: 100 });
+  const ids = readFilterList(reader, 'ids');
+  const cursor = reader.str('cursor', { max: 200 });
+  const limit = readLimit(reader, ARRIVAL_ITEM_OPTIONS_MAX_LIMIT);
+  reader.done();
+  return {
+    ...(query !== '' ? { query } : {}),
+    ...(ids ? { ids } : {}),
     ...(cursor !== '' ? { cursor } : {}),
     ...(limit !== undefined ? { limit } : {}),
   };

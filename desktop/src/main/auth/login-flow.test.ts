@@ -80,7 +80,7 @@ describe('start', () => {
     expect(url.searchParams.get('challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(url.searchParams.get('state')).toBe(STATE_1);
     expect(url.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
-    expect([...url.searchParams.keys()].sort()).toEqual(['challenge', 'state']);
+    expect([...url.searchParams.keys()].sort()).toEqual(['challenge', 'proof', 'state']);
   });
 
   test('verifier tak pernah muncul di URL', async () => {
@@ -318,5 +318,35 @@ describe('status dan onChange', () => {
     f.logout();
     expect(tokens.get()).toBeNull();
     expect(f.status().signedIn).toBe(false);
+  });
+});
+
+describe('permintaan akses', () => {
+  const proof = `${b64url(Buffer.from('{"email":"baru@b.co"}'))}.sig`;
+  const denied = `qc://auth?error=NOT_WHITELISTED&state=${STATE_1}&proof=${proof}`;
+
+  test('bukti dipegang proses utama: status hanya memuat email, kirim memakai server login itu', async () => {
+    const f = flow();
+    await f.start();
+    await f.handleCallback(denied);
+    expect(f.status().accessRequest).toEqual({ email: 'baru@b.co' });
+    expect(JSON.stringify(changes)).not.toContain(proof);
+    serverUrl = 'http://localhost:9999';
+    fetchResult = async () => Response.json({ ok: true, status: 'sent' });
+    expect(await f.requestAccess()).toBe('sent');
+    expect(calls[0]?.url).toBe(`${SERVER}/auth/access-request`);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ proof });
+    expect(f.status().accessRequest).toBeUndefined();
+    expect(await f.requestAccess()).toBe('expired');
+  });
+
+  test('bukti kedaluwarsa setelah 15 menit dan dibuang saat login baru', async () => {
+    const f = flow();
+    await f.start();
+    await f.handleCallback(denied);
+    clock += 15 * 60 * 1000;
+    expect(f.status().accessRequest).toBeUndefined();
+    expect(await f.requestAccess()).toBe('expired');
+    expect(calls).toHaveLength(0);
   });
 });

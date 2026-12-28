@@ -171,6 +171,7 @@ const bridge: QcBridge = {
     status: () => invoke(BRIDGE_CHANNELS.authStatus),
     login: () => invoke(BRIDGE_CHANNELS.authLogin),
     logout: () => invoke(BRIDGE_CHANNELS.authLogout),
+    requestAccess: () => invoke(BRIDGE_CHANNELS.authRequestAccess),
     onChange: (cb) => {
       // Hanya `AuthStatus` (tanpa token) yang diteruskan; objek `event` Electron tidak bocor.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);

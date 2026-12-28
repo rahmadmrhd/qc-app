@@ -1,6 +1,5 @@
 import { appError } from '@server/core/errors';
 import { WIB_OFFSET_MS } from '@shared/wib';
-import { encode } from 'uqr';
 import {
   ATLAS_SCALE,
   CELL_MARGIN,
@@ -14,8 +13,8 @@ import { decodePngRgba, encodePngRgba } from './png';
 
 /**
  * Cap foto bukti QC (rancangan 2026-11-16 §5.3 dan §6.3): footer hitam DITAMBAHKAN di bawah foto (isi foto tidak
- * tertutup) berisi teks putih (Poppins, `font.ts`) dan, bila ada, QR ke halaman publik hasil QC. Ukurannya dibuat
- * terbaca saat dicetak dan TANPA nama orang (keputusan pemilik 2026-12-26). Fungsi murni (tanpa basis data/jaringan) dan tanpa
+ * tertutup) berisi teks putih (Poppins, `font.ts`). Ukurannya dibuat terbaca saat dicetak, TANPA nama orang dan TANPA
+ * QR; foto yang lebih sempit dari 1600 px diperbesar dulu (keputusan pemilik 2026-12-26). Fungsi murni (tanpa basis data/jaringan) dan tanpa
  * dependensi gambar: `Bun.Image` hanya dipakai untuk membaca JPEG/PNG/WebP, mengubahnya ke PNG, dan menulis WebP.
  */
 
@@ -41,14 +40,17 @@ export interface ProofSnapshot {
    * 2026-12-26, tingginya dihitung `legacyFooterHeight`.
    */
   footer?: number;
-  /** Tujuan QR pada berkas `done` (`null` = tanpa QR); dipakai mengenali cap yang sudah mutakhir. */
-  qrUrl?: string | null;
+  /** `STAMP_LAYOUT_VERSION` berkas `done`; lain (atau tiada) = tata letak lama, "Perbarui cap foto" mencapnya ulang. */
+  layout?: number;
   /**
    * Versi sebelum "Perbarui cap foto", terlama lebih dulu; berkasnya tetap disimpan sebagai riwayat. `at` = saat
    * digantikan (ISO UTC), `footer` = tinggi footernya (versi pertama adalah sumber setiap cap ulang).
    */
   previous?: { fileId: string; at: string; footer: number }[];
 }
+
+/** Versi tata letak cap; naikkan tiap tampilan cap berubah. 2 = tanpa QR, foto kecil diperbesar. */
+export const STAMP_LAYOUT_VERSION = 2;
 
 /**
  * Batas piksel gambar yang diproses (4,2 juta, setara 2048 x 2048; browser selalu mengirim sisi <= 1600); lebih dari ini
@@ -136,11 +138,6 @@ const STAMP_REFERENCE_WIDTH = 1600;
 /** Tiap isian cap paling banyak dua baris; lima isian = sepuluh baris. */
 const ROWS_PER_LINE = 2;
 const MAX_ROWS = 5 * ROWS_PER_LINE;
-/** Sisi QR termasuk tepi putih, sebagai bagian lebar acuan (sekitar 2 cm pada foto PDF dua kolom). */
-const QR_SHARE = 0.24;
-/** Tepi putih QR (modul) menurut standar. */
-const QR_QUIET = 4;
-
 /** Tinggi satu baris teks dalam satuan skala (tanpa celah antarbaris 2 satuan). */
 const ROW_HEIGHT = 9;
 
@@ -156,8 +153,7 @@ function textHeight(rows: number, s: number): number {
 /** Tinggi footer TERBESAR untuk gambar selebar `width` (semua isian terlipat); dasar batas ukuran sebelum menggambar. */
 export function maxFooterHeight(width: number): number {
   const s = stampScale(width);
-  const qr = Math.floor(Math.min(width, STAMP_REFERENCE_WIDTH) * QR_SHARE);
-  return 2 * 3 * s + Math.max(textHeight(MAX_ROWS, s), qr);
+  return 2 * 3 * s + textHeight(MAX_ROWS, s);
 }
 
 /** Tinggi footer foto yang dicap sebelum 2026-12-26 (tanpa `snapshot.footer`): empat baris, lima pada foto unggah ulang. */
@@ -187,6 +183,26 @@ export function proofSizeError(width: number, height: number): string | null {
 export function assertProofSize(width: number, height: number): void {
   const message = proofSizeError(width, height);
   if (message !== null) throw appError('VALIDATION', message);
+}
+
+/** Luas foto hasil perbesaran; lebih kecil dari `PROOF_MAX_PIXELS` karena perbesaran menahan dua salinan piksel. */
+export const PROOF_MAX_UPSCALED_PIXELS = 2_600_000;
+
+/**
+ * Ukuran foto sebelum dicap: yang lebih sempit dari 1600 px diperbesar (rasio tetap) sejauh batas sisi, luas foto, dan
+ * luas kanvas mengizinkan; foto yang sudah cukup lebar tak diubah.
+ */
+export function upscaledSize(width: number, height: number): { width: number; height: number } {
+  let next = Math.min(
+    STAMP_REFERENCE_WIDTH,
+    Math.floor((PROOF_MAX_SIDE * width) / height),
+    Math.floor(Math.sqrt((PROOF_MAX_UPSCALED_PIXELS * width) / height)),
+  );
+  for (; next > width; next--) {
+    const scaled = Math.max(1, Math.round((height * next) / width));
+    if (proofSizeError(next, scaled) === null) return { width: next, height: scaled };
+  }
+  return { width, height };
 }
 
 /** Jumlah karakter terbanyak dari awal `chars` yang lebarnya <= `maxUnits` (piksel atlas). */
@@ -228,26 +244,14 @@ interface StampLayout {
   scale: number;
   rows: string[];
   height: number;
-  /** Modul QR (tanpa tepi) dan ukuran satu modul; `null` bila tanpa QR atau gambar terlalu kecil. */
-  qr: { modules: boolean[][]; cell: number; size: number } | null;
 }
 
-function layoutStamp(width: number, lines: readonly string[], url: string | null): StampLayout {
+function layoutStamp(width: number, lines: readonly string[]): StampLayout {
   const scale = stampScale(width);
   const pad = 3 * scale;
-  let qr: StampLayout['qr'] = null;
-  if (url !== null) {
-    const modules = encode(url, { border: 0, ecc: 'M' }).data;
-    const total = modules.length + 2 * QR_QUIET;
-    const cell = Math.floor((Math.min(width, STAMP_REFERENCE_WIDTH) * QR_SHARE) / total);
-    // Modul di bawah 2 piksel hilang oleh kompresi WebP: lebih baik tanpa QR daripada QR yang tak terbaca.
-    if (cell >= 2) qr = { modules, cell, size: total * cell };
-  }
-  const textWidth = width - 2 * pad - (qr ? qr.size + pad : 0);
-  const maxUnits = (textWidth * ATLAS_SCALE) / scale;
+  const maxUnits = ((width - 2 * pad) * ATLAS_SCALE) / scale;
   const rows = lines.flatMap((line) => wrapStampLine(line, maxUnits));
-  const height = 2 * pad + Math.max(textHeight(rows.length, scale), qr?.size ?? 0);
-  return { scale, rows, height, qr };
+  return { scale, rows, height: 2 * pad + textHeight(rows.length, scale) };
 }
 
 /** Mengisi persegi buram satu warna (0 = hitam, 255 = putih). */
@@ -284,7 +288,7 @@ function drawGlyph(rgba: Uint8Array, width: number, left: number, top: number, g
   }
 }
 
-/** Menggambar footer ke `rgba` mulai baris `top`: latar hitam, teks putih, QR di kanan. */
+/** Menggambar footer ke `rgba` mulai baris `top`: latar hitam, teks putih. */
 function drawFooter(
   rgba: Uint8Array,
   width: number,
@@ -292,7 +296,7 @@ function drawFooter(
   layout: StampLayout,
   glyphOf: (char: string) => Glyph,
 ): void {
-  const { scale: s, rows, height, qr } = layout;
+  const { scale: s, rows, height } = layout;
   const pad = 3 * s;
   fillRect(rgba, width, { x: 0, y: top, w: width, h: height }, 0);
   rows.forEach((text, rowIndex) => {
@@ -303,17 +307,6 @@ function drawFooter(
       drawGlyph(rgba, width, left, baseY, glyphOf(char));
       units += textUnits(char);
     }
-  });
-  if (!qr) return;
-  const x = width - pad - qr.size;
-  const y = top + pad;
-  fillRect(rgba, width, { x, y, w: qr.size, h: qr.size }, 255);
-  qr.modules.forEach((line, row) => {
-    line.forEach((dark, col) => {
-      if (!dark) return;
-      const at = { x: x + (col + QR_QUIET) * qr.cell, y: y + (row + QR_QUIET) * qr.cell };
-      fillRect(rgba, width, { ...at, w: qr.cell, h: qr.cell }, 0);
-    });
   });
 }
 
@@ -333,15 +326,24 @@ function unreadable(): never {
   throw appError('VALIDATION', 'Berkas bukan gambar yang dapat diproses');
 }
 
+/** Piksel foto tanpa `crop` baris terbawah (footer lama). */
+async function decodePhoto(png: Uint8Array, maxPixels: number, crop: number) {
+  const source = await decodePngRgba(png, maxPixels);
+  const height = source.height - crop;
+  if (height < 1) return unreadable();
+  // Dimensi hasil dekode dapat berbeda dari header (mis. orientasi EXIF menukar lebar/tinggi): periksa sebelum kanvas.
+  assertProofSize(source.width, height);
+  return { width: source.width, height, rgba: source.rgba.subarray(0, source.width * height * 4) };
+}
+
 /**
  * Membubuhkan cap. Masukan JPEG/PNG/WebP (apa pun lainnya, termasuk sampah, `VALIDATION`); gambar melebihi
  * `PROOF_MAX_PIXELS` ditolak dari header tanpa decode. Keluaran WebP tanpa metadata dengan tinggi = tinggi foto + footer.
- * `url` = tujuan QR. `cropFooter` = tinggi footer lama yang dipotong lebih dulu (memperbarui cap foto yang sudah bercap).
+ * `cropFooter` = tinggi footer lama yang dipotong lebih dulu (memperbarui cap foto yang sudah bercap).
  */
 export async function stampPhoto(input: {
   bytes: Uint8Array;
   snapshot: ProofSnapshot;
-  url?: string | null;
   cropFooter?: number;
 }): Promise<{
   bytes: Uint8Array;
@@ -364,23 +366,34 @@ export async function stampPhoto(input: {
   const maxPixels = crop > 0 ? PROOF_MAX_CANVAS_PIXELS : PROOF_MAX_PIXELS;
   let png: Uint8Array;
   try {
+    // Buang sisa cap sebelumnya dulu agar puncak memori tak bergantung pada kapan GC berjalan.
+    Bun.gc(true);
     png = await new Bun.Image(input.bytes, { maxPixels }).png().bytes();
   } catch {
     return unreadable();
   }
-  const source = await decodePngRgba(png, maxPixels);
-  const photoHeight = source.height - crop;
-  if (photoHeight < 1) return unreadable();
-  // Dimensi hasil dekode dapat berbeda dari header (mis. orientasi EXIF menukar lebar/tinggi): periksa ulang sebelum kanvas.
-  assertProofSize(source.width, photoHeight);
-  const photo = source.rgba.subarray(0, source.width * photoHeight * 4);
-  flattenOnWhite(photo);
-  const layout = layoutStamp(source.width, stampLines(input.snapshot), input.url ?? null);
-  const height = photoHeight + layout.height;
-  const rgba = new Uint8Array(source.width * height * 4);
-  rgba.set(photo, 0);
-  drawFooter(rgba, source.width, photoHeight, layout, await loadGlyphs(layout.scale));
-  const stamped = await encodePngRgba({ width: source.width, height, rgba });
+  let photo = await decodePhoto(png, maxPixels, crop);
+  const size = upscaledSize(photo.width, photo.height);
+  if (size.width !== photo.width) {
+    // `Bun.Image` tak menerima piksel mentah: potongan foto dikodekan dulu, baru diperbesar.
+    const cropped = await encodePngRgba(photo);
+    // Buang piksel lama sebelum memperbesar: batas memori kontainer 256 MB.
+    photo = { width: 0, height: 0, rgba: new Uint8Array(0) };
+    Bun.gc(true);
+    photo = await decodePhoto(
+      await new Bun.Image(cropped).resize(size.width, size.height).png().bytes(),
+      PROOF_MAX_PIXELS,
+      0,
+    );
+  }
+  flattenOnWhite(photo.rgba);
+  const layout = layoutStamp(photo.width, stampLines(input.snapshot));
+  const width = photo.width;
+  const height = photo.height + layout.height;
+  const rgba = new Uint8Array(width * height * 4);
+  rgba.set(photo.rgba, 0);
+  drawFooter(rgba, width, photo.height, layout, await loadGlyphs(layout.scale));
+  const stamped = await encodePngRgba({ width, height, rgba });
   let webp: Uint8Array;
   try {
     webp = await new Bun.Image(stamped, { maxPixels: PROOF_MAX_CANVAS_PIXELS })
@@ -389,5 +402,5 @@ export async function stampPhoto(input: {
   } catch {
     return unreadable();
   }
-  return { bytes: webp, mime: 'image/webp', width: source.width, height, footer: layout.height };
+  return { bytes: webp, mime: 'image/webp', width, height, footer: layout.height };
 }

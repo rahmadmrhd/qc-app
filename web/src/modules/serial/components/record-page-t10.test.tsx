@@ -213,12 +213,10 @@ const existingBerform = (): SerialExistingDto => ({
 
 test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog versi terbaru dengan nilai awal terbawa, penanda "dari cek terakhir", Alert isian gugur, dan verdict bawaan Lolos', async () => {
   found = [existingBerform()];
-  renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
-  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
-  await userEvent.paste('OLD001');
-  await userEvent.keyboard('{Enter}');
+  // Baris Cek ulang yang Item-nya sama dengan catatan (Item baris kini mengikuti isian, bukan catatan).
+  renderControlled([
+    makeRow('OLD001', { itemId: 'i7', itemLabel: 'Zyra Berform', mode: 'recheck', stickers: null }),
+  ]);
 
   // Setelah lookup: baris menjadi Cek ulang pada Zyra Berform, ditandai "Form belum diisi", Simpan ditahan.
   expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
@@ -480,12 +478,15 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
     },
   ];
 
-  renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
-  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
-  await userEvent.paste('HID001');
-  await userEvent.keyboard('{Enter}');
+  // Baris Cek ulang yang Item-nya sama dengan catatan (Item baris kini mengikuti isian, bukan catatan).
+  renderControlled([
+    makeRow('HID001', {
+      itemId: 'i-hidden',
+      itemLabel: 'Item Nonaktif Lama',
+      mode: 'recheck',
+      stickers: null,
+    }),
+  ]);
 
   expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
   expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();
@@ -520,12 +521,10 @@ test('O5: definisi form dari serials.itemOptions tetap menang atas cadangan dari
     version: 1,
   };
   found = [{ ...existingBerform(), qcForm: olderLookupForm }];
-  renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
-  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
-  await userEvent.paste('OLD001');
-  await userEvent.keyboard('{Enter}');
+  // Baris Cek ulang yang Item-nya sama dengan catatan (Item baris kini mengikuti isian, bukan catatan).
+  renderControlled([
+    makeRow('OLD001', { itemId: 'i7', itemLabel: 'Zyra Berform', mode: 'recheck', stickers: null }),
+  ]);
 
   expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
   expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();

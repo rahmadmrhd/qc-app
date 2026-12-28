@@ -90,6 +90,7 @@ export const RESET_TABLES = [
   'dashboard_share_visits',
   'dashboard_shares',
   'dashboard_reports',
+  'access_requests',
   'job_blobs',
   'item_alias_keys',
   'item_business_units',

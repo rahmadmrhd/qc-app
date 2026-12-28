@@ -20,8 +20,8 @@ export interface SelectionBarProps {
  * centang, tombol/gestur kembali, atau Escape (`SelectModeSummary`).
  *
  * Tabel draft (layar lebar, tanpa mode pilih): menempel di bawah bar headroom
- * (`wide:sticky wide:top-[var(--headroom-offset,0px)]`) dengan tombol di KIRI (dekat kotak centang tabel), lalu
- * Batalkan pilihan dan teks "n dipilih"; "Pilih semua" dari kotak centang header tabel. `narrow:m-0`: pembungkus
+ * (`wide:sticky wide:top-[var(--headroom-offset,0px)]`): Batalkan pilihan dan teks "n dipilih" di kiri, aksi di kanan
+ * (Edit paling kanan); "Pilih semua" dari kotak centang header tabel. `narrow:m-0`: pembungkus
  * halaman memakai `space-y-*` yang memberi margin-bawah pada anak non-terakhir, dan margin itu mengangkat bar `fixed
  * bottom-0` dari tepi layar (celah di bawah bar).
  */
@@ -46,11 +46,11 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
         />
         {count > 0 ? (
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <Button type="button" size="sm" onClick={onEdit}>
-              Edit
-            </Button>
             <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
               Hapus
+            </Button>
+            <Button type="button" size="sm" onClick={onEdit}>
+              Edit
             </Button>
           </div>
         ) : null}
@@ -63,19 +63,21 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
       data-tour="serial-bulk"
       className="fixed inset-x-0 bottom-0 z-40 narrow:m-0 flex flex-wrap items-center gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] wide:sticky wide:inset-x-auto wide:top-[var(--headroom-offset,0px)] wide:bottom-auto wide:z-20 wide:rounded-lg wide:border wide:bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] wide:p-3 wide:shadow-sm"
     >
-      <Button type="button" size="sm" onClick={onEdit}>
-        Edit
-      </Button>
-      <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
-        Hapus
-      </Button>
       <Button type="button" variant="ghost" color="primary" size="sm" onClick={onClear}>
         Batalkan pilihan
       </Button>
-      {/* Sesudah tombol di DOM (urutan baca = urutan visual di layar lebar); di ponsel tampil paling depan. */}
       <p role="status" className="text-sm font-medium narrow:order-first narrow:mr-auto wide:ml-2">
         {count} dipilih
       </p>
+      {/* Aksi utama paling kanan. */}
+      <div className="ml-auto flex items-center gap-2">
+        <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
+          Hapus
+        </Button>
+        <Button type="button" size="sm" onClick={onEdit}>
+          Edit
+        </Button>
+      </div>
     </section>
   );
 }

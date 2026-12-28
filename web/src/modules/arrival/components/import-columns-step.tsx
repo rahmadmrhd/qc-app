@@ -1,14 +1,12 @@
-import { FileSpreadsheet, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { FileDropZone, FilePicker } from '@/components/file-dialog';
+import { ColumnMapping } from '@/components/import/column-mapping';
+import { SourcePicker } from '@/components/import/source-picker';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { useIsDesktop } from '@/hooks/use-is-desktop';
-import { cn } from '@/lib/utils';
 import {
   COLUMN_ROLE_OPTIONS,
   type ColumnRole,
@@ -20,7 +18,8 @@ import { isSupportedSheetFile, type ParsedSheet, resolveSheetCellText } from '..
 import { ImportProblemsDialog } from './import-lists-dialogs';
 
 const PREVIEW_ROWS = 5;
-const PHONE_SAMPLE_ROWS = 2;
+const isMonoRole = (role: string): boolean =>
+  role === 'serial' || role === 'serial2' || role === 'carton';
 
 export interface ImportColumnsStepProps {
   /** Nama file asal yang dibaca (untuk keterangan). */
@@ -30,6 +29,11 @@ export interface ImportColumnsStepProps {
   reading?: boolean;
   readError?: string | null;
   onFilePick?: (file: File) => void;
+  /** Ambil Google Spreadsheet dari tautan. */
+  onLink?: (url: string) => void;
+  /** Nama semua tab berkas; pilihan tab tampil bila lebih dari satu. */
+  tabNames?: readonly string[];
+  onTabChange?: (tab: string) => void;
   /** Baris pertama file dibaca sebagai header (bawaan true). */
   hasHeader?: boolean;
   onHasHeaderChange?: (hasHeader: boolean) => void;
@@ -78,13 +82,15 @@ export function ImportColumnsStep({
   reading = false,
   readError = null,
   onFilePick,
+  onLink,
+  tabNames = [],
+  onTabChange,
   hasHeader = true,
   onHasHeaderChange,
   onRolesChange,
   onNext,
   hideNextButton = false,
 }: ImportColumnsStepProps) {
-  const desktop = useIsDesktop();
   const [dropError, setDropError] = useState<string | null>(null);
   const [problemKind, setProblemKind] = useState<'invalid' | 'duplicate' | null>(null);
 
@@ -132,69 +138,36 @@ export function ImportColumnsStep({
 
   return (
     <div className="space-y-4">
-      {onFilePick ? (
-        <FileDropZone
-          disabled={reading}
-          onEntries={(dropped) => handleIncomingFiles(dropped.files.map((item) => item.file))}
-          labelFor={() => 'Lepaskan file Excel atau CSV di sini'}
-        >
-          {sheet ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-input bg-card p-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success-text/15 text-success-text">
-                <FileSpreadsheet className="size-4" aria-hidden />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{fileName || sheet.sheetName}</p>
-                <p className="text-xs text-muted-foreground">
-                  Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data ·{' '}
-                  {hasHeader ? 'baris pertama dibaca sebagai header' : 'tanpa header'}
-                </p>
-              </div>
-              <FilePicker
-                accept={[]}
-                anyType
-                disabled={reading}
-                onFiles={(files) => handleIncomingFiles(files)}
-              >
-                Ganti file
-              </FilePicker>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-input bg-card px-4 py-10 text-center">
-              <div className="flex size-11 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <Upload className="size-5" aria-hidden />
-              </div>
-              <div className="space-y-1">
-                <p className="font-medium">
-                  {reading ? 'Membaca file…' : 'Pilih atau jatuhkan file kedatangan'}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Mendukung .xls, .xlsx, dan .csv. File dibaca langsung di browser Anda.
-                </p>
-              </div>
-              <FilePicker
-                accept={[]}
-                anyType
-                disabled={reading}
-                onFiles={(files) => handleIncomingFiles(files)}
-              >
-                {reading ? 'Membaca…' : 'Pilih file'}
-              </FilePicker>
-            </div>
-          )}
-        </FileDropZone>
-      ) : sheet ? (
-        <div className="flex items-center gap-3 rounded-lg border border-dashed border-input bg-card p-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success-text/15 text-success-text">
-            <FileSpreadsheet className="size-4" aria-hidden />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{fileName || sheet.sheetName}</p>
-            <p className="text-xs text-muted-foreground">
-              Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data ·{' '}
-              {hasHeader ? 'baris pertama dibaca sebagai header' : 'tanpa header'}
-            </p>
-          </div>
+      <SourcePicker
+        loaded={
+          sheet
+            ? {
+                name: fileName || sheet.sheetName,
+                detail: (
+                  <>
+                    Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data ·{' '}
+                    {hasHeader ? 'baris pertama dibaca sebagai header' : 'tanpa header'}
+                  </>
+                ),
+              }
+            : null
+        }
+        reading={reading}
+        onFiles={onFilePick ? handleIncomingFiles : undefined}
+        onLink={onLink}
+        emptyTitle="Pilih atau jatuhkan file kedatangan"
+      />
+
+      {tabNames.length > 1 && onTabChange ? (
+        <div className="max-w-xs">
+          <Select
+            id="arrival-sheet-tab"
+            label="Tab yang diimpor"
+            value={sheet?.sheetName ?? tabNames[0] ?? ''}
+            options={tabNames.map((name) => ({ value: name, label: name }))}
+            disabled={reading}
+            onValueChange={onTabChange}
+          />
         </div>
       ) : null}
 
@@ -252,124 +225,18 @@ export function ImportColumnsStep({
             </Alert>
           ) : null}
 
-          {desktop ? (
-            <div className="overflow-x-auto rounded-lg border bg-card">
-              <table className="w-full border-separate border-spacing-0 text-sm">
-                <thead>
-                  <tr className="bg-muted">
-                    {sheet.header.map((_, idx) => {
-                      const role = roles[idx] ?? 'ignore';
-                      return (
-                        <th
-                          // biome-ignore lint/suspicious/noArrayIndexKey: indeks kolom spreadsheet tetap
-                          key={`role-${idx}`}
-                          className="min-w-40 border-b px-2.5 py-2 text-left font-normal"
-                        >
-                          <Select
-                            id={`arrival-col-role-${idx}`}
-                            label={`Peran kolom ${columnLabel(idx)}`}
-                            hideLabel
-                            value={role}
-                            options={COLUMN_ROLE_OPTIONS}
-                            onValueChange={(value) => updateRole(idx, value)}
-                          />
-                        </th>
-                      );
-                    })}
-                  </tr>
-                  <tr className="bg-muted/60">
-                    {sheet.header.map((_, idx) => (
-                      <th
-                        // biome-ignore lint/suspicious/noArrayIndexKey: indeks kolom spreadsheet tetap
-                        key={`hdr-${idx}`}
-                        className="border-b px-2.5 py-2 text-left text-xs font-medium whitespace-nowrap text-muted-foreground"
-                      >
-                        {columnLabel(idx)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {previewRows.map((_, rowIdx) => (
-                    <tr
-                      // biome-ignore lint/suspicious/noArrayIndexKey: indeks baris pratinjau tetap
-                      key={`row-${rowIdx}`}
-                      className="hover:bg-muted/40"
-                    >
-                      {sheet.header.map((_, colIdx) => {
-                        const role = roles[colIdx] ?? 'ignore';
-                        const isMono = role === 'serial' || role === 'serial2' || role === 'carton';
-                        const cellText = resolveSheetCellText(sheet, rowIdx, colIdx, isMono);
-                        return (
-                          <td
-                            // biome-ignore lint/suspicious/noArrayIndexKey: koordinat sel pratinjau tetap
-                            key={`cell-${rowIdx}-${colIdx}`}
-                            className={cn(
-                              'border-b px-2.5 py-2 whitespace-nowrap',
-                              role === 'ignore' && 'text-muted-foreground',
-                              isMono && 'font-mono text-xs',
-                            )}
-                          >
-                            {cellText || <span className="text-muted-foreground">—</span>}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {sheet.header.map((_, idx) => {
-                const role = roles[idx] ?? 'ignore';
-                const isMono = role === 'serial' || role === 'serial2' || role === 'carton';
-                const samples = previewRows
-                  .slice(0, PHONE_SAMPLE_ROWS)
-                  .map((_, sampleRowIdx) => resolveSheetCellText(sheet, sampleRowIdx, idx, isMono))
-                  .filter((value) => value !== '');
-                const extraCount = Math.max(0, previewRows.length - PHONE_SAMPLE_ROWS);
-                return (
-                  <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: indeks kolom spreadsheet tetap
-                    key={`card-${idx}`}
-                    data-slot="column-card"
-                    className="space-y-2 rounded-lg border bg-card p-3"
-                  >
-                    <Select
-                      id={`arrival-col-role-${idx}`}
-                      label={`Kolom ${columnLabel(idx)}`}
-                      value={role}
-                      options={COLUMN_ROLE_OPTIONS}
-                      onValueChange={(value) => updateRole(idx, value)}
-                    />
-                    {samples.length > 0 ? (
-                      <div
-                        className={cn(
-                          'flex flex-col gap-0.5 text-xs',
-                          role === 'ignore' && 'text-muted-foreground',
-                          isMono && 'font-mono',
-                        )}
-                      >
-                        {samples.map((sample, sampleIdx) => (
-                          <span
-                            // biome-ignore lint/suspicious/noArrayIndexKey: urutan contoh baris tetap
-                            key={`s-${sampleIdx}`}
-                            className="truncate"
-                          >
-                            {sample}
-                          </span>
-                        ))}
-                        {extraCount > 0 ? (
-                          <span className="text-muted-foreground">+{extraCount} baris lagi</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <ColumnMapping
+            idPrefix="arrival-col-role"
+            headers={sheet.header.map((_, index) => columnLabel(index))}
+            roles={roles}
+            options={COLUMN_ROLE_OPTIONS}
+            previewRows={previewRows.length}
+            cellText={(row, column) =>
+              resolveSheetCellText(sheet, row, column, isMonoRole(roles[column] ?? 'ignore'))
+            }
+            isMono={isMonoRole}
+            onRoleChange={updateRole}
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             {extracted ? (

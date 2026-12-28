@@ -12,16 +12,16 @@ test('tanpa baris terpilih bar tidak tampil', () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-test('memuat jumlah dan tepat tiga tombol: Edit, Hapus, Batalkan pilihan', async () => {
+test('memuat jumlah dan tepat tiga tombol; Edit (utama) paling kanan', async () => {
   const onEdit = vi.fn();
   const onRemove = vi.fn();
   const onClear = vi.fn();
   render(<SelectionBar count={3} onEdit={onEdit} onRemove={onRemove} onClear={onClear} />);
   expect(screen.getByText('3 dipilih')).toBeInTheDocument();
   expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-    'Edit',
-    'Hapus',
     'Batalkan pilihan',
+    'Hapus',
+    'Edit',
   ]);
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
   await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
@@ -47,12 +47,12 @@ test('tidak merender pengganjal di tempat bar dipasang: hanya satu elemen (bar f
   expect(container.firstElementChild?.className).toContain('fixed');
 });
 
-test('urutan DOM: tombol dulu lalu "n dipilih" (urutan baca = visual di desktop); ponsel memajukan teks lewat order', () => {
+test('urutan DOM: Batalkan pilihan, "n dipilih", aksi; ponsel memajukan teks lewat order', () => {
   render(<SelectionBar count={2} onEdit={vi.fn()} onRemove={vi.fn()} onClear={vi.fn()} />);
   const status = screen.getByRole('status');
   const bar = screen.getByRole('region', { name: 'Aksi baris terpilih' });
-  expect(bar.lastElementChild).toBe(status);
-  expect(bar.firstElementChild?.textContent).toBe('Edit');
+  expect(bar.firstElementChild?.textContent).toBe('Batalkan pilihan');
+  expect(bar.lastElementChild?.lastElementChild?.textContent).toBe('Edit');
   expect(status.className).toContain('narrow:order-first');
   expect(status.className).toContain('narrow:mr-auto');
   expect(status.className).not.toContain('md:order-last');
@@ -85,7 +85,7 @@ function ModeHarness({ initial = 1, total = 3 }: { initial?: number; total?: num
   );
 }
 
-test('R12 mode pilih ponsel: SATU baris (kotak centang tri-state, jumlah, Edit, Hapus) tanpa Batalkan pilihan', async () => {
+test('R12 mode pilih ponsel: SATU baris (kotak centang tri-state, jumlah, Hapus, Edit) tanpa Batalkan pilihan', async () => {
   render(
     <SelectModeProvider>
       <ModeHarness />
@@ -99,7 +99,7 @@ test('R12 mode pilih ponsel: SATU baris (kotak centang tri-state, jumlah, Edit, 
   const order = Array.from(bar.querySelectorAll('[role=checkbox], [role=status], button')).map(
     (node) => (node.getAttribute('role') === 'checkbox' ? 'checkbox' : node.textContent),
   );
-  expect(order).toEqual(['checkbox', '1 dipilih', 'Edit', 'Hapus']);
+  expect(order).toEqual(['checkbox', '1 dipilih', 'Hapus', 'Edit']);
   const all = within(bar).getByRole('checkbox', { name: 'Pilih semua' });
   expect(all).toHaveAttribute('aria-checked', 'mixed');
   await userEvent.click(all);

@@ -239,6 +239,7 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
         buId: 'bu-other',
         buLabel: 'OTH - Other',
         qcForm: qc({ verdict: 'fail', failNote: 'cek ulang gagal' }),
+        mode: 'recheck',
         existing: {
           id: 'ex-d',
           itemId: 'i1',
@@ -316,6 +317,7 @@ describe('buildNewReportChunks', () => {
         ],
         proofPhotos: [{ id: 'pr-ex', mime: 'image/jpeg', size: 100, thumbUrl: '' }],
         qcForm: qc({ verdict: 'fail', failNote: 'cek ulang mati' }),
+        mode: 'recheck',
         existing: {
           id: 'ser-ex',
           itemId: 'i1',
@@ -462,6 +464,7 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
     const existingRow = row('c', {
       buId: 'bu2',
       buLabel: 'X - Lain',
+      mode: 'recheck',
       existing: {
         id: 's1',
         itemId: 'i1',
@@ -477,7 +480,7 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
     });
     const next = applyRowVerdict(existingRow, 'fail', 'x');
     expect(next.buId).toBe('bu1');
-    expect(next.stickers).toEqual([]);
+    expect(next.stickers).toBeNull();
   });
 
   it('baris tanpa Form QC yang Tidak lolos masuk laporan rusak tanpa qcForm', () => {

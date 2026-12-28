@@ -46,7 +46,7 @@ export const HANDOVER_DASAR: GuideEntry = {
     {
       target: 'handover-board',
       route: '/handover',
-      text: 'Papan ini memuat task serah terima dari WH ke QC di lokasi aktif, dikelompokkan per status.',
+      text: 'Papan ini memuat task serah terima dari WH ke QC di lokasi aktif, dikelompokkan per status. Filter di atas papan menyaring menurut Customer, atau menurut Tanggal (tanggal task dibuat) untuk semua kolom.',
       advance: 'next',
     },
     {

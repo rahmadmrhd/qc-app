@@ -4,11 +4,13 @@ import { Link } from '@tanstack/react-router';
 import { Link2, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { HeadroomBar, HeadroomFrame } from '@/components/page/headroom-bar';
+import { ActionDock } from '@/components/page/list-page';
 import { PageContent } from '@/components/page/page-container';
 import { LINE_TAB_LIST_CLASS, LINE_TAB_TRIGGER_CLASS } from '@/components/page/tab-styles';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { can } from '@/modules/auth/permissions';
@@ -32,6 +34,7 @@ export function DashboardPage({
 }) {
   const me = useMe();
   const phone = useIsMobile();
+  const desktop = useIsDesktop();
   const [dialog, setDialog] = useState<'share' | null>(null);
   const canShare = can(me, 'dashboard', 'edit');
   const groups = visibleWidgetsByGroup(me);
@@ -53,9 +56,28 @@ export function DashboardPage({
     location: (search.loc?.length ?? 0) > 0,
     date: true,
   };
+  const shareActions = [
+    <Button key="shares" asChild size="sm" variant="outline" color="secondary">
+      <Link to="/dashboard/tautan">
+        <Link2 aria-hidden="true" />
+        Tautan dibagikan
+      </Link>
+    </Button>,
+    <Button
+      key="share"
+      type="button"
+      size="sm"
+      variant="solid"
+      color="primary"
+      onClick={() => setDialog('share')}
+    >
+      <Share2 aria-hidden="true" />
+      Bagikan
+    </Button>,
+  ];
   const active = groups.find((entry) => entry.group === search.tab) ?? groups[0];
   return (
-    <HeadroomFrame className="gap-4">
+    <HeadroomFrame className={cn('gap-4', canShare && !desktop && 'narrow:pb-24')}>
       <Tabs
         value={active?.group}
         onValueChange={(value) => {
@@ -67,25 +89,8 @@ export function DashboardPage({
         <HeadroomBar className="space-y-3 pt-1 pb-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className={cn('text-xl font-semibold', phone && 'sr-only')}>Dashboard</h1>
-            {canShare ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="solid"
-                  color="primary"
-                  onClick={() => setDialog('share')}
-                >
-                  <Share2 aria-hidden="true" />
-                  Bagikan
-                </Button>
-                <Button asChild size="sm" variant="outline" color="secondary">
-                  <Link to="/dashboard/tautan">
-                    <Link2 aria-hidden="true" />
-                    Tautan dibagikan
-                  </Link>
-                </Button>
-              </div>
+            {canShare && desktop ? (
+              <div className="flex flex-wrap gap-2">{shareActions}</div>
             ) : null}
           </div>
           <GlobalFilters
@@ -126,6 +131,7 @@ export function DashboardPage({
       {dialog === 'share' ? (
         <ShareDialog onClose={() => setDialog(null)} search={search} today={today} />
       ) : null}
+      {canShare && !desktop ? <ActionDock items={shareActions} /> : null}
     </HeadroomFrame>
   );
 }

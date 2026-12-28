@@ -385,7 +385,7 @@ test('header (Lolos): aksi utama Lapor rusak + Ubah data; Tempel stiker, Cek ula
   // Satu pembungkus aksi (bar judul) dengan target panduan; urutan sesuai bobot.
   const wrapper = container.querySelector('[data-tour="serial-actions"]') as HTMLElement;
   expect(wrapper).not.toBeNull();
-  expect(actionLabels(wrapper)).toEqual(['Lapor rusak', 'Ubah data', 'Aksi lainnya']);
+  expect(actionLabels(wrapper)).toEqual(['Aksi lainnya', 'Lapor rusak', 'Ubah data']);
   for (const button of [report, edit]) expect(wrapper).toContainElement(button);
   expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Tempel stiker' })).toBeNull();
@@ -468,7 +468,7 @@ test('Dilaporkan: Cek ulang + Kirim ke servis jadi aksi utama; Lapor rusak tak a
   const { container } = await renderPage();
   await screen.findByRole('button', { name: 'Cek ulang' });
   const wrapper = container.querySelector('[data-tour="serial-actions"]') as HTMLElement;
-  expect(actionLabels(wrapper)).toEqual(['Cek ulang', 'Kirim ke servis', 'Aksi lainnya']);
+  expect(actionLabels(wrapper)).toEqual(['Aksi lainnya', 'Kirim ke servis', 'Cek ulang']);
   expect(screen.queryByRole('button', { name: 'Lapor rusak' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Ubah data' })).toBeNull();
   expect(await moreActionNames()).toEqual(['Ubah data', 'Tempel stiker', 'Catatan']);
@@ -491,7 +491,7 @@ test.each([
     const { container } = await renderPage();
     await screen.findByRole('button', { name: 'Ubah data' });
     const wrapper = container.querySelector('[data-tour="serial-actions"]') as HTMLElement;
-    expect(actionLabels(wrapper)).toEqual(['Ubah data', 'Aksi lainnya']);
+    expect(actionLabels(wrapper)).toEqual(['Aksi lainnya', 'Ubah data']);
     expect(await moreActionNames()).toEqual(menu);
   },
 );
@@ -1432,8 +1432,7 @@ test('ponsel (P7): menu "Aksi lainnya" memuat aksi sisanya sebelum Hapus; memili
   me = manageMe();
   await renderPage({ tab: 'detail' });
   const bar = await screen.findByRole('region', { name: 'Aksi halaman' });
-  expect(within(bar).getByRole('button', { name: 'Lapor rusak' })).toBeInTheDocument();
-  expect(within(bar).getByRole('button', { name: 'Ubah data' })).toBeInTheDocument();
+  expect(actionLabels(bar)).toEqual(['Aksi lainnya', 'Lapor rusak', 'Ubah data']);
   await userEvent.click(within(bar).getByRole('button', { name: 'Aksi lainnya' }));
   const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
   expect(items).toEqual(['Tempel stiker', 'Cek ulang', 'Catatan', 'Hapus']);
@@ -1468,7 +1467,7 @@ test('desktop: bar judul memuat Lapor rusak dan Ubah data; Tempel stiker, Cek ul
   await renderPage({ tab: 'detail' });
   await screen.findByRole('heading', { name: 'ABC123' });
   const wrapper = document.querySelector('[data-tour="serial-actions"]') as HTMLElement;
-  expect(actionLabels(wrapper)).toEqual(['Lapor rusak', 'Ubah data', 'Aksi lainnya']);
+  expect(actionLabels(wrapper)).toEqual(['Aksi lainnya', 'Lapor rusak', 'Ubah data']);
   expect(screen.queryByRole('button', { name: 'Catatan' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Cek ulang' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Hapus' })).toBeNull();
@@ -1511,19 +1510,19 @@ test('tim servis desktop: Terima di servis + Diagnosis jadi tombol (tanpa Lapor 
   await renderPage({ tab: 'detail' });
   await screen.findByRole('heading', { name: 'ABC123' });
   const wrapper = document.querySelector('[data-tour="serial-actions"]') as HTMLElement;
-  expect(actionLabels(wrapper)).toEqual(['Terima di servis', 'Diagnosis', 'Aksi lainnya']);
+  expect(actionLabels(wrapper)).toEqual(['Aksi lainnya', 'Diagnosis', 'Terima di servis']);
   expect(await moreActionNames()).toEqual(['Catatan']);
   media.restore();
 });
 
-test('tim servis ponsel: bar bawah memuat Terima di servis + Diagnosis dan ⋯ (Catatan di menu)', async () => {
+test('tim servis ponsel: bar bawah, Terima di servis (utama) paling kanan', async () => {
   const media = mockMatchMedia(false);
   window.innerWidth = 360;
   me = serviceMe();
   state = { ...state, serial: AT_SERVICE };
   await renderPage({ tab: 'detail' });
   const bar = await screen.findByRole('region', { name: 'Aksi halaman' });
-  expect(actionLabels(bar)).toEqual(['Terima di servis', 'Diagnosis', 'Aksi lainnya']);
+  expect(actionLabels(bar)).toEqual(['Aksi lainnya', 'Diagnosis', 'Terima di servis']);
   expect(await moreActionNames()).toEqual(['Catatan']);
   media.restore();
   window.innerWidth = 1024;
@@ -1621,10 +1620,10 @@ test('detail Serial dengan qcResult: tampil bagian Hasil QC, maks. 3 aksi utama 
   expect(screen.getByText('QC Router Wi-Fi')).toBeInTheDocument();
   const wrapper = container.querySelector('[data-tour="serial-actions"]') as HTMLElement;
   expect(actionLabels(wrapper)).toEqual([
+    'Aksi lainnya',
+    'Cetak hasil QC',
     'Lapor rusak',
     'Ubah data',
-    'Cetak hasil QC',
-    'Aksi lainnya',
   ]);
   expect(await moreActionNames()).toEqual([
     'Tempel stiker',

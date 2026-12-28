@@ -1,4 +1,10 @@
-import type { BusinessUnitDto, LocationDto, RoleDto, UserDto } from '@shared/contract';
+import type {
+  AccessRequestDto,
+  BusinessUnitDto,
+  LocationDto,
+  RoleDto,
+  UserDto,
+} from '@shared/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -56,6 +62,8 @@ const businessUnits: BusinessUnitDto[] = [];
 let live: UserDto[] = [];
 let deletedRows: UserDto[] = [];
 let calls: { id: string; input: unknown }[] = [];
+let requests: AccessRequestDto[] = [];
+let requestTotal: number | undefined;
 
 beforeEach(() => {
   apiMock.mockReset();
@@ -65,9 +73,17 @@ beforeEach(() => {
   calls = [];
   live = [user('u1'), user('u2')];
   deletedRows = [];
+  requests = [];
+  requestTotal = undefined;
   apiMock.mockImplementation(async (id: string, input: { ids?: string[]; status?: string }) => {
     calls.push({ id, input });
     switch (id) {
+      case 'access.requests.list':
+        return { items: requests, total: requestTotal ?? requests.length };
+      case 'access.requests.approve':
+        return user('u9', { status: 'active' });
+      case 'access.requests.reject':
+        return { id: 'q1' };
       case 'access.users.list':
         return (input as { status?: string } | null)?.status === 'deleted' ? deletedRows : live;
       case 'access.roles.list':
@@ -254,4 +270,77 @@ test('Ubah dari baris membuka dialog berisi email terkunci', async () => {
   const dialog = await screen.findByRole('alertdialog');
   expect(within(dialog).getByLabelText('Email')).toHaveValue('u1@x.com');
   expect(within(dialog).getByLabelText('Email')).toBeDisabled();
+});
+
+const request = (patch: Partial<AccessRequestDto> = {}): AccessRequestDto => ({
+  id: 'q1',
+  email: 'baru@x.com',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  account: 'none',
+  ...patch,
+});
+
+test('permintaan dari akun nonaktif: form terisi, email terkunci, kirim tanpa email/status', async () => {
+  requests = [
+    request({
+      email: 'u1@x.com',
+      account: 'inactive',
+      user: user('u1', { updatedAt: 'v1' }),
+    }),
+  ];
+  await mount();
+  const list = await screen.findByRole('table', { name: 'Permintaan akses' });
+  expect(within(list).getByText('Akun nonaktif')).toBeInTheDocument();
+  await userEvent.click(within(list).getByRole('button', { name: 'Setujui u1@x.com' }));
+  const dialog = await screen.findByRole('alertdialog', { name: /Setujui permintaan/ });
+  expect(within(dialog).getByLabelText(/Email/)).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Setujui' }));
+  await waitFor(() => expect(callsOf('access.requests.approve')).toHaveLength(1));
+  expect(callsOf('access.requests.approve')[0]?.input).toEqual({
+    id: 'q1',
+    name: 'U1',
+    assignments: [],
+    buAssignments: [],
+    sharedAccount: false,
+    expectedUpdatedAt: 'v1',
+  });
+});
+
+test('setujui akun baru: tanpa expectedUpdatedAt', async () => {
+  requests = [request()];
+  await mount();
+  await userEvent.click(await screen.findByRole('button', { name: 'Setujui baru@x.com' }));
+  const dialog = await screen.findByRole('alertdialog', { name: /Setujui permintaan/ });
+  await userEvent.type(within(dialog).getByLabelText(/Nama/), 'Orang Baru');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Setujui' }));
+  await waitFor(() => expect(callsOf('access.requests.approve')).toHaveLength(1));
+  expect(callsOf('access.requests.approve')[0]?.input).not.toHaveProperty('expectedUpdatedAt');
+});
+
+test('Tolak hanya setelah konfirmasi', async () => {
+  requests = [request()];
+  await mount();
+  await userEvent.click(await screen.findByRole('button', { name: 'Tolak baru@x.com' }));
+  expect(callsOf('access.requests.reject')).toHaveLength(0);
+  const confirm = await screen.findByRole('alertdialog', { name: 'Tolak permintaan akses?' });
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Tolak' }));
+  await waitFor(() => expect(callsOf('access.requests.reject')).toHaveLength(1));
+});
+
+test('pemegang view melihat permintaan tanpa aksi', async () => {
+  requests = [request()];
+  await mount({ manage: false });
+  const list = await screen.findByRole('table', { name: 'Permintaan akses' });
+  expect(within(list).getByText('baru@x.com')).toBeInTheDocument();
+  expect(within(list).queryByRole('button', { name: /Setujui|Tolak/ })).not.toBeInTheDocument();
+});
+
+test('daftar terpotong: jumlah total dan keterangannya tampil', async () => {
+  requests = [request()];
+  requestTotal = 250;
+  await mount();
+  expect(
+    await screen.findByRole('heading', { name: 'Permintaan akses (250)' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Menampilkan 1 terlama/)).toBeInTheDocument();
 });

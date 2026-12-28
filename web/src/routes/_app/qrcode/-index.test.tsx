@@ -326,5 +326,8 @@ test('ponsel (360 px): kartu, tombol Buat konfigurasi tetap terjangkau, tanpa ta
   await mount();
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.getByRole('link', { name: 'MB q1' })).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: /Buat konfigurasi/ }).length).toBeGreaterThan(0);
+  // Lebih dari satu aksi: laci tombol mengambang, "Buat konfigurasi" paling bawah.
+  await userEvent.click(screen.getByRole('button', { name: 'Aksi lainnya' }));
+  const actions = within(await screen.findByRole('dialog')).getAllByRole('button');
+  expect(actions.at(-1)).toHaveTextContent(/Buat konfigurasi/);
 });

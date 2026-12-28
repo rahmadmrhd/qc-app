@@ -57,7 +57,7 @@ test('Ubah baris: pesan gerbang Barang Masuk tampil dan menahan Terapkan', async
           <RowEditDialog
             proof={proof}
             row={makeRow('AAA111')}
-            commitSerial={() => null}
+            checkSerial={() => null}
             onClose={() => undefined}
             onApply={() => undefined}
           />

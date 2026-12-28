@@ -196,6 +196,31 @@ export interface GetRoleInput {
   id: string;
 }
 
+export interface AccessRequestDto {
+  id: string;
+  email: string;
+  createdAt: string;
+  /** Akun untuk email itu saat ini. */
+  account: 'none' | 'active' | 'inactive' | 'deleted';
+  user?: UserDto;
+}
+
+/** `items` = paling lama dulu, dibatasi server; `total` = semua yang menunggu. */
+export interface AccessRequestListDto {
+  items: AccessRequestDto[];
+  total: number;
+}
+
+export interface ApproveAccessRequestInput {
+  id: string;
+  name: string;
+  assignments: Assignment[];
+  buAssignments: BuAssignment[];
+  sharedAccount?: boolean;
+  /** Versi akun yang sudah ada (wajib bila ada). */
+  expectedUpdatedAt?: string;
+}
+
 export interface SaveUserInput {
   id?: string;
   /**
@@ -2537,6 +2562,10 @@ export interface ImportClResult {
 
 export interface ApiContract {
   'auth.me': { input: null; output: MeDto };
+  /** Permintaan akses yang menunggu (spek 2026-12-26 §4). `user` (isi awal persetujuan) hanya bagi `access: manage`. */
+  'access.requests.list': { input: null; output: AccessRequestListDto };
+  'access.requests.approve': { input: ApproveAccessRequestInput; output: UserDto };
+  'access.requests.reject': { input: GetUserInput; output: { id: string } };
   'access.users.list': { input: ListUsersInput | null; output: UserDto[] };
   /** Pengguna terhapus hanya bagi `access: manage`; selain itu `NOT_FOUND`. */
   'access.users.get': { input: GetUserInput; output: UserDto };
@@ -2835,6 +2864,14 @@ export interface ApiContract {
   'arrivals.checkSkus': { input: CheckArrivalSkusInput; output: ArrivalSkuCheckDto[] };
   'arrivals.checkSerials': { input: CheckArrivalSerialsInput; output: ArrivalSerialCheckDto[] };
   'arrivals.serials': { input: ListArrivalSerialsInput; output: ArrivalSerialsPageDto };
+  'arrivals.serialGroups': {
+    input: ListArrivalSerialGroupsInput;
+    output: ArrivalSerialGroupsPageDto;
+  };
+  'arrivals.typeOptions': {
+    input: ListArrivalTypeOptionsInput;
+    output: ArrivalTypeOptionsPageDto;
+  };
   'arrivals.itemOptions': { input: ListArrivalItemOptionsInput; output: ArrivalItemOptionsPageDto };
   'arrivals.importStart': { input: ImportArrivalStartInput; output: ImportArrivalStartOutput };
   'arrivals.importRows': { input: ImportArrivalRowsInput; output: ImportArrivalRowsOutput };
@@ -2941,6 +2978,9 @@ export interface BoardPageInput {
   customerId?: string;
   /** Filter jamak OPSIONAL: bila dikirim bersama field tunggal di atas, yang jamak menang; daftar tak kosong, tanpa duplikat, maks. 20 nilai; hanya menyempit (hak baca pemanggil tetap berlaku). Pengganti `customerId`. */
   customerIds?: string[];
+  /** Hanya task yang DIBUAT pada rentang hari WIB ini (`YYYY-MM-DD`, inklusif; boleh salah satu saja). */
+  from?: string;
+  to?: string;
   /**
    * `true` = kolom berisi task TERHAPUS (dikelompokkan menurut status kolomnya), hanya dari lokasi tempat pemanggil
    * memegang `handover: manage`; selain itu `FORBIDDEN`. Bawaan: hanya task hidup.
@@ -3217,6 +3257,8 @@ export interface SerialSummaryDto {
   hasProofPhotos: boolean;
   /** Jumlah foto bukti QC entri serial ini yang `failed` (0 = tak ada; bahan badge "Foto bermasalah"). */
   proofProblemCount: number;
+  /** Jumlah foto bukti yang capnya masih diproses; aditif (server lama tak mengirim). */
+  proofPendingCount?: number;
   createdAt: string;
   /** Ada hanya pada serial terhapus (soft delete), hanya bagi pemegang hak Pulihkan; jejak penghapusan. */
   deleted?: SoftDeleteInfo;
@@ -3673,6 +3715,9 @@ export interface SerialExistingDto {
   openReportNumber?: string;
   unitLocationId?: string;
   unitLocationLabel?: string;
+  /** Tanggal uji dan Sample tersimpan (gerbang yang sama dengan `unitLocationId`); pembanding baris Cek ulang di Catat. */
+  testDate?: string;
+  sample?: boolean;
   lastEventAt?: string;
   lastActorName?: string;
   /**
@@ -4374,6 +4419,8 @@ export interface ListArrivalsInput {
   brandIds?: string[];
   buIds?: string[];
   status?: 'live' | 'deleted';
+  /** Filter Tipe: entry yang memuat salah satu item ini. */
+  itemIds?: string[];
   cursor?: string;
   limit?: number;
 }
@@ -4435,8 +4482,54 @@ export interface ListArrivalSerialsInput {
   q?: string;
   groupBy?: ArrivalSerialGroupBy;
   buIds?: string[];
+  /** Filter Tipe. */
+  itemIds?: string[];
+  /** Hanya serial satu entry (isi grup tampilan Per Serial). */
+  entryId?: string;
   cursor?: string;
   limit?: number;
+}
+
+export interface ListArrivalSerialGroupsInput {
+  q?: string;
+  groupBy?: ArrivalSerialGroupBy;
+  buIds?: string[];
+  itemIds?: string[];
+  /** Id grup tingkat 1 (entry atau item menurut `groupBy`); tiada = minta tingkat 1. */
+  parentId?: string;
+  cursor?: string;
+  /** 1-50, bawaan 50. */
+  limit?: number;
+}
+
+export interface ArrivalSerialGroupDto {
+  /** Id entry atau id item. */
+  id: string;
+  kind: 'entry' | 'item';
+  /** Nomor entry atau nama tipe. */
+  label: string;
+  /** Hanya grup entry. */
+  arrivedOn?: string;
+  /** Jumlah serial sebenarnya di grup menurut filter. */
+  count: number;
+}
+
+export interface ArrivalSerialGroupsPageDto {
+  items: ArrivalSerialGroupDto[];
+  nextCursor: string | null;
+}
+
+export interface ListArrivalTypeOptionsInput {
+  query?: string;
+  /** Maks. 20 id: meresolusi nama tipe terpilih. */
+  ids?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalTypeOptionsPageDto {
+  items: { id: string; label: string }[];
+  nextCursor: string | null;
 }
 
 export interface ArrivalSerialRowDto extends ArrivalRowDto {

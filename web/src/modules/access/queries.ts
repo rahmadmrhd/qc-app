@@ -1,5 +1,6 @@
 import type { IdBatchInput, ListStatusFilter, StatusBatchInput } from '@shared/batch';
 import type {
+  ApproveAccessRequestInput,
   AuditCursorPageDto,
   BusinessUnitDto,
   LocationDto,
@@ -26,6 +27,7 @@ import { isStaleSaveError } from '@/modules/sticker/lib/stale';
 
 export const accessKeys = {
   all: ['access'] as const,
+  requests: ['access', 'requests'] as const,
   users: ['access', 'users'] as const,
   roles: ['access', 'roles'] as const,
   audit: ['access', 'audit'] as const,
@@ -192,6 +194,16 @@ export const useRemoveUsers = () =>
   useAccessMutation((input: IdBatchInput) => api('access.users.removeBatch', input));
 export const useRestoreUsers = () =>
   useAccessMutation((input: IdBatchInput) => api('access.users.restoreBatch', input));
+
+export const accessRequestsQueryOptions = () =>
+  queryOptions({
+    queryKey: accessKeys.requests,
+    queryFn: () => api('access.requests.list', null),
+  });
+export const useApproveAccessRequest = () =>
+  useAccessMutation((input: ApproveAccessRequestInput) => api('access.requests.approve', input));
+export const useRejectAccessRequest = () =>
+  useAccessMutation((input: { id: string }) => api('access.requests.reject', input));
 
 export const useSaveRole = () =>
   useAccessMutation((input: SaveRoleInput) => api('access.roles.save', input));

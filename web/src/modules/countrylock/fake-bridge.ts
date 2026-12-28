@@ -601,6 +601,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       }),
       login: async () => undefined,
       logout: async () => undefined,
+      requestAccess: async () => 'sent' as const,
       onChange: () => () => undefined,
       ...overrides.auth,
     },

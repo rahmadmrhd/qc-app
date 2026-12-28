@@ -24,8 +24,6 @@ import { SerialNoteField } from './serial-note-field';
 export interface BulkEditDialogProps {
   open: boolean;
   count: number;
-  /** Banyak baris terpilih yang berstatus Cek ulang (item dan Sample tidak berlaku untuk baris itu). */
-  recheckCount?: number;
   /** Banyak baris terpilih (bukan Cek ulang) yang SN 2-nya terisi; mengganti ke item bernomor satu meminta konfirmasi. */
   serial2Count?: number;
   onApply(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto): void;
@@ -48,7 +46,6 @@ const SAMPLE_OPTIONS = [
 export function BulkEditDialog({
   open,
   count,
-  recheckCount = 0,
   serial2Count = 0,
   onApply,
   onClose,
@@ -59,7 +56,6 @@ export function BulkEditDialog({
       <DialogContent size="full-on-phone" className="sm:max-w-lg">
         <BulkEditBody
           count={count}
-          recheckCount={recheckCount}
           serial2Count={serial2Count}
           onApply={onApply}
           onClose={onClose}
@@ -71,11 +67,10 @@ export function BulkEditDialog({
 
 function BulkEditBody({
   count,
-  recheckCount = 0,
   serial2Count = 0,
   onApply,
   onClose,
-}: Pick<BulkEditDialogProps, 'count' | 'recheckCount' | 'serial2Count' | 'onApply' | 'onClose'>) {
+}: Pick<BulkEditDialogProps, 'count' | 'serial2Count' | 'onApply' | 'onClose'>) {
   const [confirmClear, setConfirmClear] = useState<BulkPatch | null>(null);
   const [item, setItem] = useState<ItemBuValue>(EMPTY_ITEM_BU);
   const [testDate, setTestDate] = useState('');
@@ -153,9 +148,6 @@ function BulkEditBody({
         <DialogTitle>Ubah {count} baris</DialogTitle>
         <DialogDescription>
           Hanya kolom yang diisi yang diterapkan; kolom kosong tidak mengubah apa-apa.
-          {recheckCount > 0
-            ? ` ${recheckCount} baris berstatus Cek ulang: item dan Sample tidak diubah untuk baris itu, dan Business Unit yang tidak boleh dipakai cek ulang akan ditandai.`
-            : ''}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">

@@ -1,7 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
+import { createRootRouteWithContext, Outlet, useLocation } from '@tanstack/react-router';
 import { ErrorView } from '@/app/shell/error-view';
 import { StatusMessage } from '@/app/shell/status-message';
+import { ScrollToTop } from '@/components/page/scroll-to-top';
 import { Toaster } from '@/components/ui/sonner';
 
 export interface RouterContext {
@@ -9,12 +10,7 @@ export interface RouterContext {
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  component: () => (
-    <>
-      <Outlet />
-      <Toaster richColors position="top-center" />
-    </>
-  ),
+  component: Root,
   errorComponent: ErrorView,
   notFoundComponent: () => (
     <StatusMessage
@@ -24,3 +20,15 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     />
   ),
 });
+
+function Root() {
+  // `key` = alamat: pindah halaman membuang penggulir lama (yang tak mengirim peristiwa gulir lagi).
+  const href = useLocation({ select: (location) => location.href });
+  return (
+    <>
+      <Outlet />
+      <ScrollToTop key={href} />
+      <Toaster richColors position="top-center" />
+    </>
+  );
+}

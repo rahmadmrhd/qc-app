@@ -200,7 +200,13 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
     },
     // Impor draft Catat dari Google Spreadsheet publik; server tak memakai kredensial apa pun.
     'serials.fetchSheet': {
-      permission: { module: 'serial', level: 'edit' },
+      // Dipakai juga impor Barang Masuk (spek 2026-12-26 §9); kuota percobaan satu untuk keduanya.
+      permission: {
+        anyOf: [
+          { module: 'serial', level: 'edit' },
+          { module: 'arrival', level: 'edit' },
+        ],
+      },
       validate: validateFetchSheet,
       handler: (input, ctx) => fetchSheet(ctx.env, ctx.user, input),
     },
