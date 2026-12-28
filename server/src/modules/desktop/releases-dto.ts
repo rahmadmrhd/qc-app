@@ -1,5 +1,5 @@
 import type { DesktopReleaseDto } from '@shared/contract';
-import { compareVersions, RELEASE_ARCHS } from '@shared/desktop-release';
+import { compareVersions, coreVersion, RELEASE_ARCHS } from '@shared/desktop-release';
 import { base64ToBytes } from '../../core/bytes';
 import type { ServedRelease } from './app-release';
 
@@ -36,5 +36,7 @@ export function toReleaseDto(release: ServedRelease): DesktopReleaseDto {
 
 /** Hanya versi >= `minDesktop` (perbandingan semver numerik); urutan masukan dipertahankan. */
 export function filterSupported(releases: ServedRelease[], minDesktop: string): ServedRelease[] {
-  return releases.filter((release) => compareVersions(release.version, minDesktop) >= 0);
+  return releases.filter(
+    (release) => compareVersions(coreVersion(release.version), minDesktop) >= 0,
+  );
 }

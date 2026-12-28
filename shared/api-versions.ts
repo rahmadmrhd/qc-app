@@ -1,5 +1,5 @@
 import type { ApiVerb } from './api';
-import { compareVersions } from './desktop-release';
+import { compareVersions, coreVersion } from './desktop-release';
 
 // Versi API per kelompok rute (spek 2026-11-20-versi-api-ui-dasar-paksa-update-design.md). Murni: tanpa API runtime
 // (`shared/` tak boleh memakai `URL`, `fetch`, dsb.), dipakai server (pemasangan jalur, ping) dan klien (pemilih id).
@@ -234,6 +234,7 @@ export function parseMinClient(value: unknown): MinClient | null {
 
 /** `true` hanya bila versi terpasang sah dan lebih rendah dari minimum; data tak lengkap tidak pernah menahan. */
 export function isBelowMinClient(installed: string, min: MinClient | null): boolean {
-  if (min === null || !SEMVER.test(installed)) return false;
-  return compareVersions(installed, min.desktop) < 0;
+  const core = coreVersion(installed);
+  if (min === null || !SEMVER.test(core)) return false;
+  return compareVersions(core, min.desktop) < 0;
 }

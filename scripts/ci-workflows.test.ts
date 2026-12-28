@@ -2412,6 +2412,9 @@ describe('desktop-beta.yml (spek 2026-12-29)', () => {
     expect(wf.jobs.publish?.environment).toBe('desktop-beta');
     expect(wf.jobs.publish?.needs).toBe('build');
     expect(wf.permissions).toEqual({ contents: 'read' });
+    // `actions: read` hanya untuk menghitung build ke berapa hari itu (versi beta).
+    expect(wf.jobs.build?.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(wf.jobs.publish?.permissions).toBeUndefined();
   });
 
   test('kunci penandatangan hanya di job publish, yang tak memasang dependensi', () => {

@@ -35,7 +35,7 @@ const INSTALLER_MIME = 'application/octet-stream';
 const MANIFEST_MIME = 'application/json';
 const SIGNATURE_MIME = 'text/plain';
 const LIST_PAGE_SIZE = 200;
-const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-\d{6}-\d{2})?$/;
 
 interface FileDigest {
   size: number;

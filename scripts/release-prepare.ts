@@ -39,6 +39,11 @@ function versionOfTag(tag: string | null): string | null {
   return match ? (match[1] as string) : null;
 }
 
+/** Kenaikan dari isi fragmen: ada `feat` = minor, selain itu patch. Dipakai `auto` dan versi beta desktop. */
+export function bumpFromFragments(fragments: string[]): 'minor' | 'patch' {
+  return fragments.some((text) => /^feat[(!:]/m.test(text)) ? 'minor' : 'patch';
+}
+
 /**
  * Versi rilis berikutnya. `bump` = `patch|minor|major` (dihitung dari yang tertinggi antara versi berkas dan tag terakhir)
  * atau versi eksplisit `X.Y.Z` (harus LEBIH BESAR dari keduanya, mis. rilis pertama `1.0.0`).
@@ -78,7 +83,7 @@ export interface ParsedArgs {
 }
 
 const USAGE =
-  'Pemakaian: bun run release:prepare <server|desktop> <patch|minor|major|X.Y.Z> [--dry-run]\n' +
+  'Pemakaian: bun run release:prepare <server|desktop> <auto|patch|minor|major|X.Y.Z> [--dry-run]\n' +
   '       bun run release:prepare both <kenaikan-server> <kenaikan-desktop> [--dry-run]';
 
 /**
@@ -261,7 +266,14 @@ export async function prepareRelease(input: PrepareInput): Promise<PrepareResult
         version?: string;
       }
     ).version;
-    versions[c] = nextVersion(current ?? '', bumpOf(c), tags.at(-1) ?? null);
+    let bumpNow = bumpOf(c);
+    if (bumpNow === 'auto') {
+      const texts: string[] = [];
+      for (const path of fragments)
+        texts.push(await sh(['git', 'show', `origin/dev:${path.trim()}`]));
+      bumpNow = bumpFromFragments(texts);
+    }
+    versions[c] = nextVersion(current ?? '', bumpNow, tags.at(-1) ?? null);
     if (c === 'server') serverTag = tags.at(-1) ?? null;
   }
   // Pagar API (fase 3): potret kontrak dan umur tag server terakhir dibaca SEKARANG (baca-saja), sebelum cabang dibuat;

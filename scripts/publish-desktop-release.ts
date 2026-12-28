@@ -29,7 +29,7 @@ export type PublishArgs =
   | { mode: 'publish'; version: string; folderId: string; dir: string; changelogFile: string }
   | { mode: 'withdraw'; version: string; folderId: string };
 
-const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-\d{6}-\d{2})?$/;
 
 /** Mengurai argumen; bentuk yang salah (argumen asing, nilai hilang, versi/id tak sah) = `null`. */
 export function parsePublishArgs(argv: string[]): PublishArgs | null {
