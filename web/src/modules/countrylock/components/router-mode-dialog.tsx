@@ -1,5 +1,5 @@
-// Dialog "Terapkan mode": Tunggal memilih satu port perangkat; Multi memakai semua port, jadi dialognya hanya muncul
-// untuk menyetujui pemindahan port dari bridge lain (`useRouterMode`).
+// Dialog "Terapkan mode": Tunggal memilih kandidat rotasi (port aktifnya dipilih sendiri, `pickActivePort`); Multi
+// memakai semua port, jadi dialognya hanya muncul untuk menyetujui pemindahan port dari bridge lain (`useRouterMode`).
 
 import type { RouterModeResult, RouterModeStatus } from '@countrylock/bridge-contract';
 import { TriangleAlert } from 'lucide-react';
@@ -18,7 +18,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { MODE_APPLIED, MODE_FAILURE, routerModeBlockerOf } from '../use-router-mode';
+import {
+  MODE_APPLIED,
+  MODE_FAILURE,
+  pickActivePort,
+  routerModeBlockerOf,
+} from '../use-router-mode';
 
 /** Peringatan di panel kontrol selama router belum dalam mode layar. */
 export function RouterModeAlert({
@@ -56,16 +61,27 @@ export function RouterModeAlert({
 /** Dipasang hanya saat terbuka, jadi pilihan port selalu mulai dari usulan terbaru. */
 export function RouterModeDialog({
   status,
+  candidates = [],
+  read,
+  onSaveCandidates,
   onApply,
   onApplied,
   onClose,
 }: {
   status: RouterModeStatus;
+  /** Kandidat rotasi tersimpan (Tunggal). */
+  candidates?: readonly string[];
+  /** Status segar: perangkat bisa dicolok selagi dialog terbuka. */
+  read?(): Promise<RouterModeStatus | null>;
+  onSaveCandidates?(selected: string[]): void;
   onApply(ports: string[]): Promise<RouterModeResult>;
   onApplied(): void;
   onClose(): void;
 }) {
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(status.suggested));
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => {
+    const saved = candidates.filter((name) => status.ports.some((port) => port.name === name));
+    return new Set(saved.length > 0 ? saved : status.suggested);
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Daftar port dapat berubah selagi dialog terbuka; yang sudah tidak ditawarkan tidak ikut dikirim.
@@ -77,7 +93,14 @@ export function RouterModeDialog({
   async function submit() {
     setBusy(true);
     setError(null);
-    const result = await onApply(ports);
+    let targets = ports;
+    if (!multi) {
+      onSaveCandidates?.(ports);
+      const fresh = (await read?.()) ?? status;
+      const active = pickActivePort(fresh.ports, selected);
+      targets = active === null ? [] : [active];
+    }
+    const result = await onApply(targets);
     setBusy(false);
     if (!result.ok) {
       setError(MODE_FAILURE[result.outcome] ?? MODE_FAILURE['verify-failed']);
@@ -96,7 +119,7 @@ export function RouterModeDialog({
           <DialogDescription>
             {multi
               ? 'Semua port berikut masuk ke bridge perangkat, termasuk yang sekarang ada di bridge lain.'
-              : 'Pilih satu port tempat perangkat terpasang. Port perangkat lain dilepas dari semua bridge milik bundel.'}
+              : 'Pilih port kandidat rotasi. Port aktifnya dipilih sendiri: kandidat teratas yang ada perangkatnya.'}
           </DialogDescription>
         </DialogHeader>
         {status.ports.length === 0 ? (
@@ -115,7 +138,12 @@ export function RouterModeDialog({
                   checked={multi || selected.has(port.name)}
                   disabled={multi}
                   onCheckedChange={(checked) =>
-                    setSelected(new Set(checked === true ? [port.name] : []))
+                    setSelected((previous) => {
+                      const next = new Set(previous);
+                      if (checked === true) next.add(port.name);
+                      else next.delete(port.name);
+                      return next;
+                    })
                   }
                 />
                 <Label htmlFor={`router-mode-${port.name}`}>{port.name}</Label>
@@ -126,7 +154,7 @@ export function RouterModeDialog({
                 </span>
                 {port.from !== undefined ? (
                   <span className="text-xs text-warning-text">
-                    Di bridge {port.from}, akan dipindahkan
+                    Di bridge {port.from}, {multi ? 'akan dipindahkan' : 'dipindahkan saat dipakai'}
                   </span>
                 ) : null}
               </div>

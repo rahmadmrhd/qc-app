@@ -41,7 +41,23 @@ export function routerModeBlockerOf(status: RouterModeStatus | null): string | n
     : null;
 }
 
+/**
+ * Port aktif mode Tunggal (keputusan pemilik 2026-12-28): kandidat teratas yang ada perangkatnya. Belum ada perangkat di
+ * kandidat mana pun = port yang sekarang aktif bila ia kandidat, selain itu kandidat teratas.
+ */
+export function pickActivePort(
+  ports: RouterModeStatus['ports'],
+  candidates: ReadonlySet<string>,
+): string | null {
+  const offered = ports.filter((port) => candidates.has(port.name));
+  const picked =
+    offered.find((port) => port.running) ?? offered.find((port) => port.active) ?? offered[0];
+  return picked?.name ?? null;
+}
+
 export interface UseRouterMode {
+  /** Baca status router saat ini, tanpa mengubah yang tampil. */
+  read(): Promise<RouterModeStatus | null>;
   dialogOpen: boolean;
   setDialogOpen(open: boolean): void;
   /** Operator baru berganti mode: bila router belum sesuai, `start` dijalankan begitu keadaannya terbaca. */
@@ -154,5 +170,13 @@ export function useRouterMode(input: {
   }, [apply, mode]);
   startRef.current = start;
 
-  return { dialogOpen, setDialogOpen, offer, start, applying, apply };
+  const read = useCallback(
+    async () =>
+      !supported || brandId === null
+        ? null
+        : bridge.routerMode.status(brandId, mode).catch(() => null),
+    [bridge, supported, brandId, mode],
+  );
+
+  return { read, dialogOpen, setDialogOpen, offer, start, applying, apply };
 }

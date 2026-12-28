@@ -33,10 +33,17 @@ function open(patch: Partial<RouterModeStatus>, result: RouterModeResult = { ok:
   return { onApply, onApplied, onClose };
 }
 
-test('mode Tunggal: memilih port lain mengganti pilihan, bukan menambah', async () => {
-  const { onApply, onApplied, onClose } = open({});
+test('mode Tunggal: kandidat boleh banyak, port aktif = kandidat teratas yang ada perangkatnya', async () => {
+  const { onApply, onApplied, onClose } = open({
+    ports: [
+      { name: 'ether2', running: false, active: false },
+      { name: 'ether3', running: true, active: false },
+      { name: 'ether4', running: true, active: false },
+    ],
+    suggested: ['ether4'],
+  });
   await userEvent.click(screen.getByRole('checkbox', { name: 'ether3' }));
-  expect(screen.getByRole('checkbox', { name: 'ether2' })).not.toBeChecked();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'ether2' }));
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan' }));
   expect(onApply).toHaveBeenCalledWith(['ether3']);
   await waitFor(() => expect(onClose).toHaveBeenCalled());

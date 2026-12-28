@@ -3,7 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { createFakeBridge } from './fake-bridge';
-import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from './use-router-mode';
+import {
+  pickActivePort,
+  routerModeBlockerOf,
+  supportsRouterMode,
+  useRouterMode,
+} from './use-router-mode';
 
 const status = (patch: Partial<RouterModeStatus> = {}): RouterModeStatus => ({
   mode: 'single',
@@ -215,4 +220,14 @@ test('Multi sudah sesuai tetapi ada port di bridge lain: pindah mode tetap menaw
   rerender({ ...START, mode: 'multi' });
   await waitFor(() => expect(result.current.dialogOpen).toBe(true));
   expect(routerModeBlockerOf(result.current.current)).toBeNull();
+});
+
+test('pickActivePort: tanpa perangkat = port aktif bila kandidat, selain itu kandidat teratas', () => {
+  const port = (name: string, running = false, active = false) => ({ name, running, active });
+  const two = new Set(['ether2', 'ether3']);
+  expect(pickActivePort([port('ether2'), port('ether3', false, true)], two)).toBe('ether3');
+  expect(pickActivePort([port('ether2'), port('ether3')], two)).toBe('ether2');
+  // Berkabel tetapi bukan kandidat: diabaikan.
+  expect(pickActivePort([port('ether1', true), port('ether2')], two)).toBe('ether2');
+  expect(pickActivePort([port('ether1', true)], two)).toBeNull();
 });
