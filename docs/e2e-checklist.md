@@ -588,7 +588,7 @@ Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
 | PB11 | Pilih beberapa serial: Cetak PDF dan Unduh PDF | Satu PDF gabungan; yang gagal disebut dalam toast |
 | PB12 | Catat Baru: masukkan serial yang sudah tercatat | Ditolak dengan alasan; mode Cek Ulang menerimanya |
 | PB13 | Cek Ulang: masukkan serial tercatat dengan Item/BU/lokasi default yang berbeda | Lencana peringatan "beda" pada baris dan toast; Simpan menimpa data tersimpan |
-| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; di halaman `/serial/import`, baris tersimpan langsung |
+| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; di halaman `/serial/import`, baris tersimpan langsung. Serial yang sudah tercatat (SN 1 atau SN 2) "Ditolak: Sudah tercatat; dilewati"; tidak ada pilihan Mode/Cek Ulang |
 | PB15 | Impor dari tautan Google Spreadsheet publik dan tidak publik | Publik terbaca; tidak publik ditolak dengan petunjuk membagikan |
 | PB16 | Cubit foto instruksi stiker di ponsel (form Item) | Foto membesar, halaman tidak |
 | PB17 | Tambah stiker tanpa foto pada instruksi Item, simpan, buka View | Stiker tampil di instruksi tanpa foto |
