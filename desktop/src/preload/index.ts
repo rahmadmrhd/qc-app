@@ -199,7 +199,8 @@ const bridge: QcBridge = {
   },
   app: {
     version: () => invoke(BRIDGE_CHANNELS.appVersion),
-    update: () => invoke(BRIDGE_CHANNELS.appUpdate),
+    update: (expectedVersion) =>
+      invoke(BRIDGE_CHANNELS.appUpdate, ...(expectedVersion ? [expectedVersion] : [])),
     check: () => invoke(BRIDGE_CHANNELS.appCheck),
     openDownloads: () => invoke(BRIDGE_CHANNELS.appOpenDownloads),
   },

@@ -1,8 +1,9 @@
 // Provider kustom `electron-updater` (spek desktop 4.2/5.5, rencana bagian 4): sumber pembaruan = server QC, bukan GitHub.
 // Mengambil manifest rilis bertanda tangan, memverifikasinya dengan kunci publik tertanam (`evaluateRelease`), baru
 // menyerahkan `UpdateInfo` (url server, sha512, ukuran) ke `electron-updater`, yang mengunduh, memeriksa sha512, dan memasang.
-// "Tidak ada pembaruan" (404, JSON rusak, tanda tangan tak sah, versi tak lebih baru, jaringan putus) dikembalikan sebagai
-// `UpdateInfo` berversi terpasang: `electron-updater` menyimpulkan tidak ada pembaruan tanpa galat. Alasan hanya di log.
+// Tanpa pembaruan (404, versi tak lebih baru) maupun gagal diperiksa (jaringan, server, JSON, tanda tangan) dikembalikan
+// sebagai `UpdateInfo` berversi terpasang sehingga cek berkala senyap; `onChecked` membedakan keduanya untuk cek manual.
+// Alasan rinci hanya di log.
 
 import type { ReleaseArch } from '@shared/desktop-release';
 import { Provider, type UpdateInfo } from 'electron-updater';
@@ -88,7 +89,7 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
         credentials: 'omit',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      // 404 = belum ada rilis sama sekali, bukan kegagalan.
+      // 404 = belum ada rilis, atau server tak bisa membaca foldernya (404 seragam): pesannya netral.
       if (!response.ok) return none(`server menjawab ${response.status}`, response.status !== 404);
       text = await readCappedText(response, MAX_RESPONSE_BYTES);
     } catch {

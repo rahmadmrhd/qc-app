@@ -93,18 +93,24 @@ test('desktop: selama mengunduh dialog tak bisa ditutup', async () => {
   expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
 });
 
-test('desktop: versi berubah sesudah konfirmasi diminta konfirmasi ulang', async () => {
-  const bridge = desktopBridge();
-  const versions = ['9.9.9', '10.0.0'];
-  bridge.app.check = async () => offered(versions.shift() ?? '10.0.0');
-  const update = vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang' }));
-  bridge.app.update = update;
-  show();
-  await screen.findByRole('button', { name: 'Periksa pembaruan' });
-  await confirmInstall();
-  expect(await screen.findByText('Versi 10.0.0 tersedia')).toBeInTheDocument();
-  expect(update).not.toHaveBeenCalled();
-});
+test.each([
+  ['gagal', async () => ({ status: 'failed' as const, message: 'Unduhan gagal' })],
+  ['melempar galat', async () => Promise.reject(new Error('ipc'))],
+  ['sibuk', async () => ({ status: 'busy' as const, message: 'Sibuk' })],
+])(
+  'desktop: update %s membuka kunci dialog, dengan versi yang dikonfirmasi',
+  async (_nama, result) => {
+    const bridge = desktopBridge();
+    bridge.app.check = async () => offered('9.9.9');
+    const update = vi.fn(result);
+    bridge.app.update = update;
+    show();
+    await screen.findByRole('button', { name: 'Periksa pembaruan' });
+    await confirmInstall();
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(update).toHaveBeenCalledWith('9.9.9');
+  },
+);
 
 test('desktop: isian belum tersimpan menahan pemasangan', async () => {
   const bridge = desktopBridge();

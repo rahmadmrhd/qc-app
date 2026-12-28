@@ -3,6 +3,7 @@ import {
   type AppUpdaterLike,
   CHECK_INTERVAL_MS,
   createAppUpdater,
+  DOWNLOAD_STALL_MS,
   START_DELAY_MS,
   shouldRunAppUpdater,
 } from './app-updater';
@@ -413,5 +414,67 @@ describe('check()', () => {
     expect((await make(none(), true).check()).status).toBe('failed');
     expect((await make(none(), true).updateNow()).status).toBe('failed');
     expect((await make(none(), false, true).check()).status).toBe('busy');
+  });
+});
+
+describe('unduhan', () => {
+  function setup() {
+    let progress = () => {};
+    const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+    let reject: (error: Error) => void = () => {};
+    const cancel = vi.fn(() => reject(new Error('dibatalkan')));
+    const quitAndInstall = vi.fn();
+    const downloadUpdate = vi.fn(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    const api = createAppUpdater({
+      updater: {
+        autoDownload: false,
+        autoInstallOnAppQuit: false,
+        disableDifferentialDownload: false,
+        checkForUpdates: async () => ({ ...available('1.1.0'), cancellationToken: { cancel } }),
+        downloadUpdate,
+        on: (_event, listener) => {
+          progress = listener;
+        },
+        quitAndInstall,
+      },
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      isBusy: () => false,
+      log: () => undefined,
+      setTimer: (fn, ms) => {
+        timers.push({ fn, ms, cleared: false });
+        return timers.length - 1;
+      },
+      clearTimer: (handle) => {
+        const entry = timers[handle as number];
+        if (entry) entry.cleared = true;
+      },
+    });
+    return { api, timers, cancel, downloadUpdate, quitAndInstall, progress: () => progress() };
+  }
+
+  it('tanpa kemajuan dibatalkan; kemajuan memperpanjang batas waktu', async () => {
+    const { api, timers, cancel, progress } = setup();
+    const result = api.updateNow('1.1.0');
+    await new Promise((resolve) => setImmediate(resolve));
+    progress();
+    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([
+      [DOWNLOAD_STALL_MS, true],
+      [DOWNLOAD_STALL_MS, false],
+    ]);
+    timers[1]?.fn();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect((await result).status).toBe('failed');
+  });
+
+  it('versi beda dari yang dikonfirmasi tak diunduh', async () => {
+    const { api, downloadUpdate, quitAndInstall } = setup();
+    expect((await api.updateNow('1.0.9')).status).toBe('failed');
+    expect(downloadUpdate).not.toHaveBeenCalled();
+    expect(quitAndInstall).not.toHaveBeenCalled();
   });
 });

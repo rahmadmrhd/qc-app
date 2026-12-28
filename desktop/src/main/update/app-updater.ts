@@ -14,7 +14,11 @@ export const BUSY_RETRY_MS = 30 * 1000;
 const NOTES_MAX_CHARS = 600;
 /** Dialog di aplikasi dapat digulir, jadi batasnya jauh lebih longgar daripada dialog bawaan OS. */
 const CHECK_NOTES_MAX_CHARS = 10_000;
+/** Netral: server juga menjawab 404 saat folder rilis tak terbaca, jadi "sudah terbaru" tak bisa dipastikan. */
+const NO_UPDATE = 'Tidak ada pembaruan yang ditemukan';
 const CHECK_FAILED = 'Gagal memeriksa pembaruan';
+/** Unduhan tanpa kemajuan selama ini dibatalkan; `net` Electron tak menjalankan batas waktu soket bawaan updater. */
+export const DOWNLOAD_STALL_MS = 60 * 1000;
 
 /** Subset `autoUpdater` (electron-updater) yang dipakai; fake di tes. */
 export interface AppUpdaterLike {
@@ -24,9 +28,16 @@ export interface AppUpdaterLike {
   checkForUpdates(): Promise<{
     isUpdateAvailable: boolean;
     updateInfo: { version: string; releaseNotes?: unknown };
+    cancellationToken?: DownloadToken;
   } | null>;
-  downloadUpdate(): Promise<unknown>;
+  downloadUpdate(token?: DownloadToken): Promise<unknown>;
+  on?(event: 'download-progress', listener: () => void): unknown;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
+}
+
+/** `CancellationToken` milik electron-updater, diambil dari hasil cek. */
+export interface DownloadToken {
+  cancel(): void;
 }
 
 export interface MessageBoxOptions {
@@ -68,7 +79,7 @@ export interface AppUpdater {
    * Memperbarui sekarang TANPA dialog (dipanggil layar penahan saat versi aplikasi di bawah `minClient` server):
    * periksa, unduh, lalu pasang dan mulai ulang. Tak pernah menjalankan dialog "Perbarui sekarang/Nanti".
    */
-  updateNow(): Promise<UpdateNowResult>;
+  updateNow(expectedVersion?: string): Promise<UpdateNowResult>;
   /** Tombol "Periksa pembaruan": cek saja, UI yang meminta konfirmasi lalu memanggil `updateNow()`. */
   check(): Promise<UpdateCheckResult>;
   stop(): void;
@@ -109,6 +120,25 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
    * yang gagal TIDAK dicatat di sini, jadi ditawarkan lagi pada cek berikutnya (spek 5.5; keputusan pemilik 2026-11-18).
    */
   const downloaded = new Set<string>();
+
+  let onProgress = (): void => {};
+  updater.on?.('download-progress', () => onProgress());
+
+  async function download(token: DownloadToken | undefined): Promise<void> {
+    let stall: unknown = null;
+    const arm = () => {
+      if (stall !== null) clearTimer(stall);
+      stall = setTimer(() => token?.cancel(), DOWNLOAD_STALL_MS);
+    };
+    onProgress = arm;
+    arm();
+    try {
+      await updater.downloadUpdate(token);
+    } finally {
+      onProgress = () => {};
+      clearTimer(stall);
+    }
+  }
 
   function scheduleCheck(ms: number): void {
     if (nextCheck !== null) clearTimer(nextCheck);
@@ -163,7 +193,7 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
         noLink: true,
       });
       if (answer.response !== 0) return;
-      await updater.downloadUpdate();
+      await download(result.cancellationToken);
       downloaded.add(version);
       updater.autoInstallOnAppQuit = true;
       await offerRestart(version);
@@ -177,10 +207,10 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
   function noUpdate(): { status: 'up-to-date' | 'failed'; message: string } {
     return deps.lastCheckFailed?.()
       ? { status: 'failed', message: CHECK_FAILED }
-      : { status: 'up-to-date', message: 'Aplikasi ini sudah versi terbaru' };
+      : { status: 'up-to-date', message: NO_UPDATE };
   }
 
-  async function updateNow(): Promise<UpdateNowResult> {
+  async function updateNow(expectedVersion?: string): Promise<UpdateNowResult> {
     if (running) return { status: 'busy', message: 'Pembaruan sedang berjalan' };
     if (isBusy()) {
       return { status: 'busy', message: busyMessage() };
@@ -189,7 +219,14 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     try {
       const result = await updater.checkForUpdates();
       if (!result?.isUpdateAvailable) return noUpdate();
-      await updater.downloadUpdate();
+      // Rilis baru bisa terbit selagi dialog terbuka: yang dipasang harus versi yang catatannya sudah dibaca.
+      if (expectedVersion !== undefined && result.updateInfo.version !== expectedVersion) {
+        return {
+          status: 'failed',
+          message: 'Ada versi yang lebih baru lagi. Periksa pembaruan lagi.',
+        };
+      }
+      await download(result.cancellationToken);
       downloaded.add(result.updateInfo.version);
       updater.autoInstallOnAppQuit = true;
       // Inject/apply bisa mulai selama unduhan berjalan: jangan menutup aplikasinya, pasang saat keluar saja.

@@ -281,7 +281,7 @@ export interface IpcDeps {
    */
   app: {
     version(): string;
-    update(): Promise<UpdateNowResult>;
+    update(expectedVersion?: string): Promise<UpdateNowResult>;
     openDownloads(): Promise<void>;
     check(): Promise<UpdateCheckResult>;
   };
@@ -1280,8 +1280,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.appUpdate, async (_event, ...args): Promise<UpdateNowResult> => {
-    parseArgs(BRIDGE_ARGS.appUpdate, args);
-    return deps.app.update();
+    const [expectedVersion] = parseArgs(BRIDGE_ARGS.appUpdate, args);
+    return deps.app.update(expectedVersion);
   });
 
   handle(BRIDGE_CHANNELS.appCheck, async (_event, ...args): Promise<UpdateCheckResult> => {

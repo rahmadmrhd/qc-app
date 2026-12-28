@@ -1159,9 +1159,9 @@ function runApp(): void {
       },
       app: {
         version: () => app.getVersion(),
-        update: async () =>
+        update: async (expectedVersion) =>
           appUpdater
-            ? appUpdater.updateNow()
+            ? appUpdater.updateNow(expectedVersion)
             : {
                 status: 'unavailable' as const,
                 message: 'Pembaruan otomatis tidak aktif di instalasi ini',

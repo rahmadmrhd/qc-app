@@ -35,6 +35,6 @@ export function evaluateRelease(input: EvaluateInput): Evaluation {
     return none('tidak ada versi yang lebih baru', false);
   }
   const file = manifest.files.find((entry) => entry.arch === input.arch);
-  if (!file) return none('rilis tidak memuat berkas untuk arsitektur ini', false);
+  if (!file) return none('rilis tidak memuat berkas untuk arsitektur ini');
   return { kind: 'available', manifest, file };
 }

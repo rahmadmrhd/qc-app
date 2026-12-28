@@ -19,6 +19,7 @@ type Available = Extract<UpdateCheckResult, { status: 'available' }>;
 
 const FAILED = 'Pembaruan aplikasi gagal. Coba lagi nanti.';
 const CHECK_FAILED = 'Gagal memeriksa pembaruan';
+const RESTART_WAIT_MS = 15_000;
 
 /** Cek versi, lalu konfirmasi beserta catatan rilis sebelum mengunduh, memasang, dan memulai ulang. */
 export function CheckUpdate({
@@ -66,23 +67,22 @@ export function CheckUpdate({
     setMessage('Mengunduh pembaruan...');
     let restarting = false;
     try {
-      // Rilis baru bisa terbit selagi dialog terbuka: catatan yang dikonfirmasi harus milik versi yang dipasang.
-      const latest = await bridge.app.check();
-      if (latest.status !== 'available') {
-        setMessage(latest.message);
-      } else if (latest.version !== confirmed) {
-        setMessage('');
-        show(latest);
-      } else {
-        const result = await bridge.app.update();
-        setMessage(result.message);
-        restarting = result.status === 'restarting';
-      }
+      const result = await bridge.app.update(confirmed);
+      setMessage(result.message);
+      restarting = result.status === 'restarting';
     } catch {
       setMessage(FAILED);
     }
     setBusy(restarting);
     onLockChange(restarting);
+    if (restarting) {
+      // `quitAndInstall` bisa gagal diam-diam: kalau aplikasi masih hidup, jangan kunci selamanya.
+      setTimeout(() => {
+        setBusy(false);
+        onLockChange(false);
+        setMessage('Aplikasi belum mulai ulang. Tutup aplikasi untuk memasang pembaruan.');
+      }, RESTART_WAIT_MS);
+    }
   }
 
   return (

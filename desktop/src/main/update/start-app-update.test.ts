@@ -33,6 +33,33 @@ function fakeUpdater() {
 }
 
 describe('startAppUpdate', () => {
+  it('hasil cek provider sampai ke pengendali: gagal diperiksa bukan "sudah terbaru"', async () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'qc-upd-'));
+    dirs.push(dir);
+    const { updater } = fakeUpdater();
+    const handle = await startAppUpdate({
+      loadUpdater: async () => updater,
+      configDir: dir,
+      serverUrl: 'https://qc.example.test',
+      publicKeyPem: 'PEM',
+      installedVersion: '1.0.0',
+      arch: 'x64',
+      fetchImpl: (async () => new Response('', { status: 500 })) as typeof fetch,
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      isBusy: () => false,
+      log: () => undefined,
+    });
+    const options = updater.setFeedURL.mock.calls[0]?.[0] as {
+      onChecked: (failed: boolean) => void;
+    };
+    options.onChecked(true);
+    expect((await handle.check()).status).toBe('failed');
+    options.onChecked(false);
+    expect((await handle.check()).status).toBe('up-to-date');
+    handle.stop();
+  });
+
   it('menulis app-update.yml sendiri, memakai provider kustom, dan memulai pengendali', async () => {
     vi.useFakeTimers();
     const dir = mkdtempSync(join(tmpdir(), 'qc-upd-'));

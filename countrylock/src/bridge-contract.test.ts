@@ -572,7 +572,9 @@ describe('kanal app (jembatan v10)', () => {
     expect(BRIDGE_CHANNELS.appUpdate).toBe('qc:app:update');
     expect(BRIDGE_CHANNELS.appOpenDownloads).toBe('qc:app:openDownloads');
     expect(BRIDGE_CHANNELS.appCheck).toBe('qc:app:check');
-    for (const key of ['appVersion', 'appUpdate', 'appOpenDownloads', 'appCheck'] as const) {
+    expect(BRIDGE_ARGS.appUpdate.safeParse(['1.2.3']).success).toBe(true);
+    expect(BRIDGE_ARGS.appUpdate.safeParse(['x'.repeat(65)]).success).toBe(false);
+    for (const key of ['appVersion', 'appOpenDownloads', 'appCheck'] as const) {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['C:\rahasia']).success).toBe(false);
     }
