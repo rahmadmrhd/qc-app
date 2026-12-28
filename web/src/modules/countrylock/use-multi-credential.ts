@@ -16,7 +16,6 @@ export const needsCredential = (device: MultiDeviceDto): boolean => READING.has(
 interface Current {
   mac: string;
   ip: string;
-  auto: boolean;
   reason: string;
   username: string;
   password: string;
@@ -41,13 +40,12 @@ export function useMultiCredential(p: {
 
   const keyOf = (d: MultiDeviceDto) => `${d.mac}|${d.ip}`;
 
-  const ask = (d: MultiDeviceDto, auto: boolean) => {
+  const ask = (d: MultiDeviceDto) => {
     attempt.current += 1;
     testing.current = false;
     setCurrent({
       mac: d.mac,
       ip: d.ip,
-      auto,
       reason: `Perangkat ${d.mac} (${d.ip}). Isi username dan password perangkat ini.`,
       username,
       password: '',
@@ -55,16 +53,16 @@ export function useMultiCredential(p: {
   };
 
   useEffect(() => {
-    // Keluar dari status habis = boleh ditanya lagi nanti.
-    for (const d of devices) if (!d.credentialsExhausted) dismissed.current.delete(keyOf(d));
+    // Terbaca, terputus, atau hilang = boleh ditanya lagi nanti. Dicoba ulang (habis lalu tidak) tidak melepas Batal.
+    for (const key of dismissed.current) {
+      if (!devices.some((d) => keyOf(d) === key && needsCredential(d))) {
+        dismissed.current.delete(key);
+      }
+    }
     if (current) {
       const d = devices.find((x) => x.mac === current.mac);
-      const stale =
-        !brand ||
-        !d ||
-        d.ip !== current.ip ||
-        !needsCredential(d) ||
-        (current.auto && !d.credentialsExhausted && !testing.current);
+      // Tidak ditutup hanya karena perangkat dicoba ulang sesaat: ketikan operator tidak boleh hilang.
+      const stale = !brand || !d || d.ip !== current.ip || !needsCredential(d);
       if (stale) setCurrent(null);
       return;
     }
@@ -76,11 +74,11 @@ export function useMultiCredential(p: {
     const next = devices.find(
       (d) =>
         d.status === 'waiting' &&
-        d.credentialsExhausted &&
+        (d.credentialsExhausted || d.credentialsLapsed === true) &&
         d.pingable &&
         !dismissed.current.has(keyOf(d)),
     );
-    if (next) ask(next, true);
+    if (next) ask(next);
   });
 
   return {
@@ -94,10 +92,19 @@ export function useMultiCredential(p: {
       : null,
     open(mac: string) {
       const d = devices.find((x) => x.mac === mac);
-      if (d) ask(d, false);
+      if (d) ask(d);
     },
     submit(nextUsername: string, password: string) {
       if (!bridge || !brand || !current || testing.current) return;
+      if (password === '') {
+        // Antrean kredensial tak menerima sandi kosong, jadi tak akan pernah dipakai untuk inject.
+        setCurrent({
+          ...current,
+          username: nextUsername,
+          reason: 'Password wajib diisi di mode Multi.',
+        });
+        return;
+      }
       testing.current = true;
       const id = attempt.current;
       const mac = current.mac;
@@ -132,7 +139,8 @@ export function useMultiCredential(p: {
       attempt.current += 1;
       testing.current = false;
       for (const d of devices) {
-        if (d.credentialsExhausted || d.mac === current?.mac) dismissed.current.add(keyOf(d));
+        if (d.credentialsExhausted || d.credentialsLapsed || d.mac === current?.mac)
+          dismissed.current.add(keyOf(d));
       }
       setCurrent(null);
     },

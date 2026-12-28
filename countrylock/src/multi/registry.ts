@@ -23,6 +23,14 @@ export interface DeviceRecord {
   credentialsLapsed: boolean;
   /** Semua kredensial sudah dicoba pada sesi IP ini; tidak dicoba ulang sampai ada pemicu. */
   credentialsExhausted: boolean;
+  /** ID antrean tertinggi yang sudah ditolak; entri sampai ID ini tak dicoba ulang sendiri. */
+  rejectedUpTo: number;
+  /** `credentialId` sudah ditolak: putaran berikutnya tak membacanya lagi. */
+  currentRejected: boolean;
+  /** Sandi tersimpan sudah ditolak semua pada sesi IP ini. */
+  rememberedRejected: boolean;
+  /** Berapa kali perangkat tak menjawab saat sandi tersimpan dicoba. */
+  rememberedFailures: number;
   /** Serial sudah ada di draft (Auto Inject melewatinya; inject manual tetap boleh). */
   alreadyRegistered: boolean;
   /** Sudah sukses di-inject selama mode Multi berjalan (Auto Inject melewatinya). */
@@ -55,6 +63,10 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     credentialLost: false,
     credentialsLapsed: false,
     credentialsExhausted: false,
+    rejectedUpTo: 0,
+    currentRejected: false,
+    rememberedRejected: false,
+    rememberedFailures: 0,
     alreadyRegistered: false,
     injectedThisSession: false,
     lastSeenAt: now,
@@ -91,6 +103,10 @@ function resetToWaiting(device: DeviceRecord): void {
   device.credentialLost = false;
   device.credentialsLapsed = false;
   device.credentialsExhausted = false;
+  device.rejectedUpTo = 0;
+  device.currentRejected = false;
+  device.rememberedRejected = false;
+  device.rememberedFailures = 0;
 }
 
 /**

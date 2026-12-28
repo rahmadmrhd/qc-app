@@ -169,6 +169,50 @@ describe('engine: pemindaian dan loop perangkat', () => {
     expect(engine.snapshot().batch).toBeUndefined();
   });
 
+  test('perangkat tak menjawab saat sandi tersimpan dicoba: dibatasi, lalu dianggap habis', async () => {
+    const f = createFakePorts();
+    let remembered = 0;
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = () => ({ ok: false, error: 'PERMISSION_DENIED' });
+    const engine = createMultiEngine({
+      ...f.ports,
+      readRemembered: async () => {
+        remembered += 1;
+        return { ok: false, error: 'UNAVAILABLE' };
+      },
+    });
+    engine.start(cfg());
+    await f.advance(60_000);
+    expect(remembered).toBe(3);
+    expect(f.calls.readInfo).toHaveLength(1);
+    expect(device(engine, MAC1)?.credentialsExhausted).toBe(true);
+    await engine.stop();
+  });
+
+  test('entri yang ditambahkan selagi sandi tersimpan dicoba ikut dicoba', async () => {
+    const f = createFakePorts();
+    let release = (): void => {};
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) =>
+      cred.password === Q1_PW
+        ? { ok: true, model: 'M', serial: 'SN', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    const engine = createMultiEngine({
+      ...f.ports,
+      readRemembered: () =>
+        new Promise((resolve) => {
+          release = () => resolve(null);
+        }),
+    });
+    engine.start(cfg());
+    await f.advance(3000);
+    engine.addCredential({ username: 'admin', password: Q1_PW });
+    release();
+    await f.advance(3000);
+    expect(device(engine, MAC1)?.status).toBe('ready');
+    await engine.stop();
+  });
+
   test('(d) kredensial habis: tiap kredensial dicoba sekali, tak ada readInfo lagi; kredensial baru = satu percobaan lagi', async () => {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
@@ -199,6 +243,10 @@ describe('engine: pemindaian dan loop perangkat', () => {
     engine.addCredential({ username: 'x', password: 'third-pass' });
     await f.advance(30_000);
     expect(f.calls.readInfo).toHaveLength(5);
+    // hanya entri itu: yang lain tidak diulang
+    engine.addCredential({ username: 'admin', password: Q1_PW });
+    await f.advance(30_000);
+    expect(f.calls.readInfo).toHaveLength(6);
     await engine.stop();
   });
 

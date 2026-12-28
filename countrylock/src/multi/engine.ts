@@ -66,6 +66,8 @@ export interface MultiPorts {
   readRemembered?(
     ip: string,
     brand: Brand,
+    /** `false` = batch berhenti atau perangkat/alamatnya berganti: jangan kirim sandi lagi. */
+    stillWanted: () => boolean,
   ): Promise<
     | { ok: true; model: string; serial: string; country: string; credentialId: number }
     | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
@@ -212,6 +214,8 @@ const INJECT_CANCEL_GRACE_MS = 30_000;
 const MIN_MASK_LENGTH = 4;
 
 const MSG_NO_PING = 'Tidak merespon ping';
+/** Batas percobaan sandi tersimpan pada perangkat yang tak menjawab. */
+const REMEMBERED_ATTEMPTS = 3;
 const MSG_DENIED = 'Permission denied!!!';
 const MSG_INCOMPLETE = 'Info perangkat tidak lengkap';
 const MSG_INFO_UNAVAILABLE = 'Info perangkat tidak terbaca';
@@ -626,10 +630,11 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   function advanceCredential(d: DeviceRecord): boolean {
     // Entri yang sudah lewat masa tetapi belum tersapu tak boleh dipilih.
     sweepCredentials();
-    const next = nextCredentialId(d.credentialId, store.entries());
+    const next = nextCredentialId(Math.max(d.credentialId, d.rejectedUpTo), store.entries());
     if (next === null) return false;
     d.credentialId = next;
     d.credentialHeld = false;
+    d.currentRejected = false;
     return true;
   }
 
@@ -950,30 +955,27 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const expected: DeviceStatus = quiet ? 'waiting' : 'fetching_info';
     if (!quiet) setStatus(d, 'fetching_info', 'Cek info...');
     let found: InfoResult | null = null;
+    // Antrean dulu, lalu sandi tersimpan; entri yang ditambahkan selagi sandi tersimpan dicoba ikut dicoba sesudahnya.
     for (;;) {
-      // Dicek di titik pakai: loop perangkat bisa bangun (sesudah PC tidur) sebelum pembersihan berkala.
-      sweepCredentials();
-      const cred = credentialById(d.credentialId, r.cfg.base, store.entries());
-      if (!cred) {
-        // Entri yang ditunjuk sudah dibuang: lanjut ke ID berikutnya, dan ingat bahwa perangkat tak menolaknya.
-        d.credentialLost = true;
-        if (advanceCredential(d)) continue;
-        break;
-      }
-      const res = await safeReadInfo(d, ip, cred, signal);
+      found = await readQueue(
+        r.cfg.base,
+        d,
+        ip,
+        signal,
+        () => live(r, d, signal) && d.status === expected,
+      );
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
-      if (!res.ok && res.error === 'PERMISSION_DENIED') {
-        // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
-        d.credentialHeld = false;
-        if (advanceCredential(d)) continue;
-        break;
-      }
-      found = res;
-      break;
-    }
-    if (!found) {
+      if (found || d.rememberedRejected) break;
       found = await safeReadRemembered(r, d, ip, signal);
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
+      if (found && (found.ok || found.error !== 'PERMISSION_DENIED')) break;
+      found = null;
+      d.rememberedRejected = true;
+    }
+    // Perangkat yang tak menjawab saat sandi tersimpan dicoba: dibatasi, agar tak dibanjiri login.
+    if (found && !found.ok && d.currentRejected) {
+      d.rememberedFailures += 1;
+      if (d.rememberedFailures >= REMEMBERED_ATTEMPTS) found = null;
     }
     if (!found || (!found.ok && found.error === 'PERMISSION_DENIED')) {
       endOfQueue(d);
@@ -1002,6 +1004,38 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     maybeAutoInject(r, d);
   }
 
+  /** Antrean dari `credentialId` ke atas; `null` = semuanya ditolak. `UNAVAILABLE` menghentikan penelusuran. */
+  async function readQueue(
+    base: Credential,
+    d: DeviceRecord,
+    ip: string,
+    signal: AbortSignal,
+    current: () => boolean,
+  ): Promise<InfoResult | null> {
+    for (;;) {
+      // Dicek di titik pakai: loop perangkat bisa bangun (sesudah PC tidur) sebelum pembersihan berkala.
+      sweepCredentials();
+      if (d.currentRejected) {
+        if (advanceCredential(d)) continue;
+        return null;
+      }
+      const cred = credentialById(d.credentialId, base, store.entries());
+      if (!cred) {
+        // Entri yang ditunjuk sudah dibuang: lanjut ke ID berikutnya, dan ingat bahwa perangkat tak menolaknya.
+        d.credentialLost = true;
+        if (advanceCredential(d)) continue;
+        return null;
+      }
+      const res = await safeReadInfo(d, ip, cred, signal);
+      if (!current() || d.ip !== ip) return res;
+      if (res.ok || res.error !== 'PERMISSION_DENIED') return res;
+      // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
+      d.credentialHeld = false;
+      d.currentRejected = true;
+      d.rejectedUpTo = Math.max(d.rejectedUpTo, d.credentialId);
+    }
+  }
+
   async function safeReadRemembered(
     r: Run,
     d: DeviceRecord,
@@ -1010,7 +1044,14 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   ): Promise<InfoResult | null> {
     if (!ports.readRemembered) return null;
     try {
-      const res = await raceAbort(ports.readRemembered(ip, r.cfg.brand ?? 'ubiquiti'), signal);
+      const res = await raceAbort(
+        ports.readRemembered(
+          ip,
+          r.cfg.brand ?? 'ubiquiti',
+          () => live(r, d, signal) && d.ip === ip,
+        ),
+        signal,
+      );
       if (res?.ok && live(r, d, signal) && d.ip === ip) {
         d.credentialId = res.credentialId;
         markUsed(d, res.credentialId, true);
@@ -1030,8 +1071,11 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     for (const d of run?.devices.values() ?? []) {
       const done = d.credentialsExhausted || d.credentialsLapsed;
       if (d.status !== 'waiting' || !done) continue;
+      // Hanya entri ini (dan yang lebih baru) yang dicoba; yang sudah ditolak tidak diulang.
       d.credentialId = id;
       d.credentialHeld = false;
+      d.currentRejected = false;
+      d.rememberedFailures = 0;
       clearCredentialFlags(d);
       d.message = MSG_WAITING;
     }
@@ -1706,6 +1750,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // Retry manual: kredensial dicoba lagi dari awal.
         d.credentialId = 0;
         clearCredentialFlags(d);
+        d.rejectedUpTo = 0;
+        d.currentRejected = false;
+        d.rememberedRejected = false;
+        d.rememberedFailures = 0;
         r.cancelledMacs.delete(mac);
         setStatus(d, 'waiting', MSG_WAITING);
         log(d, 'Coba ulang kredensial');

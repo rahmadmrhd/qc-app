@@ -15,6 +15,8 @@ export interface MultiDeviceDto {
   serial: string;
   country: string;
   credentialsExhausted: boolean;
+  /** Antrean habis karena masa berlaku entrinya; tiada dari desktop lama. */
+  credentialsLapsed?: boolean;
   alreadyRegistered: boolean;
   injectedThisSession: boolean;
   log: string[];
@@ -65,6 +67,7 @@ export function toDeviceDto(d: DeviceRecord): MultiDeviceDto {
     serial: d.serial,
     country: d.country,
     credentialsExhausted: d.credentialsExhausted,
+    credentialsLapsed: d.credentialsLapsed,
     alreadyRegistered: d.alreadyRegistered,
     injectedThisSession: d.injectedThisSession,
     log: [...d.log],

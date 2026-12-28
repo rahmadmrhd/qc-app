@@ -43,6 +43,19 @@ test('satu dialog; Batal tidak memunculkan dialog perangkat lain', () => {
   expect(result.current.prompt?.key).toBe('AA:2');
 });
 
+test('dicoba ulang tidak menutup dialog atau melepas Batal; sandi kosong ditolak', async () => {
+  const { result, rerender, tryDevice } = setup(true);
+  await act(async () => result.current.submit('a', ''));
+  expect(tryDevice).not.toHaveBeenCalled();
+  const retried = [device(1, { credentialsExhausted: false }), device(2)];
+  rerender(retried);
+  expect(result.current.prompt?.key).toBe('AA:1');
+  act(() => result.current.dismiss());
+  rerender(retried);
+  rerender([device(1), device(2)]);
+  expect(result.current.prompt).toBeNull();
+});
+
 test('sandi ditolak: dialog tetap; berhasil: tertutup dan menunggu perangkat pulih', async () => {
   const denied = setup(false);
   await act(async () => denied.result.current.submit('a', 'salah'));

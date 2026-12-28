@@ -129,14 +129,16 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
     },
 
     // Seperti jalur Tunggal: sandi yang diingat diuji dulu, hanya yang berhasil masuk kolam (keputusan pemilik 2026-12-28).
-    async readRemembered(ip, brand) {
+    async readRemembered(ip, brand, stillWanted) {
       const store = deps.credentialStore;
       if (!store || !deps.remembered) return null;
       const mac = await macOf(ip);
       for (const { username, password } of deps.remembered.forHost(ip, undefined, mac)) {
         // Sandi kosong tak diterima kolam; yang sudah di kolam baru saja ditolak.
         if (password === '' || pooled({ username, password })) continue;
+        if (!stillWanted()) break;
         const result = await readInfo(brand, { host: ip, username, password });
+        if (!stillWanted()) break;
         if (result.ok) {
           const credentialId = store.add({ username, password }, Date.now());
           const { model, serial, country } = result.info;
