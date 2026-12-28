@@ -37,7 +37,6 @@ describe('SerialImportPage', () => {
   async function toReview(
     sent: unknown[],
     stored: unknown[] = [],
-    mode: 'new' | 'recheck' = 'new',
     csv = 'Serial Number,Tipe\nABC1,X1\nABC2,X1\n',
   ) {
     vi.mocked(api).mockImplementation((async (id: string, input: unknown) => {
@@ -77,7 +76,6 @@ describe('SerialImportPage', () => {
     const next = () => screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement;
     await vi.waitFor(() => expect(next()).toBeEnabled(), { timeout: 20_000 });
     await user.click(next());
-    if (mode === 'recheck') await pickLink(screen, /^Mode/, /Cek Ulang/);
     await pickLink(screen, /Business Unit/, /BU/);
     await pickLink(screen, /Lokasi/, /Gudang/);
     return user;
@@ -111,29 +109,21 @@ describe('SerialImportPage', () => {
     },
   ];
 
-  test('Cek Ulang: perbedaan tampil dan Simpan menunggu konfirmasi', async () => {
+  test('serial yang sudah tercatat ditolak, tidak jadi Cek Ulang (juga lewat SN 2)', async () => {
     const sent: unknown[] = [];
-    const user = await toReview(sent, STORED, 'recheck');
-    await vi.waitFor(() =>
-      expect(screen.getByText('Akan menimpa: Business Unit, Lokasi')).toBeInTheDocument(),
-    );
-    await save(user, /^Simpan 2 baris/);
-    expect(screen.getByText('1 unit akan ditimpa, 1 pindah BU.')).toBeInTheDocument();
-    expect(sent).toHaveLength(0);
-  }, 60_000);
-
-  test('Catat Baru: serial yang sudah tercatat ditandai dan tidak dikirim', async () => {
-    const user = await toReview([], STORED);
+    const user = await toReview(sent, [{ ...STORED[0], serial: 'ZZZ', serials: ['ZZZ', 'ABC1'] }]);
     await vi.waitFor(() =>
       expect(screen.getByText('Ditolak: Sudah tercatat; dilewati')).toBeInTheDocument(),
     );
-    expect(user).toBeDefined();
-    expect(screen.getAllByRole('button', { name: /^Simpan 1 baris/ })[0]).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Mode/)).not.toBeInTheDocument();
+    await save(user, /^Simpan 1 baris/);
+    expect(sent[0]).toMatchObject({ mode: 'new', rows: [{ serial: 'ABC2' }] });
+    expect((sent[0] as { rows: unknown[] }).rows).toHaveLength(1);
   }, 60_000);
 
   test('hanya 100 baris dirender; baris bermasalah didahulukan', async () => {
     const lines = Array.from({ length: 101 }, (_, i) => (i === 100 ? 'ABC1,X1' : `N${i},X1`));
-    const user = await toReview([], STORED, 'new', `Serial Number,Tipe\n${lines.join('\n')}\n`);
+    const user = await toReview([], STORED, `Serial Number,Tipe\n${lines.join('\n')}\n`);
     await vi.waitFor(() =>
       expect(screen.getByText('Ditolak: Sudah tercatat; dilewati')).toBeInTheDocument(),
     );
@@ -144,9 +134,7 @@ describe('SerialImportPage', () => {
 
   test('berkas lebih dari 10.000 baris ditolak di langkah 1', async () => {
     const lines = Array.from({ length: 10_001 }, (_, i) => `N${i},X1`);
-    await expect(
-      toReview([], [], 'new', `Serial Number,Tipe\n${lines.join('\n')}\n`),
-    ).rejects.toThrow();
+    await expect(toReview([], [], `Serial Number,Tipe\n${lines.join('\n')}\n`)).rejects.toThrow();
     expect(screen.getByText(/maksimal 10000 per impor/)).toBeInTheDocument();
   }, 60_000);
 });

@@ -5,7 +5,7 @@ import type {
   SerialStickerPick,
 } from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
-import { normalizeSerial, SERIAL_LIMITS, type SerialRecordMode } from '@shared/serials';
+import { normalizeSerial, SERIAL_ALREADY_RECORDED_MESSAGE, SERIAL_LIMITS } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { type FormEvent, useDeferredValue, useMemo, useState } from 'react';
@@ -15,16 +15,6 @@ import { FormPage } from '@/components/page/form-page';
 import { FormSection } from '@/components/page/form-section';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -40,7 +30,6 @@ import {
   readSheetTabs,
 } from '@/modules/arrival/lib/read-sheet';
 import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
-import { existingBuProblem, existingProblem, storedDifferences } from '../lib/draft';
 import {
   existingByNumber,
   importChunks,
@@ -148,7 +137,6 @@ export function SerialImportPage() {
   const [roles, setRoles] = useState<Record<string, SheetRole>>({});
   const [rows, setRows] = useState<ImportRow[]>([]);
   // Default langkah 2.
-  const [mode, setMode] = useState<SerialRecordMode>('new');
   const [bu, setBu] = useState({ buId: '', buLabel: '' });
   const [location, setLocation] = useState({ id: '', label: '' });
   const [sample, setSample] = useState(false);
@@ -158,13 +146,10 @@ export function SerialImportPage() {
   const [stickerMode, setStickerMode] = useState<'none' | 'apply'>('none');
   const [stickerChoice, setStickerChoice] = useState<Record<string, Map<string, number>>>({});
   // Kiriman dibekukan saat Simpan pertama: pengulangan memakai isi dan `clientId` yang sama (idempoten di server).
-  const [payload, setPayload] = useState<{ mode: SerialRecordMode; rows: SerialRowInput[] } | null>(
-    null,
-  );
+  const [payload, setPayload] = useState<SerialRowInput[] | null>(null);
   const [results, setResults] = useState<ReadonlyMap<string, SerialRowResult>>(new Map());
   const [preparing, setPreparing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const [shown, setShown] = useState(ROWS_PER_PAGE);
 
   const bus = useWritableBus();
@@ -228,7 +213,7 @@ export function SerialImportPage() {
   const loadingItems = matching || itemQueries.some((query) => query.isPending);
   const itemsFailed = itemQueries.some((query) => query.isError);
 
-  // Data tersimpan tiap nomor. Berhenti setelah kiriman pertama: baris yang baru tersimpan bukan "sudah tercatat".
+  // Nomor yang sudah tercatat. Berhenti setelah kiriman pertama: baris yang baru tersimpan bukan "sudah tercatat".
   const numbers = [
     ...new Set(
       rows.flatMap((row) =>
@@ -262,38 +247,24 @@ export function SerialImportPage() {
   );
 
   const rejections = new Map<string, string>();
-  const changes = new Map<string, string[]>();
   if (!loadingItems) {
     for (const row of rows) {
       const { itemId } = itemFor(row.type);
-      const found =
-        existing.get(normalizeSerial(row.serial)) ??
-        existing.get(normalizeSerial(row.serial2 ?? ''));
-      const draft = {
-        existing: found,
-        mode,
-        itemId,
-        buId: bu.buId,
-        locationId: location.id,
-        testDate: row.testDate,
-        sample: row.sample ?? sample,
-      };
+      const recorded =
+        existing.has(normalizeSerial(row.serial)) ||
+        existing.has(normalizeSerial(row.serial2 ?? ''));
+      // Impor hanya Catat Baru; serial terdaftar ditolak, bukan cek ulang (keputusan pemilik 2026-12-28).
       const reason =
-        importRejection(row, items.get(itemId), mode, found, itemId) ??
-        (found && mode === 'new' ? 'Sudah tercatat; dilewati' : null) ??
-        existingProblem(draft) ??
-        existingBuProblem(draft) ??
+        (recorded ? 'Sudah tercatat; dilewati' : null) ??
+        importRejection(row, items.get(itemId)) ??
         gate.messageOf(row.serial, itemId) ??
         gate.messageOf(row.serial2 ?? '', itemId);
       if (reason) rejections.set(row.clientId, reason);
-      else if (found) changes.set(row.clientId, storedDifferences(draft));
     }
   }
-  const overwritten = [...changes.values()].filter((names) => names.length > 0);
-  const moved = overwritten.filter((names) => names.includes('Business Unit')).length;
   const sendable = rows.filter((row) => !rejections.has(row.clientId));
   // `error` = gagal sementara di server: boleh dikirim ulang.
-  const unsent = (payload?.rows ?? []).filter((row) => {
+  const unsent = (payload ?? []).filter((row) => {
     const result = results.get(row.clientId);
     return !result || result.result === 'error';
   });
@@ -363,30 +334,27 @@ export function SerialImportPage() {
     return picks;
   }
 
-  async function buildPayload(): Promise<{ mode: SerialRecordMode; rows: SerialRowInput[] }> {
+  async function buildPayload(): Promise<SerialRowInput[]> {
     const stickers = new Map<string, SerialStickerPick[]>();
     for (const itemId of new Set(sendable.map((row) => itemFor(row.type).itemId))) {
       stickers.set(itemId, await stickersOf(itemId));
     }
-    return {
-      mode,
-      rows: sendable.map((row) => {
-        const { itemId } = itemFor(row.type);
-        return {
-          clientId: row.clientId,
-          serial: row.serial,
-          ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
-          itemId,
-          buId: bu.buId,
-          testDate: row.testDate,
-          locationId: location.id,
-          sample: row.sample ?? sample,
-          note: row.note || note,
-          // Selalu eksplisit: pada Catat Baru, tanpa field ini server menempel semua stiker.
-          stickers: stickers.get(itemId) ?? [],
-        };
-      }),
-    };
+    return sendable.map((row) => {
+      const { itemId } = itemFor(row.type);
+      return {
+        clientId: row.clientId,
+        serial: row.serial,
+        ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
+        itemId,
+        buId: bu.buId,
+        testDate: row.testDate,
+        locationId: location.id,
+        sample: row.sample ?? sample,
+        note: row.note || note,
+        // Selalu eksplisit: pada Catat Baru, tanpa field ini server menempel semua stiker.
+        stickers: stickers.get(itemId) ?? [],
+      };
+    });
   }
 
   async function submit() {
@@ -397,11 +365,11 @@ export function SerialImportPage() {
       let todo = unsent;
       if (!current) {
         current = await buildPayload();
-        todo = current.rows;
+        todo = current;
         setPayload(current);
       }
       for (const chunk of importChunks(todo)) {
-        const output = await save.mutateAsync({ rows: chunk, mode: current.mode });
+        const output = await save.mutateAsync({ rows: chunk, mode: 'new' });
         setResults((prev) => {
           const merged = new Map(prev);
           for (const result of output.results) merged.set(result.clientId, result);
@@ -441,35 +409,31 @@ export function SerialImportPage() {
     event.preventDefault();
     if (step === 1) next();
     else if (finished) leave();
-    else if (preparing || !ready) return;
-    else if (payload === null && overwritten.length > 0) setConfirming(true);
-    else void submit();
+    else if (!preparing && ready) void submit();
   }
 
   const statusOf = (row: ImportRow): { text: string; tone: string } => {
     const result = results.get(row.clientId);
     if (result?.result === 'created') return { text: 'Tersimpan', tone: 'text-success-text' };
-    if (result?.result === 'rechecked') {
-      return { text: 'Cek ulang tersimpan', tone: 'text-success-text' };
+    if (result) {
+      // Pesan server menyebut mode Cek Ulang, yang tidak ada di halaman ini.
+      const text =
+        result.message === SERIAL_ALREADY_RECORDED_MESSAGE
+          ? 'Ditolak: Sudah tercatat; dilewati'
+          : result.message;
+      return { text, tone: 'text-destructive-text' };
     }
-    if (result) return { text: result.message, tone: 'text-destructive-text' };
     const rejected = rejections.get(row.clientId);
     if (rejected) return { text: `Ditolak: ${rejected}`, tone: 'text-destructive-text' };
     if (payload) return { text: 'Belum terkirim', tone: 'text-muted-foreground' };
-    const names = changes.get(row.clientId);
-    if (names?.length) {
-      return { text: `Akan menimpa: ${names.join(', ')}`, tone: 'text-warning-text' };
-    }
-    return { text: names ? 'Cek ulang' : 'Siap disimpan', tone: 'text-muted-foreground' };
+    return { text: 'Siap disimpan', tone: 'text-muted-foreground' };
   };
-  const saved = [...results.values()].filter(
-    (result) => result.result === 'created' || result.result === 'rechecked',
-  ).length;
-  // Hanya sebagian baris yang dirender; baris bermasalah atau akan ditimpa didahulukan agar tak tersembunyi.
+  const saved = [...results.values()].filter((result) => result.result === 'created').length;
+  // Hanya sebagian baris yang dirender; baris bermasalah didahulukan agar tak tersembunyi.
   const needsLook = (row: ImportRow) => {
     const result = results.get(row.clientId);
-    if (result) return result.result !== 'created' && result.result !== 'rechecked';
-    return rejections.has(row.clientId) || (changes.get(row.clientId)?.length ?? 0) > 0;
+    if (result) return result.result !== 'created';
+    return rejections.has(row.clientId);
   };
   const shownRows = [...rows.filter(needsLook), ...rows.filter((row) => !needsLook(row))].slice(
     0,
@@ -535,17 +499,6 @@ export function SerialImportPage() {
         ) : (
           <>
             <FormSection title="Default" columns={2}>
-              <Select
-                id="serial-import-mode"
-                label="Mode"
-                value={mode}
-                disabled={locked}
-                options={[
-                  { value: 'new', label: 'Catat Baru' },
-                  { value: 'recheck', label: 'Cek Ulang' },
-                ]}
-                onValueChange={(value) => setMode(value as SerialRecordMode)}
-              />
               <RecheckBuField
                 id="serial-import-bu"
                 label="Business Unit"
@@ -583,11 +536,6 @@ export function SerialImportPage() {
                   disabled={locked}
                   onChange={(event) => setNote(event.target.value)}
                 />
-                {mode === 'recheck' ? (
-                  <p className="text-muted-foreground text-xs">
-                    Catatan yang terisi menggantikan catatan tersimpan.
-                  </p>
-                ) : null}
               </div>
               <Label className="flex items-center gap-2">
                 <Checkbox
@@ -753,20 +701,6 @@ export function SerialImportPage() {
           </>
         )}
       </form>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Timpa data tersimpan?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {overwritten.length} unit akan ditimpa, {moved} pindah BU.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void submit()}>Simpan</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </FormPage>
   );
 }

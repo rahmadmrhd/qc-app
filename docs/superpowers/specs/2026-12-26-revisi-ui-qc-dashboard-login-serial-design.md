@@ -4,7 +4,7 @@ Tanggal: 2026-12-26. Diminta dan disetujui pemilik produk. Dokumen ini mengganti
 
 ## Keputusan pemilik (2026-12-26)
 
-1. Halaman Impor Serial Number menyimpan **langsung** (tidak lewat draft Catat).
+1. Halaman Impor Serial Number menyimpan **langsung** (tidak lewat draft Catat). Butir 2 dan 3 di bawah hanya berlaku di form Catat: impor tidak punya Cek Ulang (keputusan 2026-12-28, bagian 7).
 2. Cek Ulang dengan Item berbeda: Item tersimpan **ditimpa**, baris diberi badge warning; **ditolak penuh** bila gagal gerbang Barang Masuk.
 3. Cek Ulang memakai **semua** nilai Default, **termasuk stiker** (stok terpotong lagi).
 4. Request akses tersedia di **web dan desktop**.
@@ -49,9 +49,9 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 
 - Rute `/serial/import` (`serial: edit`), tata letak sama dengan Impor Barang Masuk (stepper, pilih berkas, pemetaan kolom, periksa, simpan); komponen stepper, pemilih sumber, dan pemetaan kolom dipakai bersama.
 - Sumber: Excel dan Google Spreadsheet (aturan keamanan lama `serials.fetchSheet` tidak berubah). Impor dan ekspor `.qcsn` **tetap di form Catat** (bagian draft), termasuk di dialog Country Lock desktop.
-- Pengguna memilih mode (Catat Baru atau Cek Ulang) dan Default (BU, lokasi, tanggal uji, stiker). Simpan langsung lewat `serials.saveBatch`, bertahap, `clientId` per baris stabil saat diulang.
+- Impor hanya Catat Baru (keputusan pemilik produk 2026-12-28, menggantikan pilihan mode Catat Baru/Cek Ulang: impor tidak boleh menimpa data tersimpan). Baris yang nomornya (SN 1 atau SN 2) sudah tercatat **ditolak** "Sudah tercatat; dilewati"; Cek Ulang hanya lewat form Catat (bagian 8). Pengguna memilih Default (BU, lokasi, stiker). Simpan langsung lewat `serials.saveBatch` `mode: 'new'`, bertahap, `clientId` per baris stabil saat diulang.
 - Maksimal 10.000 baris per berkas (keputusan pemilik 2026-12-28): lebih dari itu alasan tampil di langkah 1 dan Lanjut tertahan.
-- Bawaan stiker di halaman impor = "Tanpa stiker" (disetujui pemilik produk 2026-12-28). Tabel pratinjau dan hasil merender 100 baris dengan "Muat lebih banyak", baris bermasalah atau akan ditimpa didahulukan (agar berkas besar tidak membekukan halaman).
+- Bawaan stiker di halaman impor = "Tanpa stiker" (disetujui pemilik produk 2026-12-28). Tabel pratinjau dan hasil merender 100 baris dengan "Muat lebih banyak", baris bermasalah didahulukan (agar berkas besar tidak membekukan halaman).
 - Tipe wajib foto atau berform QC aktif tidak dapat diimpor: baris ditolak dengan alasan (catat manual). Hasil per baris ditampilkan.
 - Form Catat tidak lagi punya tombol impor Excel/Spreadsheet, dialog impornya, atau `?import=1`.
 

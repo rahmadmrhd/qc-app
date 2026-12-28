@@ -5,21 +5,18 @@ import { existingByNumber, importChunks, importRejection, stickerPicks } from '.
 const plain = { proofRequired: false };
 
 describe('importRejection', () => {
-  test('wajib foto, berform QC, dan tanpa Item ditolak pada kedua mode', () => {
-    for (const mode of ['new', 'recheck'] as const) {
-      expect(importRejection({}, undefined, mode)).toContain('Item belum');
-      expect(importRejection({}, { proofRequired: true }, mode)).toContain('foto');
-      expect(importRejection({}, { ...plain, qcForm: {} as never }, mode)).toContain('Form QC');
-      expect(importRejection({}, plain, mode)).toBeNull();
-    }
+  test('wajib foto, berform QC, dan tanpa Item ditolak', () => {
+    expect(importRejection({}, undefined)).toContain('Item belum');
+    expect(importRejection({}, { proofRequired: true })).toContain('foto');
+    expect(importRejection({}, { ...plain, qcForm: {} as never })).toContain('Form QC');
+    expect(importRejection({}, plain)).toBeNull();
   });
 
-  test('jumlah nomor hanya diperiksa pada Catat Baru', () => {
+  test('jumlah nomor harus cocok dengan Item', () => {
     const pair = { ...plain, serialCount: 2 as const };
-    expect(importRejection({}, pair, 'new')).toContain('SN 2');
-    expect(importRejection({}, pair, 'recheck')).toBeNull();
-    expect(importRejection({ serial2: 'B' }, pair, 'new')).toBeNull();
-    expect(importRejection({ serial2: 'B' }, plain, 'new')).toContain('satu nomor');
+    expect(importRejection({}, pair)).toContain('SN 2');
+    expect(importRejection({ serial2: 'B' }, pair)).toBeNull();
+    expect(importRejection({ serial2: 'B' }, plain)).toContain('satu nomor');
   });
 });
 
@@ -37,14 +34,4 @@ test('stickerPicks menolak lebih dari 20, bukan memotong', () => {
 test('existingByNumber berkunci semua nomor unit', () => {
   const map = existingByNumber([{ serial: 'A', serials: ['A', 'B'] } as never]);
   expect([...map.keys()]).toEqual(['A', 'B']);
-});
-
-test('Cek Ulang: unit satu nomor ke Item pair wajib SN 2', () => {
-  const pair = { ...plain, serialCount: 2 as const };
-  const single = { itemId: 'lama' };
-  expect(importRejection({}, pair, 'recheck', single, 'pair')).toContain('isi SN 2');
-  expect(importRejection({ serial2: 'B' }, pair, 'recheck', single, 'pair')).toBeNull();
-  expect(importRejection({}, pair, 'recheck', { itemId: 'pair' }, 'pair')).toBeNull();
-  const both = { itemId: 'lama', serials: ['A', 'B'] };
-  expect(importRejection({}, pair, 'recheck', both, 'pair')).toBeNull();
 });

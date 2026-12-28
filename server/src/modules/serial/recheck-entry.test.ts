@@ -1,5 +1,5 @@
 // Mencatat serial yang sudah ada lewat Catat = cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1, §5.4).
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
 import { seedBusinessUnit, seedUser } from '@server-test/access-fixtures';
 import { brandIdOf } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
@@ -8,6 +8,7 @@ import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { moveBuStatements } from './bu-history';
 import { ensureSerialNumbersIndex } from './numbers';
 import { loadSerialRowByNumber } from './repo';
+import { SerialLookupMemo } from './service';
 
 setDefaultTimeout(60_000);
 
@@ -782,6 +783,20 @@ describe('mode Catat Baru (`mode: new`)', () => {
         .map((r) => r.result)
         .sort(),
     ).toEqual(['created', 'duplicate']);
+  });
+
+  test('serial tercatat di sela pemeriksaan dan cek ulang: tetap duplicate, data tak ditimpa', async () => {
+    const original = SerialLookupMemo.prototype.arrivalMismatchFor;
+    const spy = spyOn(SerialLookupMemo.prototype, 'arrivalMismatchFor').mockImplementationOnce(
+      async function (this: SerialLookupMemo, target) {
+        await save(W, [row({ serial: 'BALAP-2' })]);
+        return original.call(this, target);
+      },
+    );
+    const out = await saveNew([row({ serial: 'BALAP-2' })]);
+    spy.mockRestore();
+    expect(resultsOf(out)[0]).toMatchObject({ result: 'duplicate' });
+    expect((await count('serials')) - 1).toBe(1);
   });
 
   test('mode yang tak dikenal ditolak; tanpa mode = perilaku lama (cek ulang)', async () => {

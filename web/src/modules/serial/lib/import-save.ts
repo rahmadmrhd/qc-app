@@ -5,37 +5,23 @@ import type {
   SerialRowInput,
   SerialStickerPick,
 } from '@shared/contract';
-import { SERIAL_LIMITS, type SerialRecordMode } from '@shared/serials';
+import { SERIAL_LIMITS } from '@shared/serials';
 
 export type ImportItemRule = Pick<SerialItemOptionDto, 'proofRequired' | 'qcForm' | 'serialCount'>;
 
 /**
- * Alasan baris tidak dapat diimpor, atau `null`. Item wajib foto atau berform QC harus dicatat manual (spek
- * 2026-12-26 §7); server tetap penegak.
+ * Alasan baris tidak dapat diimpor (selain "sudah tercatat"), atau `null`. Item wajib foto atau berform QC harus
+ * dicatat manual (spek 2026-12-26 §7); server tetap penegak.
  */
 export function importRejection(
   row: { serial2?: string | undefined },
   item: ImportItemRule | undefined,
-  mode: SerialRecordMode,
-  /** Unit tersimpan baris ini (Cek Ulang) dan Item yang dipilih untuknya. */
-  unit?: { itemId: string; serials?: string[] | undefined } | undefined,
-  itemId?: string,
 ): string | null {
   if (!item) return 'Item belum dipilih atau tidak bisa dipakai';
   if (item.proofRequired) return 'Item ini wajib foto bukti; catat manual';
   if (item.qcForm) return 'Item ini memakai Form QC; catat manual';
-  // Unit bernomor satu pindah ke Item berpasangan: nomor ke-2 wajib disertakan.
-  const toPair = mode === 'recheck' && unit !== undefined && unit.itemId !== itemId;
-  if (toPair && item.serialCount === 2 && !row.serial2 && (unit.serials?.length ?? 1) < 2) {
-    return 'Item berpasangan: isi SN 2';
-  }
-  // Cek ulang atas unit yang sudah ada boleh menyebut satu nomor saja.
-  if (mode === 'new' && item.serialCount === 2 && !row.serial2) {
-    return 'Item berpasangan: SN 2 kosong';
-  }
-  if (mode === 'new' && item.serialCount !== 2 && row.serial2) {
-    return 'Item ini hanya punya satu nomor, SN 2 terisi';
-  }
+  if (item.serialCount === 2 && !row.serial2) return 'Item berpasangan: SN 2 kosong';
+  if (item.serialCount !== 2 && row.serial2) return 'Item ini hanya punya satu nomor, SN 2 terisi';
   return null;
 }
 
