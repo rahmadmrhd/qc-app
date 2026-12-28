@@ -92,6 +92,8 @@ ssh rhd_vps_ipv4 'chmod 700 /root/apps/qc-app/deploy.sh; chmod 600 /root/apps/qc
 
 **Catatan 2026-12-21 (memori qc-app):** `compose.yml` juga membaca `QC_APP_MEM_LIMIT` (bawaan `256m`). Untuk mesin 2 GB khusus production dengan swap 2 GB: `QC_APP_MEM_LIMIT=512m`, `QC_DB_MEM_LIMIT=768m`, `QC_DB_BUFFER_POOL=384M` (terukur 2026-12-21: puncak `qc-app` 179 MiB sebelum resize gambar ada).
 
+**Keputusan pemilik 2026-12-28 (memori qc-app production 512m):** `.env` production WAJIB berisi `QC_APP_MEM_LIMIT=512m`, juga di VPS bersama, diisi SEBELUM merge rilis yang membawa cap foto baru. Alasan: foto bukti besar yang tidak diperbesar (mis. 1599×2625 dari API langsung) memuncak 235-264 MB saat dicap, di atas bawaan `256m`. Langkah: isi baris itu di `<INSTALL_DIR>/production/.env`, `docker compose up -d qc-app`, lalu periksa `docker inspect -f '{{.HostConfig.Memory}}' <QC_NAME>-app` (hasil `536870912`). Staging tetap bawaan.
+
 Ulangi untuk `production` bila perlu. Pembatalan: hapus berkas yang disalin.
 
 ## 5. .env per lingkungan (izin 600, rahasia dibangkitkan di VPS)
