@@ -122,20 +122,32 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
         }
         return { ok: true, model, serial, country };
       }
-      if (result.error === 'PERMISSION_DENIED') {
-        // Masuk kolam agar mesin mencobanya berikutnya dan inject memakainya. Yang sudah di kolam dilewati:
-        // `add` menyegarkan masa berlaku, padahal penolakan tak boleh memperpanjang.
-        const mac = await macOf(ip);
-        for (const { username, password } of deps.remembered?.forHost(ip, undefined, mac) ?? []) {
-          if (!pooled({ username, password })) {
-            deps.credentialStore?.add({ username, password }, Date.now());
-          }
-        }
-      }
       return {
         ok: false,
         error: result.error === 'PERMISSION_DENIED' ? 'PERMISSION_DENIED' : 'UNAVAILABLE',
       };
+    },
+
+    // Seperti jalur Tunggal: sandi yang diingat diuji dulu, hanya yang berhasil masuk kolam (keputusan pemilik 2026-12-28).
+    async readRemembered(ip, brand) {
+      const store = deps.credentialStore;
+      if (!store || !deps.remembered) return null;
+      const mac = await macOf(ip);
+      for (const { username, password } of deps.remembered.forHost(ip, undefined, mac)) {
+        // Sandi kosong tak diterima kolam; yang sudah di kolam baru saja ditolak.
+        if (password === '' || pooled({ username, password })) continue;
+        const result = await readInfo(brand, { host: ip, username, password });
+        if (result.ok) {
+          const credentialId = store.add({ username, password }, Date.now());
+          const { model, serial, country } = result.info;
+          if (serial !== '') {
+            deps.remembered.add({ serial, host: ip, username, password, ...(mac ? { mac } : {}) });
+          }
+          return { ok: true, model, serial, country, credentialId };
+        }
+        if (result.error !== 'PERMISSION_DENIED') return { ok: false, error: 'UNAVAILABLE' };
+      }
+      return null;
     },
 
     async inject(req, signal, onProgress) {

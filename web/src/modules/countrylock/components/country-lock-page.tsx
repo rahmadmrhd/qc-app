@@ -1,3 +1,4 @@
+import { CREDENTIAL_TRY_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 // Halaman Country Lock: ruang kerja gaya editor (Task 9, menggantikan dua-kolom lama `WorkbenchLayout`). Dipasang
 // hanya bila jembatan desktop tersedia (route `web/src/routes/country-lock.tsx` menampilkan `OpenInDesktop` di
 // peramban). TANPA `HeadroomBar`: judul "Country Lock" ada di breadcrumb/header web (route/AppShell), bukan di sini.
@@ -63,7 +64,9 @@ import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
 import { multiChoices, useMultiBrand } from '../use-multi-brand';
+import { useMultiCredential } from '../use-multi-credential';
 import { useNetwork } from '../use-network';
+import { useOverlayOpen } from '../use-overlay-open';
 import { useRestoreSelection } from '../use-restore-selection';
 import { useRouter } from '../use-router';
 import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from '../use-router-mode';
@@ -262,6 +265,18 @@ export function CountryLockPage({
     onOpen: setViewTarget,
   });
   const multiBrand = useMultiBrand(bundle, multiBrandChoices, activeMode === 'multi');
+  const overlayOpen = useOverlayOpen();
+  const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
+  const multiCredential = useMultiCredential({
+    bridge,
+    devices: multi.snapshot?.devices ?? [],
+    brand:
+      activeMode === 'multi' && multiRunning && supportsCredentialTry
+        ? (multiBrand.brand?.driver ?? null)
+        : null,
+    username: profileOf(bundle, multiBrand.brand?.brandId ?? null)?.username ?? '',
+    canAutoOpen: !overlayOpen,
+  });
   const routerMode = useRouterMode({
     bridge,
     brandId: activeMode === 'multi' ? (multiBrand.brand?.brandId ?? null) : brandId,
@@ -536,7 +551,8 @@ export function CountryLockPage({
           selectedMac,
           onSelectRow: selectMultiRow,
           selection: multiSelection,
-          onOpenCredentials: openCredentials,
+          // Jembatan lama tanpa uji kredensial: tetap ke panel kredensial.
+          onOpenCredentials: supportsCredentialTry ? multiCredential.open : openCredentials,
           injectedSerials,
         })
       : null;
@@ -1111,10 +1127,11 @@ export function CountryLockPage({
         />
       ) : null}
 
+      {/* Satu dialog untuk kedua mode, agar tak pernah bertumpuk. */}
       <CredentialDialog
-        prompt={credentialPrompt}
-        onSubmit={actions.submitCredentials}
-        onCancel={actions.dismissCredentials}
+        prompt={activeMode === 'multi' ? multiCredential.prompt : credentialPrompt}
+        onSubmit={activeMode === 'multi' ? multiCredential.submit : actions.submitCredentials}
+        onCancel={activeMode === 'multi' ? multiCredential.dismiss : actions.dismissCredentials}
       />
 
       {brandSwitch.dialog}

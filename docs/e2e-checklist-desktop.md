@@ -513,6 +513,8 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | X16 | Multi: inject sampai perangkat reboot dan terbaca lagi | Kolom ping dan negara terisi; badge biru berputar saat inject, lalu "Selesai" hanya sesudah negara Indonesia terbaca | |
 | X17 | Buka daftar kredensial sesudah perangkat berhasil masuk | Badge SN dan MAC muncul pada kredensial yang dipakai | |
 | X18 | "Hapus semua" lalu buka ulang aplikasi | Sandi yang tadi tampil tidak dipakai lagi | |
+| X19 | Multi: dua perangkat bersandi di luar daftar | Satu dialog saja; Batal tidak memunculkan dialog kedua; tombol kunci pada baris membukanya lagi | |
+| X20 | Multi: isi sandi salah lalu benar di dialog | Salah: dialog tetap, tidak masuk daftar. Benar: masuk daftar, perangkat terbaca, perangkat lain yang sama sandinya ikut terbaca | |
 
 ## Pengisian hasil
 

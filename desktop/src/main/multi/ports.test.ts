@@ -307,6 +307,7 @@ describe('kredensial yang diingat di Multi', () => {
       ...fake.ports,
       credentialStore,
       readInfo: real.ports.readInfo,
+      readRemembered: real.ports.readRemembered,
     });
     engine.start({
       parallel: true,

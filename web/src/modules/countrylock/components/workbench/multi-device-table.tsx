@@ -2,7 +2,7 @@
 // Hapus lewat `BulkBar`), kolom Aksi berisi SATU dropdown per baris dari `rowActions(row)`. Klik badan baris (bukan
 // checkbox/sel Aksi) memilihnya sebagai baris yang ditampilkan di penampil dan panel bawah (menggantikan tombol
 // "Lihat" dan tab-per-perangkat lama). Baris `credentialsExhausted` menampilkan badge "Ditolak" dan tombol inline
-// "Isi kredensial…" (butir dinamis kredensial, §5.10).
+// tombol kunci di aksi baris membuka dialog kredensial (keputusan pemilik 2026-12-28).
 
 import {
   BulkBar,
@@ -61,7 +61,6 @@ export function MultiDeviceTable(p: {
   selection: RowSelection;
   onBulk: BulkActions;
   rowActions(row: MultiRow): RowAction[];
-  onFillCredential(mac: string): void;
 }) {
   const inject = useBulkAction<{ mac: string }>({
     selection: p.selection,
@@ -131,19 +130,6 @@ export function MultiDeviceTable(p: {
             {row.busy ? <Spinner /> : null}
             {row.credentialsExhausted ? 'Ditolak' : row.status === '' ? '—' : row.status}
           </Badge>
-          {row.credentialsExhausted ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              color="primary"
-              data-no-open=""
-              aria-label={`Isi kredensial perangkat ${row.mac}`}
-              onClick={() => p.onFillCredential(row.mac)}
-            >
-              Isi kredensial…
-            </Button>
-          ) : null}
         </div>
       ),
     },

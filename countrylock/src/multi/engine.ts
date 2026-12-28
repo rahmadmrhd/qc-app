@@ -59,6 +59,18 @@ export interface MultiPorts {
     | { ok: true; model: string; serial: string; country: string }
     | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
   >;
+  /**
+   * Sandi yang pernah berhasil, dicoba sesudah antrean habis. Yang berhasil sudah dimasukkan ke antrean
+   * (`credentialId`); `null` atau `PERMISSION_DENIED` = tak ada yang cocok.
+   */
+  readRemembered?(
+    ip: string,
+    brand: Brand,
+  ): Promise<
+    | { ok: true; model: string; serial: string; country: string; credentialId: number }
+    | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
+    | null
+  >;
   inject(
     req: {
       id: string;
@@ -928,6 +940,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   ): Promise<void> {
     const expected: DeviceStatus = quiet ? 'waiting' : 'fetching_info';
     if (!quiet) setStatus(d, 'fetching_info', 'Cek info...');
+    let found: InfoResult | null = null;
     for (;;) {
       // Dicek di titik pakai: loop perangkat bisa bangun (sesudah PC tidur) sebelum pembersihan berkala.
       sweepCredentials();
@@ -936,41 +949,82 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // Entri yang ditunjuk sudah dibuang: lanjut ke ID berikutnya, dan ingat bahwa perangkat tak menolaknya.
         d.credentialLost = true;
         if (advanceCredential(d)) continue;
-        endOfQueue(d);
-        return;
+        break;
       }
       const res = await safeReadInfo(d, ip, cred, signal);
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
-
-      if (res.ok) {
-        d.credentialLost = false;
-        const model = res.model.trim();
-        const serial = res.serial.trim();
-        if (serial === '' || model === '') {
-          setWaiting(d, MSG_INCOMPLETE);
-          return;
-        }
-        d.model = model;
-        d.serial = serial;
-        d.country = res.country;
-        d.credentialsExhausted = false;
-        const key = serialKey(serial);
-        d.alreadyRegistered = registered.has(key);
-        if (r.sessionSerials.has(key)) d.injectedThisSession = true;
-        setStatus(d, 'ready', readyMessage(r, d));
-        log(d, d.message);
-        maybeAutoInject(r, d);
-        return;
-      }
-      if (res.error === 'PERMISSION_DENIED') {
+      if (!res.ok && res.error === 'PERMISSION_DENIED') {
         // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
         d.credentialHeld = false;
         if (advanceCredential(d)) continue;
-        endOfQueue(d);
-        return;
+        break;
       }
+      found = res;
+      break;
+    }
+    if (!found) {
+      found = await safeReadRemembered(r, d, ip, signal);
+      if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
+    }
+    if (!found || (!found.ok && found.error === 'PERMISSION_DENIED')) {
+      endOfQueue(d);
+      return;
+    }
+    if (!found.ok) {
       setWaiting(d, MSG_INFO_UNAVAILABLE);
       return;
+    }
+    d.credentialLost = false;
+    const model = found.model.trim();
+    const serial = found.serial.trim();
+    if (serial === '' || model === '') {
+      setWaiting(d, MSG_INCOMPLETE);
+      return;
+    }
+    d.model = model;
+    d.serial = serial;
+    d.country = found.country;
+    d.credentialsExhausted = false;
+    const key = serialKey(serial);
+    d.alreadyRegistered = registered.has(key);
+    if (r.sessionSerials.has(key)) d.injectedThisSession = true;
+    setStatus(d, 'ready', readyMessage(r, d));
+    log(d, d.message);
+    maybeAutoInject(r, d);
+  }
+
+  async function safeReadRemembered(
+    r: Run,
+    d: DeviceRecord,
+    ip: string,
+    signal: AbortSignal,
+  ): Promise<InfoResult | null> {
+    if (!ports.readRemembered) return null;
+    try {
+      const res = await raceAbort(ports.readRemembered(ip, r.cfg.brand ?? 'ubiquiti'), signal);
+      if (res?.ok && live(r, d, signal) && d.ip === ip) {
+        d.credentialId = res.credentialId;
+        markUsed(d, res.credentialId, true);
+        ensureSweepLoop();
+        // Entri baru di antrean: perangkat lain yang sudah habis mencobanya juga.
+        retryExhausted(res.credentialId);
+      }
+      return res;
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      return { ok: false, error: 'UNAVAILABLE' };
+    }
+  }
+
+  /** Perangkat yang kredensialnya habis dicoba lagi, mulai dari entri `id` saja. */
+  function retryExhausted(id: number): void {
+    for (const d of run?.devices.values() ?? []) {
+      const done = d.credentialsExhausted || d.credentialsLapsed;
+      if (d.status !== 'waiting' || !done) continue;
+      d.credentialId = id;
+      d.credentialHeld = false;
+      clearCredentialFlags(d);
+      d.message = MSG_WAITING;
     }
   }
 
@@ -1582,22 +1636,11 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (disposed) return;
       // Pasangan yang sudah lewat masa tetapi belum tersapu ditambahkan sebagai entri baru.
       sweepCredentials();
-      const before = new Set(store.entries().map((e) => e.id));
       const id = store.add(c, ports.now());
       if (id === 0) return;
       ensureSweepLoop();
-      // Pasangan yang sudah ada hanya diperpanjang: tak ada yang perlu dicoba ulang.
-      if (before.has(id)) return;
-      // Perangkat yang kredensialnya habis dicoba SATU kali lagi, hanya dengan kredensial baru (bukan yang terakhir gagal).
-      if (run) {
-        for (const d of run.devices.values()) {
-          const done = d.credentialsExhausted || d.credentialsLapsed;
-          if (d.status === 'waiting' && done && advanceCredential(d)) {
-            clearCredentialFlags(d);
-            d.message = MSG_WAITING;
-          }
-        }
-      }
+      // Juga untuk pasangan yang sudah ada: sandi di perangkat bisa baru saja diganti ke pasangan itu.
+      retryExhausted(id);
       scheduleEmit();
     },
 

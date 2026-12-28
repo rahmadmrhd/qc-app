@@ -100,6 +100,8 @@ export interface InjectLastResult {
 }
 
 export interface CredentialPrompt {
+  /** Perangkat yang ditanya (mode Multi): ganti perangkat = isian baru. */
+  key?: string;
   username: string;
   password: string;
   reason: string;

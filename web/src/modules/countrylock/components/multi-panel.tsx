@@ -7,7 +7,7 @@
 // SATU kolam kredensial untuk Multi dan Tunggal (Task 12, `credentialStore` yang sama disuntik ke `createMultiPorts`
 // di `desktop/src/main/index.ts`, lihat komentar "Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur
 // Tunggal"), jadi pemanggil (halaman) memakai `CredentialSection`/`credentialQueue` yang SAMA dengan mode Tunggal;
-// "Isi kredensial…" inline di tabel hanya membuka bagian itu lewat `onOpenCredentials`.
+// Tombol kunci pada baris perangkat membuka dialog kredensial lewat `onOpenCredentials(mac)`.
 //
 // Bulk Inject/Stop (§5.10, pola `rowAction` aplikasi lama) HANYA mengirim MAC yang statusnya memang menerima aksi
 // itu (`inject`/`retry` untuk Inject, `cancel` untuk Stop): tanpa penyaringan ini, "pilih semua -> Inject" akan
@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { countryLabel, isIndonesia } from '../lib/device-records';
 import type { MultiActions, UseMulti } from '../use-multi';
 import type { UseMultiBrand } from '../use-multi-brand';
+import { needsCredential } from '../use-multi-credential';
 import { MultiForm } from './multi-form';
 import { MultiDeviceTable, type MultiRow } from './workbench/multi-device-table';
 
@@ -127,10 +128,23 @@ export function multiRowOf(
   };
 }
 
-function rowActionsOf(device: MultiDeviceDto | undefined, actions: MultiActions): RowAction[] {
+function rowActionsOf(
+  device: MultiDeviceDto | undefined,
+  actions: MultiActions,
+  onFillCredential: (mac: string) => void,
+): RowAction[] {
   if (!device) return [];
   const act = rowAction(device);
   const entries: RowAction[] = [];
+  if (needsCredential(device)) {
+    entries.push({
+      id: 'credential',
+      action: 'credential',
+      label: `Isi kredensial ${device.mac}`,
+      shortLabel: 'Isi kredensial',
+      onSelect: () => onFillCredential(device.mac),
+    });
+  }
   if (act === 'inject' || act === 'retry') {
     entries.push({
       id: 'inject',
@@ -206,7 +220,7 @@ export function MultiPanel({
   onSelectRow(mac: string): void;
   selection: RowSelection;
   /** Membuka bagian "Kredensial" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
-  onOpenCredentials(): void;
+  onOpenCredentials(mac: string): void;
   injectedSerials?: ReadonlySet<string>;
 }): MultiPanelParts {
   const { snapshot, actions } = multi;
@@ -305,8 +319,7 @@ export function MultiPanel({
           }
         },
       }}
-      rowActions={(row) => rowActionsOf(byMac.get(row.mac), actions)}
-      onFillCredential={onOpenCredentials}
+      rowActions={(row) => rowActionsOf(byMac.get(row.mac), actions, onOpenCredentials)}
     />
   );
 

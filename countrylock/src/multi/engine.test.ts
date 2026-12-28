@@ -137,6 +137,26 @@ describe('engine: pemindaian dan loop perangkat', () => {
     await engine.stop();
   });
 
+  test('sandi tersimpan dicoba sesudah antrean; tak terbaca tidak dianggap ditolak', async () => {
+    const f = createFakePorts();
+    const answers = [
+      { ok: false, error: 'UNAVAILABLE' } as const,
+      { ok: true, model: 'M', serial: 'SN', country: 'ID', credentialId: 1 } as const,
+    ];
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = () => ({ ok: false, error: 'PERMISSION_DENIED' });
+    const engine = createMultiEngine({
+      ...f.ports,
+      readRemembered: async () => answers.shift() ?? null,
+    });
+    engine.start(cfg());
+    await f.advance(400);
+    expect(device(engine, MAC1)?.credentialsExhausted).toBe(false);
+    await f.advance(5000);
+    expect(device(engine, MAC1)).toMatchObject({ status: 'ready', serial: 'SN' });
+    await engine.stop();
+  });
+
   test('(d) kredensial habis: tiap kredensial dicoba sekali, tak ada readInfo lagi; kredensial baru = satu percobaan lagi', async () => {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
@@ -163,10 +183,10 @@ describe('engine: pemindaian dan loop perangkat', () => {
     expect(device(engine, MAC1)?.credentialsExhausted).toBe(true);
     await f.advance(30_000);
     expect(f.calls.readInfo).toHaveLength(4);
-    // duplikat tidak memicu apa pun
+    // pasangan yang ditambahkan lagi dicoba sekali lagi (sandi perangkat bisa baru diganti)
     engine.addCredential({ username: 'x', password: 'third-pass' });
-    await f.advance(5000);
-    expect(f.calls.readInfo).toHaveLength(4);
+    await f.advance(30_000);
+    expect(f.calls.readInfo).toHaveLength(5);
     await engine.stop();
   });
 

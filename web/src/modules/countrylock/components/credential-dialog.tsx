@@ -120,7 +120,14 @@ export function CredentialDialog({ prompt, onSubmit, onCancel }: CredentialDialo
             {prompt?.reason || 'Masukkan username dan password perangkat.'}
           </FormDialogDescription>
         </FormDialogHeader>
-        {prompt ? <CredentialForm prompt={prompt} onSubmit={onSubmit} onCancel={onCancel} /> : null}
+        {prompt ? (
+          <CredentialForm
+            key={prompt.key ?? ''}
+            prompt={prompt}
+            onSubmit={onSubmit}
+            onCancel={onCancel}
+          />
+        ) : null}
       </FormDialogContent>
     </FormDialog>
   );
