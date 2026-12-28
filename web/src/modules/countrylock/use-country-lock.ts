@@ -449,7 +449,7 @@ export function useCountryLock(
     setState(next);
   }, []);
 
-  // Kredensial dari dialog diuji ke perangkat ini (jembatan v25).
+  // Kredensial dari dialog diuji ke perangkat ini (jembatan v26).
   const canTryCredential = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
   const tryTargetRef = useRef<{ brand: Brand; host: string } | null>(null);
   /** Perangkat (alamat + interface) yang dialognya sudah pernah muncul: tidak dibuka sendiri lagi. */

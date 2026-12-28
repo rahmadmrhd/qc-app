@@ -620,17 +620,6 @@ export function CaseDetailPage({
     if (!main && menu.length === 0) return null;
     return (
       <div className="flex items-center justify-end gap-1.5">
-        {main ? (
-          <Button
-            type="button"
-            size="sm"
-            color="primary"
-            aria-label={`${main.label} ${serialLabel(unit)}`}
-            onClick={main.run}
-          >
-            {main.label}
-          </Button>
-        ) : null}
         {menu.length > 0 ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -657,6 +646,17 @@ export function CaseDetailPage({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+        ) : null}
+        {main ? (
+          <Button
+            type="button"
+            size="sm"
+            color="primary"
+            aria-label={`${main.label} ${serialLabel(unit)}`}
+            onClick={main.run}
+          >
+            {main.label}
+          </Button>
         ) : null}
       </div>
     );

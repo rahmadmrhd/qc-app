@@ -27,6 +27,9 @@ const IDS = Object.keys(API_ROUTES) as ApiId[];
 /** Contoh input tiap id; `Record<ApiId, …>` memaksa kelengkapan lewat kompilator. */
 const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'auth.me': null,
+  'access.requests.list': null,
+  'access.requests.approve': { id: 'r1', name: 'N', assignments: [], buAssignments: [] },
+  'access.requests.reject': { id: 'r1' },
   'access.users.list': { status: 'deleted' },
   'access.users.save': {
     id: 'u1',
@@ -483,6 +486,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     q: 'BM/UNF',
     brandIds: ['b1'],
     buIds: ['bu1'],
+    itemIds: ['i1'],
     status: 'live',
     cursor: 'c1',
     limit: 50,
@@ -496,7 +500,25 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     skuMap: [{ sku: 'U-PoE+', itemId: '01j9z8x7w6v5t4s3r2q1p0n9m8' }],
   },
   'arrivals.checkSerials': { items: [{ serial: 'SN1', itemId: 'i1' }] },
-  'arrivals.serials': { q: 'SN', groupBy: 'item-entry', buIds: ['bu1'], cursor: '50', limit: 50 },
+  'arrivals.serials': {
+    q: 'SN',
+    groupBy: 'item-entry',
+    buIds: ['bu1'],
+    itemIds: ['i1'],
+    entryId: 'a1',
+    cursor: '50',
+    limit: 50,
+  },
+  'arrivals.serialGroups': {
+    q: 'SN',
+    groupBy: 'item-entry',
+    buIds: ['bu1'],
+    itemIds: ['i1'],
+    parentId: 'i1',
+    cursor: '50',
+    limit: 50,
+  },
+  'arrivals.typeOptions': { query: 'poe', ids: ['i1'], cursor: 'k', limit: 20 },
   'arrivals.itemOptions': {
     brandId: 'b1',
     buId: 'bu1',

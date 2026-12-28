@@ -10,9 +10,10 @@ import {
 } from '@shared/qc-form';
 import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
 import { ACTIONS, ActionButton } from '@/components/action-button';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { type ViewAction, ViewSection } from '@/components/page/view-page';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -23,6 +24,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useMe } from '@/modules/auth/use-me';
+import { fileViewerSource } from '@/modules/files/file-viewer-source';
 import { useFileUrl } from '@/modules/files/queries';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import { AnswerMarkdown } from '@/modules/qcform/components/answer-markdown';
@@ -317,20 +319,47 @@ export function QcResultSection({
   );
 }
 
-function QcPhoto({ id, label }: { id: string; label: string }) {
+function QcPhotos({ photos }: { photos: readonly { id: string; label: string }[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <>
+      {photos.map((photo) => (
+        <QcPhoto key={photo.id} {...photo} onOpen={() => setOpen(photo.id)} />
+      ))}
+      <ImageViewer
+        items={photos.map((photo) => ({
+          key: photo.id,
+          title: photo.label,
+          ...fileViewerSource(photo.id),
+        }))}
+        activeKey={open}
+        onActiveKeyChange={setOpen}
+      />
+    </>
+  );
+}
+
+function QcPhoto({ id, label, onOpen }: { id: string; label: string; onOpen: () => void }) {
   const { url, isLoading } = useFileUrl(id, 640);
   return (
     <figure className="relative aspect-[4/3] overflow-hidden rounded-lg border bg-muted/30">
-      {isLoading ? (
-        <span className="block size-full animate-pulse bg-muted" />
-      ) : url ? (
-        <img src={url} alt={label} className="size-full object-cover" />
-      ) : (
-        <span className="flex size-full items-center justify-center text-xs text-muted-foreground">
-          Foto tidak tersedia
-        </span>
-      )}
-      <figcaption className="absolute left-1.5 top-1.5 rounded bg-black/60 px-1.5 text-[10px] text-white">
+      <button
+        type="button"
+        aria-label={`Lihat ${label}`}
+        onClick={onOpen}
+        className="block size-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        {isLoading ? (
+          <span className="block size-full animate-pulse bg-muted" />
+        ) : url ? (
+          <img src={url} alt={label} className="size-full object-cover" />
+        ) : (
+          <span className="flex size-full items-center justify-center text-xs text-muted-foreground">
+            Foto tidak tersedia
+          </span>
+        )}
+      </button>
+      <figcaption className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/60 px-1.5 text-[10px] text-white">
         {label}
       </figcaption>
     </figure>
@@ -407,9 +436,7 @@ export function QcResultDialog({
                   <section aria-label="Foto bukti" className="space-y-2">
                     <h3 className="text-sm font-semibold">Foto bukti</h3>
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                      {result.photos.map((photo) => (
-                        <QcPhoto key={photo.id} id={photo.id} label={photo.label} />
-                      ))}
+                      <QcPhotos photos={result.photos} />
                     </div>
                   </section>
                 ) : null

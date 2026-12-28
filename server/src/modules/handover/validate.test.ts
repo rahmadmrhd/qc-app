@@ -175,6 +175,16 @@ describe('validasi serah terima berbasis catatan', () => {
 });
 
 describe('validateBoardPage', () => {
+  test('from setelah to ditolak; sama atau satu sisi diterima', () => {
+    const base = { locationIds: ['a'], status: 'new' };
+    expect(() => validateBoardPage({ ...base, from: '2026-10-17', to: '2026-10-16' })).toThrow();
+    expect(validateBoardPage({ ...base, from: '2026-10-16', to: '2026-10-16' })).toMatchObject({
+      from: '2026-10-16',
+      to: '2026-10-16',
+    });
+    expect(validateBoardPage({ ...base, to: '2026-10-16' })).toMatchObject({ to: '2026-10-16' });
+  });
+
   test('kolom, batas, dan kursor', () => {
     expect(validateBoardPage({ locationIds: ['a'], status: 'new' })).toEqual({
       locationIds: ['a'],

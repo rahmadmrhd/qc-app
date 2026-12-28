@@ -26,7 +26,7 @@ export function StampNote({ input }: { input: StampPreviewInput }) {
       ))}
       {/* Di layar pendek (ponsel landscape) keterangan ini dilipat agar pratinjau tak menutup subjek. */}
       <p className="mt-1 text-[10px] text-white/70 [@media(max-height:30rem)]:hidden">
-        Pratinjau: cap resmi (dengan QR bila ada hasil Form QC) ditambahkan server saat Simpan.
+        Pratinjau: cap resmi ditambahkan server saat Simpan.
       </p>
     </div>
   );

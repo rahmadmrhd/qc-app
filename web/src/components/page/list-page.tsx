@@ -1,22 +1,25 @@
 import { cn } from 'cn';
+import { Ellipsis } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { ActionButton, type ActionKind } from '@/components/action-button';
+import { ACTIONS, ActionButton, type ActionKind } from '@/components/action-button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useBackToClose } from '@/hooks/use-back-to-close';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { BulkActiveContext } from './bulk-active';
-import { Fab } from './fab';
+import { Fab, FabDock } from './fab';
 import { HeadroomBar, HeadroomFrame } from './headroom-bar';
 import { ListFrameContext } from './list-frame';
-import { ScrollToTop } from './scroll-to-top';
 import { SelectModeProvider, useSelectMode } from './select-mode';
+import { flattenActions } from './select-mode-bar';
 
-/** Aksi utama halaman daftar (mis. Tambah): tombol di header >= 768 px, tombol mengambang (FAB 56 px) di ponsel. */
+/** Aksi utama halaman daftar (mis. Tambah): tombol paling kanan di header desktop, tombol mengambang di ponsel. */
 export interface ListCreateAction {
   label: string;
   onClick: () => void;
   /** Jenis aksi untuk ikon, warna, dan gaya (bawaan `create`). */
   kind?: ActionKind;
-  /** `data-tour` pada tombol (header di desktop, FAB di ponsel). */
+  /** `data-tour` pada tombol (header di desktop, tombol mengambang di ponsel). */
   tour?: string;
 }
 
@@ -37,7 +40,7 @@ export function ListPage(props: ListPageProps) {
 interface ListPageProps {
   title: ReactNode;
   actions?: ReactNode;
-  /** Aksi utama: header di desktop, FAB di ponsel (disembunyikan saat mode pilih). */
+  /** Aksi utama: header di desktop, tombol mengambang di ponsel (disembunyikan saat mode pilih). */
   createAction?: ListCreateAction;
   /** Hitungan hasil di samping judul, mis. "12 item" (diumumkan sopan ke pembaca layar). */
   count?: ReactNode;
@@ -73,13 +76,16 @@ function ListPageInner({
   const bulkNode = (
     <BulkActiveContext.Provider value={setBulkActive}>{bulkBar}</BulkActiveContext.Provider>
   );
+  // Ponsel: semua aksi header pindah ke tombol mengambang.
+  const floating = desktop ? [] : flattenActions(actions);
   const fab = !desktop && createAction ? createAction : null;
   const headerAction = desktop && createAction ? createAction : null;
-  const hasActions = Boolean(actions) || headerAction !== null;
+  const hasActions = desktop && (Boolean(actions) || headerAction !== null);
+  const hasDock = fab !== null || floating.length > 0;
   return (
     <HeadroomFrame
       pinned={pinned || (desktop && bulkActive)}
-      className={fab ? 'gap-3 narrow:pb-24' : 'gap-3'}
+      className={hasDock ? 'gap-3 narrow:pb-24' : 'gap-3'}
     >
       <HeadroomBar tour={tour} className="space-y-3 pt-1 pb-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -94,6 +100,7 @@ function ListPageInner({
           </div>
           {hasActions ? (
             <div data-tour={actionsTour} className="flex flex-wrap items-center gap-2">
+              {actions}
               {headerAction ? (
                 <ActionButton
                   action={headerAction.kind ?? 'create'}
@@ -104,7 +111,6 @@ function ListPageInner({
                   data-tour={headerAction.tour}
                 />
               ) : null}
-              {actions}
             </div>
           ) : null}
         </div>
@@ -115,15 +121,66 @@ function ListPageInner({
         <ListFrameContext.Provider value>{children}</ListFrameContext.Provider>
       </div>
       {desktop ? null : bulkNode}
-      {!desktop && !selectActive ? <ScrollToTop aboveFab={fab !== null} /> : null}
-      {fab && !selectActive ? (
-        <Fab
-          label={fab.label}
-          onClick={fab.onClick}
-          kind={fab.kind ?? 'create'}
-          {...(fab.tour ? { tour: fab.tour } : {})}
-        />
+      {hasDock && !selectActive ? (
+        <ActionDock items={floating} create={fab} tour={actionsTour} />
       ) : null}
     </HeadroomFrame>
+  );
+}
+
+/**
+ * Aksi halaman daftar (dan Dashboard) di ponsel: satu aksi = tombol mengambang yang langsung menjalankannya; lebih dari satu = laci
+ * berisi aksi tambahan lalu aksi utama paling bawah. `actions` halaman sudah berupa tombol jadi, dipakai apa adanya.
+ */
+export function ActionDock({
+  items,
+  create = null,
+  tour,
+}: {
+  items: ReactNode[];
+  create?: ListCreateAction | null;
+  tour?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  // Ponsel: tombol kembali menutup laci, bukan meninggalkan halaman.
+  useBackToClose(open, () => setOpen(false));
+  const createFab = create && items.length === 0;
+  const Icon = ACTIONS[create?.kind ?? 'create'].icon;
+  return (
+    <FabDock {...(tour ? { tour } : {})}>
+      {createFab ? (
+        <Fab aria-label={create.label} data-tour={create.tour} onClick={create.onClick}>
+          <Icon aria-hidden />
+        </Fab>
+      ) : !create && items.length === 1 ? (
+        <div className="rounded-lg bg-background shadow-lg">{items}</div>
+      ) : (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Fab color="primary" aria-label="Aksi lainnya" data-tour={create?.tour}>
+              <Ellipsis aria-hidden />
+            </Fab>
+          </PopoverTrigger>
+          {/* Klik butir menutup laci; dialog yang dibuka aksi dimiliki halaman, bukan butirnya. */}
+          <PopoverContent
+            side="top"
+            align="end"
+            className="flex w-auto min-w-56 flex-col items-stretch gap-2 p-2"
+            onClick={() => setOpen(false)}
+          >
+            {items}
+            {create ? (
+              <ActionButton
+                action={create.kind ?? 'create'}
+                label={create.label}
+                color="primary"
+                emphasis="primary"
+                onClick={create.onClick}
+              />
+            ) : null}
+          </PopoverContent>
+        </Popover>
+      )}
+    </FabDock>
   );
 }

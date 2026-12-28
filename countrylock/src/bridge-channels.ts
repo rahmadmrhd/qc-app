@@ -20,9 +20,10 @@
  * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik. v22: berkas router `/temp`. v23: `routerMode`
  * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
  * `UI_MIN_BRIDGE_VERSION` tidak naik. v24: `routerSetup` juga menyiapkan router tanpa konfigurasi (`inspect` membawa
- * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
+ * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 25;
+export const BRIDGE_VERSION = 26;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -40,6 +41,7 @@ export const BRIDGE_CHANNELS = {
   authStatus: 'qc:auth:status',
   authLogin: 'qc:auth:login',
   authLogout: 'qc:auth:logout',
+  authRequestAccess: 'qc:auth:requestAccess',
   uiReload: 'qc:ui:reload',
   catalogGet: 'qc:catalog:get',
   catalogRefresh: 'qc:catalog:refresh',
@@ -152,6 +154,11 @@ export const MULTI_BRIDGE_VERSION = 9;
  */
 export const APP_BRIDGE_VERSION = 10;
 /**
+ * Jembatan v25: `auth.requestAccess` dan `AuthStatus.accessRequest` (permintaan akses dari halaman login). Di jembatan
+ * lama tombolnya tidak muncul, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ */
+export const ACCESS_REQUEST_BRIDGE_VERSION = 25;
+/**
  * Jembatan paling rendah yang mengisi `AuthStatus.error` (login ditolak server: `LOGIN_FAILED` atau `NOT_WHITELISTED`,
  * 2026-11-24). UI yang lebih baru tetap jalan di jembatan lama dengan pesan login gagal yang umum (field `undefined`);
  * `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
@@ -261,7 +268,7 @@ export const ROUTER_FILES_BRIDGE_VERSION = 22;
 export const ROUTER_MODE_BRIDGE_VERSION = 23;
 /** Jembatan paling rendah yang menyiapkan router kosong. */
 export const ROUTER_BLANK_BRIDGE_VERSION = 24;
-/** v25: `credentials.tryDevice` (uji lalu ingat kredensial perangkat target). */
-export const CREDENTIAL_TRY_BRIDGE_VERSION = 25;
-/** v25: `routerPort.inspect|add` (masukkan port tanpa IP ke bridge komputer). */
-export const ROUTER_PORT_BRIDGE_VERSION = 25;
+/** v26: `credentials.tryDevice` (uji lalu ingat kredensial perangkat target). */
+export const CREDENTIAL_TRY_BRIDGE_VERSION = 26;
+/** v26: `routerPort.inspect|add` (masukkan port tanpa IP ke bridge komputer). */
+export const ROUTER_PORT_BRIDGE_VERSION = 26;

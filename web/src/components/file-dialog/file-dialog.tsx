@@ -8,6 +8,7 @@ import {
   resetCameraBlocked,
 } from '@/components/camera/camera-session';
 import { cameraSupported } from '@/components/camera/use-camera-stream';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -20,13 +21,17 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { type FileCategory, fileMime, formatBytes, resolveAccept } from './accept';
-import { type AttachmentItem, AttachmentView, libraryItemToAttachment } from './attachment-view';
+import {
+  type AttachmentItem,
+  AttachmentView,
+  attachmentViewerItems,
+  libraryItemToAttachment,
+} from './attachment-view';
 import { CameraDialog, type CameraShot, type CameraStampSlot } from './camera/camera-dialog';
 import { FileDropZone } from './file-drop-zone';
 import { FilePicker } from './file-picker';
 import { intakeFiles } from './intake';
 import { LibraryTab } from './library-tab';
-import { PreviewDialog } from './preview-dialog';
 import { RejectedList } from './rejected-list';
 import {
   type FileSource,
@@ -121,7 +126,9 @@ export function FileDialog({
   const [queued, setQueuedState] = useState<QueuedFile[]>([]);
   const [selection, setSelectionState] = useState<ReadonlyMap<string, LibraryItem>>(new Map());
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
-  const [preview, setPreview] = useState<LibraryItem | null>(null);
+  const [preview, setPreview] = useState<{ id: string; items: readonly LibraryItem[] } | null>(
+    null,
+  );
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraBlocked, setCameraBlocked] = useState(isCameraBlocked);
@@ -308,17 +315,10 @@ export function FileDialog({
           size: entry.file.size,
           ...(url
             ? {
-                renderImage: (variant: 'thumb' | 'large') => (
-                  <img
-                    src={url}
-                    alt={entry.name}
-                    className={
-                      variant === 'thumb'
-                        ? 'size-full object-cover'
-                        : 'max-h-[70dvh] max-w-full object-contain'
-                    }
-                  />
+                renderImage: () => (
+                  <img src={url} alt={entry.name} className="size-full object-cover" />
                 ),
+                view: { src: url, filename: entry.name },
               }
             : {}),
         };
@@ -415,7 +415,7 @@ export function FileDialog({
       onToggle={toggle}
       onSelectRange={selectRange}
       canSelectMore={() => roomLeft() > 0}
-      onPreview={setPreview}
+      onPreview={(item, items) => setPreview({ id: item.id, items })}
       accept={mimes}
       onFiles={(files, refused) => addFiles(files, refused)}
       onRenamed={(item) => {
@@ -523,9 +523,12 @@ export function FileDialog({
         </AlertDialogContent>
       </AlertDialog>
 
-      <PreviewDialog
-        item={preview ? libraryItemToAttachment(preview) : null}
-        onClose={() => setPreview(null)}
+      <ImageViewer
+        items={attachmentViewerItems((preview?.items ?? []).map(libraryItemToAttachment))}
+        activeKey={preview?.id ?? null}
+        onActiveKeyChange={(id) =>
+          setPreview((current) => (id && current ? { ...current, id } : null))
+        }
       />
 
       {canCamera || cameraOpen ? (

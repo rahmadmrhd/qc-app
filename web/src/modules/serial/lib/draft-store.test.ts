@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { makeRow } from '../test-support';
 import { addSerials, type Defaults, type StagingRow } from './draft';
 import {
   clearAllDrafts,
@@ -287,4 +288,16 @@ test('penanda `attempted` bertahan setelah dimuat ulang', () => {
     rows(1).map((row) => ({ ...row, attempted: true as const })),
   );
   expect(loadDraft('a@x.id')[0]?.attempted).toBe(true);
+});
+
+test('mode baris bertahan setelah dimuat ulang; draf lama tanpa mode memakai mode tersimpan', () => {
+  resumeDraftWrites();
+  const { mode: _none, ...legacy } = makeRow('OLD');
+  saveDraft('mode@test', [
+    makeRow('NEW', { mode: 'new' }),
+    legacy,
+    { ...legacy, clientId: 'cl', serial: 'CL', source: 'countrylock' },
+  ]);
+  saveDraftMode('mode@test', 'recheck');
+  expect(loadDraft('mode@test').map((row) => row.mode)).toEqual(['new', 'recheck', 'new']);
 });

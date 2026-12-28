@@ -557,8 +557,16 @@ function parseWorksheet(
  * - Baris pertama yang tak kosong dibaca sebagai header; semua sel diubah ke string terpangkas; baris kosong dibuang.
  */
 export async function readSheet(file: File): Promise<ParsedSheet> {
+  return (await readSheetWithNames(file)).sheet;
+}
+
+/** Seperti `readSheet`, untuk tab pilihan (bawaan pertama), beserta nama semua tab. */
+export async function readSheetWithNames(
+  file: File,
+  tab?: string,
+): Promise<{ sheet: ParsedSheet; sheetNames: string[] }> {
   const { XLSX, workbook, readAsRawText } = await openWorkbook(file);
-  const sheetName = workbook.SheetNames[0];
+  const sheetName = tab ?? workbook.SheetNames[0];
   if (!sheetName) {
     throw new Error('File tidak memiliki lembar data.');
   }
@@ -566,7 +574,10 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
   if (!sheet) {
     throw new Error('Lembar data di file tidak terbaca.');
   }
-  return parseWorksheet(XLSX, sheet, sheetName, readAsRawText, false);
+  return {
+    sheet: parseWorksheet(XLSX, sheet, sheetName, readAsRawText, false),
+    sheetNames: workbook.SheetNames,
+  };
 }
 
 /**

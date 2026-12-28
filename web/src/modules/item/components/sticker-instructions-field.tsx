@@ -20,6 +20,7 @@ import {
   type LibraryItem,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
+import { useZoomPan } from '@/components/image-viewer/use-zoom-pan';
 import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,7 +32,6 @@ import {
   rotateMarkPoint,
   rotatePhoto,
 } from '../lib/sticker-instructions';
-import { useZoomPan } from '../lib/use-zoom-pan';
 import type { ItemFormInput } from '../schemas';
 import { CopyMarksDialog } from './copy-marks-dialog';
 import { MarkRow } from './mark-row';

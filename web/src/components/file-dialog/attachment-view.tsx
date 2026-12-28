@@ -1,10 +1,14 @@
 import { Download, FileText, RotateCcw, X } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
+import {
+  ImageViewer,
+  type ViewerItem,
+  type ViewerSource,
+} from '@/components/image-viewer/image-viewer';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatBytes } from './accept';
 import { InlineName } from './inline-name';
-import { PreviewDialog } from './preview-dialog';
 import type { LibraryItem } from './types';
 import { UploadProgress } from './upload-progress';
 import type { UploadEntry } from './use-background-uploads';
@@ -16,7 +20,9 @@ export interface AttachmentItem {
   mime: string;
   size?: number;
   /** Gambar thumbnail (kisi/daftar) atau besar (pratinjau); pemanggil menentukan sumbernya. */
-  renderImage?(variant: 'thumb' | 'large'): ReactNode;
+  renderImage?(): ReactNode;
+  /** Asal gambar ukuran penuh untuk penampil. */
+  view?: ViewerSource & { filename?: string };
   onDownload?(): void;
 }
 
@@ -45,17 +51,18 @@ export function libraryItemToAttachment(item: LibraryItem): AttachmentItem {
     name: item.name,
     mime: 'image/*',
     size: item.size,
-    renderImage: (variant) => (
-      <img
-        src={variant === 'thumb' ? item.thumbUrl : item.previewUrl}
-        alt={item.name}
-        loading={variant === 'thumb' ? 'lazy' : undefined}
-        className={
-          variant === 'thumb' ? 'size-full object-cover' : 'max-h-[70dvh] max-w-full object-contain'
-        }
-      />
+    renderImage: () => (
+      <img src={item.thumbUrl} alt={item.name} loading="lazy" className="size-full object-cover" />
     ),
+    view: { src: item.previewUrl },
   };
+}
+
+/** Lampiran bergambar sebagai butir penampil (urutannya = urutan geser). */
+export function attachmentViewerItems(items: readonly AttachmentItem[]): ViewerItem[] {
+  return items.flatMap((item) =>
+    item.renderImage ? [{ ...item.view, key: item.id, title: item.name }] : [],
+  );
 }
 
 interface PendingCellProps {
@@ -146,7 +153,7 @@ export function AttachmentView({
   disabled,
   label,
 }: AttachmentViewProps) {
-  const [preview, setPreview] = useState<AttachmentItem | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   if (items.length === 0 && pending.length === 0) return null;
   const suffix = label ? `, ${label}` : '';
   const grid = layout === 'grid';
@@ -174,9 +181,9 @@ export function AttachmentView({
                   type="button"
                   aria-label={`Perbesar ${item.name}${suffix}`}
                   className="block size-14 shrink-0 cursor-zoom-in overflow-hidden rounded-md border outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                  onClick={() => setPreview(item)}
+                  onClick={() => setPreview(item.id)}
                 >
-                  {image('thumb')}
+                  {image()}
                 </button>
               ) : (
                 <span className="flex size-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border bg-muted text-muted-foreground">
@@ -256,7 +263,11 @@ export function AttachmentView({
           />
         ))}
       </ul>
-      <PreviewDialog item={preview} onClose={() => setPreview(null)} />
+      <ImageViewer
+        items={attachmentViewerItems(items)}
+        activeKey={preview}
+        onActiveKeyChange={setPreview}
+      />
     </>
   );
 }

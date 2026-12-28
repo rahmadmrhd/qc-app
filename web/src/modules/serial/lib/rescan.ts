@@ -22,7 +22,7 @@ export function findRescanWarnings(rows: readonly StagingRow[]): RescanWarning[]
   const warnings: RescanWarning[] = [];
   for (const row of rows) {
     const existing = row.existing;
-    if (!existing) continue;
+    if (!existing || row.mode !== 'recheck') continue;
     const unit = existing.unitLocationId;
     if (unit === undefined || unit === '' || row.locationId === '' || row.buId === '') continue;
     if (row.buId !== existing.buId || row.locationId !== unit) continue;

@@ -47,6 +47,7 @@ import type {
 import type { Brand } from './script-template';
 
 export {
+  ACCESS_REQUEST_BRIDGE_VERSION,
   APP_BRIDGE_VERSION,
   AUTH_CHANGE_EVENT,
   AUTH_ERROR_BRIDGE_VERSION,
@@ -241,7 +242,12 @@ export interface AuthStatus {
   email: string | null;
   serverUrl: string;
   error?: AuthErrorCode;
+  /** Jembatan v25 (`ACCESS_REQUEST_BRIDGE_VERSION`): login terakhir ditolak dan akses dapat diminta untuk email ini. */
+  accessRequest?: { email: string };
 }
+
+/** Hasil `auth.requestAccess`: `expired` = bukti login habis, masuk lagi. */
+export type AccessRequestResult = 'sent' | 'cooldown' | 'expired' | 'failed';
 
 /** Pemberitahuan bundel UI baru siap diterapkan (tanpa isi bundel). */
 export interface UiUpdateInfo {
@@ -488,10 +494,10 @@ export interface QcBridge {
     list(): Promise<CredentialListDto[]>;
     update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
-    /** Jembatan v25: menguji login perangkat; hanya yang berhasil masuk antrean dan diingat. */
+    /** Jembatan v26: menguji login perangkat; hanya yang berhasil masuk antrean dan diingat. */
     tryDevice(req: CredentialTryDto): Promise<DeviceInfoResult>;
   };
-  /** Jembatan v25: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
+  /** Jembatan v26: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
   routerPort: {
     inspect(): Promise<RouterPortInspectDto>;
     add(request: RouterPortAddDto['request']): Promise<RouterPortAddDto['result']>;
@@ -503,6 +509,8 @@ export interface QcBridge {
   };
   auth: {
     status(): Promise<AuthStatus>;
+    /** Jembatan v25; hanya dipanggil bila `AuthStatus.accessRequest` ada. */
+    requestAccess(): Promise<AccessRequestResult>;
     /** Membuka peramban sistem untuk login; hasilnya datang lewat `onChange`. */
     login(): Promise<void>;
     logout(): Promise<void>;
@@ -944,6 +952,7 @@ export const BRIDGE_ARGS = {
   authStatus: z.tuple([]),
   authLogin: z.tuple([]),
   authLogout: z.tuple([]),
+  authRequestAccess: z.tuple([]),
   uiReload: z.tuple([]),
   catalogGet: z.tuple([]),
   catalogRefresh: z.tuple([]),

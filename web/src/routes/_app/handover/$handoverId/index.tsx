@@ -64,6 +64,7 @@ function HandoverDetailPage() {
     search.loc,
     customersOfSearch(search),
     search.deleted,
+    search,
   );
   const navigate = useNavigate();
   const stack = useStackNavigation();

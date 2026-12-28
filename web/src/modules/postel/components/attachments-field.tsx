@@ -15,7 +15,7 @@ import { saveFileDownload } from '@/modules/qrcode/lib/download';
 import { postelSource } from '../lib/postel-source';
 import type { AttachmentRow } from '../lib/schemas';
 import { postelUploadError } from '../lib/upload';
-import { PostelImage } from './postel-image';
+import { PostelImage, postelViewerSource } from './postel-image';
 
 export type { AttachmentRow } from '../lib/schemas';
 
@@ -114,9 +114,8 @@ export function AttachmentsField({ value, onChange, error, onBusyChange }: Attac
     // Gambar hanya pratinjau; hanya PDF yang diunduh (spek dialog unggah §5.4, keputusan pemilik 2026-11-20).
     ...(row.mime.startsWith('image/')
       ? {
-          renderImage: (variant: 'thumb' | 'large') => (
-            <PostelImage id={row.id} alt={row.filename} variant={variant} />
-          ),
+          renderImage: () => <PostelImage id={row.id} alt={row.filename} />,
+          view: { ...postelViewerSource(row.id), filename: row.filename },
         }
       : { onDownload: () => void download(row) }),
   }));

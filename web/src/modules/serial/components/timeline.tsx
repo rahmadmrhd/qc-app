@@ -10,7 +10,6 @@ import { type ReactNode, useState } from 'react';
 import type { Components } from 'react-markdown';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useFileUrl } from '@/modules/files/queries';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import {
@@ -25,6 +24,7 @@ import { noteSummary } from '../lib/note-summary';
 import { CaseCard } from './case-card';
 import { ProofBadge, ProofProblemBadge } from './proof-badge';
 import { ProofGallery } from './proof-gallery';
+import { type PhotoGroup, PhotoLightbox } from './report-timeline-list';
 
 /** Ringkasan stiker pada kejadian `recorded`: nama dan jumlah dari `data.stickers` (tanpa angka stok). */
 function recordedStickers(event: SerialEventDto): string[] {
@@ -201,19 +201,6 @@ function EventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => v
   );
 }
 
-function EventPhotoLightbox({ id }: { id: string }) {
-  const { url, isLoading } = useFileUrl(id);
-  if (isLoading) return <p className="text-sm text-muted-foreground">Memuat foto…</p>;
-  if (!url) return <p className="text-sm text-destructive-text">Foto tidak tersedia.</p>;
-  return (
-    <img
-      src={url}
-      alt="Foto lampiran"
-      className="max-h-[75dvh] max-w-full rounded object-contain"
-    />
-  );
-}
-
 function eventPhotoIds(event: SerialEventDto): string[] {
   const raw = event.data.photoIds;
   if (!Array.isArray(raw)) return [];
@@ -230,7 +217,7 @@ function EventCard({
   event: SerialEventDto;
   showLatestBadge: boolean;
   markdownComponents: Components | undefined;
-  onOpenPhoto: (id: string) => void;
+  onOpenPhoto: (group: PhotoGroup) => void;
   onOpenQcResult: ((resultId: string) => void) | undefined;
 }) {
   const hasProof = event.proofPhotos.length > 0;
@@ -307,7 +294,11 @@ function EventCard({
       {photos.length > 0 ? (
         <section className="mt-3 flex flex-wrap gap-1.5" aria-label="Foto lampiran kejadian">
           {photos.map((pid) => (
-            <EventPhotoThumb key={pid} id={pid} onOpen={onOpenPhoto} />
+            <EventPhotoThumb
+              key={pid}
+              id={pid}
+              onOpen={() => onOpenPhoto({ id: pid, ids: photos })}
+            />
           ))}
         </section>
       ) : null}
@@ -404,7 +395,7 @@ export function Timeline({
   onOpenQcResult?: (resultId: string) => void;
 }) {
   const [previousOpen, setPreviousOpen] = useState(false);
-  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [photoGroup, setPhotoGroup] = useState<PhotoGroup | null>(null);
   if (events.length === 0) {
     return <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>;
   }
@@ -426,7 +417,7 @@ export function Timeline({
           event={event}
           showLatestBadge={badge}
           markdownComponents={markdownComponents}
-          onOpenPhoto={setLightboxId}
+          onOpenPhoto={setPhotoGroup}
           onOpenQcResult={onOpenQcResult}
         />
       ),
@@ -451,18 +442,7 @@ export function Timeline({
   }
   const ordered = [...rows].sort((a, b) => a.seq - b.seq);
   const current = ordered[ordered.length - 1] as Row;
-  const lightbox = lightboxId ? (
-    <Dialog open onOpenChange={(next) => !next && setLightboxId(null)}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Lampiran Foto</DialogTitle>
-        </DialogHeader>
-        <div className="flex justify-center">
-          <EventPhotoLightbox id={lightboxId} />
-        </div>
-      </DialogContent>
-    </Dialog>
-  ) : null;
+  const lightbox = <PhotoLightbox group={photoGroup} onChange={setPhotoGroup} />;
   if (!foldPrevious) {
     return (
       <>

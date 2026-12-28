@@ -61,7 +61,7 @@ export interface LibraryTabProps {
   onSelectRange?(items: readonly LibraryItem[], on: boolean): string | undefined;
   /** false = tak ada ruang untuk memilih lagi, jadi klik biasa pada gambar belum terpilih tak menjadi jangkar. */
   canSelectMore?(): boolean;
-  onPreview(item: LibraryItem): void;
+  onPreview(item: LibraryItem, items: readonly LibraryItem[]): void;
   accept: readonly string[];
   onFiles(files: File[], rejected: { name: string; reason: string }[]): void;
   /** Bawaan true; false = tampilan halaman (tanpa pilihan; klik kartu membuka pratinjau). */
@@ -336,7 +336,7 @@ export function LibraryTab({
                   aria-label={selectable ? undefined : `Pratinjau ${item.name}`}
                   onClick={() => {
                     if (!selectable) {
-                      onPreview(item);
+                      onPreview(item, items);
                       return;
                     }
                     // Klik gambar juga menjadi jangkar rentang, sama seperti klik kotak centang.
@@ -384,7 +384,7 @@ export function LibraryTab({
                     size="icon-sm"
                     className="absolute top-1.5 right-1.5"
                     aria-label={`Pratinjau ${item.name}`}
-                    onClick={() => onPreview(item)}
+                    onClick={() => onPreview(item, items)}
                   >
                     <Eye />
                   </Button>

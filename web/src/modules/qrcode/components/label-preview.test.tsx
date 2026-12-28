@@ -6,6 +6,11 @@ import { LabelPreview } from './label-preview';
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (this: {
+    width: number;
+  }) {
+    return `data:image/png;lebar=${this.width}`;
+  });
 });
 
 const base = {
@@ -58,15 +63,17 @@ test('link kosong: tetap menampilkan pratinjau dengan QR contoh dan petunjuk', (
   expect(screen.getByText(/Isi link/i)).toBeInTheDocument();
 });
 
-test('pratinjau dapat diklik: membuka tampilan diperbesar dengan kanvas yang lebih besar; Escape menutup', async () => {
+test('pratinjau dapat diklik: membuka penampil dengan gambar yang lebih besar; Escape menutup', async () => {
   render(<LabelPreview {...base} />);
-  expect(screen.queryByLabelText('Pratinjau label diperbesar')).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Pratinjau label diperbesar' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Perbesar pratinjau label' }));
-  const zoom = await screen.findByLabelText('Pratinjau label diperbesar');
-  expect(zoom).toBeInstanceOf(HTMLCanvasElement);
-  expect(Number((zoom as HTMLCanvasElement).width)).toBeGreaterThan(360);
+  const zoom = await screen.findByRole('img', { name: 'Pratinjau label diperbesar' });
+  expect(Number(zoom.getAttribute('src')?.split('lebar=')[1])).toBeGreaterThan(360);
+  const unduh = screen.getByRole('link', { name: 'Unduh' });
+  expect(unduh).toHaveAttribute('download', 'pratinjau-label.png');
+  expect(unduh).toHaveAttribute('href', zoom.getAttribute('src'));
   await userEvent.keyboard('{Escape}');
-  expect(screen.queryByLabelText('Pratinjau label diperbesar')).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Pratinjau label diperbesar' })).toBeNull();
 });
 
 test('bingkai rapat ke QR dilaporkan lewat onStatus.frameTight', () => {

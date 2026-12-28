@@ -6,6 +6,7 @@ import { ActionButton } from '@/components/action-button';
 import { BulkBar, useBulkAction, useRowSelection } from '@/components/data-table';
 import {
   AttachmentView,
+  attachmentViewerItems,
   FileDialog,
   FileDropZone,
   type LibraryItem,
@@ -13,9 +14,9 @@ import {
   type LibrarySort,
   LibraryTab,
   libraryItemToAttachment,
-  PreviewDialog,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { FilterBar, FilterChip } from '@/components/page/filter-bar';
 import { useChipDraft } from '@/components/page/filter-draft';
 import { ListPage } from '@/components/page/list-page';
@@ -76,7 +77,9 @@ export function GuideLibraryPage({
   const queryClient = useQueryClient();
   const source = stickerGuideSource;
   const [upload, setUpload] = useState<UploadDialogState>(CLOSED);
-  const [preview, setPreview] = useState<LibraryItem | null>(null);
+  const [preview, setPreview] = useState<{ id: string; items: readonly LibraryItem[] } | null>(
+    null,
+  );
   // Unggahan berjalan di latar (progres tampil di halaman); tiap yang selesai langsung memuat ulang kisi.
   const done = useRef(0);
   const uploads = useBackgroundUploads({
@@ -234,7 +237,7 @@ export function GuideLibraryPage({
             accept={source.mimeTypes}
             query={query}
             onToggle={() => undefined}
-            onPreview={setPreview}
+            onPreview={(item, items) => setPreview({ id: item.id, items })}
             onCountChange={handleCount}
             onClearFilters={() =>
               setQuery((current) => ({ ...current, search: '', mine: false, unused: false }))
@@ -278,9 +281,12 @@ export function GuideLibraryPage({
           });
         }}
       />
-      <PreviewDialog
-        item={preview ? libraryItemToAttachment(preview) : null}
-        onClose={() => setPreview(null)}
+      <ImageViewer
+        items={attachmentViewerItems((preview?.items ?? []).map(libraryItemToAttachment))}
+        activeKey={preview?.id ?? null}
+        onActiveKeyChange={(id) =>
+          setPreview((current) => (id && current ? { ...current, id } : null))
+        }
       />
     </>
   );

@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectLinkValue, pickLink } from '@/test/link-field';
@@ -143,6 +143,7 @@ test('setelah Simpan dialog, notice halaman meringkas SEMUA baris (bukan hanya y
   expect(onSaved).toBeTypeOf('function');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('dup1\ndup2');
+  await screen.findByLabelText('Pilih baris DUP1');
   // Meniru Simpan: onScan per baris, lalu onSaved dengan hasil semuanya.
   const serials = ['NEW1', 'NEW2', 'DUP1', 'NEW3'];
   const results: { serial: string; feedback: 'added' | 'duplicate' | 'rejected' }[] = [];
@@ -153,7 +154,7 @@ test('setelah Simpan dialog, notice halaman meringkas SEMUA baris (bukan hanya y
     }
     captured.props?.onSaved?.(results);
   });
-  expect(screen.getByRole('status')).toHaveTextContent('3 serial ditambahkan; 1 duplikat dilewati');
+  expect(await screen.findByText('3 serial ditambahkan; 1 duplikat dilewati')).toBeInTheDocument();
 });
 
 test('ringkasan Simpan dialog kamera yang murni sukses memakai toast yang sama (id tetap), tanpa kotak inline', async () => {
@@ -171,7 +172,7 @@ test('ringkasan Simpan dialog kamera yang murni sukses memakai toast yang sama (
     ]);
   });
   const calls = vi.mocked(toast.success).mock.calls;
-  expect(calls.at(-1)?.[0]).toBe('2 serial ditambahkan');
+  await waitFor(() => expect(calls.at(-1)?.[0]).toBe('2 serial ditambahkan'));
   for (const call of calls) expect(call[1]).toMatchObject({ id: 'serial-add' });
   expect(screen.queryByText('2 serial ditambahkan')).toBeNull();
 });
@@ -229,3 +230,59 @@ test('item pair: dialog kamera memakai tabel dua field dan Simpan memasukkan uni
   expect(screen.getByLabelText('SN 2 baris 2')).toHaveValue('B2');
   expect(captured.props?.isKnown?.('A2')).toBe(true);
 });
+
+test('rentetan scan diperiksa sekaligus: sedikit permintaan dan semua baris masuk', async () => {
+  renderPage();
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  apiMock.mockClear();
+  act(() => {
+    for (let index = 0; index < 30; index++) captured.props?.onScan(`BURST${index}`);
+  });
+  await screen.findByDisplayValue('BURST29');
+  expect(screen.getByDisplayValue('BURST0')).toBeInTheDocument();
+  const lookups = apiMock.mock.calls.filter(([id]) => id === 'serials.lookupMany');
+  expect(lookups.length).toBeLessThanOrEqual(3);
+});
+
+test('pencarian yang menggantung: semua scan tetap masuk sesudah satu kali batas waktu', async () => {
+  renderPage();
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: unknown) =>
+    id === 'serials.lookupMany' ? new Promise(() => undefined) : base?.(id, input),
+  );
+  act(() => {
+    captured.props?.onScan('HANG1');
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  act(() => {
+    captured.props?.onScan('HANG2');
+    captured.props?.onScan('HANG3');
+  });
+  expect(screen.queryByDisplayValue('HANG1')).toBeNull();
+  await screen.findByDisplayValue('HANG3', {}, { timeout: 10_000 });
+  expect(screen.getByDisplayValue('HANG1')).toBeInTheDocument();
+}, 30_000);
+
+test('pencarian latar yang gagal dicoba lagi sendiri tanpa event online', async () => {
+  renderPage();
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  const base = apiMock.getMockImplementation();
+  let calls = 0;
+  apiMock.mockImplementation((id: string, input: unknown) => {
+    if (id !== 'serials.lookupMany') return base?.(id, input);
+    calls += 1;
+    // Cek sebelum tambah dan pencarian latar pertama gagal.
+    return calls <= 2 ? Promise.reject(new Error('mati')) : base?.(id, input);
+  });
+  act(() => {
+    captured.props?.onScan('RETRY1');
+  });
+  await screen.findByDisplayValue('RETRY1');
+  await waitFor(() => expect(calls).toBeGreaterThanOrEqual(3), { timeout: 40_000 });
+}, 60_000);

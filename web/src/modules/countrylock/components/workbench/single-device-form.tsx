@@ -379,6 +379,16 @@ export function SingleDeviceForm({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-4">
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          onClick={onOpenCredentials}
+          disabled={!profile}
+        >
+          <KeyRound />
+          Kredensial
+        </Button>
         {!hideInjectRow ? (
           <>
             <div className="flex items-center gap-2">
@@ -403,16 +413,6 @@ export function SingleDeviceForm({
             </Button>
           </>
         ) : null}
-        <Button
-          type="button"
-          variant="outline"
-          color="primary"
-          onClick={onOpenCredentials}
-          disabled={!profile}
-        >
-          <KeyRound />
-          Kredensial
-        </Button>
       </div>
       {injectBlocker !== null && draftNotLoading ? (
         <p role="status" className="text-sm text-warning-text">

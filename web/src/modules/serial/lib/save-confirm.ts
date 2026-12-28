@@ -26,7 +26,8 @@ export interface SaveConfirmSummary {
 export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSummary {
   const groups = new Map<string, SaveConfirmGroup>();
   for (const row of rows) {
-    const existingFail = row.existing !== undefined && rowVerdict(row) === 'fail';
+    const existingFail =
+      row.mode === 'recheck' && row.existing !== undefined && rowVerdict(row) === 'fail';
     // Cek ulang Tidak lolos tidak memindahkan BU: selalu tampilkan BU serial saat ini, bukan BU tujuan lain.
     const bu =
       existingFail && row.existing?.buCode
@@ -59,7 +60,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
   const failCount = rows.filter((row) => rowVerdict(row) === 'fail').length;
   return {
     total: rows.length,
-    newCount: rows.filter((row) => row.existing === undefined).length,
+    newCount: rows.filter((row) => row.mode !== 'recheck' || row.existing === undefined).length,
     ...(failCount > 0 ? { failCount } : {}),
     groups: [...groups.values()],
   };

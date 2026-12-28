@@ -204,15 +204,9 @@ export function FieldBuilder({ fields, onChange, selectedKey, onSelect }: FieldB
         </DndContext>
       )}
       <div className="sticky bottom-[calc(var(--action-bar-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-md">
-        <Button
-          type="button"
-          variant="outline"
-          color="primary"
-          disabled={!addable}
-          onClick={() => add('text')}
-        >
-          <Plus aria-hidden /> Tambah isian
-        </Button>
+        <span className="mr-auto text-xs text-muted-foreground">
+          {`${fields.length} dari ${QC_FORM_LIMITS.fieldsMax} isian`}
+        </span>
         <Button
           type="button"
           variant="outline"
@@ -222,9 +216,15 @@ export function FieldBuilder({ fields, onChange, selectedKey, onSelect }: FieldB
         >
           <Rows3 aria-hidden /> Tambah section
         </Button>
-        <span className="ml-auto text-xs text-muted-foreground">
-          {`${fields.length} dari ${QC_FORM_LIMITS.fieldsMax} isian`}
-        </span>
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          disabled={!addable}
+          onClick={() => add('text')}
+        >
+          <Plus aria-hidden /> Tambah isian
+        </Button>
       </div>
     </div>
   );

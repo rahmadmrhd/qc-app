@@ -10,8 +10,10 @@ import {
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
 import { FormDialogShell } from '@/components/form-dialog-shell';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Button } from '@/components/ui/button';
 import { createImageFileSource } from '@/modules/files/file-source';
+import { fileViewerSource } from '@/modules/files/file-viewer-source';
 import { useFileUrl } from '@/modules/files/queries';
 import { serialLabel } from '../lib/labels';
 
@@ -21,8 +23,10 @@ const FORM_ID = 'serial-unit-photo-form';
 function PhotoRow({
   id,
   onRemove,
+  onOpen,
   disabled,
 }: {
+  onOpen: () => void;
   id: string;
   onRemove: () => void;
   disabled: boolean;
@@ -33,7 +37,9 @@ function PhotoRow({
       {isLoading ? (
         <div className="h-full w-full animate-pulse bg-muted" />
       ) : url ? (
-        <img src={url} alt="Foto unit" className="h-full w-full object-cover" />
+        <button type="button" aria-label="Lihat foto unit" onClick={onOpen} className="size-full">
+          <img src={url} alt="Foto unit" className="h-full w-full object-cover" />
+        </button>
       ) : (
         <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
           Gagal
@@ -78,6 +84,7 @@ export function UnitPhotoDialog({
 }: UnitPhotoDialogProps) {
   const [photoIds, setPhotoIds] = useState<string[]>([...initialPhotoIds]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
   const mountedRef = useRef(true);
   const wasOpenRef = useRef(false);
@@ -162,6 +169,7 @@ export function UnitPhotoDialog({
                   key={id}
                   id={id}
                   disabled={busy}
+                  onOpen={() => setViewing(id)}
                   onRemove={() => setPhotoIds((prev) => prev.filter((x) => x !== id))}
                 />
               ))}
@@ -182,6 +190,15 @@ export function UnitPhotoDialog({
           />
         </form>
       </FormDialogShell>
+      <ImageViewer
+        items={photoIds.map((id, index) => ({
+          key: id,
+          title: `Foto unit ${index + 1}`,
+          ...fileViewerSource(id),
+        }))}
+        activeKey={viewing}
+        onActiveKeyChange={setViewing}
+      />
       {pickerOpen ? (
         <FileDialog
           open

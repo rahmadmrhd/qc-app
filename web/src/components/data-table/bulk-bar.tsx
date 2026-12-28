@@ -3,7 +3,7 @@ import { type ReactNode, useContext, useEffect } from 'react';
 import { ActionButton } from '@/components/action-button';
 import { BulkActiveContext } from '@/components/page/bulk-active';
 import { useSelectMode } from '@/components/page/select-mode';
-import { SelectModeBar } from '@/components/page/select-mode-bar';
+import { flattenActions, SelectModeBar } from '@/components/page/select-mode-bar';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 
 /**
@@ -13,9 +13,9 @@ import { useIsDesktop } from '@/hooks/use-is-desktop';
  * Desktop (>= 768 px): bar di ATAS tabel (`ListPage` menaruhnya di dalam `HeadroomBar` yang sticky dan tertahan,
  * terukur dalam `--headroom-offset`; pemakaian di luar `ListPage`, mis. form Keluar Gudang dan daftar serial Ready,
  * menempel sendiri di `top-[var(--headroom-offset,0px)]`) dengan urutan Batalkan pilihan, jumlah dipilih, spacer, lalu
- * tombol aksi.
+ * tombol aksi (anak pertama `children` = aksi utama, tampil paling kanan).
  * Ponsel: SATU baris `fixed` di bawah layar (mode pilih tidak punya bar atas): kotak centang tri-state (semua,
- * sebagian, kosong), "N dipilih", lalu aksi; lebih dari dua aksi = aksi pertama langsung + menu "⋯". Tanpa tombol
+ * sebagian, kosong), "N dipilih", lalu aksi; lebih dari dua aksi = menu "⋯" + aksi utama di kanannya. Tanpa tombol
  * "Batalkan pilihan": keluar lewat kosongkan kotak centang, tombol/gestur kembali, atau Escape (`SelectModeBar`).
  */
 export function BulkBar({
@@ -72,7 +72,8 @@ export function BulkBar({
         disabled={busy}
         className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0"
       >
-        {children}
+        {/* Anak pertama = aksi utama: paling kanan. */}
+        {flattenActions(children).reverse()}
       </fieldset>
     </section>
   );

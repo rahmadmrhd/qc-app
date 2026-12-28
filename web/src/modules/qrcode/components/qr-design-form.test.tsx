@@ -100,9 +100,11 @@ async function openTab(name: string) {
 test('pratinjau 3×3 tampil di form; tombol Pratinjau lembar membuka dialog (bukan pratinjau lembar di form)', async () => {
   renderForm();
   expect(screen.getByLabelText('Pratinjau label 3 × 3 cm')).toBeInTheDocument();
-  expect(screen.queryByLabelText('Gambar lembar 10 × 14')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Pratinjau lembar 10 × 14' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Pratinjau lembar' }));
-  expect(await screen.findByLabelText('Gambar lembar 10 × 14')).toBeInTheDocument();
+  expect(
+    await screen.findByRole('dialog', { name: 'Pratinjau lembar 10 × 14' }),
+  ).toBeInTheDocument();
 });
 
 test('mengubah teks memperbarui pratinjau (peringatan overflow muncul untuk title sangat panjang)', async () => {

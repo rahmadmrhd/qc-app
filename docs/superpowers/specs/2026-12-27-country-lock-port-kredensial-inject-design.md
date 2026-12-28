@@ -1,6 +1,6 @@
 # Country Lock: router lebih cepat, port di luar bridge, hasil inject, dan kredensial perangkat
 
-Keputusan pemilik produk, 2026-12-27 dan 2026-12-28. Dokumen ini menggantikan butir spek lama yang disebut di tiap bagian. Jembatan menjadi **v25**; `UI_MIN_BRIDGE_VERSION` tetap 12 (jembatan lama = tombol baru tidak tampil). Belum diuji di perangkat nyata (`docs/e2e-checklist-desktop.md` bagian X).
+Keputusan pemilik produk, 2026-12-27 dan 2026-12-28. Dokumen ini menggantikan butir spek lama yang disebut di tiap bagian. Jembatan menjadi **v26**; `UI_MIN_BRIDGE_VERSION` tetap 12 (jembatan lama = tombol baru tidak tampil). Belum diuji di perangkat nyata (`docs/e2e-checklist-desktop.md` bagian X).
 
 ## 1. Kecepatan
 

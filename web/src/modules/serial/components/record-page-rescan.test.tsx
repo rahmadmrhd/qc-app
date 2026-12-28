@@ -12,7 +12,13 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+  toast: {
+    success: toastSuccess,
+    warning: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
 }));
 
 // Pencarian serial memakai jeda (debounce): di bawah beban tes paralel waktu tunggu bawaan 1 dtk terlalu sempit.
@@ -267,6 +273,7 @@ function seedRecheckRow(rowBuId: string, serialBuId: string): StagingRow {
     buLabel: `BU${rowBuId.slice(1)} - Business Unit ${rowBuId.slice(1)}`,
     stickers: [{ stickerId: 's1', name: 'Stiker A', qty: 2 }],
     existing: state,
+    mode: 'recheck',
   });
 }
 

@@ -5,6 +5,7 @@
 // Mode inject: `InjectRequest` selalu mode tunggal; mode Multi (jembatan v9) lewat kanal `multi*` ke `multi/host.ts`.
 
 import {
+  type AccessRequestResult,
   type ApplyObjectType,
   type ApplyPlanResult,
   type ApplyStep,
@@ -226,7 +227,7 @@ export interface IpcDeps {
   setupService: SetupService;
   /** Sasaran setup dari bundel aktif, atau alasan tak dapat dihitung. */
   currentSetupGoal(): SetupGoal | 'no-bundle' | 'unsupported-bundle';
-  /** Port tanpa alamat IP -> bridge komputer (jembatan v25). */
+  /** Port tanpa alamat IP -> bridge komputer (jembatan v26). */
   portSetup: PortSetup;
   /**
    * Alasan inject tidak boleh jalan menurut keadaan router saat ini, atau `null`. `ip` = `null` saat Mulai Multi
@@ -256,7 +257,12 @@ export interface IpcDeps {
     'open' | 'reload' | 'close' | 'setBounds' | 'setVisible' | 'status'
   >;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
-  auth: { status(): AuthStatus; start(): Promise<void>; logout(): void };
+  auth: {
+    status(): AuthStatus;
+    start(): Promise<void>;
+    logout(): void;
+    requestAccess(): Promise<AccessRequestResult>;
+  };
   /**
    * Katalog Tipe offline (potret tersimpan + sinkron). Hanya data katalog dan status yang sampai ke renderer: tanpa token,
    * alamat server, atau jalur berkas.
@@ -1249,6 +1255,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // Pesan asli dibuang: hanya pesan terkontrol yang sampai ke renderer.
       throw new IpcError('Tidak dapat membuka peramban sistem untuk login');
     }
+  });
+
+  handle(BRIDGE_CHANNELS.authRequestAccess, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.authRequestAccess, args);
+    return deps.auth.requestAccess();
   });
 
   handle(BRIDGE_CHANNELS.authLogout, async (_event, ...args) => {

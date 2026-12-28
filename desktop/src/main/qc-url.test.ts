@@ -51,6 +51,14 @@ describe('parseQcUrl: qc://auth', () => {
     });
   });
 
+  test('proof hanya bersama NOT_WHITELISTED', () => {
+    expect(
+      parseQcUrl(`qc://auth?error=NOT_WHITELISTED&state=${state}&proof=ab.cd`)?.authError,
+    ).toEqual({ error: 'NOT_WHITELISTED', state, proof: 'ab.cd' });
+    expect(parseQcUrl(`qc://auth?error=LOGIN_FAILED&state=${state}&proof=ab.cd`)).toBeNull();
+    expect(parseQcUrl(`qc://auth?error=NOT_WHITELISTED&state=${state}&proof=a%20b`)).toBeNull();
+  });
+
   test('error: kode di luar daftar, kunci tambahan/ganda, state tak sah, jalur, hash ditolak', () => {
     for (const bad of [
       `qc://auth?error=APA_SAJA&state=${state}`,

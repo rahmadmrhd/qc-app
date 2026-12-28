@@ -183,11 +183,13 @@ describe('lookupMany dan fromQcsnRows dengan qcForm', () => {
     ...over,
   });
 
-  it('applyLookupCounted membawa qcResult ke existing dan membuang qcForm lama bila item berubah', () => {
-    const first = applyLookupCounted([row({ qcForm: qc() })], new Set(['SN1']), [dto()]);
+  it('applyLookupCounted membawa qcResult ke existing tanpa membuang isian form baris', () => {
+    const first = applyLookupCounted([row({ mode: 'recheck', qcForm: qc() })], new Set(['SN1']), [
+      dto(),
+    ]);
     expect(first.changed).toBe(1);
     expect(first.rows[0]?.existing?.qcResult?.answers).toEqual({ a: 'lama' });
-    expect(first.rows[0]?.qcForm).toBeUndefined();
+    expect(first.rows[0]?.qcForm).toEqual(qc());
 
     // Pembaruan metadata qcResult pada struktur existing sama tidak dihitung sebagai perubahan struktural.
     const baseSeed = dto().qcResult;

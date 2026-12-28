@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { removeTempDirSync } from '../../../../server/test-support/safe-rm';
+import { removeTempDirSync } from '../../../test-support/safe-rm';
 import { createRememberedDevices, DEVICES_MAX } from './remembered-devices';
 
 const device = (mac: string) => ({

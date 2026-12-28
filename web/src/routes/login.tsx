@@ -21,15 +21,13 @@ function LoginPage() {
       <div className="absolute inset-x-0 top-0">
         <UiUpdateBanner />
       </div>
-      <div className="absolute top-3 right-3">
-        <ThemeToggle />
-      </div>
       <LoginPanel
         loginUrl={session.loginUrl}
         authError={session.authError}
         authErrorEmail={session.authErrorEmail}
         serverUnreachable={session.serverUnreachable}
         onDesktopSignedIn={() => completeDesktopLogin()}
+        headerAction={<ThemeToggle />}
       >
         {/* `/auth/dev-login` tidak diteruskan proksi desktop. */}
         {import.meta.env.DEV && !isDesktop() ? <DevLoginLink /> : null}

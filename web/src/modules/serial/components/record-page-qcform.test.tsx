@@ -678,6 +678,7 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
         note: 'Cek ulang di meja 2',
         capturedAt: '2026-12-18T00:00:00.000Z',
         source: 'manual',
+        mode: 'recheck',
         stickers: [{ stickerId: 'st1', name: 'Segel A', qty: 1 }],
         proofPhotos: [],
         qcForm: {
@@ -940,6 +941,7 @@ test('F6: cek ulang Tidak lolos pada BU yang tak bisa ditulis ditandai per baris
         note: '',
         capturedAt: '2026-12-18T00:00:00.000Z',
         source: 'manual',
+        mode: 'recheck',
         stickers: [],
         proofPhotos: [],
         qcForm: {
@@ -979,6 +981,7 @@ test('F6: cek ulang Tidak lolos pada BU yang tak bisa ditulis ditandai per baris
         note: '',
         capturedAt: '2026-12-18T00:00:00.000Z',
         source: 'manual',
+        mode: 'recheck',
         stickers: [],
         proofPhotos: [],
         qcForm: {

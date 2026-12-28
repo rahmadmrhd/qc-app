@@ -430,11 +430,11 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/recheck-entry.ts#serial_events@4#e923616f':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/recheck-entry.ts#business_units@4#9394bcd2':
+  'server/src/modules/serial/recheck-entry.ts#business_units@4#ae026f03':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
-  'server/src/modules/serial/recheck-entry.ts#items@1#9394bcd2':
+  'server/src/modules/serial/recheck-entry.ts#items@1#ae026f03':
     'Penampil rujukan: serial menampilkan nama item (LEFT JOIN) walau item terhapus; item terhapus tak dihitung/dipilih di jalur tulis (jalur tulis lain: `activeItemWritableForBu` (serial/repo.ts) menyaring hidup).',
-  'server/src/modules/serial/recheck-entry.ts#brands@1#9394bcd2':
+  'server/src/modules/serial/recheck-entry.ts#brands@1#ae026f03':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/serial/recheck-entry.ts#serial_cases@1#a69e96aa':
     'Pembaca nomor/induk kasus terbuka milik serial yang SUDAH lolos pemuatan hidup (`liveWhere`) untuk menampilkan info kasus pada lookup.',
@@ -504,7 +504,9 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama lokasi tampil walau lokasi terhapus (lokasi terhapus dibaca nonaktif, soft delete); jalur tulis memeriksa lokasi hidup (`activeLocationName` memakai `liveWhere`).',
   'server/src/modules/serial/repo.ts#locations@5#dcdda19b':
     'Penampil rujukan: nama lokasi tampil walau lokasi terhapus (lokasi terhapus dibaca nonaktif, soft delete); jalur tulis memeriksa lokasi hidup (`activeLocationName` memakai `liveWhere`).',
-  'server/src/modules/serial/repo.ts#serial_proof_photos@2#bbce0dc9':
+  'server/src/modules/serial/repo.ts#serial_proof_photos@3#bbce0dc9':
+    'Baca serial menurut id, hidup atau terhapus: pemanggil menilai `deleted_at` dan hak sendiri (`loadReadableSerialRow` bagi pemulih, perencana hapus/pulihkan); gabungan tampilan ikut.',
+  'server/src/modules/serial/repo.ts#serial_proof_photos@4#bbce0dc9':
     'Baca serial menurut id, hidup atau terhapus: pemanggil menilai `deleted_at` dan hak sendiri (`loadReadableSerialRow` bagi pemulih, perencana hapus/pulihkan); gabungan tampilan ikut.',
   'server/src/modules/serial/repo.ts#serials@3#bbce0dc9':
     'Baca serial menurut id, hidup atau terhapus: pemanggil menilai `deleted_at` dan hak sendiri (`loadReadableSerialRow` bagi pemulih, perencana hapus/pulihkan); gabungan tampilan ikut.',
@@ -716,10 +718,14 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca slot 2 `serial_numbers` tanpa `liveWhere` agar unit berpasangan yang kemudian dihapus lunak tetap cocok pada replay.',
   'server/src/modules/serial/report-create.ts#serial_events@1#18182b92':
     'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): membaca riwayat ganti nomor `data_changed` milik serial anggota laporan (termasuk yang terhapus lunak) agar replay setelah `serials.update` tetap cocok.',
-  'server/src/modules/arrival/repo.ts#items@4#30c5f085':
+  'server/src/modules/arrival/repo.ts#items@4#deb46a51':
     'Penampil rujukan: daftar serial lintas entry Barang Masuk tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
-  'server/src/modules/arrival/repo.ts#business_units@4#30c5f085':
+  'server/src/modules/arrival/repo.ts#business_units@4#deb46a51':
     'Penampil rujukan: kode BU pada daftar serial lintas entry Barang Masuk tetap tampil walau BU terhapus; entry disaring liveWhere dan dibatasi BU hak view.',
+  'server/src/modules/arrival/repo.ts#items@5#a44f3d33':
+    'Penampil rujukan: judul grup Tipe pada tampilan Per Serial tetap menampilkan nama model walau item terhapus (LEFT JOIN); hitungan diambil dari baris entry hidup.',
+  'server/src/modules/arrival/options.ts#brands@2#84111ad7':
+    'Penampil rujukan: opsi filter Tipe Barang Masuk menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup yang sudah disaring `liveWhere`); bukan keputusan hak atau aturan.',
   'server/src/modules/serialwh/dispatches.ts#item_business_units@1#34f45777':
     'Tabel penghubung item_business_units tanpa deleted_at; hanya memeriksa tautan item ke BU tulis pengguna',
   'server/src/modules/item/service.ts#item_sticker_needs@1#4c0be7b7':

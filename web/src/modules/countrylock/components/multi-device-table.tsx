@@ -141,6 +141,21 @@ function RowButtons({ device, actions }: { device: MultiDeviceDto; actions: Devi
   const action = rowAction(device);
   return (
     <div className="flex flex-wrap gap-1">
+      {device.status !== 'disconnected' && actions.onView ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          color="primary"
+          aria-label={`Lihat ${device.mac}`}
+          // Perangkat sedang di-inject: halamannya berubah di tengah proses, jadi tak dibuka.
+          disabled={device.status === 'injecting'}
+          onClick={() => actions.onView?.(device.mac)}
+        >
+          <Eye />
+          Lihat
+        </Button>
+      ) : null}
       {action === 'inject' || action === 'retry' ? (
         <Button
           type="button"
@@ -161,21 +176,6 @@ function RowButtons({ device, actions }: { device: MultiDeviceDto; actions: Devi
           onClick={() => actions.onCancel(device.mac)}
         >
           Cancel
-        </Button>
-      ) : null}
-      {device.status !== 'disconnected' && actions.onView ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          color="primary"
-          aria-label={`Lihat ${device.mac}`}
-          // Perangkat sedang di-inject: halamannya berubah di tengah proses, jadi tak dibuka.
-          disabled={device.status === 'injecting'}
-          onClick={() => actions.onView?.(device.mac)}
-        >
-          <Eye />
-          Lihat
         </Button>
       ) : null}
       {device.status !== 'disconnected' ? (

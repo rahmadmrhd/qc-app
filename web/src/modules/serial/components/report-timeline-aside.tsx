@@ -8,6 +8,7 @@ import { ProofGallery } from './proof-gallery';
 import {
   AuthEventPhotoThumb,
   formatChange,
+  type PhotoGroup,
   PhotoLightbox,
   timelineTitle,
 } from './report-timeline-list';
@@ -64,13 +65,13 @@ function Detail({
 }: {
   item: SerialReportTimelineItemDto;
   mentions?: Mentions;
-  onOpenPhoto: (id: string) => void;
+  onOpenPhoto: (group: PhotoGroup) => void;
 }) {
   const shipmentNote = str(item.data.shipmentNote);
   const photos = (ids: readonly string[]) => (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {ids.map((pid) => (
-        <AuthEventPhotoThumb key={pid} id={pid} onOpen={onOpenPhoto} />
+        <AuthEventPhotoThumb key={pid} id={pid} onOpen={() => onOpenPhoto({ id: pid, ids })} />
       ))}
     </div>
   );
@@ -127,7 +128,7 @@ function Entry({
   item: SerialReportTimelineItemDto;
   latest: boolean;
   mentions?: Mentions;
-  onOpenPhoto: (id: string) => void;
+  onOpenPhoto: (group: PhotoGroup) => void;
 }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
@@ -183,7 +184,7 @@ export interface ReportTimelineAsideProps {
 
 /** Linimasa ringkas untuk panel kanan Detail LP: terbaru di atas, rincian dibuka di tempat. */
 export function ReportTimelineAside({ items, mentions }: ReportTimelineAsideProps) {
-  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<PhotoGroup | null>(null);
   if (items.length === 0) {
     return <p className="text-xs text-muted-foreground">Belum ada riwayat pada laporan ini.</p>;
   }
@@ -196,12 +197,12 @@ export function ReportTimelineAside({ items, mentions }: ReportTimelineAsideProp
             key={item.id}
             item={item}
             latest={item.id === latestId}
-            onOpenPhoto={setLightboxId}
+            onOpenPhoto={setLightbox}
             {...(mentions ? { mentions } : {})}
           />
         ))}
       </ol>
-      {lightboxId ? <PhotoLightbox id={lightboxId} onClose={() => setLightboxId(null)} /> : null}
+      <PhotoLightbox group={lightbox} onChange={setLightbox} />
     </>
   );
 }

@@ -40,8 +40,8 @@ export interface ViewTab {
 }
 
 /**
- * Aksi halaman View: aksi utama (bertanda `primary`, maks. `PRIMARY_ACTIONS_MAX`) jadi tombol (desktop: bar judul;
- * ponsel: bar bawah), sisanya masuk menu "Aksi lainnya" (⋯) di keduanya.
+ * Aksi halaman View. Desktop: aksi utama (bertanda `primary`, maks. `PRIMARY_ACTIONS_MAX`) jadi tombol di bar judul,
+ * sisanya di menu "Aksi lainnya" (⋯). Ponsel: bar bawah dengan urutan yang sama (maks. `PHONE_PRIMARY_ACTIONS_MAX` tombol).
  */
 export interface ViewAction {
   id: string;
@@ -55,10 +55,8 @@ export interface ViewAction {
   busy?: boolean;
   hidden?: boolean;
   /**
-   * Aksi utama: tombol di bar judul (desktop) dan bar bawah (ponsel), maksimal `PRIMARY_ACTIONS_MAX` (3) menurut urutan
-   * kemunculan; yang lebih dari itu masuk menu. Tanpa penanda sama sekali: aksi pertama yang terlihat dan tidak
-   * bersubmenu. Entri bersubmenu yang bertanda `primary` hanya jadi tombol di desktop (ponsel tanpa popover bersarang:
-   * ia jadi grup datar di menu).
+   * Aksi utama: tombol di bar judul (desktop), maksimal `PRIMARY_ACTIONS_MAX` (3) menurut urutan kemunculan; yang lebih
+   * dari itu masuk menu. Tanpa penanda sama sekali: aksi pertama yang terlihat dan tidak bersubmenu.
    */
   primary?: boolean;
   /** Menimpa warna/gaya bawaan aksi (mis. tombol Salin ulang berwarna primary). */
@@ -142,7 +140,7 @@ function DesktopSubmenu({ entry, lead }: { entry: ViewAction; lead: boolean }) {
   );
 }
 
-/** Batas aksi utama yang tampil sebagai tombol (desktop: bar judul; ponsel: bar bawah); sisanya masuk menu "Aksi lainnya". */
+/** Batas aksi utama yang tampil sebagai tombol di bar judul desktop; sisanya masuk menu "Aksi lainnya". */
 export const PRIMARY_ACTIONS_MAX = 3;
 /** Di ponsel bar bawah hanya muat dua tombol utama (+ menu ⋯); aksi utama ketiga pindah ke menu agar tak terpotong. */
 export const PHONE_PRIMARY_ACTIONS_MAX = 2;
@@ -160,21 +158,20 @@ export function pickPrimaryActions(candidates: readonly ViewAction[]): ViewActio
 }
 
 /**
- * Aksi prioritas halaman: SATU tombol solid primary, sama di desktop dan ponsel (keputusan pemilik 2026-12-24). Bila ada
- * aksi utama aktif yang sudah solid (mis. Mark done, Update Servis), ialah prioritasnya dan tak ada lagi yang ditonjolkan;
- * selain itu aksi utama berwarna primary yang pertama. Dihitung dari tombol yang tampil di KEDUANYA, jadi menurut batas
- * ponsel; hanya bila tak ada satu pun, entri bersubmenu (di ponsel ia di menu ⋯) ditonjolkan di desktop saja.
+ * Aksi prioritas halaman: SATU, paling kanan di desktop dan paling bawah di laci ponsel. Aksi aktif yang sudah solid
+ * (mis. Mark done, Update Servis) didahulukan; selain itu aksi utama berwarna primary; selain itu aksi utama pertama.
  */
 export function leadActionId(visible: readonly ViewAction[]): string | undefined {
-  const shared = pickPrimaryActions(visible.filter((entry) => !entry.submenu));
-  const candidates =
-    shared.some((entry) => entry.primary) || !visible.some((entry) => entry.primary)
-      ? shared.slice(0, PHONE_PRIMARY_ACTIONS_MAX)
-      : pickPrimaryActions(visible);
+  const picked = pickPrimaryActions(visible);
+  // Tombol biasa didahulukan atas entri bersubmenu (menu stok dsb.).
+  const candidates = [...picked.filter((e) => !e.submenu), ...picked.filter((e) => e.submenu)];
   const solid = (entry: ViewAction) => (entry.variant ?? ACTIONS[entry.action].variant) === 'solid';
-  if (candidates.some((entry) => solid(entry) && !entry.disabled)) return undefined;
-  return candidates.find(
-    (entry) => !entry.variant && (entry.color ?? ACTIONS[entry.action].color) === 'primary',
+  const primaryColor = (entry: ViewAction) =>
+    !entry.variant && (entry.color ?? ACTIONS[entry.action].color) === 'primary';
+  return (
+    candidates.find((entry) => solid(entry) && !entry.disabled) ??
+    candidates.find(primaryColor) ??
+    candidates[0]
   )?.id;
 }
 
@@ -255,7 +252,7 @@ export function ViewPage({
   title: ReactNode;
   badge?: ReactNode;
   actions?: ReactNode;
-  /** Aksi terstruktur (disarankan): desktop = tombol di bar judul, ponsel = bar bawah + menu overflow (spek butir 38d). */
+  /** Aksi terstruktur (disarankan): desktop = tombol di bar judul, ponsel = bar bawah + menu ⋯. */
   actionItems?: readonly ViewAction[];
   tabs?: readonly ViewTab[];
   aside?: ReactNode;
@@ -274,15 +271,21 @@ export function ViewPage({
   const phone = useIsMobile();
   const bannerHeight = useAppBannerHeight(desktop);
   const visibleActions = (actionItems ?? []).filter((entry) => !entry.hidden);
-  // Aksi utama (maks. 3) jadi tombol; sisanya di menu "Aksi lainnya", di desktop maupun ponsel. Entri bersubmenu boleh
-  // menjadi aksi utama hanya di desktop (satu dropdown); ponsel tanpa popover bersarang, jadi ia masuk menu sebagai grup.
-  const primaryActions = pickPrimaryActions(
-    desktop ? visibleActions : visibleActions.filter((entry) => !entry.submenu),
-  );
+  // Aksi utama (maks. 3) jadi tombol; sisanya di menu "Aksi lainnya". Urutan kiri ke kanan di desktop dan bar bawah
+  // ponsel: menu, sekunder ke-n … ke-1, lalu aksi prioritas paling kanan.
   const leadId = leadActionId(visibleActions);
+  const leadLast = (entries: readonly ViewAction[]) =>
+    [...entries].reverse().sort((a, b) => Number(a.id === leadId) - Number(b.id === leadId));
+  const primaryActions = pickPrimaryActions(visibleActions);
   const menuActions = visibleActions.filter((entry) => !primaryActions.includes(entry));
-  const phonePrimaryActions = primaryActions.slice(0, PHONE_PRIMARY_ACTIONS_MAX);
-  const phoneMenuActions = visibleActions.filter((entry) => !phonePrimaryActions.includes(entry));
+  const orderedPrimary = leadLast(primaryActions);
+  // Ponsel tanpa popover bersarang: entri bersubmenu selalu di menu (grup datar); aksi prioritas selalu jadi tombol.
+  const phonePrimary = leadLast(
+    pickPrimaryActions(visibleActions.filter((entry) => !entry.submenu))
+      .sort((a, b) => Number(b.id === leadId) - Number(a.id === leadId))
+      .slice(0, PHONE_PRIMARY_ACTIONS_MAX),
+  );
+  const phoneMenuActions = visibleActions.filter((entry) => !phonePrimary.includes(entry));
   // Bar atas memuat aksi bila ada `actions` atau (desktop) aksi terstruktur, atau tombol pemicu panel info ponsel.
   const topActions = Boolean(actions) || (desktop && visibleActions.length > 0);
   const hasAsideSheet = phone && Boolean(aside);
@@ -396,8 +399,9 @@ export function ViewPage({
                     </Button>
                   ) : null}
                   {topActions ? actions : null}
+                  {desktop ? <MoreActionsMenu entries={menuActions} side="bottom" /> : null}
                   {desktop
-                    ? primaryActions.map((entry) =>
+                    ? orderedPrimary.map((entry) =>
                         entry.submenu ? (
                           <DesktopSubmenu key={entry.id} entry={entry} lead={entry.id === leadId} />
                         ) : (
@@ -419,7 +423,6 @@ export function ViewPage({
                         ),
                       )
                     : null}
-                  {desktop ? <MoreActionsMenu entries={menuActions} side="bottom" /> : null}
                 </div>
               ) : null}
             </div>
@@ -493,18 +496,11 @@ export function ViewPage({
           </SheetContent>
         </Sheet>
       ) : null}
-      {!desktop &&
-      !hideMobileBar &&
-      (phonePrimaryActions.length > 0 || phoneMenuActions.length > 0) ? (
+      {!desktop && !hideMobileBar && visibleActions.length > 0 ? (
         <StickyActionBar label="Aksi halaman" busy={visibleActions.some((entry) => entry.busy)}>
-          <div
-            data-tour={actionsTour}
-            className={cn(
-              'flex w-full items-center gap-2',
-              phonePrimaryActions.length === 0 && 'justify-end',
-            )}
-          >
-            {phonePrimaryActions.map((entry) => (
+          <div data-tour={actionsTour} className="flex w-full items-center justify-end gap-2">
+            <MoreActionsMenu entries={phoneMenuActions} side="top" />
+            {phonePrimary.map((entry) => (
               <DisabledReason
                 key={entry.id}
                 reason={entry.disabled ? entry.disabledReason : undefined}
@@ -523,7 +519,6 @@ export function ViewPage({
                 />
               </DisabledReason>
             ))}
-            <MoreActionsMenu entries={phoneMenuActions} side="top" />
           </div>
         </StickyActionBar>
       ) : null}

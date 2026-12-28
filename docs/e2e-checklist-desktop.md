@@ -491,31 +491,38 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
 | W7 | Router kosong dengan dua kabel ke jaringan komputer (dua port mengumumkan IPv6 berbeda, mis. lewat switch) | Ditolak "lebih dari satu router kosong"; sandi tidak dikirim. Cabut kabel lain, lalu berhasil | |
 
-## X. Router cepat, port di luar bridge, hasil inject, kredensial (2026-12-28; BELUM diuji di perangkat nyata)
+## X. Request akses dari desktop (2026-12-26; BELUM diuji)
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| X1 | Login dengan akun Google yang tidak terdaftar | Tampil tawaran kirim permintaan akses untuk email itu |
+| X2 | Kirim, lalu setujui di web, lalu login lagi di desktop | Masuk berhasil |
+
+## Y. Router cepat, port di luar bridge, hasil inject, kredensial (2026-12-28; BELUM diuji di perangkat nyata)
 
 | No | Langkah | Hasil yang diharapkan | Status |
 |---|---|---|---|
-| X1 | Colok perangkat di Mode Tunggal | Info tampil segera sesudah menjawab ping | |
-| X2 | Buka aplikasi, jangan tekan "Terapkan", tekan panah interface | Rotasi jalan di semua port bawaan | |
-| X3 | Cabut alamat router dari jangkauan IPv4 (router tetap di kabel) | Kartu Router menemukan router jauh lebih cepat dari 65 detik | |
-| X4 | Beri satu port alamat IP, buka dialog kandidat dan dialog mode | Port itu tidak ditawarkan; alasannya tampil | |
-| X5 | Colok komputer ke port tanpa IP di luar bridge, tekan "Masukkan port ke bridge komputer…" | Konfirmasi menyebut port dan bridge; sesudahnya router terjangkau | |
-| X6 | Ulangi X5 dengan port anggota bridge lain | Peringatan menyebut bridge asal dan tujuan; port dipindahkan | |
-| X7 | Inject perangkat yang memulai ulang sesudah skrip | Hasil "perlu dicek ulang", bukan gagal; hilang saat terbaca negara Indonesia | |
-| X8 | Colok perangkat bersandi label | Dialog kredensial terbuka sendiri; sandi salah ditahan di dialog | |
-| X9 | Tutup aplikasi, buka lagi, colok perangkat X8 | Terbaca tanpa mengetik ulang | |
-| X10 | Tekan tombol "Kredensial" di panel kontrol | Dialog atau daftar kredensial muncul | |
-| X11 | Pindahkan perangkat X8 ke interface lain, buka ulang aplikasi | Terbaca tanpa mengetik (cocok MAC) | |
-| X12 | Multi: perangkat bersandi label yang sudah pernah berhasil | Terbaca dan di-inject dengan sandi itu | |
-| X13 | Hapus kredensial dari daftar, buka ulang aplikasi | Sandi itu tidak dipakai lagi | |
-| X14 | Masukkan satu port ke bridge lain, lalu terapkan mode Multi | Dialog konfirmasi menyebut bridge asal; Batal = tidak ada yang dipindah dan inject Multi tetap bisa jalan | |
-| X15 | Bridge bernama berspasi: rotasi dan terapkan mode | Berjalan tanpa ditolak | |
-| X16 | Multi: inject sampai perangkat reboot dan terbaca lagi | Kolom ping dan negara terisi; badge biru berputar saat inject, lalu "Selesai" hanya sesudah negara Indonesia terbaca | |
-| X17 | Buka daftar kredensial sesudah perangkat berhasil masuk | Badge SN dan MAC muncul pada kredensial yang dipakai | |
-| X18 | "Hapus semua" lalu buka ulang aplikasi | Sandi yang tadi tampil tidak dipakai lagi | |
-| X19 | Multi: dua perangkat bersandi di luar daftar | Satu dialog saja; Batal tidak memunculkan dialog kedua; tombol kunci pada baris membukanya lagi | |
-| X20 | Multi: isi sandi salah lalu benar di dialog | Salah: dialog tetap, tidak masuk daftar. Benar: masuk daftar, perangkat terbaca, perangkat lain yang sama sandinya ikut terbaca | |
-| X21 | Multi berjalan: minimize, tunggu, buka lagi (juga sesudah UI dimuat ulang) | Merk, Tipe, Firmware, BU, dan Lokasi batch tetap terisi | |
+| Y1 | Colok perangkat di Mode Tunggal | Info tampil segera sesudah menjawab ping | |
+| Y2 | Buka aplikasi, jangan tekan "Terapkan", tekan panah interface | Rotasi jalan di semua port bawaan | |
+| Y3 | Cabut alamat router dari jangkauan IPv4 (router tetap di kabel) | Kartu Router menemukan router jauh lebih cepat dari 65 detik | |
+| Y4 | Beri satu port alamat IP, buka dialog kandidat dan dialog mode | Port itu tidak ditawarkan; alasannya tampil | |
+| Y5 | Colok komputer ke port tanpa IP di luar bridge, tekan "Masukkan port ke bridge komputer…" | Konfirmasi menyebut port dan bridge; sesudahnya router terjangkau | |
+| Y6 | Ulangi Y5 dengan port anggota bridge lain | Peringatan menyebut bridge asal dan tujuan; port dipindahkan | |
+| Y7 | Inject perangkat yang memulai ulang sesudah skrip | Hasil "perlu dicek ulang", bukan gagal; hilang saat terbaca negara Indonesia | |
+| Y8 | Colok perangkat bersandi label | Dialog kredensial terbuka sendiri; sandi salah ditahan di dialog | |
+| Y9 | Tutup aplikasi, buka lagi, colok perangkat Y8 | Terbaca tanpa mengetik ulang | |
+| Y10 | Tekan tombol "Kredensial" di panel kontrol | Dialog atau daftar kredensial muncul | |
+| Y11 | Pindahkan perangkat Y8 ke interface lain, buka ulang aplikasi | Terbaca tanpa mengetik (cocok MAC) | |
+| Y12 | Multi: perangkat bersandi label yang sudah pernah berhasil | Terbaca dan di-inject dengan sandi itu | |
+| Y13 | Hapus kredensial dari daftar, buka ulang aplikasi | Sandi itu tidak dipakai lagi | |
+| Y14 | Masukkan satu port ke bridge lain, lalu terapkan mode Multi | Dialog konfirmasi menyebut bridge asal; Batal = tidak ada yang dipindah dan inject Multi tetap bisa jalan | |
+| Y15 | Bridge bernama berspasi: rotasi dan terapkan mode | Berjalan tanpa ditolak | |
+| Y16 | Multi: inject sampai perangkat reboot dan terbaca lagi | Kolom ping dan negara terisi; badge biru berputar saat inject, lalu "Selesai" hanya sesudah negara Indonesia terbaca | |
+| Y17 | Buka daftar kredensial sesudah perangkat berhasil masuk | Badge SN dan MAC muncul pada kredensial yang dipakai | |
+| Y18 | "Hapus semua" lalu buka ulang aplikasi | Sandi yang tadi tampil tidak dipakai lagi | |
+| Y19 | Multi: dua perangkat bersandi di luar daftar | Satu dialog saja; Batal tidak memunculkan dialog kedua; tombol kunci pada baris membukanya lagi | |
+| Y20 | Multi: isi sandi salah lalu benar di dialog | Salah: dialog tetap, tidak masuk daftar. Benar: masuk daftar, perangkat terbaca, perangkat lain yang sama sandinya ikut terbaca | |
+| Y21 | Multi berjalan: minimize, tunggu, buka lagi (juga sesudah UI dimuat ulang) | Merk, Tipe, Firmware, BU, dan Lokasi batch tetap terisi | |
 
 ## Pengisian hasil
 

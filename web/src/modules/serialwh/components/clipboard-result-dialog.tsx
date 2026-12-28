@@ -78,15 +78,6 @@ export function ClipboardResultDialog({
               Buka riwayat
             </Button>
           ) : null}
-          <Button
-            type="button"
-            onClick={() => {
-              area.current?.select();
-              void copyLines(text).then((ok) => setCopyState(ok ? 'ok' : 'failed'));
-            }}
-          >
-            Salin lagi
-          </Button>
           {copyState === 'ok' ? (
             <span role="status" className="self-center text-xs text-success-text">
               Tersalin
@@ -97,6 +88,15 @@ export function ClipboardResultDialog({
               Gagal menyalin: blok teks di atas lalu salin manual
             </span>
           ) : null}
+          <Button
+            type="button"
+            onClick={() => {
+              area.current?.select();
+              void copyLines(text).then((ok) => setCopyState(ok ? 'ok' : 'failed'));
+            }}
+          >
+            Salin lagi
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

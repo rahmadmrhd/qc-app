@@ -189,13 +189,13 @@ test('kolom diringkas: tanpa kolom Sample, Catatan, dan Stiker; Lokasi dan tangg
     .map((header) => header.textContent?.trim() ?? '');
   expect(headers).toEqual([
     '',
+    'Aksi',
     '#',
     'Serial',
     'Tipe',
     'Lokasi dan tanggal uji',
     'Foto',
     'Hasil',
-    'Aksi',
   ]);
   const cell = screen.getByLabelText('Tanggal uji AAA111').closest('td');
   expect(cell).toHaveTextContent('Jakarta');

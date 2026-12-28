@@ -42,7 +42,7 @@ test('SATU baris: [kotak centang][N dipilih][jarak][aksi], tanpa tombol Batalkan
   const order = Array.from(element.querySelectorAll('[role=checkbox], [role=status], button')).map(
     (node) => (node.getAttribute('role') === 'checkbox' ? 'checkbox' : node.textContent),
   );
-  expect(order).toEqual(['checkbox', '2 dipilih', 'Satu', 'Dua']);
+  expect(order).toEqual(['checkbox', '2 dipilih', 'Dua', 'Satu']);
 });
 
 test('kotak centang tri-state: semua = centang, sebagian = campuran, kosong = tidak tercentang', () => {

@@ -8,8 +8,10 @@ import {
   maxFooterHeight,
   PROOF_MAX_PIXELS,
   type ProofSnapshot,
+  proofSizeError,
   stampLines,
   stampPhoto,
+  upscaledSize,
   wrapStampLine,
 } from './stamp';
 
@@ -321,12 +323,34 @@ describe('stampPhoto', () => {
     return { dark, white, total };
   }
 
-  test('640x480: footer ditambahkan di bawah, hitam dengan huruf putih, foto di atas tidak berubah', async () => {
-    const source = gradient(640, 480);
+  test('foto sempit diperbesar ke lebar 1600 (dijepit batas sisi, luas, dan kanvas)', async () => {
+    expect(upscaledSize(800, 600)).toEqual({ width: 1600, height: 1200 });
+    // Potret 9:16 tetap diperbesar, tetapi hanya sampai batas luas khusus perbesaran (memori).
+    expect(upscaledSize(900, 1600)).toEqual({ width: 1209, height: 2149 });
+    // Batas itu tak mengecilkan atau menolak foto asli yang lebih luas.
+    expect(upscaledSize(1599, 2625)).toEqual({ width: 1599, height: 2625 });
+    expect(upscaledSize(1600, 900)).toEqual({ width: 1600, height: 900 });
+    expect(upscaledSize(2000, 1500)).toEqual({ width: 2000, height: 1500 });
+    expect(upscaledSize(100, 2000)).toEqual({ width: 200, height: 4000 });
+    for (const [w, h] of [
+      [1200, 1600],
+      [1000, 4000],
+      [1599, 2625],
+    ] as const) {
+      const size = upscaledSize(w, h);
+      expect(size.width).toBeGreaterThanOrEqual(w);
+      expect(proofSizeError(size.width, size.height)).toBeNull();
+    }
+    const out = await stampOf(gradient(640, 480));
+    expect([out.width, out.height]).toEqual([1600, 1200 + out.footer]);
+  });
+
+  test('1600x480: footer ditambahkan di bawah, hitam dengan huruf putih, foto di atas tidak berubah', async () => {
+    const source = gradient(1600, 480);
     const out = await stampOf(source);
     expect(out.mime).toBe('image/webp');
     const footer = out.footer;
-    expect(out.width).toBe(640);
+    expect(out.width).toBe(1600);
     expect(out.height).toBe(480 + footer);
     const decoded = await decodeAny(out.bytes);
     expect([decoded.width, decoded.height]).toEqual([out.width, out.height]);
@@ -349,16 +373,14 @@ describe('stampPhoto', () => {
     expect(footerStats(decoded, 31).white).toBeGreaterThan(1000);
   });
 
-  test('1x1: tetap menghasilkan gambar bercap tanpa melempar', async () => {
+  test('1x1: diperbesar lalu dicap tanpa melempar', async () => {
     const out = await stampOf(gradient(1, 1));
-    expect(out.width).toBe(1);
-    expect(out.height).toBe(1 + out.footer);
-    const decoded = await decodeAny(out.bytes);
-    expect(decoded.width).toBe(1);
+    expect([out.width, out.height]).toEqual([1600, 1600 + out.footer]);
+    expect((await decodeAny(out.bytes)).width).toBe(1600);
   });
 
   test('masukan JPEG dan WebP sama-sama diterima', async () => {
-    const source = gradient(320, 200);
+    const source = gradient(1600, 200);
     for (const convert of ['jpeg', 'webp'] as const) {
       const out = await stampOf(source, convert);
       expect(out.height).toBe(200 + out.footer);
@@ -374,9 +396,9 @@ describe('stampPhoto', () => {
       bytes: await encodePngRgba(source),
       snapshot: { ...SNAPSHOT, model: 'M'.repeat(300), locationName: 'L'.repeat(300) },
     });
-    expect([out.width, out.height]).toEqual([320, 100 + out.footer]);
-    expect(out.footer).toBeLessThanOrEqual(maxFooterHeight(320));
-    expect((await decodeAny(out.bytes)).width).toBe(320);
+    expect([out.width, out.height]).toEqual([1600, 500 + out.footer]);
+    expect(out.footer).toBeLessThanOrEqual(maxFooterHeight(1600));
+    expect((await decodeAny(out.bytes)).width).toBe(1600);
   });
 
   test('PNG transparan dilebur ke putih, hasil buram', async () => {
@@ -413,21 +435,9 @@ describe('stampPhoto', () => {
   });
 });
 
-describe('QR dan cap ulang', () => {
-  const URL_QC = 'https://qc.example.id/hasil-qc/AAAAAAAAAAAAAAAAAAAAAA';
-
-  test('QR putih-hitam di kanan footer; tanpa url footer tetap gelap', async () => {
-    const bytes = await encodePngRgba(gradient(1600, 1200));
-    const plain = await decodeAny((await stampPhoto({ bytes, snapshot: SNAPSHOT })).bytes);
-    const out = await stampPhoto({ bytes, snapshot: SNAPSHOT, url: URL_QC });
-    const image = await decodeAny(out.bytes);
-    // Di dalam tepi putih QR (pojok kanan atas footer, sesudah bantalan).
-    expect(pixel(image, 1600 - 24 - 10, 1200 + 24 + 10)[0]).toBeGreaterThan(230);
-    expect(pixel(plain, 1600 - 24 - 10, 1200 + 24 + 10)[0]).toBeLessThan(30);
-  });
-
+describe('cap ulang', () => {
   test('cropFooter memotong cap lama: tinggi foto kembali dan isi foto tetap', async () => {
-    const source = gradient(640, 480);
+    const source = gradient(1600, 480);
     const first = await stampPhoto({ bytes: await encodePngRgba(source), snapshot: SNAPSHOT });
     const again = await stampPhoto({
       bytes: first.bytes,

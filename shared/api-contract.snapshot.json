@@ -145,6 +145,24 @@
     "status": 200
   },
   {
+    "id": "access.requests.approve",
+    "verb": "POST",
+    "path": "/access-requests/{id}/approve",
+    "status": 200
+  },
+  {
+    "id": "access.requests.list",
+    "verb": "GET",
+    "path": "/access-requests",
+    "status": 200
+  },
+  {
+    "id": "access.requests.reject",
+    "verb": "POST",
+    "path": "/access-requests/{id}/reject",
+    "status": 200
+  },
+  {
     "id": "access.roles.delete",
     "verb": "DELETE",
     "path": "/roles/{id}",
@@ -335,6 +353,7 @@
       "brandIds": "list",
       "buIds": "list",
       "cursor": "string",
+      "itemIds": "list",
       "limit": "number",
       "q": "string",
       "status": "string"
@@ -367,15 +386,44 @@
     "status": 200
   },
   {
+    "id": "arrivals.serialGroups",
+    "verb": "GET",
+    "path": "/arrivals/serial-groups",
+    "query": {
+      "buIds": "list",
+      "cursor": "string",
+      "groupBy": "string",
+      "itemIds": "list",
+      "limit": "number",
+      "parentId": "string",
+      "q": "string"
+    },
+    "status": 200
+  },
+  {
     "id": "arrivals.serials",
     "verb": "GET",
     "path": "/arrivals/serials",
     "query": {
       "buIds": "list",
       "cursor": "string",
+      "entryId": "string",
       "groupBy": "string",
+      "itemIds": "list",
       "limit": "number",
       "q": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.typeOptions",
+    "verb": "GET",
+    "path": "/arrivals/type-options",
+    "query": {
+      "cursor": "string",
+      "ids": "list",
+      "limit": "number",
+      "query": "string"
     },
     "status": 200
   },
@@ -877,9 +925,11 @@
       "customerId": "string",
       "customerIds": "list",
       "deleted": "boolean",
+      "from": "string",
       "limit": "number",
       "locationIds": "list",
-      "status": "string"
+      "status": "string",
+      "to": "string"
     },
     "status": 200
   },

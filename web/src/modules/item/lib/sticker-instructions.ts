@@ -5,7 +5,6 @@ import type {
   StickerTypeDto,
 } from '@shared/contract';
 import { INSTRUCTION_LIMITS, type StickerMarkTarget } from '@shared/stickers';
-import type { CSSProperties } from 'react';
 
 /** Jepit ke 0..1000 dan bulatkan (permil). Nilai tak hingga atau NaN menjadi 0. */
 export function clampPermil(value: number): number {
@@ -141,39 +140,4 @@ export function rotateMarkPoint(
     : { x: clampPermil(point.y), y: clampPermil(INSTRUCTION_LIMITS.coordMax - point.x) };
 }
 
-/** Dimensi tampilan setelah rotasi 90/270 menukar lebar dan tinggi. */
-export function rotatedDimensions(
-  width: number,
-  height: number,
-  rotation: PhotoRotation,
-): { width: number; height: number } {
-  return rotation === 90 || rotation === 270 ? { width: height, height: width } : { width, height };
-}
-
-/**
- * Gaya CSS `<img>` di dalam bingkai ber-`aspect-ratio` sesuai `rotatedDimensions(width, height, rotation)`.
- * Memakai persentase eksak terhadap dimensi bingkai tanpa `container-type: size` (yang mengganggu `aspect-ratio`
- * dan flex di peramban).
- */
-export function rotatedImageStyle(
-  rotation: PhotoRotation,
-  width?: number,
-  height?: number,
-): CSSProperties | undefined {
-  if (rotation === 0) return undefined;
-  if (rotation === 180) return { transform: 'rotate(180deg)' };
-  const hasDimensions = Boolean(width && width > 0 && height && height > 0);
-  const w = hasDimensions ? (width as number) : 4;
-  const h = hasDimensions ? (height as number) : 3;
-  return {
-    top: '50%',
-    left: '50%',
-    right: 'auto',
-    bottom: 'auto',
-    width: `${(w / h) * 100}%`,
-    height: `${(h / w) * 100}%`,
-    maxWidth: 'none',
-    maxHeight: 'none',
-    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-  };
-}
+export { rotatedDimensions, rotatedImageStyle } from '@/components/image-viewer/rotation';

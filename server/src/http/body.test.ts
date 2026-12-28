@@ -151,6 +151,20 @@ const WORST: Inputs = {
     })),
   },
   'access.users.setStatus': { id: UUID, status: 'inactive' },
+  'access.requests.approve': {
+    id: UUID,
+    name: text(100),
+    expectedUpdatedAt: STAMP,
+    assignments: longList(500, (index) => ({
+      locationId: `${UUID}-${index}`,
+      roleIds: longList(20, (role) => `${UUID}-${role}`),
+    })),
+    buAssignments: longList(200, (index) => ({
+      buId: `${UUID}-${index}`,
+      roleIds: longList(20, (role) => `${UUID}-${role}`),
+    })),
+  },
+  'access.requests.reject': { id: UUID },
   // Country Lock: teks skrip maksimum (200 KB) berisi karakter terburuk yang lolos validator (tanda kutip: 1 byte -> 2 byte JSON;
   // karakter kontrol selain tab/LF/CR ditolak validator, jadi bukan escape 6-byte).
   'clFiles.save': {

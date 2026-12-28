@@ -587,12 +587,17 @@ Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
 | PB10 | Daftar Serial setelah menyimpan hasil | Lencana "PDF diproses" berubah menjadi "PDF siap" |
 | PB11 | Pilih beberapa serial: Cetak PDF dan Unduh PDF | Satu PDF gabungan; yang gagal disebut dalam toast |
 | PB12 | Catat Baru: masukkan serial yang sudah tercatat | Ditolak dengan alasan; mode Cek Ulang menerimanya |
-| PB13 | Ubah satu baris draf agar berbeda dari isian default | Lencana peringatan pada baris itu |
-| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; baris masuk draf |
+| PB13 | Cek Ulang: masukkan serial tercatat dengan Item/BU/lokasi default yang berbeda | Lencana peringatan "beda" pada baris dan toast; Simpan menimpa data tersimpan |
+| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; di halaman `/serial/import`, baris tersimpan langsung. Serial yang sudah tercatat (SN 1 atau SN 2) "Ditolak: Sudah tercatat; dilewati"; tidak ada pilihan Mode/Cek Ulang |
 | PB15 | Impor dari tautan Google Spreadsheet publik dan tidak publik | Publik terbaca; tidak publik ditolak dengan petunjuk membagikan |
 | PB16 | Cubit foto instruksi stiker di ponsel (form Item) | Foto membesar, halaman tidak |
 | PB17 | Tambah stiker tanpa foto pada instruksi Item, simpan, buka View | Stiker tampil di instruksi tanpa foto |
 | PB18 | Dashboard: tab Barang Masuk dengan akun berhak dan tanpa hak `arrival` | Hanya akun berhak yang melihatnya, menurut BU-nya |
+| PB19 | Login: Request akses dengan akun Google tak terdaftar, lalu admin Setujui/Tolak di halaman Pengguna | Permintaan tampil; setelah disetujui akun dapat masuk |
+| PB20 | Buka pratinjau foto: zoom, putar, geser, layar penuh, unduh (ponsel dan desktop) | Semua berfungsi; pratinjau QR tanpa unduh |
+| PB21 | Papan Serah Terima: filter Tanggal | Hanya task yang dibuat pada rentang itu; hitungan kolom ikut |
+| PB22 | Barang Masuk: filter Tipe dan buka pohon Per Serial | Anak dimuat saat dibuka, "muat lagi" berfungsi |
+| PB23 | Tombol: desktop dan ponsel (daftar, detail, form), dan kembali ke atas | Primary paling kanan; FAB hanya di daftar ponsel |
 | PB19 | Halaman publik dashboard | Tombol Masuk membuka halaman login |
 | PB20 | Isi logo pada BU | Logo tampil di View BU |
 | PB21 | Buat QR Manual Book dengan preset BU berlogo | Logo BU tercetak; tidak ada pemilih logo |

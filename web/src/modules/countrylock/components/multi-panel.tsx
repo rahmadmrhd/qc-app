@@ -238,16 +238,12 @@ export function MultiPanel({
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          variant="outline"
-          color="primary"
+          variant="soft"
+          color="destructive"
           disabled={!running}
-          onClick={actions.scan}
+          onClick={actions.cancelAll}
         >
-          <Radar />
-          Scan
-        </Button>
-        <Button type="button" disabled={!running} onClick={actions.injectAll}>
-          Inject All
+          Cancel All
         </Button>
         <Button
           type="button"
@@ -260,12 +256,16 @@ export function MultiPanel({
         </Button>
         <Button
           type="button"
-          variant="soft"
-          color="destructive"
+          variant="outline"
+          color="primary"
           disabled={!running}
-          onClick={actions.cancelAll}
+          onClick={actions.scan}
         >
-          Cancel All
+          <Radar />
+          Scan
+        </Button>
+        <Button type="button" disabled={!running} onClick={actions.injectAll}>
+          Inject All
         </Button>
       </div>
       {snapshot?.message ? (

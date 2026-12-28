@@ -1,5 +1,6 @@
 import type { BoardPageDto, HandoverDto } from '@shared/contract';
 import type { HandoverStatus } from '@shared/handover';
+import { wibDateIso } from '@shared/postel';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { sortBoard } from './group-board';
 
@@ -16,7 +17,18 @@ export const BOARD_KEY = ['handovers', 'board'] as const;
 export interface BoardColumnFilter {
   customerIds?: string[];
   deleted?: true;
+  from?: string;
+  to?: string;
 }
+
+/** Rentang hari WIB tanggal dibuat (`YYYY-MM-DD`, inklusif). */
+export interface BoardDateRange {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+export const inDateRange = (day: string, range: BoardDateRange): boolean =>
+  (!range.from || day >= range.from) && (!range.to || day <= range.to);
 
 /**
  * Kunci kolom papan. Papan tersaring (customer dan/atau Terhapus) memakai kunci berpanjang 5 (elemen terakhir
@@ -28,11 +40,14 @@ export function boardColumnKey(
   status: HandoverStatus,
   customerIds?: readonly string[],
   deleted?: boolean,
+  range: BoardDateRange = {},
 ) {
   const base = [...BOARD_KEY, [...locationIds].sort(), status] as const;
   const filter: BoardColumnFilter = {
     ...(customerIds && customerIds.length > 0 ? { customerIds: [...customerIds].sort() } : {}),
     ...(deleted ? { deleted: true as const } : {}),
+    ...(range.from ? { from: range.from } : {}),
+    ...(range.to ? { to: range.to } : {}),
   };
   return Object.keys(filter).length > 0 ? ([...base, filter] as const) : base;
 }
@@ -183,7 +198,8 @@ export function upsertHandoverInBoards(queryClient: QueryClient, saved: Handover
     const belongs =
       status === saved.status &&
       (!filter?.customerIds || filter.customerIds.includes(saved.customerId)) &&
-      Boolean(filter?.deleted) === Boolean(saved.deleted);
+      Boolean(filter?.deleted) === Boolean(saved.deleted) &&
+      (!filter || inDateRange(wibDateIso(Date.parse(saved.createdAt)), filter));
     const total = data.pages[0]?.total ?? 0;
     let next: BoardColumnData;
     if (had && belongs) {

@@ -1,6 +1,7 @@
 import type { SerialProofPhotoDto } from '@shared/contract';
 import { wibDateIso } from '@shared/postel';
 import { useState } from 'react';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { formatDay } from '../lib/labels';
@@ -35,6 +36,7 @@ function ProofProblemBannerBody({ count, photos }: ProofProblemBannerProps) {
   const total = Math.max(count, failed.length);
   const [replacingId, setReplacingId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
   const replacingIds = usePendingReplaceIds();
   const proofReplace = useProofReplace();
   if (total <= 0) return null;
@@ -61,12 +63,19 @@ function ProofProblemBannerBody({ count, photos }: ProofProblemBannerProps) {
                 replaceState.entry !== null && replaceState.entry.phase !== 'failed';
               return (
                 <li key={photo.id} className="flex items-center gap-2">
-                  <img
-                    src={proofThumbUrl(photo.id)}
-                    alt="Foto bermasalah"
-                    loading="lazy"
-                    className="size-10 rounded-md border object-cover"
-                  />
+                  <button
+                    type="button"
+                    aria-label="Lihat foto bermasalah"
+                    onClick={() => setViewing(photo.id)}
+                    className="size-11 shrink-0 overflow-hidden rounded-md border focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <img
+                      src={proofThumbUrl(photo.id)}
+                      alt="Foto bermasalah"
+                      loading="lazy"
+                      className="size-full object-cover"
+                    />
+                  </button>
                   <Button
                     type="button"
                     variant="outline"
@@ -90,6 +99,16 @@ function ProofProblemBannerBody({ count, photos }: ProofProblemBannerProps) {
             })}
           </ul>
         ) : null}
+        <ImageViewer
+          items={manageable.map((photo) => ({
+            key: photo.id,
+            title: 'Foto bermasalah',
+            src: proofThumbUrl(photo.id),
+            filename: photo.filename,
+          }))}
+          activeKey={viewing}
+          onActiveKeyChange={setViewing}
+        />
         <ProofReplaceDialog
           open={open && replacing !== null}
           onOpenChange={setOpen}

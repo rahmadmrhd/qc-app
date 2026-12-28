@@ -6,6 +6,7 @@ import {
   normalizeSerial,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  type SerialRecordMode,
   serialProblem,
 } from '@shared/serials';
 import { useQuery } from '@tanstack/react-query';
@@ -17,6 +18,7 @@ import {
   FileDropZone,
   type RejectedFile,
 } from '@/components/file-dialog';
+import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,7 +34,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
-import { existingProblem, type StagingRow, type StagingSticker } from '../lib/draft';
+import {
+  existingProblem,
+  type StagingRow,
+  type StagingSticker,
+  storedDifferences,
+  unitHasTwo,
+} from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
 import type { QcVerdict, StagingQcForm } from '../lib/qc-form';
@@ -45,7 +53,7 @@ import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
 import { QcFormBadge } from './qc-form-badge';
 import { QcFormDialog } from './qc-form-dialog';
-import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
+import { choicesFor, useWritableBus } from './recheck-bu-field';
 import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
@@ -61,7 +69,10 @@ export interface RowEditResult {
   testDate: string;
   sample: boolean;
   note: string;
-  stickers: StagingSticker[];
+  /** Mode Catat baris (`new`/`recheck`). */
+  mode: SerialRecordMode;
+  /** `null` = bawaan semua yang berlaku (belum termuat). */
+  stickers: StagingSticker[] | null;
   proofPhotos: ProofPhotoRef[];
   /** Hasil Form QC baris ini setelah diubah; tiada = baris tanpa form (atau Tipe berganti ke Tipe tanpa form). */
   qcForm?: StagingQcForm;
@@ -78,9 +89,13 @@ export interface RowEditDialogProps {
    * Serial baru (ternormalisasi, dan nomor ke-2 bila unit berpasangan); mengembalikan pesan galat bila ditolak (mis.
    * sudah ada di tabel).
    */
-  commitSerial(serial: string, serial2?: string): string | null;
+  checkSerial(serial: string, serial2?: string): string | null;
   onClose(): void;
-  onApply(result: RowEditResult): void;
+  /**
+   * `accept` dipanggil tepat sebelum hasil ditulis ke baris (foto yang dibuang baru dihapus di situ); `false` = dialog
+   * sudah ditutup, jangan tulis apa pun.
+   */
+  onApply(result: RowEditResult, accept: () => boolean): void;
   /** Antrean unggah bersama milik halaman; foto baru dialog ini memakai pemilik sendiri dan baru menempel saat Terapkan. */
   proof: ProofSession;
   /** Tampilkan pratinjau cap di kamera foto. */
@@ -97,7 +112,7 @@ export interface RowEditDialogProps {
  */
 export function RowEditDialog({
   row,
-  commitSerial,
+  checkSerial,
   onClose,
   onApply,
   proof,
@@ -135,8 +150,9 @@ export function RowEditDialog({
     failNote: row.failNote ?? '',
   });
   const effectiveVerdict: QcVerdict = qcForm ? qcForm.verdict : rowResult.verdict;
-  // Baris Cek ulang (serial sudah tercatat): item dikunci ke catatan, BU dibatasi, Sample tidak berlaku.
-  const existing = row.existing;
+  const [mode, setMode] = useState<SerialRecordMode>(row.mode ?? 'new');
+  // Baris Cek ulang atas unit tercatat: BU dibatasi, serial dari catatan; isian lain menimpa data tersimpan.
+  const existing = mode === 'recheck' ? row.existing : undefined;
   // Cek ulang Tidak lolos tidak memindahkan BU: BU terkunci di BU serial saat ini dan stiker mengikuti BU itu.
   const recheckFailLock = existing !== undefined && effectiveVerdict === 'fail';
   const effectiveBuId = recheckFailLock ? existing.buId : item.buId;
@@ -150,9 +166,10 @@ export function RowEditDialog({
   const { options, state, loaded } = useApplicableStickers(
     item.itemId,
     effectiveBuId,
-    row.existing?.id,
+    // Item catatan boleh nonaktif/tak terlihat: daftar stikernya lewat jalur cek ulang (`serialId`).
+    existing?.itemId === item.itemId ? existing.id : undefined,
   );
-  const { bus, loading: busLoading } = useWritableBus();
+  const { bus } = useWritableBus();
   const buChoices = useMemo(
     () =>
       existing
@@ -162,7 +179,16 @@ export function RowEditDialog({
         : [],
     [existing, bus],
   );
-  const blocked = existingProblem(row);
+  const blocked = existingProblem({ ...row, mode });
+  const differences = storedDifferences({
+    ...row,
+    mode,
+    itemId: item.itemId,
+    buId: effectiveBuId,
+    locationId: location.id,
+    testDate,
+    sample,
+  });
 
   // Definisi Form QC Tipe baris ini: dari pilihan Tipe di dialog, dari cache halaman, atau dari server.
   const sameItem = item.itemId === row.itemId;
@@ -176,7 +202,8 @@ export function RowEditDialog({
   // Urutan definisi: pilihan item di dialog > cache halaman > serials.itemOptions > cadangan lookupMany (cek ulang item nonaktif/di luar BU).
   const definition =
     item.qcForm ??
-    (sameItem ? (qcDefinition ?? queriedItem?.qcForm ?? existing?.qcForm) : undefined);
+    (sameItem ? (qcDefinition ?? queriedItem?.qcForm) : undefined) ??
+    (item.itemId === existing?.itemId ? existing.qcForm : undefined);
   // Server sudah mengonfirmasi item yang sama ini tidak lagi memakai Form QC aktif.
   const confirmedNoForm =
     sameItem && definition === undefined && definitionQuery.isSuccess && queriedItem !== undefined;
@@ -262,7 +289,6 @@ export function RowEditDialog({
   }
 
   // Item/BU diganti: pilihan lama tidak berlaku lagi, kembali ke bawaan (semua tercentang).
-  // Baris Cek ulang: stiker bawaan KOSONG (pengguna mencentang yang ditempel lagi), bukan semua yang berlaku.
   function changeItem(next: ItemBuValue) {
     // Mengosongkan pilihan Item belum membuang apa pun: tak ada konfirmasi, tetapi ingat bahwa item sebelumnya
     // berpasangan agar pilihan berikutnya ke item bernomor satu tetap meminta konfirmasi (SN 2 disembunyikan di sela itu).
@@ -274,7 +300,7 @@ export function RowEditDialog({
     // Dari item berpasangan ke item bernomor satu sementara SN 2 terisi: minta konfirmasi dulu (Batal = tetap item lama).
     if (
       next.itemId !== item.itemId &&
-      existing === undefined &&
+      !unitHasTwo(existing) &&
       (item.serialCount === 2 || pairBeforeClear.current) &&
       next.serialCount !== 2 &&
       serial2.trim() !== ''
@@ -292,20 +318,23 @@ export function RowEditDialog({
       setNeedsFormRefill(false);
     }
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
-      setChosen(existing ? new Map() : null);
+      setChosen(null);
     }
     setItem(next);
   }
 
   // Bawaan (belum ada pilihan eksplisit): semua stiker yang berlaku tercentang dengan jumlah awalnya.
   useEffect(() => {
-    if (chosen === null && loaded) setChosen(existing ? new Map() : defaultStickerChoice(options));
-  }, [chosen, loaded, options, existing]);
+    if (chosen === null && loaded) setChosen(defaultStickerChoice(options));
+  }, [chosen, loaded, options]);
 
   const current = chosen ?? new Map<string, number>();
   const normalizedSerial = normalizeSerial(serial);
-  // Unit berpasangan baru (bukan Cek ulang, bukan dari perangkat): nomor ke-2 dapat diisi; boleh kosong sementara.
-  const pair = item.serialCount === 2 && existing === undefined;
+  // Unit berpasangan baru, atau Cek ulang yang memindah unit bernomor satu ke Item pair: nomor ke-2 dapat diisi; boleh
+  // kosong sementara (baris tertahan).
+  const pair =
+    item.serialCount === 2 &&
+    (existing === undefined || (!unitHasTwo(existing) && item.itemId !== existing.itemId));
   const normalizedSerial2 = pair ? normalizeSerial(serial2) : '';
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
@@ -335,8 +364,6 @@ export function RowEditDialog({
     !buAllowed ||
     location.id === '' ||
     !isIsoDate(testDate);
-  // Baris Cek ulang tidak menunggu daftar stiker: item catatan bisa saja tak terlihat/nonaktif bagi pengguna (daftar
-  // stiker gagal dimuat), padahal cek ulang tetap sah; stiker bawaan kosong dan dapat dibiarkan.
   const arrivalTargets = useMemo(
     () =>
       item.itemId === ''
@@ -356,8 +383,8 @@ export function RowEditDialog({
   const ready =
     !incomplete &&
     arrivalMessage === null &&
-    (loaded || existing !== undefined) &&
-    chosen !== null &&
+    // Cek ulang tidak menunggu daftar stiker yang gagal dimuat (bawaan diselesaikan saat Simpan).
+    ((loaded && chosen !== null) || (existing !== undefined && state !== 'loading')) &&
     normalizedSerial !== '' &&
     blocked === null &&
     !uploadsHeld &&
@@ -398,8 +425,8 @@ export function RowEditDialog({
           : problem !== null
             ? 'Serial tidak sah'
             : pair
-              ? commitSerial(normalizedSerial, normalizedSerial2)
-              : commitSerial(normalizedSerial);
+              ? checkSerial(normalizedSerial, normalizedSerial2)
+              : checkSerial(normalizedSerial);
       if (message !== null) {
         setSerialError(message);
         return;
@@ -410,18 +437,25 @@ export function RowEditDialog({
       return qty === undefined ? [] : [{ stickerId: sticker.id, name: sticker.name, qty }];
     });
     // Cek ulang dengan daftar stiker yang tak termuat: pilihan lama baris dipertahankan selama BU-nya tak diganti.
-    const stickers =
-      existing && !loaded ? (effectiveBuId === row.buId ? (row.stickers ?? []) : []) : computed;
+    const stickers = loaded
+      ? computed
+      : effectiveBuId === row.buId && item.itemId === row.itemId
+        ? row.stickers
+        : null;
     const appliedItem: ItemBuValue =
       recheckFailLock &&
       existing.recheckBuIds.includes(existing.buId) &&
       item.buId !== existing.buId
         ? { ...item, buId: existing.buId, buLabel: effectiveBuLabel }
         : item;
-    settledRef.current = true;
-    // Tak ada unggahan tersisa (berjalan atau gagal menahan Terapkan); pemilik dialog dilepaskan.
-    proofRef.current.uploads.cancelOwner(ownerId);
-    void discardProofPhotos([...removedRef.current]);
+    const accept = () => {
+      if (settledRef.current) return false;
+      settledRef.current = true;
+      // Tak ada unggahan tersisa (berjalan atau gagal menahan Terapkan); pemilik dialog dilepaskan.
+      proofRef.current.uploads.cancelOwner(ownerId);
+      void discardProofPhotos([...removedRef.current]);
+      return true;
+    };
     // Pada item yang sama, definisi yang tak tersedia atau form yang baru dinonaktifkan tidak boleh membuang qcForm
     // lama (kecuali baris impor .qcsn `needsFormRefill` yang servernya mengonfirmasi Tipe tak lagi berform).
     const keepExistingForm =
@@ -433,23 +467,27 @@ export function RowEditDialog({
         : sameItem && !confirmedNoForm
           ? row.qcFormRequired === true
           : false;
-    onApply({
-      serial: serialLocked ? row.serial : normalizedSerial,
-      ...(pair ? { serial2: normalizedSerial2 } : {}),
-      item: appliedItem,
-      location,
-      testDate,
-      sample,
-      // Catatan yang tak disentuh dikembalikan persis seperti semula (tanpa pangkas atau normalisasi diam-diam).
-      note: note === row.note ? row.note : note.trim(),
-      stickers,
-      proofPhotos: photos,
-      ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
-      qcFormRequired: nextQcFormRequired,
-      ...(nextQcForm === null && rowResult.verdict === 'fail'
-        ? { verdict: 'fail' as const, failNote: rowResult.failNote }
-        : {}),
-    });
+    onApply(
+      {
+        mode,
+        serial: serialLocked ? row.serial : normalizedSerial,
+        ...(pair ? { serial2: normalizedSerial2 } : {}),
+        item: appliedItem,
+        location,
+        testDate,
+        sample,
+        // Catatan yang tak disentuh dikembalikan persis seperti semula (tanpa pangkas atau normalisasi diam-diam).
+        note: note === row.note ? row.note : note.trim(),
+        stickers,
+        proofPhotos: photos,
+        ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
+        qcFormRequired: nextQcFormRequired,
+        ...(nextQcForm === null && rowResult.verdict === 'fail'
+          ? { verdict: 'fail' as const, failNote: rowResult.failNote }
+          : {}),
+      },
+      accept,
+    );
   }
 
   return (
@@ -536,6 +574,19 @@ export function RowEditDialog({
                 ) : null}
               </div>
             ) : null}
+            <Select
+              id="detail-mode"
+              label="Mode catat baris"
+              value={mode}
+              options={[
+                { value: 'new', label: 'Catat Baru' },
+                { value: 'recheck', label: 'Cek Ulang' },
+              ]}
+              onValueChange={(next) => {
+                setMode(next === 'recheck' ? 'recheck' : 'new');
+                setSerialError(null);
+              }}
+            />
             {existing ? (
               <>
                 <p
@@ -543,56 +594,41 @@ export function RowEditDialog({
                   className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm"
                 >
                   Cek ulang: serial ini sudah tercatat di{' '}
-                  {formatBuLabel({ code: existing.buCode, name: existing.buName })}.{' '}
+                  {formatBuLabel({ code: existing.buCode, name: existing.buName })} dengan item{' '}
+                  {existing.itemLabel}.{' '}
                   {recheckFailLock
                     ? 'Hasil Tidak lolos akan dibuatkan laporan rusak di BU saat ini; pindah BU hanya untuk hasil Lolos.'
-                    : 'Entri ini menjadi kejadian cek ulang lolos pada catatan yang sama; tipe mengikuti catatan itu.'}
+                    : 'Isian di bawah menimpa data tersimpan saat disimpan.'}
                 </p>
+                {differences.length > 0 ? (
+                  <p role="status" className="text-sm text-warning-text">
+                    Beda dari data tersimpan: {differences.join(', ')}
+                  </p>
+                ) : null}
                 {blocked !== null ? (
                   <p role="alert" className="text-sm text-destructive-text">
                     {blocked}
                   </p>
                 ) : null}
-                <div className="space-y-1.5">
-                  <Label htmlFor="detail-item">Tipe baris</Label>
-                  <Input id="detail-item" readOnly value={row.itemLabel} />
-                </div>
-                {recheckFailLock ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="detail-bu">Business Unit baris</Label>
-                    <Input id="detail-bu" readOnly value={effectiveBuLabel} />
-                    <p className="text-xs text-muted-foreground">
-                      Pindah BU hanya berlaku untuk hasil Lolos; hasil Tidak lolos tetap di BU saat
-                      ini.
-                    </p>
-                  </div>
-                ) : (
-                  <RecheckBuField
-                    id="detail-bu"
-                    required
-                    label="Business Unit baris"
-                    choices={buChoices}
-                    value={{ buId: item.buId, buLabel: item.buLabel }}
-                    loading={bus === null && busLoading}
-                    onChange={(bu) => changeItem({ ...item, buId: bu.buId, buLabel: bu.buLabel })}
-                    error={
-                      item.buId !== '' && !buAllowed
-                        ? 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini'
-                        : undefined
-                    }
-                  />
-                )}
               </>
-            ) : (
-              <ItemBuField
-                idPrefix="detail"
-                label="Tipe baris"
-                buFieldLabel="Business Unit baris"
-                required
-                value={item}
-                onChange={changeItem}
-              />
-            )}
+            ) : null}
+            <ItemBuField
+              idPrefix="detail"
+              label="Tipe baris"
+              buFieldLabel="Business Unit baris"
+              required
+              value={
+                recheckFailLock ? { ...item, buId: effectiveBuId, buLabel: effectiveBuLabel } : item
+              }
+              onChange={changeItem}
+              buOverride={existing ? buChoices : undefined}
+              buReadOnly={recheckFailLock}
+              buError={
+                existing && item.buId !== '' && !buAllowed
+                  ? 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini'
+                  : undefined
+              }
+            />
             <SerialLocationField
               id="detail-location"
               required
@@ -613,21 +649,14 @@ export function RowEditDialog({
                 onChange={(event) => setTestDate(event.target.value)}
               />
             </div>
-            {existing ? (
-              <p className="text-xs text-muted-foreground">
-                Sample tidak berlaku untuk cek ulang. Tanggal uji di sini hanya menjadi tanggal
-                kejadian cek ulang.
-              </p>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="edit-sample"
-                  checked={sample}
-                  onCheckedChange={(on) => setSample(on === true)}
-                />
-                <Label htmlFor="edit-sample">Sample</Label>
-              </div>
-            )}
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="edit-sample"
+                checked={sample}
+                onCheckedChange={(on) => setSample(on === true)}
+              />
+              <Label htmlFor="edit-sample">Sample</Label>
+            </div>
             <SerialNoteField id="edit-note" label="Catatan baris" value={note} onChange={setNote} />
             <section aria-label="Hasil pemeriksaan" className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">Hasil pemeriksaan</p>

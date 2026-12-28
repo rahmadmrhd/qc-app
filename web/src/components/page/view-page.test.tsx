@@ -12,7 +12,14 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { mockMatchMedia } from '@/test/match-media';
 import { clickMoreAction, hasNoMoreActions, moreActionNames } from '@/test/more-actions';
 import { PageContainer } from './page-container';
-import { DetailList, leadActionId, ViewMeta, ViewPage, ViewSection } from './view-page';
+import {
+  DetailList,
+  leadActionId,
+  type ViewAction,
+  ViewMeta,
+  ViewPage,
+  ViewSection,
+} from './view-page';
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'matchMedia');
@@ -196,26 +203,49 @@ test('tanpa sisa aksi tidak ada tombol "Aksi lainnya"', () => {
   expect(hasNoMoreActions()).toBe(true);
 });
 
-test('actionItems di ponsel: aksi utama di bar bawah, sisanya di menu "Aksi lainnya"', async () => {
+const labelsOf = (wrapper: HTMLElement) =>
+  within(wrapper)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+const ORDER: ViewAction[] = [
+  { id: 'done', action: 'done', primary: true, onSelect: () => undefined },
+  { id: 'edit', action: 'edit', primary: true, onSelect: () => undefined },
+  { id: 'delete', action: 'delete', onSelect: () => undefined },
+];
+
+test.each([
+  ['desktop', 1280, true],
+  ['ponsel', 360, false],
+])(
+  '%s: urutan kiri ke kanan = Aksi lainnya, sekunder, lalu primary paling kanan',
+  (_, width, desktop) => {
+    window.innerWidth = width;
+    mockMatchMedia(desktop);
+    render(<ViewPage title="X" actionsTour="t" actionItems={ORDER} />);
+    const wrapper = document.querySelector('[data-tour="t"]') as HTMLElement;
+    expect(labelsOf(wrapper)).toEqual(['Aksi lainnya', 'Ubah', 'Mark done']);
+  },
+);
+
+test('actionItems di ponsel: bar bawah, sisanya di menu "Aksi lainnya"', async () => {
   window.innerWidth = 360;
   mockMatchMedia(false);
   const onEdit = vi.fn();
   const onDelete = vi.fn();
   render(<ViewPage title="X" actionItems={ITEMS(onEdit, onDelete)} />);
   const bar = screen.getByRole('region', { name: 'Aksi halaman' });
+  expect(bar.className).toContain('fixed');
+  expect(labelsOf(bar)).toEqual(['Aksi lainnya', 'Ubah']);
   await userEvent.click(within(bar).getByRole('button', { name: 'Ubah' }));
   expect(onEdit).toHaveBeenCalledTimes(1);
-  expect(bar.className).toContain('fixed');
-  // Aksi utama (Ubah) berwarna primary solid, bukan outline.
-  expect(within(bar).getByRole('button', { name: 'Ubah' }).className).toContain('bg-primary');
   expect(screen.getByRole('heading', { level: 1 }).closest('.sr-only')).not.toBeNull();
-  expect(within(bar).queryByRole('button', { name: 'Hapus' })).toBeNull();
   await userEvent.click(within(bar).getByRole('button', { name: 'Aksi lainnya' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Hapus' }));
   expect(onDelete).toHaveBeenCalledTimes(1);
 });
 
-test('ponsel: aksi utama yang nonaktif beralasan tetap mengisi bar bawah (flex-1) dan alasannya terlihat', () => {
+test('ponsel: aksi utama yang nonaktif beralasan tetap mengisi bar bawah dan alasannya terlihat', () => {
   mockMatchMedia(false);
   render(
     <ViewPage
@@ -232,9 +262,7 @@ test('ponsel: aksi utama yang nonaktif beralasan tetap mengisi bar bawah (flex-1
     />,
   );
   const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-  const button = within(bar).getByRole('button', { name: 'Nonaktifkan' });
-  expect(button).toBeDisabled();
-  expect(button.parentElement).toHaveClass('flex-1');
+  expect(within(bar).getByRole('button', { name: 'Nonaktifkan' })).toBeDisabled();
   expect(within(bar).getByText('Tidak dapat menonaktifkan akun Anda sendiri')).toBeVisible();
 });
 
@@ -296,25 +324,6 @@ test('ponsel: aksi bersubmenu menjadi grup datar di menu "Aksi lainnya" (tanpa m
   expect(screen.getByText('Unduh')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('menuitem', { name: 'PDF' }));
   expect(onPdf).toHaveBeenCalledTimes(1);
-});
-
-test('ponsel: beberapa aksi `primary` mengisi bar bawah bersama (Lapor rusak + Ubah), sisanya di menu', () => {
-  mockMatchMedia(false);
-  render(
-    <ViewPage
-      title="X"
-      actionItems={[
-        { id: 'report', action: 'reportDamage', primary: true, onSelect: vi.fn() },
-        { id: 'edit', action: 'edit', primary: true, onSelect: vi.fn() },
-        { id: 'delete', action: 'delete', onSelect: vi.fn() },
-      ]}
-    />,
-  );
-  const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-  const labels = within(bar)
-    .getAllByRole('button')
-    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
-  expect(labels).toEqual(['Lapor rusak', 'Ubah', 'Aksi lainnya']);
 });
 
 test('ponsel: dua aksi bersubmenu berurutan dipisah satu garis dan induk nonaktif menonaktifkan butirnya', async () => {
@@ -391,17 +400,6 @@ test('actionsTour: data-tour pada pembungkus aksi bar judul (desktop)', () => {
   mockMatchMedia(true);
   render(<ViewPage title="X" actionsTour="serial-actions" actionItems={ITEMS(vi.fn(), vi.fn())} />);
   const wrapper = document.querySelector('[data-tour="serial-actions"]') as HTMLElement;
-  expect(wrapper).not.toBeNull();
-  expect(within(wrapper).getByRole('button', { name: 'Ubah' })).toBeInTheDocument();
-  expect(within(wrapper).getByRole('button', { name: 'Aksi lainnya' })).toBeInTheDocument();
-});
-
-test('actionsTour: data-tour juga ada di bar bawah ponsel dan membungkus tombol utama dan menu', () => {
-  window.innerWidth = 360;
-  mockMatchMedia(false);
-  render(<ViewPage title="X" actionsTour="serial-actions" actionItems={ITEMS(vi.fn(), vi.fn())} />);
-  const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-  const wrapper = bar.querySelector('[data-tour="serial-actions"]') as HTMLElement;
   expect(wrapper).not.toBeNull();
   expect(within(wrapper).getByRole('button', { name: 'Ubah' })).toBeInTheDocument();
   expect(within(wrapper).getByRole('button', { name: 'Aksi lainnya' })).toBeInTheDocument();
@@ -587,13 +585,14 @@ test('leadActionId: satu aksi prioritas; aksi solid yang aktif mengalahkan Ubah,
   const stock = { id: 'stock', action: 'stock', primary: true, onSelect, submenu: [edit] } as const;
   const off = { id: 'off', action: 'deactivate', primary: true, onSelect } as const;
   expect(leadActionId([off, edit])).toBe('edit');
-  expect(leadActionId([done, edit])).toBeUndefined();
+  expect(leadActionId([done, edit])).toBe('done');
+  expect(leadActionId([edit, done])).toBe('done');
   expect(leadActionId([{ ...done, disabled: true }, edit])).toBe('edit');
   expect(leadActionId([stock, edit])).toBe('edit');
   expect(leadActionId([stock])).toBe('stock');
-  // Aksi solid di posisi ketiga tersembunyi di menu ponsel, jadi tak mengalahkan Ubah.
-  expect(leadActionId([off, edit, { ...done, id: 'done-3' }])).toBe('edit');
-  expect(leadActionId([off])).toBeUndefined();
+  expect(leadActionId([off, edit, { ...done, id: 'done-3' }])).toBe('done-3');
+  expect(leadActionId([off])).toBe('off');
+  expect(leadActionId([])).toBeUndefined();
 });
 
 test.each([375, 1280])(

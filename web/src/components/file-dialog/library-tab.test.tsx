@@ -349,7 +349,7 @@ test('ikon pratinjau memanggil onPreview', async () => {
   const { onPreview, onToggle } = renderTab(source);
   await screen.findByText('Gambar a');
   await user.click(screen.getByRole('button', { name: 'Pratinjau Gambar a' }));
-  expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
+  expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), expect.any(Array));
   expect(onToggle).not.toHaveBeenCalled();
 });
 

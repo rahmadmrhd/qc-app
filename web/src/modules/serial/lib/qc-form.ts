@@ -74,16 +74,16 @@ export function applyRowVerdict(row: StagingRow, verdict: QcVerdict, failNote: s
   const base: StagingRow = row.qcForm
     ? { ...rest, qcForm: { ...row.qcForm, verdict, failNote: note } }
     : { ...rest, ...(verdict === 'fail' ? { verdict, failNote: note } : {}) };
-  const existing = row.existing;
+  const existing = row.mode === 'recheck' ? row.existing : undefined;
   if (verdict === 'fail' && existing !== undefined && row.buId !== existing.buId) {
     return existing.recheckBuIds.includes(existing.buId)
       ? {
           ...base,
           buId: existing.buId,
           buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
-          stickers: [],
+          stickers: null,
         }
-      : { ...base, stickers: [] };
+      : { ...base, stickers: null };
   }
   return base;
 }
@@ -275,7 +275,7 @@ export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailed
   const units: PendingFailedUnit[] = [];
   for (const row of rows) {
     if (rowVerdict(row) !== 'fail') continue;
-    const existing = row.existing;
+    const existing = row.mode === 'recheck' ? row.existing : undefined;
     const serial = existing?.serials?.[0] ?? row.serial;
     const serial2 = existing
       ? existing.serials?.[1]
@@ -333,7 +333,7 @@ export function buildNewReportChunks(
   for (const row of rows) {
     if (rowVerdict(row) !== 'fail') continue;
     // Baris cek ulang selalu memakai BU serial saat ini (laporan rusak tidak memindahkan BU).
-    const buId = row.existing ? row.existing.buId : row.buId;
+    const buId = row.mode === 'recheck' && row.existing ? row.existing.buId : row.buId;
     const list = byBu.get(buId);
     if (list) list.push(row);
     else byBu.set(buId, [row]);
@@ -360,7 +360,7 @@ export function buildNewReportChunks(
             const qcForm = row.qcForm;
             const failNote = rowFailNote(row);
             const qcFormPart = qcForm ? { qcForm: toRowQcForm(qcForm) } : {};
-            if (row.existing !== undefined) {
+            if (row.mode === 'recheck' && row.existing !== undefined) {
               const existing = row.existing;
               const serial = existing.serials?.[0] ?? row.serial;
               const serial2 = existing.serials?.[1];

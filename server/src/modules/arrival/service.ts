@@ -17,9 +17,11 @@ import type {
   ArrivalDto,
   ArrivalRowDto,
   ArrivalRowsPageDto,
+  ArrivalSerialGroupsPageDto,
   ArrivalSerialsPageDto,
   ArrivalsPageDto,
   ListArrivalRowsInput,
+  ListArrivalSerialGroupsInput,
   ListArrivalSerialsInput,
   ListArrivalsInput,
   UpdateArrivalInput,
@@ -34,6 +36,7 @@ import {
   listArrivalEntries,
   listArrivalGroups,
   listArrivalRowRecords,
+  listArrivalSerialGroupRecords,
   listArrivalSerialRecords,
   placeholders,
   toArrivalSummary,
@@ -41,6 +44,7 @@ import {
 import {
   ARRIVAL_LIST_DEFAULT_LIMIT,
   ARRIVAL_ROWS_DEFAULT_LIMIT,
+  ARRIVAL_SERIAL_GROUPS_LIMIT,
   ARRIVAL_SERIALS_DEFAULT_LIMIT,
 } from './validate';
 
@@ -120,6 +124,12 @@ export async function listArrivals(
   if (input.brandIds !== undefined && input.brandIds.length > 0) {
     extraWhere.push(`e.brand_id IN (${placeholders(input.brandIds.length)})`);
     binds.push(...input.brandIds);
+  }
+  if (input.itemIds !== undefined && input.itemIds.length > 0) {
+    extraWhere.push(
+      `EXISTS (SELECT 1 FROM arrival_rows fr WHERE fr.entry_id = e.id AND fr.item_id IN (${placeholders(input.itemIds.length)}))`,
+    );
+    binds.push(...input.itemIds);
   }
   const q = (input.q ?? '').trim().toLowerCase();
   if (q !== '') {
@@ -243,6 +253,8 @@ export async function listArrivalSerials(
   const qRaw = (input.q ?? '').trim();
   const rows = await listArrivalSerialRecords(env.DB, {
     buIds,
+    ...(input.itemIds ? { itemIds: input.itemIds } : {}),
+    ...(input.entryId ? { entryId: input.entryId } : {}),
     groupBy: input.groupBy ?? 'entry-item',
     queryLower: qRaw.toLowerCase(),
     queryNormalizedLower: qRaw === '' ? '' : normalizeSerial(qRaw).toLowerCase(),
@@ -268,6 +280,52 @@ export async function listArrivalSerials(
       entryNumber: row.entry_number,
       arrivedOn: row.arrived_on,
       buCode: (row.bu_code ?? '').trim(),
+    })),
+    nextCursor: rows.length > limit ? String(offset + limit) : null,
+  };
+}
+
+/**
+ * Grup tampilan Per Serial beserta jumlah sebenarnya. Tanpa `parentId` = tingkat 1 menurut `groupBy`; dengan
+ * `parentId` = tingkat 2 di dalam grup itu (entry → tipe, atau tipe → entry).
+ */
+export async function listArrivalSerialGroups(
+  env: Env,
+  user: UserContext,
+  input: ListArrivalSerialGroupsInput,
+): Promise<ArrivalSerialGroupsPageDto> {
+  const allowed = arrivalBuIds(user, 'view');
+  const buIds = input.buIds ? allowed.filter((id) => input.buIds?.includes(id)) : allowed;
+  if (buIds.length === 0) return { items: [], nextCursor: null };
+  const itemFirst = input.groupBy === 'item-entry';
+  const nested = input.parentId !== undefined;
+  const by = itemFirst === nested ? 'entry' : 'item';
+  // Induk tipe hanya menyempitkan filter Tipe yang dipilih, tidak menggantikannya.
+  const parentItem = nested && itemFirst ? (input.parentId as string) : undefined;
+  if (parentItem !== undefined && input.itemIds && !input.itemIds.includes(parentItem)) {
+    return { items: [], nextCursor: null };
+  }
+  const itemIds = parentItem !== undefined ? [parentItem] : input.itemIds;
+  const limit = input.limit ?? ARRIVAL_SERIAL_GROUPS_LIMIT;
+  const offset = input.cursor !== undefined ? Number(input.cursor) : 0;
+  const qRaw = (input.q ?? '').trim();
+  const rows = await listArrivalSerialGroupRecords(env.DB, {
+    buIds,
+    ...(itemIds ? { itemIds } : {}),
+    ...(nested && !itemFirst ? { entryId: input.parentId as string } : {}),
+    queryLower: qRaw.toLowerCase(),
+    queryNormalizedLower: qRaw === '' ? '' : normalizeSerial(qRaw).toLowerCase(),
+    by,
+    offset,
+    limit,
+  });
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      id: row.group_id.trim(),
+      kind: by,
+      label: (by === 'entry' ? (row.entry_number ?? '') : (row.item_name ?? '')).trim(),
+      ...(by === 'entry' ? { arrivedOn: row.arrived_on ?? '' } : {}),
+      count: Number(row.row_count),
     })),
     nextCursor: rows.length > limit ? String(offset + limit) : null,
   };
