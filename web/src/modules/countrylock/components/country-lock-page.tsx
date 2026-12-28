@@ -653,6 +653,16 @@ export function CountryLockPage({
                 toast.error(cause instanceof Error ? cause.message : 'Gagal menghapus kredensial.');
               })
             }
+            onRemoveAll={(ids) =>
+              void Promise.allSettled(ids.map((id) => credentialQueue.remove(id))).then((done) => {
+                const removed = done.filter((result) => result.status === 'fulfilled').length;
+                if (removed < ids.length) {
+                  toast.error(`${removed} dari ${ids.length} kredensial dihapus.`, {
+                    description: 'Sisanya sudah berubah atau sedang dipakai inject.',
+                  });
+                }
+              })
+            }
             open={credentialsOpen}
             onToggle={() => setCredentialsOpen((o) => !o)}
           />

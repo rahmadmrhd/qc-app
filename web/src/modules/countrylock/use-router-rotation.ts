@@ -52,7 +52,8 @@ export interface UseRouterRotation {
     port: string,
     routerKey: string,
   ): Promise<RotationResult>;
-  setCandidates(selected: string[]): void;
+  /** Selesai = sudah tersimpan di proses utama; tidak pernah menolak. */
+  setCandidates(selected: string[]): Promise<void>;
   switching: boolean;
 }
 
@@ -217,13 +218,13 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
   );
 
   const setCandidates = useCallback(
-    (selected: string[]) => {
+    async (selected: string[]) => {
       setCandidatesState(selected);
       // I-2 (review akhir): `.catch` menangkap REJECT dari panggilan fire-and-forget ini -- tanpa ini, IPC yang
       // reject jadi unhandled promise rejection (bukan exception sinkron, karena fungsi `setCandidates` ini
       // sendiri sync dan tak pernah `await`, tapi promise-nya tetap mengotori proses/konsol bila tak ditangani).
       if (supported && brandId)
-        bridge.routerRotation.setCandidates(brandId, selected).catch(() => undefined);
+        await bridge.routerRotation.setCandidates(brandId, selected).catch(() => undefined);
     },
     [bridge, supported, brandId],
   );

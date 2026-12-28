@@ -411,24 +411,6 @@ function runApp(): void {
           }
         : null,
     );
-    // Kredensial perangkat target yang terbukti berhasil: terenkripsi, sama dengan sandi router di atas.
-    const rememberedCredentials = createRememberedCredentials(
-      join(userData, 'device-credentials.json'),
-      safeStorage.isEncryptionAvailable()
-        ? {
-            encrypt: (plain) => safeStorage.encryptString(plain),
-            decrypt: (data) => safeStorage.decryptString(data),
-          }
-        : null,
-      // Daftar kredensial memuat badge perangkat: dimuat ulang saat ingatannya berubah.
-      () => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, {
-            count: credentialPool.count(),
-          });
-        }
-      },
-    );
     const emitAuth = (status: unknown): void => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(AUTH_CHANGE_EVENT, status);
@@ -697,6 +679,24 @@ function runApp(): void {
         }
       },
     });
+    // Kredensial perangkat target yang terbukti berhasil: terenkripsi, sama dengan sandi router di atas.
+    const rememberedCredentials = createRememberedCredentials(
+      join(userData, 'device-credentials.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+      // Daftar kredensial memuat badge perangkat: dimuat ulang saat ingatannya berubah.
+      () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, {
+            count: credentialPool.count(),
+          });
+        }
+      },
+    );
     /** Sandi yang terbukti dipakai router didahulukan dari sandi bundel (bisa belum dirotasi). */
     const routerOptionsOf = (loaded: LoadedBundle): ProbeRouterOptions => {
       const base = routerSyncOptionsFromBundle(loaded);

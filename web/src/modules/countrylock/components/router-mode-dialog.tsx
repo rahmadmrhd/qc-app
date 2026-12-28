@@ -73,7 +73,7 @@ export function RouterModeDialog({
   candidates?: readonly string[];
   /** Status segar: perangkat bisa dicolok selagi dialog terbuka. */
   read?(): Promise<RouterModeStatus | null>;
-  onSaveCandidates?(selected: string[]): void;
+  onSaveCandidates?(selected: string[]): void | Promise<void>;
   onApply(ports: string[]): Promise<RouterModeResult>;
   onApplied(): void;
   onClose(): void;
@@ -93,22 +93,26 @@ export function RouterModeDialog({
   async function submit() {
     setBusy(true);
     setError(null);
-    let targets = ports;
-    if (!multi) {
-      onSaveCandidates?.(ports);
-      const fresh = (await read?.()) ?? status;
-      const active = pickActivePort(fresh.ports, selected);
-      targets = active === null ? [] : [active];
+    try {
+      const fresh = multi ? status : ((await read?.()) ?? status);
+      const active = multi ? null : pickActivePort(fresh.ports, selected);
+      const result = await onApply(multi ? ports : active === null ? [] : [active]);
+      if (!result.ok) {
+        setError(MODE_FAILURE[result.outcome] ?? MODE_FAILURE['verify-failed']);
+        return;
+      }
+      // Kandidat disimpan hanya bila mode berhasil diterapkan, dan hanya port yang masih ada.
+      if (!multi) {
+        await onSaveCandidates?.(
+          fresh.ports.filter((port) => selected.has(port.name)).map((port) => port.name),
+        );
+      }
+      toast.success(MODE_APPLIED[status.mode]);
+      onApplied();
+      onClose();
+    } finally {
+      setBusy(false);
     }
-    const result = await onApply(targets);
-    setBusy(false);
-    if (!result.ok) {
-      setError(MODE_FAILURE[result.outcome] ?? MODE_FAILURE['verify-failed']);
-      return;
-    }
-    toast.success(MODE_APPLIED[status.mode]);
-    onApplied();
-    onClose();
   }
 
   return (

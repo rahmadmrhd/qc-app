@@ -44,6 +44,7 @@ export interface CredentialSectionProps {
   onAdd(c: { username: string; password: string }): void;
   onUpdate(id: number, c: { username: string; password: string }): void;
   onRemove(id: number): void;
+  onRemoveAll(ids: number[]): void;
   open: boolean;
   onToggle(): void;
 }
@@ -128,6 +129,7 @@ export function CredentialSection({
   onAdd,
   onUpdate,
   onRemove,
+  onRemoveAll,
   open,
   onToggle,
 }: CredentialSectionProps) {
@@ -214,9 +216,15 @@ export function CredentialSection({
                   <ActionButton
                     action="edit"
                     compact
+                    label={`Ubah ${row.username}`}
                     onClick={() => setDialog({ kind: 'edit', id: row.id })}
                   />
-                  <ActionButton action="delete" compact onClick={() => onRemove(row.id)} />
+                  <ActionButton
+                    action="delete"
+                    compact
+                    label={`Hapus ${row.username}`}
+                    onClick={() => onRemove(row.id)}
+                  />
                 </div>
               </li>
             ))}
@@ -232,7 +240,7 @@ export function CredentialSection({
         permanent
         consequence="Sandi yang tersimpan di komputer ini untuk kredensial tersebut ikut dihapus."
         onConfirm={() => {
-          for (const row of rows) onRemove(row.id);
+          onRemoveAll(rows.map((row) => row.id));
           setClearing(false);
         }}
       />

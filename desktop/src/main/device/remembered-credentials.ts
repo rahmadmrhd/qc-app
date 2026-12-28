@@ -122,6 +122,7 @@ export function createRememberedCredentials(
       entries = kept;
       // Tulis ulang gagal: buang berkasnya, daripada sandi yang dihapus muncul lagi.
       if (crypto && !persist(crypto)) rmSync(file, { force: true });
+      onChange?.();
     },
   };
 }
