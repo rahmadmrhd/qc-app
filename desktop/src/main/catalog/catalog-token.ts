@@ -5,6 +5,13 @@
 // katalog dinonaktifkan dan Country Lock tetap jalan dengan Tipe dipilih manual.
 
 declare const __CATALOG_TOKEN__: string | null | undefined;
+declare const __CATALOG_TOKEN_PRODUCTION__: string | null | undefined;
 
 export const CATALOG_TOKEN: string | null =
   typeof __CATALOG_TOKEN__ === 'string' && __CATALOG_TOKEN__.length > 0 ? __CATALOG_TOKEN__ : null;
+
+/** Hanya beta: token server production (`CATALOG_TOKEN` = staging di sana). */
+export const CATALOG_TOKEN_PRODUCTION: string | null =
+  typeof __CATALOG_TOKEN_PRODUCTION__ === 'string' && __CATALOG_TOKEN_PRODUCTION__.length > 0
+    ? __CATALOG_TOKEN_PRODUCTION__
+    : null;

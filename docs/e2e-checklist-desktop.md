@@ -530,3 +530,13 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 - Versi aplikasi (`desktop/package.json`) dan commit: 
 - Perangkat yang dipakai (model, firmware): 
 - Ringkasan temuan dan keputusan lanjut: 
+
+## Z. QC App Beta (2026-12-29; BELUM diuji)
+
+| No | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| Z1 | Pasang beta di komputer yang sudah punya versi rilis | Dua aplikasi, dua shortcut, ikon berbeda; keduanya bisa jalan bersamaan | |
+| Z2 | Buka beta, pilih Lanjut | Judul "QC App Beta · Staging", terhubung ke staging | |
+| Z3 | Buka ulang, "Ganti ke production" | Aplikasi terbuka ulang, judul PRODUCTION; login dan draft staging tidak terbawa | |
+| Z4 | Tekan menu Country Lock di web saat keduanya terpasang | Yang terbuka versi rilis | |
+| Z5 | Merge perubahan desktop ke `dev` sesudah beta terpasang | Beta menawarkan pembaruan, juga saat memakai server production | |

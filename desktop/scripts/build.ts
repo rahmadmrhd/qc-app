@@ -48,6 +48,24 @@ function resolveCatalogTokenOrExit(): ReturnType<typeof resolveCatalogToken> {
   }
 }
 const catalogToken = resolveCatalogTokenOrExit();
+// Beta (`QC_CHANNEL=beta`): `CATALOG_TOKEN` = server staging, `CATALOG_TOKEN_PRODUCTION` = server production.
+const beta = process.env.QC_CHANNEL === 'beta';
+function resolveProductionTokenOrExit(): string | null {
+  if (!beta) return null;
+  try {
+    return resolveCatalogToken(
+      { CATALOG_TOKEN: process.env.CATALOG_TOKEN_PRODUCTION },
+      process.argv.includes('--require-catalog-token'),
+    ).token;
+  } catch (error) {
+    console.error(
+      `build desktop gagal (CATALOG_TOKEN_PRODUCTION): ${error instanceof Error ? error.message : error}`,
+    );
+    process.exit(1);
+  }
+}
+const productionToken = resolveProductionTokenOrExit();
+if (beta && !spikeOnly) console.log('kanal: beta');
 if (!spikeOnly) {
   console.log(
     uiKey.fingerprint
@@ -86,6 +104,8 @@ async function bundle(entry: string, outdir: string, format: 'esm' | 'cjs', nami
       __UI_PUBLIC_KEY_PEM__: JSON.stringify(uiKey.pem),
       __RELEASE_PUBLIC_KEY_PEM__: JSON.stringify(releaseKey.pem),
       __CATALOG_TOKEN__: JSON.stringify(catalogToken.token),
+      __CATALOG_TOKEN_PRODUCTION__: JSON.stringify(productionToken),
+      __QC_CHANNEL__: JSON.stringify(beta ? 'beta' : 'release'),
     },
     ...(naming ? { naming } : {}),
   });

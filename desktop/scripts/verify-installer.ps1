@@ -4,7 +4,13 @@
 param([switch]$VerifyOnly)
 $ErrorActionPreference = 'Stop'
 $name = 'QC App (Desktop)'
-$aumid = 'id.my.rhd.qc-app'
+$exeName = 'QC App'
+$aumid = 'RHDev.QC'
+if ($env:QC_CHANNEL -eq 'beta') {
+  $name = 'QC App Beta'
+  $exeName = 'QC App Beta'
+  $aumid = 'RHDev.QC-beta'
+}
 
 if (-not $VerifyOnly) {
   if ($env:CI -ne 'true') { throw 'Pasang/copot hanya di CI. Di komputer biasa pakai -VerifyOnly.' }
@@ -22,7 +28,7 @@ foreach ($link in $links) {
   if (-not (Test-Path $link)) { throw "Shortcut tidak ada: $link" }
   $shortcut = $shell.CreateShortcut($link)
   $target = $shortcut.TargetPath
-  if ((Split-Path $target -Leaf) -ne 'QC App.exe' -or -not (Test-Path $target)) { throw "Target salah: $link -> $target" }
+  if ((Split-Path $target -Leaf) -ne "$exeName.exe" -or -not (Test-Path $target)) { throw "Target salah: $link -> $target" }
   $icon = ($shortcut.IconLocation -split ',')[0]
   if ($icon -and $icon -ne $target) { throw "Ikon shortcut bukan ikon exe: $link -> $icon" }
   $item = $explorer.Namespace((Split-Path $link)).ParseName((Split-Path $link -Leaf))
@@ -32,7 +38,7 @@ foreach ($link in $links) {
 }
 
 if (-not $VerifyOnly) {
-  Start-Process (Join-Path (Split-Path $target) 'Uninstall QC App.exe') -ArgumentList '/S', '/currentuser' -Wait
+  Start-Process (Join-Path (Split-Path $target) "Uninstall $exeName.exe") -ArgumentList '/S', '/currentuser' -Wait
   # Uninstaller NSIS berjalan dari salinan sementara, jadi proses pertama selesai lebih dulu.
   $deadline = (Get-Date).AddSeconds(90)
   while (($links | Where-Object { Test-Path $_ }) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }

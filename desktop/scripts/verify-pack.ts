@@ -30,7 +30,8 @@ try {
 }
 const dirName = unpackedDirName(arch);
 const unpacked = join(root, 'dist-app', dirName);
-const exe = join(unpacked, 'QC App.exe');
+const beta = process.env.QC_CHANNEL === 'beta';
+const exe = join(unpacked, beta ? 'QC App Beta.exe' : 'QC App.exe');
 
 function dirSize(dir: string): number {
   let total = 0;
@@ -45,8 +46,8 @@ if (!existsSync(exe)) fail(`${exe} tidak ada; jalankan "bun run --cwd desktop pa
 
 const brandingProblem = exeBrandingProblem(
   readFileSync(exe),
-  readFileSync(join(root, 'assets', 'icon.ico')),
-  'QC App (Desktop)',
+  readFileSync(join(root, 'assets', beta ? 'icon-beta.ico' : 'icon.ico')),
+  beta ? 'QC App Beta' : 'QC App (Desktop)',
 );
 if (brandingProblem !== null) fail(brandingProblem);
 

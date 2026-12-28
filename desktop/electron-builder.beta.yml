@@ -1,0 +1,9 @@
+# Installer beta (spek 2026-12-29-desktop-beta-design.md): aplikasi terpisah dari rilis, terpasang berdampingan.
+extends: ./electron-builder.yml
+appId: RHDev.QC-beta
+productName: QC App Beta
+extraMetadata:
+  name: '@qc/desktop-beta'
+win:
+  executableName: QC App Beta
+  icon: assets/icon-beta.ico

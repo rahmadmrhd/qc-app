@@ -17,6 +17,8 @@ Semua nilai di bawah disimpan pada **environment GitHub `desktop-release`** (Set
 
 Kunci privat penandatangan **tidak** ada di job `build` (yang menjalankan kode dependensi dan electron-builder) dan **tidak** ada di server. Job `publish` tidak memasang dependensi apa pun.
 
+**Versi beta** memakai environment `desktop-beta` dengan kunci, folder, dan service account sendiri (`docs/superpowers/specs/2026-12-29-desktop-beta-design.md`).
+
 ## 1. Bangkitkan kunci rilis (sekali, di mesin pribadi)
 
 ```

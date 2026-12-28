@@ -1,0 +1,139 @@
+# Installer desktop BETA tiap merge ke `dev` yang menyentuh aplikasi desktop (spek 2026-12-29-desktop-beta-design.md).
+# Kunci, token, dan folder Drive ada di environment `desktop-beta` (dibatasi ke ref `dev`), terpisah dari `desktop-release`.
+# Mati sampai Variable repositori `DESKTOP_BETA_ENABLED` = `true` (diisi sesudah environment siap).
+name: Desktop beta
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'desktop/**'
+      - 'web/**'
+      - 'shared/**'
+      - 'countrylock/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/desktop-beta.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-beta
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ vars.DESKTOP_BETA_ENABLED == 'true' && github.ref == 'refs/heads/dev' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    environment: desktop-beta
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      QC_CHANNEL: beta
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Matikan konversi CRLF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # Versi beta = <major>.<minor> dari desktop/package.json + nomor run (selalu naik).
+      - name: Tentukan versi
+        id: version
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          base=$(node -p "require('./desktop/package.json').version")
+          version="${base%.*}.$RUN"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versi beta tidak valid."; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Bangun installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          UI_PUBLIC_KEY_PEM: ${{ vars.UI_PUBLIC_KEY_PEM }}
+          DESKTOP_RELEASE_PUBLIC_KEY_PEM: ${{ vars.DESKTOP_RELEASE_PUBLIC_KEY_PEM }}
+          CATALOG_TOKEN: ${{ secrets.DESKTOP_CATALOG_TOKEN }}
+          CATALOG_TOKEN_PRODUCTION: ${{ secrets.DESKTOP_CATALOG_TOKEN_PRODUCTION }}
+        run: |
+          set -euo pipefail
+          bun run build
+          bun run --cwd desktop dist:beta "-c.extraMetadata.version=$VERSION"
+
+      - name: Verifikasi x64 (asap penuh)
+        run: bun run --cwd desktop verify-pack --arch x64
+
+      - name: Verifikasi arm64 (statis)
+        run: bun run --cwd desktop verify-pack --arch arm64
+
+      - name: Uji pasang x64 (nama, ikon, shortcut, AUMID)
+        shell: pwsh
+        run: ./desktop/scripts/verify-installer.ps1
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-beta-installers
+          path: desktop/dist-app/QC-App-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  # Tanpa `bun install`: tak ada kode dependensi yang berjalan di job yang memegang kunci.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: desktop-beta
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-beta-installers
+          path: ${{ runner.temp }}/installers
+
+      - name: Terbitkan ke Drive
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          INSTALLERS_DIR: ${{ runner.temp }}/installers
+          FOLDER_ID: ${{ vars.DESKTOP_RELEASES_FOLDER_ID }}
+          DESKTOP_RELEASE_PUBLIC_KEY_PEM: ${{ vars.DESKTOP_RELEASE_PUBLIC_KEY_PEM }}
+          GOOGLE_SA_KEY_JSON: ${{ secrets.DESKTOP_DRIVE_PUBLISHER_KEY }}
+          RELEASE_SIGNING_KEY: ${{ secrets.DESKTOP_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versi beta tidak valid."; exit 1; }
+          [ -n "$FOLDER_ID" ] || { echo "::error::Variable DESKTOP_RELEASES_FOLDER_ID kosong."; exit 1; }
+          [ -n "$GOOGLE_SA_KEY_JSON" ] || { echo "::error::Secret DESKTOP_DRIVE_PUBLISHER_KEY kosong."; exit 1; }
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "::error::Secret DESKTOP_RELEASE_SIGNING_KEY kosong."; exit 1; }
+          umask 077
+          sa_key="$RUNNER_TEMP/sa-key.json"
+          sign_key="$RUNNER_TEMP/release-signing-key.pem"
+          notes="$RUNNER_TEMP/notes.md"
+          printf '%s' "$GOOGLE_SA_KEY_JSON" > "$sa_key"
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$sign_key"
+          git log -1 --format=%B | head -n 20 > "$notes"
+          export GOOGLE_SA_KEY_FILE="$sa_key" RELEASE_SIGNING_KEY_FILE="$sign_key"
+          bun run scripts/publish-desktop-release.ts --version "$VERSION" --dir "$INSTALLERS_DIR" --changelog-file "$notes" --folder-id "$FOLDER_ID"
+
+      - name: Hapus kunci
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa-key.json" "$RUNNER_TEMP/release-signing-key.pem"
