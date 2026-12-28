@@ -5,7 +5,7 @@
  *   tarik:    bun run scripts/publish-desktop-release.ts --version X.Y.Z --folder-id <idDrive> --withdraw
  *
  * Rahasia hanya lewat lingkungan/berkas, tak pernah argumen atau log:
- *   GOOGLE_SA_KEY_FILE            berkas kunci service account PENERBIT (hanya berhak menulis folder rilis)
+ *   GOOGLE_SA_KEY_FILE            publisher.json (login OAuth pemilik Drive, scope drive.file; scripts/google-publisher-login.ts)
  *   RELEASE_SIGNING_KEY_FILE      berkas kunci privat Ed25519 penandatangan rilis (*.release-signing-key.pem)
  *   DESKTOP_RELEASE_PUBLIC_KEY_PEM kunci publik yang tertanam di aplikasi (pasangan diperiksa sebelum menandatangani)
  * Kode keluar: 0 berhasil, 1 gagal, 2 salah pakai.

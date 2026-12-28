@@ -43,6 +43,8 @@ dan manifest yang ditetapkan di sini), kode-tanda-tangan Authenticode (pertanyaa
 | A2. Server membaca GitHub Releases publik tanpa token (ditambahkan revisi 2, saat repositori publik) | sederhana, tanpa Drive; tetapi berhenti bekerja begitu repositori kembali privat (butuh token, yaitu pilihan A) dan menjadikan GitHub dependensi pengguna | ditolak: melanggar kendala 3.1 |
 | **C. CI mengunggah ke folder Google Drive khusus; server membaca lewat klien Drive yang sudah ada** | memakai kode teruji (`uploadFile` resumable, `downloadFile` stream, penjaga folder), kuota dan peringatan kuota sudah ada, server hanya butuh hak baca satu folder; CI memegang kunci service account penerbit terpisah (tulis hanya di folder itu) | **dipilih** |
 
+Diubah 2026-12-29 (keputusan pemilik): penerbit bukan lagi service account, melainkan login OAuth pemilik Drive, karena service account tanpa kuota tak dapat mengunggah (`2026-12-29-desktop-beta-design.md`).
+
 Dalam semua pilihan, aset yang sama juga dilampirkan ke GitHub Release privat sebagai arsip pemilik.
 
 ### 4.2 Mesin pembaruan di aplikasi

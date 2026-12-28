@@ -30,7 +30,7 @@ try {
 }
 const dirName = unpackedDirName(arch);
 const unpacked = join(root, 'dist-app', dirName);
-const beta = process.env.QC_CHANNEL === 'beta';
+const beta = process.argv.includes('--beta') || process.env.QC_CHANNEL === 'beta';
 const exe = join(unpacked, beta ? 'QC App Beta.exe' : 'QC App.exe');
 
 function dirSize(dir: string): number {

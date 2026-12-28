@@ -90,8 +90,10 @@ async function loadKey(options: TokenProviderOptions): Promise<GoogleKey> {
       refreshToken === ''
     ) {
       console.error('Berkas login Google tidak lengkap (client_id/client_secret/refresh_token)');
-      return unavailable('Kunci service account Google tidak valid. Hubungi admin.');
+      return unavailable('Berkas login Google tidak valid. Hubungi admin.');
     }
+    // Server memakai service account; baris ini membantu bila publisher.json salah terpasang di sana.
+    console.warn('Google memakai login pengguna (authorized_user), bukan service account');
     return { clientId, clientSecret, refreshToken };
   }
   const { client_email: clientEmail, private_key: pem } = parsed;
