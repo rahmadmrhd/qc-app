@@ -69,7 +69,9 @@ test('pratinjau dapat diklik: membuka penampil dengan gambar yang lebih besar; E
   await userEvent.click(screen.getByRole('button', { name: 'Perbesar pratinjau label' }));
   const zoom = await screen.findByRole('img', { name: 'Pratinjau label diperbesar' });
   expect(Number(zoom.getAttribute('src')?.split('lebar=')[1])).toBeGreaterThan(360);
-  expect(screen.queryByRole('link', { name: 'Unduh' })).toBeNull();
+  const unduh = screen.getByRole('link', { name: 'Unduh' });
+  expect(unduh).toHaveAttribute('download', 'pratinjau-label.png');
+  expect(unduh).toHaveAttribute('href', zoom.getAttribute('src'));
   await userEvent.keyboard('{Escape}');
   expect(screen.queryByRole('img', { name: 'Pratinjau label diperbesar' })).toBeNull();
 });

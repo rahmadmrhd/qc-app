@@ -162,7 +162,7 @@ export function LabelPreview({
                       ? { image: logo, width: logo.naturalWidth, height: logo.naturalHeight }
                       : null,
                   ),
-                  downloadUrl: null,
+                  filename: 'pratinjau-label.png',
                   width: 30 * ZOOM_PX_PER_MM,
                   height: 30 * ZOOM_PX_PER_MM,
                   extra: (

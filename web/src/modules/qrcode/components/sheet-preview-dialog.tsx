@@ -108,7 +108,7 @@ export function SheetPreviewDialog({
           title: 'Pratinjau lembar 10 × 14',
           alt: 'Gambar lembar 10 × 14',
           load: (render) => render({ url, isLoading: state !== 'error' }),
-          downloadUrl: null,
+          filename: 'pratinjau-lembar.png',
           fit: 'width',
           width: SHEET.widthMm * SHEET_PX_PER_MM,
           height: SHEET.heightMm * SHEET_PX_PER_MM,

@@ -56,8 +56,8 @@ export interface ViewerItem extends ViewerSource {
   key: string;
   title: string;
   alt?: string;
-  /** Berkas asli untuk "Unduh"; bawaan = `src`/URL hasil muat; `null` = tanpa unduh (pratinjau hasil gambar sendiri). */
-  downloadUrl?: string | null;
+  /** Berkas asli untuk "Unduh"; bawaan = `src`/URL hasil muat. */
+  downloadUrl?: string;
   filename?: string;
   referrerPolicy?: 'no-referrer';
   /** 100% = selebar wadah (bergulir ke bawah), bukan seluruh gambar pas layar; untuk lembar panjang. */
@@ -332,7 +332,7 @@ function Viewer({
                 )
               : null}
             {withImage(item, ({ url, mime }) =>
-              url && item.downloadUrl !== null ? (
+              url ? (
                 <Button asChild variant="outline" color="primary" size="icon">
                   <a
                     href={item.downloadUrl ?? url}

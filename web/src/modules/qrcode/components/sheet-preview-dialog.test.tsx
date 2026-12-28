@@ -64,3 +64,16 @@ test('kontrol zoom tetap tampil walau pratinjau gagal dibuat (canvas tak tersedi
   expect(await screen.findByRole('alert')).toHaveTextContent('Pratinjau gagal dibuat');
   expect(screen.getByRole('button', { name: 'Perbesar zoom' })).toBeInTheDocument();
 });
+
+test('unduh pratinjau lembar: gambar pratinjau apa adanya, bernama "pratinjau-lembar.png"', async () => {
+  const context = new Proxy(
+    { measureText: () => ({ width: 1 }) },
+    { get: (target, key) => (key in target ? target[key as 'measureText'] : () => undefined) },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA');
+  open();
+  const unduh = await screen.findByRole('link', { name: 'Unduh' });
+  expect(unduh).toHaveAttribute('download', 'pratinjau-lembar.png');
+  expect(unduh).toHaveAttribute('href', 'data:image/png;base64,AA');
+});
