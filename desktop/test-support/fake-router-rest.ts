@@ -229,12 +229,15 @@ export function startFakeRouterRest(
   const requests: FakeRouterRequest[] = [];
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
-  const payloads: Record<string, unknown> = {
-    '/rest/system/resource': data.resource ?? DEFAULT_RESOURCE,
-    '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
-    '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
-    '/rest/system/routerboard': data.routerboard ?? DEFAULT_ROUTERBOARD,
-  };
+  // `Map`: kuncinya bisa berasal dari URL permintaan, jadi jangan objek biasa (CodeQL js/remote-property-injection).
+  const payloads = new Map<string, unknown>(
+    Object.entries({
+      '/rest/system/resource': data.resource ?? DEFAULT_RESOURCE,
+      '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
+      '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
+      '/rest/system/routerboard': data.routerboard ?? DEFAULT_ROUTERBOARD,
+    }),
+  );
 
   // Koleksi (langkah 3, diperluas langkah 4 dengan bridge/port dan script): larik DIKLONING supaya fixture tes
   // yang dipakai ulang antar tes tak pernah termutasi oleh tulisan server ini; seed BUKAN larik diteruskan apa
@@ -396,7 +399,7 @@ export function startFakeRouterRest(
     }
 
     const mode = handler(path) ?? 'ok';
-    if (path.startsWith('/rest/file?')) payloads[path] = data.files?.() ?? [];
+    if (path.startsWith('/rest/file?')) payloads.set(path, data.files?.() ?? []);
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -436,7 +439,7 @@ export function startFakeRouterRest(
           // Enam jalur koleksi hidup di `collections`, bukan `payloads` -- `collections[path]` dicek LEBIH DULU
           // supaya mode lambat pada salah satu jalur koleksi tetap menjawab isi koleksinya yang sesungguhnya,
           // bukan diam-diam jatuh ke `{}` (hanya jalur STATIS, yang memang hidup di `payloads`, memakai itu).
-          if (!res.destroyed) json(200, collections[path] ?? payloads[path] ?? {});
+          if (!res.destroyed) json(200, collections[path] ?? payloads.get(path) ?? {});
         }, data.slowMs ?? SLOW_MS);
         timers.add(timer);
         return;
@@ -461,8 +464,8 @@ export function startFakeRouterRest(
           handleCollection(match, method, record, json, res);
           return;
         }
-        if (path in payloads) {
-          json(200, payloads[path]);
+        if (payloads.has(path)) {
+          json(200, payloads.get(path));
           return;
         }
         json(404, { error: 404, message: 'Not Found' });
