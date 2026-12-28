@@ -969,17 +969,18 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       found = await safeReadRemembered(r, d, ip, signal);
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
       if (found?.ok) break;
+      // Ditandai lebih dulu: entri baru di bawah tak boleh mengulang sandi tersimpan yang sudah ditolak.
+      const silent = found?.ok === false && found.error === 'UNAVAILABLE';
+      if (!silent) d.rememberedRejected = true;
       // Entri yang ditambahkan selagi itu dicoba dulu.
       if (advanceCredential(d)) {
         found = null;
         continue;
       }
-      if (found && !found.ok && found.error === 'UNAVAILABLE') {
-        // Perangkat tak menjawab: dibatasi, agar tak dibanjiri login.
+      // Perangkat tak menjawab: dibatasi, agar tak dibanjiri login.
+      if (silent) {
         d.rememberedFailures += 1;
         if (d.rememberedFailures < REMEMBERED_ATTEMPTS) break;
-      } else {
-        d.rememberedRejected = true;
       }
       found = null;
       break;
