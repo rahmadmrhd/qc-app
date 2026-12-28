@@ -312,6 +312,11 @@ export interface UpdateNowResult {
   message: string;
 }
 
+/** Hasil "Periksa pembaruan": belum mengunduh apa pun. `notes` = teks polos catatan rilis. */
+export type UpdateCheckResult =
+  | { status: 'available'; version: string; notes: string }
+  | { status: 'up-to-date' | 'busy' | 'unavailable' | 'failed'; message: string };
+
 export interface QcBridge {
   version: number;
   /**
@@ -527,9 +532,12 @@ export interface QcBridge {
     /** Versi aplikasi desktop terpasang (semver). */
     version(): Promise<string>;
     /** Memeriksa, mengunduh, memasang, dan memulai ulang TANPA dialog; hasilnya selalu pesan terkontrol. */
-    update(): Promise<UpdateNowResult>;
+    /** `expectedVersion` (v27): batal bila rilis sudah berganti dari versi yang dikonfirmasi. */
+    update(expectedVersion?: string): Promise<UpdateNowResult>;
     /** Membuka halaman daftar unduhan di peramban sistem (alamat dari pengaturan, bukan dari renderer). */
     openDownloads(): Promise<void>;
+    /** Jembatan v27 (`UPDATE_CHECK_BRIDGE_VERSION`): cek versi saja; pasang tetap lewat `update()`. */
+    check(): Promise<UpdateCheckResult>;
   };
   /** Jembatan v5 (`CATALOG_BRIDGE_VERSION`): katalog Tipe offline; pemakai memeriksa versinya. */
   catalog: {
@@ -1031,7 +1039,16 @@ export const BRIDGE_ARGS = {
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),
   multiOpenWeb: z.tuple([MacArgSchema]),
   appVersion: z.tuple([]),
-  appUpdate: z.tuple([]),
+  appUpdate: z.union([
+    z.tuple([]),
+    z.tuple([
+      z
+        .string()
+        .max(64)
+        .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
+    ]),
+  ]),
+  appCheck: z.tuple([]),
   appOpenDownloads: z.tuple([]),
 } as const satisfies Record<keyof typeof BRIDGE_CHANNELS, z.ZodType>;
 

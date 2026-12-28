@@ -1,14 +1,11 @@
+import { UPDATE_CHECK_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import { APP_BRIDGE_VERSION } from '@countrylock/bridge-contract';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { isStandalone } from '@/app/pwa/install';
 import { APP_CREATOR, loadServerInfo } from '@/app/shell/app-info';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { CheckUpdate } from '@/app/shell/check-update';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { getBridge, isDesktop } from '@/lib/platform';
 
 interface AboutInfo {
@@ -42,6 +39,8 @@ function platformLabel(): string {
 /** Dialog "Tentang aplikasi" dari menu akun: nama, versi yang sedang berjalan di server, build, dan pembuatnya. */
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const about = useQuery({ queryKey: ['about'], queryFn: loadAbout, retry: false, gcTime: 0 });
+  const bridge = getBridge();
+  const [locked, setLocked] = useState(false);
   const pending = about.isError ? 'Tidak dapat dimuat' : 'Memuat…';
   const rows: [string, string][] = [
     ['Nama', 'QC App'],
@@ -55,17 +54,13 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
     ['Pembuat', APP_CREATOR],
   ];
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+    <Dialog open onOpenChange={(open) => !open && !locked && onClose()}>
+      <DialogContent aria-describedby={undefined} showCloseButton={!locked}>
         <DialogHeader>
           <div className="flex items-center gap-3">
             <img src="/favicon.svg" alt="" className="size-12 rounded-lg" />
             <div className="min-w-0">
               <DialogTitle>Tentang QC App</DialogTitle>
-              <DialogDescription>
-                Aplikasi Quality Control: serah terima, Serial Number, Form QC, stiker, dan Country
-                Lock.
-              </DialogDescription>
             </div>
           </div>
         </DialogHeader>
@@ -77,6 +72,9 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </dl>
+        {bridge && bridge.version >= UPDATE_CHECK_BRIDGE_VERSION ? (
+          <CheckUpdate bridge={bridge} onLockChange={setLocked} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

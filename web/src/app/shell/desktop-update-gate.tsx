@@ -64,6 +64,11 @@ function UpdateRequiredScreen() {
           Versi aplikasi ini sudah terlalu lama untuk server. Perbarui dulu supaya semua fitur jalan
           lagi. Country Lock tetap bisa dipakai.
         </p>
+        {running && (
+          <p role="status" className="text-sm">
+            Mengunduh pembaruan, paling lama 30 menit...
+          </p>
+        )}
         {restarting && (
           <p role="status" className="text-sm">
             {RESTARTING_TEXT}

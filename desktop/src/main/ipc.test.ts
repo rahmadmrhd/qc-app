@@ -227,6 +227,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       version: vi.fn(() => '1.2.3'),
       update: vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang pembaruan' })),
       openDownloads: vi.fn(async () => undefined),
+      check: vi.fn(async () => ({ status: 'up-to-date' as const, message: 'Sudah terbaru' })),
     },
     multi,
     credentials,
@@ -1072,6 +1073,10 @@ describe('registerIpc', () => {
         message: 'Memasang pembaruan',
       });
       await call(BRIDGE_CHANNELS.appOpenDownloads);
+      expect(await call(BRIDGE_CHANNELS.appCheck)).toEqual({
+        status: 'up-to-date',
+        message: 'Sudah terbaru',
+      });
       expect(deps.app.update).toHaveBeenCalledOnce();
       expect(deps.app.openDownloads).toHaveBeenCalledOnce();
       store.close();
@@ -1083,6 +1088,7 @@ describe('registerIpc', () => {
         BRIDGE_CHANNELS.appVersion,
         BRIDGE_CHANNELS.appUpdate,
         BRIDGE_CHANNELS.appOpenDownloads,
+        BRIDGE_CHANNELS.appCheck,
       ]) {
         await expect(call(channel, 'https://jahat.example')).rejects.toThrow(/Argumen tidak valid/);
       }
@@ -1100,12 +1106,13 @@ describe('registerIpc', () => {
       store.close();
     });
 
-    test('pengirim tak dipercaya ditolak di ketiga kanal', async () => {
+    test('pengirim tak dipercaya ditolak di semua kanal app', async () => {
       const untrusted = setup({ isTrustedSender: () => false });
       for (const channel of [
         BRIDGE_CHANNELS.appVersion,
         BRIDGE_CHANNELS.appUpdate,
         BRIDGE_CHANNELS.appOpenDownloads,
+        BRIDGE_CHANNELS.appCheck,
       ]) {
         await expect(untrusted.call(channel)).rejects.toThrow(/tidak dipercaya/);
       }

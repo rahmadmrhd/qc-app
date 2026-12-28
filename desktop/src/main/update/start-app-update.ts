@@ -50,6 +50,7 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
     warn: (message: unknown) => deps.log(String(message)),
     error: (message: unknown) => deps.log(String(message)),
   };
+  let checkFailed = false;
   updater.setFeedURL(
     createUpdateProviderOptions({
       serverUrl: deps.serverUrl,
@@ -58,6 +59,9 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
       arch: deps.arch,
       fetchImpl: deps.fetchImpl,
       log: deps.log,
+      onChecked: (failed) => {
+        checkFailed = failed;
+      },
     }),
   );
   const controller = createAppUpdater({
@@ -65,6 +69,7 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
     dialog: deps.dialog,
     isBusy: deps.isBusy,
     busyMessage: deps.busyMessage,
+    lastCheckFailed: () => checkFailed,
     log: deps.log,
     setTimer: (fn, ms) => {
       const handle = setTimeout(fn, ms);

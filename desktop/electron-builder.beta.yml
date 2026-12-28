@@ -4,6 +4,7 @@ appId: RHDev.QC-beta
 productName: QC App Beta
 extraMetadata:
   name: '@qc/desktop-beta'
+  description: QC App Desktop Beta
 win:
   executableName: QC App Beta
   icon: assets/icon-beta.ico

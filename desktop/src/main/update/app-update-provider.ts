@@ -1,8 +1,9 @@
 // Provider kustom `electron-updater` (spek desktop 4.2/5.5, rencana bagian 4): sumber pembaruan = server QC, bukan GitHub.
 // Mengambil manifest rilis bertanda tangan, memverifikasinya dengan kunci publik tertanam (`evaluateRelease`), baru
 // menyerahkan `UpdateInfo` (url server, sha512, ukuran) ke `electron-updater`, yang mengunduh, memeriksa sha512, dan memasang.
-// "Tidak ada pembaruan" (404, JSON rusak, tanda tangan tak sah, versi tak lebih baru, jaringan putus) dikembalikan sebagai
-// `UpdateInfo` berversi terpasang: `electron-updater` menyimpulkan tidak ada pembaruan tanpa galat. Alasan hanya di log.
+// Tanpa pembaruan (404, versi tak lebih baru) maupun gagal diperiksa (jaringan, server, JSON, tanda tangan) dikembalikan
+// sebagai `UpdateInfo` berversi terpasang sehingga cek berkala senyap; `onChecked` membedakan keduanya untuk cek manual.
+// Alasan rinci hanya di log.
 
 import type { ReleaseArch } from '@shared/desktop-release';
 import { Provider, type UpdateInfo } from 'electron-updater';
@@ -18,6 +19,8 @@ export interface QcProviderConfig {
   arch: ReleaseArch;
   fetchImpl: typeof fetch;
   log: (message: string) => void;
+  /** Hasil tiap cek: `true` = tak bisa diperiksa (bukan "sudah terbaru"). `UpdateInfo` tak bisa membawanya. */
+  onChecked?: (failed: boolean) => void;
 }
 
 export interface QcProviderOptions extends QcProviderConfig {
@@ -65,9 +68,11 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
   }
 
   async getLatestVersion(): Promise<UpdateInfo> {
-    const { serverUrl, publicKeyPem, installedVersion, arch, fetchImpl, log } = this.config;
-    const none = (reason: string): UpdateInfo => {
+    const { serverUrl, publicKeyPem, installedVersion, arch, fetchImpl, log, onChecked } =
+      this.config;
+    const none = (reason: string, failed = true): UpdateInfo => {
       log(`Pembaruan aplikasi: ${reason}`);
+      onChecked?.(failed);
       return {
         version: installedVersion,
         files: [],
@@ -84,7 +89,8 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
         credentials: 'omit',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (!response.ok) return none(`server menjawab ${response.status}`);
+      // 404 = belum ada rilis, atau server tak bisa membaca foldernya (404 seragam): pesannya netral.
+      if (!response.ok) return none(`server menjawab ${response.status}`, response.status !== 404);
       text = await readCappedText(response, MAX_RESPONSE_BYTES);
     } catch {
       return none('server tidak terjangkau');
@@ -113,7 +119,8 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
       installedVersion,
       arch,
     });
-    if (result.kind === 'none') return none(result.reason);
+    if (result.kind === 'none') return none(result.reason, result.failed);
+    onChecked?.(false);
     const { manifest, file } = result;
     const url = `${serverUrl}/api/desktop/app-file/${manifest.version}/${file.name}`;
     return {

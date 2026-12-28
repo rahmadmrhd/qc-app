@@ -1159,9 +1159,16 @@ function runApp(): void {
       },
       app: {
         version: () => app.getVersion(),
-        update: async () =>
+        update: async (expectedVersion) =>
           appUpdater
-            ? appUpdater.updateNow()
+            ? appUpdater.updateNow(expectedVersion)
+            : {
+                status: 'unavailable' as const,
+                message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+              },
+        check: async () =>
+          appUpdater
+            ? appUpdater.check()
             : {
                 status: 'unavailable' as const,
                 message: 'Pembaruan otomatis tidak aktif di instalasi ini',
@@ -1484,12 +1491,18 @@ function runApp(): void {
         // NETRAL -- sejak Penting #1, flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`), jadi
         // "penerapan konfigurasi router sedang berjalan" (menyiratkan operator menekan "Terapkan..." secara
         // sadar) tak selalu akurat; "menyinkronkan" benar untuk KEDUA kasus tanpa perlu membedakan sumbernya.
+        // Sesi Multi yang menunggu perangkat juga sibuk: mulai ulang memutus sesinya.
         isBusy: () =>
-          (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
-        busyMessage: () =>
-          ipcHandle?.isRouterApplying()
-            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
-            : 'Inject sedang berjalan, tunggu selesai dulu',
+          (ipcHandle?.isInjecting() ?? false) ||
+          multiHost.isRunning() ||
+          (ipcHandle?.isRouterApplying() ?? false),
+        busyMessage: () => {
+          if (ipcHandle?.isRouterApplying())
+            return 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu';
+          return multiHost.isRunning()
+            ? 'Mode Multi sedang berjalan, hentikan dulu'
+            : 'Inject sedang berjalan, tunggu selesai dulu';
+        },
         log: (message) => console.log(`[pembaruan] ${message}`),
       })
         .then((controller) => {
