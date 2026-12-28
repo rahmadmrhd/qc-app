@@ -6,6 +6,14 @@
 
 /** Shortcut: maks. 70 PR agar muat di batas catatan manifest (20.000 karakter); sisanya disebut jumlahnya. */
 const MAX_LINES = 70;
+const MAX_TITLE = 200;
+
+/** Judul PR = teks tak tepercaya: tanpa karakter kontrol atau pengatur arah, panjang dibatasi. */
+const clean = (title: string) =>
+  title
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .trim()
+    .slice(0, MAX_TITLE);
 
 export function betaNotes(log: string): string {
   const lines: string[] = [];
@@ -13,12 +21,12 @@ export function betaNotes(log: string): string {
     const [subject = '', body = ''] = record.trim().split('\x1f');
     const merged = /^Merge pull request (#\d+) /.exec(subject);
     // Merge commit memuat judul PR di badan; squash merge di subjek, berakhiran `(#n)`.
-    if (merged) lines.push(`- ${(body.trim().split('\n')[0] || subject).trim()} (${merged[1]})`);
-    else if (/\(#\d+\)$/.test(subject)) lines.push(`- ${subject}`);
+    if (merged) lines.push(`- ${clean(body.trim().split('\n')[0] || subject)} (${merged[1]})`);
+    else if (/\(#\d+\)$/.test(subject)) lines.push(`- ${clean(subject)}`);
   }
   const shown = lines.slice(0, MAX_LINES);
   if (lines.length > MAX_LINES) shown.push(`- dan ${lines.length - MAX_LINES} PR lainnya`);
-  return shown.join('\n') || '- Tidak ada PR baru sejak rilis terakhir';
+  return shown.join('\n') || '- Tidak ada PR baru yang tercatat';
 }
 
 if (import.meta.main) console.log(betaNotes(await Bun.stdin.text()));

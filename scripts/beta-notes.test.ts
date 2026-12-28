@@ -17,6 +17,12 @@ describe('catatan rilis beta', () => {
     ).toBe('- feat: dua (#2)\n- fix: satu (#1)');
   });
 
+  test('judul dibersihkan dan dipotong', () => {
+    expect(betaNotes(log([`a\u202e\u001b${'b'.repeat(300)} (#3)`, '']))).toBe(
+      `- a${'b'.repeat(199)}`,
+    );
+  });
+
   test('kosong dan lebih dari 70 PR', () => {
     expect(betaNotes('')).toContain('Tidak ada PR baru');
     const many = Array.from({ length: 72 }, (_, i): [string, string] => [`x (#${i})`, '']);
