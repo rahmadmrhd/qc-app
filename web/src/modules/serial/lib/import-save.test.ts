@@ -38,3 +38,13 @@ test('existingByNumber berkunci semua nomor unit', () => {
   const map = existingByNumber([{ serial: 'A', serials: ['A', 'B'] } as never]);
   expect([...map.keys()]).toEqual(['A', 'B']);
 });
+
+test('Cek Ulang: unit satu nomor ke Item pair wajib SN 2', () => {
+  const pair = { ...plain, serialCount: 2 as const };
+  const single = { itemId: 'lama' };
+  expect(importRejection({}, pair, 'recheck', single, 'pair')).toContain('isi SN 2');
+  expect(importRejection({ serial2: 'B' }, pair, 'recheck', single, 'pair')).toBeNull();
+  expect(importRejection({}, pair, 'recheck', { itemId: 'pair' }, 'pair')).toBeNull();
+  const both = { itemId: 'lama', serials: ['A', 'B'] };
+  expect(importRejection({}, pair, 'recheck', both, 'pair')).toBeNull();
+});

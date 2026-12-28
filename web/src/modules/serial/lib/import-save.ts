@@ -17,10 +17,18 @@ export function importRejection(
   row: { serial2?: string | undefined },
   item: ImportItemRule | undefined,
   mode: SerialRecordMode,
+  /** Unit tersimpan baris ini (Cek Ulang) dan Item yang dipilih untuknya. */
+  unit?: { itemId: string; serials?: string[] | undefined } | undefined,
+  itemId?: string,
 ): string | null {
   if (!item) return 'Item belum dipilih atau tidak bisa dipakai';
   if (item.proofRequired) return 'Item ini wajib foto bukti; catat manual';
   if (item.qcForm) return 'Item ini memakai Form QC; catat manual';
+  // Unit bernomor satu pindah ke Item berpasangan: nomor ke-2 wajib disertakan.
+  const toPair = mode === 'recheck' && unit !== undefined && unit.itemId !== itemId;
+  if (toPair && item.serialCount === 2 && !row.serial2 && (unit.serials?.length ?? 1) < 2) {
+    return 'Item berpasangan: unit ini punya satu nomor, isi SN 2';
+  }
   // Cek ulang atas unit yang sudah ada boleh menyebut satu nomor saja.
   if (mode === 'new' && item.serialCount === 2 && !row.serial2) {
     return 'Item berpasangan: SN 2 kosong';

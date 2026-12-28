@@ -38,6 +38,7 @@ describe('SerialImportPage', () => {
     sent: unknown[],
     stored: unknown[] = [],
     mode: 'new' | 'recheck' = 'new',
+    csv = 'Serial Number,Tipe\nABC1,X1\nABC2,X1\n',
   ) {
     vi.mocked(api).mockImplementation((async (id: string, input: unknown) => {
       if (id === 'serials.saveBatch') {
@@ -72,7 +73,7 @@ describe('SerialImportPage', () => {
       </QueryClientProvider>,
     );
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
-    await user.upload(input, new File(['Serial Number,Tipe\nABC1,X1\nABC2,X1\n'], 'sn.csv'));
+    await user.upload(input, new File([csv], 'sn.csv'));
     const next = () => screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement;
     await vi.waitFor(() => expect(next()).toBeEnabled(), { timeout: 20_000 });
     await user.click(next());
@@ -128,5 +129,16 @@ describe('SerialImportPage', () => {
     );
     expect(user).toBeDefined();
     expect(screen.getAllByRole('button', { name: /^Simpan 1 baris/ })[0]).toBeInTheDocument();
+  }, 60_000);
+
+  test('hanya 100 baris dirender; baris bermasalah didahulukan', async () => {
+    const lines = Array.from({ length: 101 }, (_, i) => (i === 100 ? 'ABC1,X1' : `N${i},X1`));
+    const user = await toReview([], STORED, 'new', `Serial Number,Tipe\n${lines.join('\n')}\n`);
+    await vi.waitFor(() =>
+      expect(screen.getByText('Ditolak: Sudah tercatat; dilewati')).toBeInTheDocument(),
+    );
+    expect(screen.getByText('100 dari 101 baris ditampilkan')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Muat lebih banyak' }));
+    expect(screen.queryByText(/baris ditampilkan/)).not.toBeInTheDocument();
   }, 60_000);
 });

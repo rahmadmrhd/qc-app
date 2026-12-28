@@ -8,7 +8,7 @@ import { normalizeModelKey } from '@shared/items';
 import { normalizeSerial, SERIAL_LIMITS, type SerialRecordMode } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useDeferredValue, useMemo, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { ImportStepper } from '@/components/import/import-stepper';
 import { FormPage } from '@/components/page/form-page';
@@ -98,6 +98,8 @@ const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
 type ImportRow = SheetRow & { clientId: string };
 
+const ROWS_PER_PAGE = 100;
+
 class TooManyStickers extends Error {}
 
 function ItemStickers({
@@ -163,14 +165,22 @@ export function SerialImportPage() {
   const [preparing, setPreparing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [shown, setShown] = useState(ROWS_PER_PAGE);
 
   const bus = useWritableBus();
   const tabs = useMemo(() => (book ? tabsOf(book, settings) : []), [book, settings]);
   // Di-memo: berkas berisi ribuan baris tak boleh diurai ulang tiap ketikan di field lain.
+  // Ditunda: ketikan di pengaturan tampil dulu, ekstraksi ribuan baris menyusul.
+  const lateSettings = useDeferredValue(settings);
+  const lateRoles = useDeferredValue(roles);
   const extract = useMemo(
-    () => (book ? extractBook(book, tabs, settings, roles, todayWib()) : null),
-    [book, tabs, settings, roles],
+    () =>
+      book
+        ? extractBook(book, tabsOf(book, lateSettings), lateSettings, lateRoles, todayWib())
+        : null,
+    [book, lateSettings, lateRoles],
   );
+  const stale = lateSettings !== settings || lateRoles !== roles;
 
   const typeTexts = new Map<string, string>();
   for (const row of rows) {
@@ -241,7 +251,8 @@ export function SerialImportPage() {
   const gate = useArrivalSerialCheck(
     rows.flatMap((row) => {
       const { itemId } = itemFor(row.type);
-      return [row.serial, row.serial2 ?? ''].map((serial) => ({ serial, itemId }));
+      const serials = row.serial2 ? [row.serial, row.serial2] : [row.serial];
+      return serials.map((serial) => ({ serial, itemId }));
     }),
   );
 
@@ -263,7 +274,7 @@ export function SerialImportPage() {
         sample: row.sample ?? sample,
       };
       const reason =
-        importRejection(row, items.get(itemId), mode) ??
+        importRejection(row, items.get(itemId), mode, found, itemId) ??
         (found && mode === 'new' ? 'Sudah tercatat; dilewati' : null) ??
         existingProblem(draft) ??
         existingBuProblem(draft) ??
@@ -322,11 +333,16 @@ export function SerialImportPage() {
   }
 
   const canNext =
-    !reading && extract !== null && extract.mappingError === null && extract.rows.length > 0;
+    !reading &&
+    !stale &&
+    extract !== null &&
+    extract.mappingError === null &&
+    extract.rows.length > 0;
 
   function next() {
     if (!canNext || !extract) return;
     setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
+    setShown(ROWS_PER_PAGE);
     setStep(2);
   }
 
@@ -444,6 +460,16 @@ export function SerialImportPage() {
   const saved = [...results.values()].filter(
     (result) => result.result === 'created' || result.result === 'rechecked',
   ).length;
+  // Hanya sebagian baris yang dirender; baris bermasalah atau akan ditimpa didahulukan agar tak tersembunyi.
+  const needsLook = (row: ImportRow) => {
+    const result = results.get(row.clientId);
+    if (result) return result.result !== 'created' && result.result !== 'rechecked';
+    return rejections.has(row.clientId) || (changes.get(row.clientId)?.length ?? 0) > 0;
+  };
+  const shownRows = [...rows.filter(needsLook), ...rows.filter((row) => !needsLook(row))].slice(
+    0,
+    shown,
+  );
   const stickerItems = new Map<string, PickedItem>();
   for (const row of sendable) {
     const item = itemFor(row.type);
@@ -685,7 +711,7 @@ export function SerialImportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => {
+                  {shownRows.map((row) => {
                     const status = statusOf(row);
                     return (
                       <tr key={row.clientId}>
@@ -702,6 +728,22 @@ export function SerialImportPage() {
                   })}
                 </tbody>
               </table>
+              {rows.length > shownRows.length ? (
+                <div className="flex items-center justify-center gap-3 p-2 text-xs">
+                  <span className="text-muted-foreground">
+                    {shownRows.length} dari {rows.length} baris ditampilkan
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    color="primary"
+                    onClick={() => setShown((count) => count + ROWS_PER_PAGE)}
+                  >
+                    Muat lebih banyak
+                  </Button>
+                </div>
+              ) : null}
             </div>
           </>
         )}
