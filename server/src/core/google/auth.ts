@@ -35,12 +35,21 @@ interface ServiceAccountKey {
   privateKey: CryptoKey;
 }
 
+/** Login pemilik (OAuth): hanya penerbit rilis desktop, karena service account tanpa kuota Drive tak dapat mengunggah. */
+interface AuthorizedUserKey {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+}
+
+type GoogleKey = ServiceAccountKey | AuthorizedUserKey;
+
 function unavailable(message: string): never {
   throw appError('UNAVAILABLE', message);
 }
 
 /** Pesan galat TIDAK pernah memuat isi berkas kunci, kunci privat, JWT, atau token. */
-async function loadKey(options: TokenProviderOptions): Promise<ServiceAccountKey> {
+async function loadKey(options: TokenProviderOptions): Promise<GoogleKey> {
   if (options.keyFile === '') {
     return unavailable('Google belum dikonfigurasi: GOOGLE_SA_KEY_FILE kosong. Hubungi admin.');
   }
@@ -53,11 +62,37 @@ async function loadKey(options: TokenProviderOptions): Promise<ServiceAccountKey
     );
     return unavailable('Kunci service account Google tidak terbaca. Hubungi admin.');
   }
-  let parsed: { type?: unknown; client_email?: unknown; private_key?: unknown };
+  let parsed: {
+    type?: unknown;
+    client_email?: unknown;
+    private_key?: unknown;
+    client_id?: unknown;
+    client_secret?: unknown;
+    refresh_token?: unknown;
+  };
   try {
     parsed = JSON.parse(text) as typeof parsed;
   } catch {
     parsed = {};
+  }
+  if (parsed.type === 'authorized_user') {
+    const {
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+    } = parsed;
+    if (
+      typeof clientId !== 'string' ||
+      clientId === '' ||
+      typeof clientSecret !== 'string' ||
+      clientSecret === '' ||
+      typeof refreshToken !== 'string' ||
+      refreshToken === ''
+    ) {
+      console.error('Berkas login Google tidak lengkap (client_id/client_secret/refresh_token)');
+      return unavailable('Kunci service account Google tidak valid. Hubungi admin.');
+    }
+    return { clientId, clientSecret, refreshToken };
   }
   const { client_email: clientEmail, private_key: pem } = parsed;
   if (
@@ -124,11 +159,11 @@ function oauthErrorCode(text: string): string {
 }
 
 export function createTokenProvider(options: TokenProviderOptions): TokenProvider {
-  let key: Promise<ServiceAccountKey> | null = null;
+  let key: Promise<GoogleKey> | null = null;
   let cached: { token: string; expiresAt: number } | null = null;
   let inflight: Promise<string> | null = null;
 
-  function keyOnce(): Promise<ServiceAccountKey> {
+  function keyOnce(): Promise<GoogleKey> {
     // Kegagalan tidak disimpan: berkas yang diperbaiki operator terbaca pada percobaan berikutnya tanpa restart.
     key ??= loadKey(options).catch((error: unknown) => {
       key = null;
@@ -139,11 +174,20 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
 
   async function exchange(): Promise<string> {
     const account = await keyOnce();
-    const assertion = await signJwt(account, options.scopes, options.now());
-    const body = new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }).toString();
+    // Refresh token tanpa `scope`: cakupan tetap yang disetujui saat login (`drive.file`).
+    const body = new URLSearchParams(
+      'refreshToken' in account
+        ? {
+            grant_type: 'refresh_token',
+            client_id: account.clientId,
+            client_secret: account.clientSecret,
+            refresh_token: account.refreshToken,
+          }
+        : {
+            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            assertion: await signJwt(account, options.scopes, options.now()),
+          },
+    ).toString();
     for (let attempt = 0; ; attempt++) {
       let response: Response | null = null;
       try {
@@ -178,7 +222,11 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
         response === null
           ? 'jaringan'
           : `HTTP ${response.status} ${oauthErrorCode(await response.text())}`;
-      console.error(`Penukaran token Google gagal (${detail})`);
+      const hint =
+        'refreshToken' in account && detail.endsWith('invalid_grant')
+          ? '; login penerbit tidak berlaku lagi, jalankan ulang scripts/google-publisher-login.ts'
+          : '';
+      console.error(`Penukaran token Google gagal (${detail})${hint}`);
       return unavailable('Gagal memperoleh token Google. Hubungi admin bila berulang.');
     }
   }

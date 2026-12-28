@@ -18,7 +18,7 @@ Versi beta aplikasi desktop yang terbit sendiri dari `dev`, terpasang berdamping
 | Pembaruan | Selalu dari staging, apa pun server yang dipilih. `.env` VPS staging `DESKTOP_RELEASES_FOLDER_ID` menunjuk folder Drive beta |
 | Token katalog | Dua token tertanam (staging dan production), dipilih menurut server |
 | Skema tautan | Rilis `qc://`, beta `qc-beta://`. Web staging membuka `qc-beta://`, web lain `qc://` (keputusan pemilik 2026-12-29); login tetap lewat loopback, dan beta tanpa cadangan `qc://auth` (port lokal gagal = login gagal) |
-| Kunci | Environment `desktop-beta` (hanya ref `dev`), kunci tanda tangan, service account, dan folder Drive terpisah dari `desktop-release` |
+| Kunci | Environment `desktop-beta` (hanya ref `dev`), kunci tanda tangan dan folder Drive terpisah dari `desktop-release`. Penerbit Drive = login OAuth pemilik (`drive.file`) yang SAMA untuk kedua environment (keputusan pemilik 2026-12-29: service account tanpa kuota Drive tidak dapat mengunggah; akibatnya workflow dari `dev` dapat mengubah berkas folder rilis, tetapi tanpa kunci rilis tidak dapat membuat manifest yang diterima) |
 | Saklar | Variable repositori `DESKTOP_BETA_ENABLED=true`; tanpa itu workflow dilewati |
 
 ## Risiko yang diterima
@@ -33,7 +33,7 @@ Versi beta aplikasi desktop yang terbit sendiri dari `dev`, terpasang berdamping
 
 ## Langkah pemilik
 
-1. Buat folder Drive beta dan service account penerbit yang hanya berhak di folder itu.
+1. Jalankan login penerbit (`docs/desktop-release-signing.md` bagian 2), yang membuat folder `QC Beta`; bagikan ke service account server sebagai Viewer.
 2. Isi `DESKTOP_RELEASES_FOLDER_ID` di `.env` VPS staging, lalu `docker compose up -d`.
 3. `bun run scripts/gen-release-signing-key.ts <jalur>.release-signing-key.pem` (kunci baru, bukan kunci rilis).
 4. Environment `desktop-beta`, deployment branch hanya `dev`. Secret: `DESKTOP_RELEASE_SIGNING_KEY`, `DESKTOP_DRIVE_PUBLISHER_KEY`, `DESKTOP_CATALOG_TOKEN` (staging), `DESKTOP_CATALOG_TOKEN_PRODUCTION`. Variable: `DESKTOP_RELEASE_PUBLIC_KEY_PEM`, `DESKTOP_RELEASES_FOLDER_ID`, `UI_PUBLIC_KEY_PEM`.
