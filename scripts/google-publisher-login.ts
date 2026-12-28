@@ -78,6 +78,14 @@ export async function exchangeCode(
   return { accessToken: data.access_token, refreshToken: data.refresh_token };
 }
 
+/** Pesan Google menyebut penyebabnya (mis. Drive API belum aktif); tidak memuat rahasia. */
+async function driveError(action: string, response: Response): Promise<Error> {
+  const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+  return new Error(
+    `${action} folder gagal (HTTP ${response.status}). ${body?.error?.message ?? ''}`,
+  );
+}
+
 /** Folder lama buatan penerbit dipakai lagi, jadi jalan ulang tidak membuat folder ganda. */
 export async function ensureFolder(
   name: string,
@@ -94,7 +102,7 @@ export async function ensureFolder(
     orderBy: 'createdTime',
   });
   const listed = await fetchImpl(`${FILES_URL}?${query}`, { headers });
-  if (!listed.ok) throw new Error(`Membaca folder gagal (HTTP ${listed.status}).`);
+  if (!listed.ok) throw await driveError('Membaca', listed);
   const found = ((await listed.json()) as { files: { id: string }[] }).files[0];
   if (found) return found.id;
   const created = await fetchImpl(`${FILES_URL}?fields=id`, {
@@ -102,7 +110,7 @@ export async function ensureFolder(
     headers,
     body: JSON.stringify({ name, mimeType: FOLDER_MIME }),
   });
-  if (!created.ok) throw new Error(`Membuat folder gagal (HTTP ${created.status}).`);
+  if (!created.ok) throw await driveError('Membuat', created);
   return ((await created.json()) as { id: string }).id;
 }
 
