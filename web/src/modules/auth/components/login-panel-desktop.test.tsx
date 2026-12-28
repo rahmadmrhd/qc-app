@@ -134,3 +134,16 @@ test('desktop: server tak terjangkau saat boot menampilkan peringatan dengan tau
   expect(screen.getByText(/tidak dapat terhubung ke server/i)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /country lock/i })).toBeInTheDocument();
 });
+
+test('desktop: footer memuat versi server dan versi desktop', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ ok: true, version: '1.2.3', build: 'abc' })),
+  );
+  const bridge = createFakeBridge();
+  bridge.app.version = async () => '4.5.6';
+  setBridge(bridge);
+  await renderInRouter();
+  expect(await screen.findByText(/Versi server 1\.2\.3 · Desktop 4\.5\.6/)).toBeInTheDocument();
+  vi.unstubAllGlobals();
+});

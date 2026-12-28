@@ -14,6 +14,7 @@ export const BUSY_RETRY_MS = 30 * 1000;
 const NOTES_MAX_CHARS = 600;
 /** Dialog di aplikasi dapat digulir, jadi batasnya jauh lebih longgar daripada dialog bawaan OS. */
 const CHECK_NOTES_MAX_CHARS = 10_000;
+const CHECK_FAILED = 'Gagal memeriksa pembaruan';
 
 /** Subset `autoUpdater` (electron-updater) yang dipakai; fake di tes. */
 export interface AppUpdaterLike {
@@ -53,6 +54,8 @@ export interface AppUpdaterDeps {
    * sedang berjalan, tunggu selesai dulu" tetap dipakai.
    */
   busyMessage?: () => string;
+  /** Cek terakhir gagal (jaringan, server, tanda tangan)? Dilaporkan provider. */
+  lastCheckFailed?: () => boolean;
   log: (message: string) => void;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
@@ -171,6 +174,12 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     }
   }
 
+  function noUpdate(): { status: 'up-to-date' | 'failed'; message: string } {
+    return deps.lastCheckFailed?.()
+      ? { status: 'failed', message: CHECK_FAILED }
+      : { status: 'up-to-date', message: 'Aplikasi ini sudah versi terbaru' };
+  }
+
   async function updateNow(): Promise<UpdateNowResult> {
     if (running) return { status: 'busy', message: 'Pembaruan sedang berjalan' };
     if (isBusy()) {
@@ -179,9 +188,7 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     running = true;
     try {
       const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable) {
-        return { status: 'up-to-date', message: 'Aplikasi ini sudah versi terbaru' };
-      }
+      if (!result?.isUpdateAvailable) return noUpdate();
       await updater.downloadUpdate();
       downloaded.add(result.updateInfo.version);
       updater.autoInstallOnAppQuit = true;
@@ -205,14 +212,12 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     running = true;
     try {
       const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable) {
-        return { status: 'up-to-date', message: 'Aplikasi ini sudah versi terbaru' };
-      }
+      if (!result?.isUpdateAvailable) return noUpdate();
       const { version, releaseNotes } = result.updateInfo;
       return { status: 'available', version, notes: notesOf(releaseNotes, CHECK_NOTES_MAX_CHARS) };
     } catch (error) {
       log(`Pemeriksaan pembaruan gagal: ${String(error).slice(0, 200)}`);
-      return { status: 'failed', message: 'Gagal memeriksa pembaruan' };
+      return { status: 'failed', message: CHECK_FAILED };
     } finally {
       running = false;
     }

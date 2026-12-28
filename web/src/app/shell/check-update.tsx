@@ -18,43 +18,71 @@ import { Button } from '@/components/ui/button';
 type Available = Extract<UpdateCheckResult, { status: 'available' }>;
 
 const FAILED = 'Pembaruan aplikasi gagal. Coba lagi nanti.';
+const CHECK_FAILED = 'Gagal memeriksa pembaruan';
 
 /** Cek versi, lalu konfirmasi beserta catatan rilis sebelum mengunduh, memasang, dan memulai ulang. */
-export function CheckUpdate({ bridge }: { bridge: QcBridge }) {
+export function CheckUpdate({
+  bridge,
+  onLockChange,
+}: {
+  bridge: QcBridge;
+  /** `true` selama mengunduh: dialog induk tak boleh ditutup, supaya tak ada isian baru yang hilang. */
+  onLockChange: (locked: boolean) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  // `found` tetap diisi saat dialog menutup agar judulnya tak sempat kosong.
   const [found, setFound] = useState<Available | null>(null);
+  const [open, setOpen] = useState(false);
+
+  function show(next: Available) {
+    setFound(next);
+    setOpen(true);
+  }
 
   async function check() {
     setBusy(true);
     setMessage('');
     try {
       const result = await bridge.app.check();
-      if (result.status === 'available') setFound(result);
+      if (result.status === 'available') show(result);
       else setMessage(result.message);
     } catch {
-      setMessage(FAILED);
+      setMessage(CHECK_FAILED);
     }
     setBusy(false);
   }
 
   async function install() {
-    setFound(null);
+    const confirmed = found?.version;
+    setOpen(false);
     // Aplikasi mulai ulang sendiri setelah terunduh: isian yang belum tersimpan akan hilang.
     if (hasUnsavedChanges() || isBusy()) {
       setMessage('Simpan isian dulu sebelum memperbarui.');
       return;
     }
     setBusy(true);
+    onLockChange(true);
     setMessage('Mengunduh pembaruan...');
+    let restarting = false;
     try {
-      const result = await bridge.app.update();
-      setMessage(result.message);
-      setBusy(result.status === 'restarting');
+      // Rilis baru bisa terbit selagi dialog terbuka: catatan yang dikonfirmasi harus milik versi yang dipasang.
+      const latest = await bridge.app.check();
+      if (latest.status !== 'available') {
+        setMessage(latest.message);
+      } else if (latest.version !== confirmed) {
+        setMessage('');
+        show(latest);
+      } else {
+        const result = await bridge.app.update();
+        setMessage(result.message);
+        restarting = result.status === 'restarting';
+      }
     } catch {
       setMessage(FAILED);
-      setBusy(false);
     }
+    setBusy(restarting);
+    onLockChange(restarting);
   }
 
   return (
@@ -68,7 +96,7 @@ export function CheckUpdate({ bridge }: { bridge: QcBridge }) {
           {message}
         </p>
       ) : null}
-      <AlertDialog open={found !== null} onOpenChange={(open) => !open && setFound(null)}>
+      <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Versi {found?.version} tersedia</AlertDialogTitle>

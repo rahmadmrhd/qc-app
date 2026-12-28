@@ -383,3 +383,35 @@ describe('check (tombol Periksa pembaruan)', () => {
     expect(showMessageBox).not.toHaveBeenCalled();
   });
 });
+
+describe('check()', () => {
+  const make = (checkResult: unknown, failed: boolean, busy = false) =>
+    createAppUpdater({
+      updater: {
+        autoDownload: false,
+        autoInstallOnAppQuit: false,
+        disableDifferentialDownload: false,
+        checkForUpdates: async () => checkResult as never,
+        downloadUpdate: async () => [],
+        quitAndInstall: () => undefined,
+      },
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      isBusy: () => busy,
+      lastCheckFailed: () => failed,
+      log: () => undefined,
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+    });
+
+  it('tersedia, sudah terbaru, gagal diperiksa, dan sibuk', async () => {
+    expect(await make(available('1.1.0', 'catatan'), false).check()).toEqual({
+      status: 'available',
+      version: '1.1.0',
+      notes: 'catatan',
+    });
+    expect((await make(none(), false).check()).status).toBe('up-to-date');
+    expect((await make(none(), true).check()).status).toBe('failed');
+    expect((await make(none(), true).updateNow()).status).toBe('failed');
+    expect((await make(none(), false, true).check()).status).toBe('busy');
+  });
+});

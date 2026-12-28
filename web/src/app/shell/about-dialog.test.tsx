@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { createFakeBridge } from '@/modules/countrylock/fake-bridge';
 import { mockMatchMedia } from '@/test/match-media';
 import { AboutDialog } from './about-dialog';
@@ -55,4 +56,66 @@ test('desktop: periksa pembaruan menampilkan catatan rilis dan baru memasang set
   expect(update).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Unduh dan pasang' }));
   expect(update).toHaveBeenCalledOnce();
+});
+
+function desktopBridge() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ ok: true, version: '1.2.3', build: 'abc' })),
+  );
+  const bridge = createFakeBridge();
+  vi.stubGlobal('qcBridge', bridge);
+  return bridge;
+}
+
+const offered = (version: string) => ({ status: 'available' as const, version, notes: version });
+
+async function confirmInstall() {
+  await userEvent.click(screen.getByRole('button', { name: 'Periksa pembaruan' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Unduh dan pasang' }));
+}
+
+test('desktop: selama mengunduh dialog tak bisa ditutup', async () => {
+  const bridge = desktopBridge();
+  bridge.app.check = async () => offered('9.9.9');
+  bridge.app.update = () => new Promise(() => {});
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AboutDialog onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('button', { name: 'Periksa pembaruan' });
+  await confirmInstall();
+  await screen.findByText('Mengunduh pembaruan...');
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+});
+
+test('desktop: versi berubah sesudah konfirmasi diminta konfirmasi ulang', async () => {
+  const bridge = desktopBridge();
+  const versions = ['9.9.9', '10.0.0'];
+  bridge.app.check = async () => offered(versions.shift() ?? '10.0.0');
+  const update = vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang' }));
+  bridge.app.update = update;
+  show();
+  await screen.findByRole('button', { name: 'Periksa pembaruan' });
+  await confirmInstall();
+  expect(await screen.findByText('Versi 10.0.0 tersedia')).toBeInTheDocument();
+  expect(update).not.toHaveBeenCalled();
+});
+
+test('desktop: isian belum tersimpan menahan pemasangan', async () => {
+  const bridge = desktopBridge();
+  bridge.app.check = async () => offered('9.9.9');
+  const update = vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang' }));
+  bridge.app.update = update;
+  const dirty = renderHook(() => useUnsavedChanges(true));
+  show();
+  await screen.findByRole('button', { name: 'Periksa pembaruan' });
+  await confirmInstall();
+  expect(await screen.findByText('Simpan isian dulu sebelum memperbarui.')).toBeInTheDocument();
+  expect(update).not.toHaveBeenCalled();
+  dirty.unmount();
 });

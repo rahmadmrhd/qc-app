@@ -18,6 +18,8 @@ export interface QcProviderConfig {
   arch: ReleaseArch;
   fetchImpl: typeof fetch;
   log: (message: string) => void;
+  /** Hasil tiap cek: `true` = tak bisa diperiksa (bukan "sudah terbaru"). `UpdateInfo` tak bisa membawanya. */
+  onChecked?: (failed: boolean) => void;
 }
 
 export interface QcProviderOptions extends QcProviderConfig {
@@ -65,9 +67,11 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
   }
 
   async getLatestVersion(): Promise<UpdateInfo> {
-    const { serverUrl, publicKeyPem, installedVersion, arch, fetchImpl, log } = this.config;
-    const none = (reason: string): UpdateInfo => {
+    const { serverUrl, publicKeyPem, installedVersion, arch, fetchImpl, log, onChecked } =
+      this.config;
+    const none = (reason: string, failed = true): UpdateInfo => {
       log(`Pembaruan aplikasi: ${reason}`);
+      onChecked?.(failed);
       return {
         version: installedVersion,
         files: [],
@@ -84,7 +88,8 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
         credentials: 'omit',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (!response.ok) return none(`server menjawab ${response.status}`);
+      // 404 = belum ada rilis sama sekali, bukan kegagalan.
+      if (!response.ok) return none(`server menjawab ${response.status}`, response.status !== 404);
       text = await readCappedText(response, MAX_RESPONSE_BYTES);
     } catch {
       return none('server tidak terjangkau');
@@ -113,7 +118,8 @@ export class QcUpdateProvider extends Provider<UpdateInfo> {
       installedVersion,
       arch,
     });
-    if (result.kind === 'none') return none(result.reason);
+    if (result.kind === 'none') return none(result.reason, result.failed);
+    onChecked?.(false);
     const { manifest, file } = result;
     const url = `${serverUrl}/api/desktop/app-file/${manifest.version}/${file.name}`;
     return {

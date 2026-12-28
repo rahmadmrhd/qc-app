@@ -37,20 +37,20 @@ describe('index.ts: isRouterApplying() menggerbangi titik sibuk lain (K13)', () 
     );
   });
 
-  test('restart auto-updater (startAppUpdate): isBusy diperluas, dan busyMessage membedakan teks apply dari inject', () => {
+  test('restart auto-updater (startAppUpdate): isBusy mencakup Multi, dan busyMessage membedakan sebabnya', () => {
     expect(source).toContain(
       flat(
-        'isBusy: () => (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),',
+        `isBusy: () =>
+          (ipcHandle?.isInjecting() ?? false) ||
+          multiHost.isRunning() ||
+          (ipcHandle?.isRouterApplying() ?? false),
+        busyMessage:`,
       ),
     );
     expect(source).toContain(
-      flat(
-        `busyMessage: () =>
-          ipcHandle?.isRouterApplying()
-            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
-            : 'Inject sedang berjalan, tunggu selesai dulu',`,
-      ),
+      flat("'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'"),
     );
+    expect(source).toContain(flat("'Mode Multi sedang berjalan, hentikan dulu'"));
   });
 
   test('onRouterApplyIdle melepas yang DIGERBANGI isRouterApplying() di atas: gate.notifyIdle() dan promoteIdleBundle()', () => {

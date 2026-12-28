@@ -228,9 +228,12 @@ Pembaruan paksa dan layar penahan (fase 3 versi API, 2026-11-20; spek `2026-11-2
 | K24 | Di staging jadikan sebuah versi API klien `deprecated` (build server uji), buka tab web lama | Spanduk "Aplikasi ini perlu diperbarui biar tetap bisa dipakai." dengan tombol "Muat ulang"; tidak memuat ulang sendiri. Di aplikasi desktop spanduk ini tidak tampil | |
 | K25 | Hapus rute yang dipakai tab web lama (catat di `RETIRED_ROUTES`, build server uji), lakukan aksi yang memanggilnya di tab itu | Server menjawab 426 `CLIENT_OUTDATED`; tab memuat ulang sendiri bila tak ada ketikan belum tersimpan, selain itu menunggu sampai tersimpan atau dibuang | |
 | K26 | Matikan koneksi, isi centang/komentar di PWA hingga masuk antrean offline, hapus rute yang dipakai entri itu di server uji, sambungkan kembali | Entri ditolak 426 dibuang ke jalur "ditolak" dengan alasan jelas (diumumkan sekali), tidak dicoba ulang tanpa henti dan tidak hilang tanpa jejak; berlaku untuk pengirim halaman DAN Background Sync (Chrome/Edge) | |
-| K27 | Di aplikasi terpasang buka menu akun > Tentang aplikasi, tekan "Periksa pembaruan" saat ada versi lebih baru | Dialog menampilkan versi dan catatan rilis; "Nanti" tak mengunduh apa pun; "Unduh dan pasang" mengunduh lalu aplikasi mulai ulang di versi baru |
-| K28 | Ulangi saat sudah versi terbaru, lalu saat ada form terisi belum disimpan | Pesan "sudah versi terbaru"; dengan isian belum tersimpan muncul "Simpan isian dulu" dan tak ada unduhan |
-| K29 | Buka halaman login dari aplikasi desktop | Footer memuat versi server dan versi desktop |
+| K27 | Di aplikasi terpasang buka menu akun > Tentang aplikasi, tekan "Periksa pembaruan" saat ada versi lebih baru | Dialog menampilkan versi dan catatan rilis; "Nanti" tak mengunduh apa pun; "Unduh dan pasang" mengunduh lalu aplikasi mulai ulang di versi baru | |
+| K28 | Ulangi saat sudah versi terbaru, lalu saat ada form terisi belum disimpan | Pesan "sudah versi terbaru"; dengan isian belum tersimpan muncul "Simpan isian dulu" dan tak ada unduhan | |
+| K29 | Buka halaman login dari aplikasi desktop | Footer memuat versi server dan versi desktop | |
+| K30 | Putuskan jaringan, tekan "Periksa pembaruan" | Pesan "Gagal memeriksa pembaruan", bukan "sudah versi terbaru" | |
+| K31 | Selama "Mengunduh pembaruan...", coba tutup dialog Tentang (Esc, klik luar) | Dialog tidak bisa ditutup sampai unduhan selesai atau gagal | |
+| K32 | Jalankan Mode Multi (menunggu perangkat), tekan "Periksa pembaruan" | Pesan "Mode Multi sedang berjalan, hentikan dulu" | |
 
 ## L. Sinkron bundel Country Lock (fase 2 sudah dikodekan; BELUM diuji di perangkat nyata)
 
