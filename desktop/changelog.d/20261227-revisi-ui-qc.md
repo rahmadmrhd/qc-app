@@ -10,3 +10,4 @@ change(ui): tombol utama di kanan, tombol mengambang di daftar ponsel, dan tombo
 change(dashboard): logo aplikasi dan tombol utama di halaman publik dashboard
 feat(qrcode): pratinjau label dan lembar QR dapat diunduh
 change(serial): Cek Ulang ke Item pair wajib SN 2; halaman impor lebih ringan untuk berkas besar
+fix(serial): foto yang dibuang di dialog Ubah baris tidak terhapus bila perubahan ditolak Barang Masuk
