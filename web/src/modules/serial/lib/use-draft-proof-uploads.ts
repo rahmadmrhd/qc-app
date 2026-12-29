@@ -1,5 +1,5 @@
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import type { BackgroundUploads } from '@/components/file-dialog/use-background-uploads';
 import { clearOutcome, type RowsUpdate } from './draft';
@@ -9,6 +9,11 @@ export interface DraftProofUploads {
   uploads: BackgroundUploads;
   /** Antrean yang sama untuk dialog pemegang foto (penerima dipasang lewat `attach`). */
   session: ProofSession;
+  /** Tampilan yang sedang menyimpan draft ini (tokennya), atau `null`. Tampilan lain ikut terkunci. */
+  saver: object | null;
+  /** Mengambil kunci simpan; `false` = tampilan lain (juga yang sudah dilepas) masih menyimpan. */
+  lockSave(token: object): boolean;
+  unlockSave(token: object): void;
 }
 
 /**
@@ -43,5 +48,27 @@ export function useDraftProofUploads(update: (change: RowsUpdate) => void): Draf
   });
   // Berjalan sudah terhitung penulisan (`runBusy` di antrean); yang gagal = isian yang belum beres.
   useUnsavedChanges(uploads.hasFailed);
-  return useMemo(() => ({ uploads, session: { uploads, attach: sinks.attach } }), [uploads, sinks]);
+  const [saver, setSaver] = useState<object | null>(null);
+  const saverRef = useRef<object | null>(null);
+  const lockSave = useCallback((token: object) => {
+    if (saverRef.current !== null && saverRef.current !== token) return false;
+    saverRef.current = token;
+    setSaver(token);
+    return true;
+  }, []);
+  const unlockSave = useCallback((token: object) => {
+    if (saverRef.current !== token) return;
+    saverRef.current = null;
+    setSaver(null);
+  }, []);
+  return useMemo(
+    () => ({
+      uploads,
+      session: { uploads, attach: sinks.attach },
+      saver,
+      lockSave,
+      unlockSave,
+    }),
+    [uploads, sinks, saver, lockSave, unlockSave],
+  );
 }

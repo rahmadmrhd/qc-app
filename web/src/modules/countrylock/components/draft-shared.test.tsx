@@ -39,6 +39,10 @@ import { DraftPanel } from './workbench/draft-panel';
 type Held = { ok: () => void; fail: () => void };
 let uploads: Held[] = [];
 let aborted = 0;
+/** Panggilan `serials.saveBatch` yang ditahan. */
+let saves: { rows: { clientId: string }[]; answer: () => void }[] = [];
+let failLookups: (() => void)[] = [];
+let proofQueue: ReturnType<typeof useDraftProofUploads>;
 /** Jawaban `serials.lookupMany`: ditahan sampai tes melepasnya. */
 let lookups: { numbers: string[]; answer: (found: unknown[]) => void }[] = [];
 let holdLookups = false;
@@ -48,6 +52,8 @@ beforeEach(() => {
   localStorage.clear();
   uploads = [];
   lookups = [];
+  saves = [];
+  failLookups = [];
   holdLookups = false;
   aborted = 0;
   media = mockMatchMedia(true);
@@ -62,9 +68,26 @@ beforeEach(() => {
     (id: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
       if (id === 'serials.lookupMany') {
         const numbers = input.serials as string[];
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
+          failLookups.push(() => reject(new Error('putus')));
           lookups.push({ numbers, answer: (found) => resolve({ found }) });
           if (!holdLookups) resolve({ found: [] });
+        });
+      }
+      if (id === 'serials.saveBatch') {
+        const rows = input.rows as { clientId: string }[];
+        return new Promise((resolve) => {
+          saves.push({
+            rows,
+            answer: () =>
+              resolve({
+                results: rows.map((row) => ({
+                  clientId: row.clientId,
+                  result: 'created',
+                  id: 'x',
+                })),
+              }),
+          });
         });
       }
       if (id === 'arrivals.checkSerials') {
@@ -102,15 +125,21 @@ afterEach(() => {
 });
 
 let draft: DraftRows;
-let controls: { setDialog(open: boolean): void; setPanel(shown: boolean): void };
+let controls: {
+  setDialog(open: boolean): void;
+  setPanel(shown: boolean): void;
+  setActive(on: boolean): void;
+};
 
 /** Seperti halaman Country Lock: satu draft + satu antrean foto, tab (bisa dilepas) dan dialog. */
 function Host({ bridge, dialog = false }: { bridge: FakeBridge; dialog?: boolean }) {
   draft = useDraftRows(bridge);
   const proof = useDraftProofUploads(draft.replace);
+  proofQueue = proof;
   const [open, setDialog] = useState(dialog);
   const [panel, setPanel] = useState(true);
-  controls = { setDialog, setPanel };
+  const [active, setActive] = useState(true);
+  controls = { setDialog, setPanel, setActive };
   if (draft.status !== 'ready') return null;
   const control = {
     rows: draft.rows,
@@ -125,7 +154,7 @@ function Host({ bridge, dialog = false }: { bridge: FakeBridge; dialog?: boolean
           draft={control}
           catalog={null}
           canRecord
-          active={!open}
+          active={active && !open}
           note=""
           onRecord={() => setDialog(true)}
         />
@@ -284,4 +313,72 @@ test('tab tak aktif selagi dialog terbuka: serial hanya dicek sekali', async () 
   await waitFor(() => expect(lookups.length).toBeGreaterThan(0));
   await act(async () => new Promise((done) => setTimeout(done, 600)));
   expect(lookups).toHaveLength(1);
+});
+
+async function confirmSave() {
+  const confirm = await screen.findByRole('alertdialog', { name: 'Simpan catatan ini?' });
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Simpan' }));
+}
+
+test('menutup dialog selagi pengecekan sebelum konfirmasi tak meninggalkan draft terkunci', async () => {
+  await renderHost(['AAA111'], { dialog: true });
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  holdLookups = true;
+  const before = lookups.length;
+  await userEvent.click(saveButton());
+  await waitFor(() => expect(lookups.length).toBeGreaterThan(before));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await act(async () => {
+    for (const lookup of lookups) lookup.answer([]);
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /^Foto \(\d+\), AAA111$/ })).toBeEnabled(),
+  );
+  expect(saves).toHaveLength(0);
+});
+
+test('menutup dialog selagi menyimpan: tab dan dialog baru terkunci, tanpa kiriman kedua atau unggahan yatim', async () => {
+  await renderHost(['AAA111'], { dialog: true });
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  await userEvent.click(saveButton());
+  await confirmSave();
+  await waitFor(() => expect(saves).toHaveLength(1));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('button', { name: /^Foto \(\d+\), AAA111$/ })).toBeDisabled();
+
+  act(() => controls.setDialog(true));
+  await screen.findByRole('dialog', { name: 'Catat Serial Number' });
+  expect(
+    within(recordDialog()).getByRole('button', { name: /^(Simpan|Menyimpan)/ }),
+  ).toBeDisabled();
+  expect(saves).toHaveLength(1);
+
+  // Unggahan yang tetap lolos ke baris itu dibatalkan bersama barisnya.
+  const owner = saves[0]?.rows[0]?.clientId ?? '';
+  act(() =>
+    proofQueue.uploads
+      .forOwner(owner)
+      .add([{ key: 'k1', file: new File(['x'], 'f.jpg', { type: 'image/jpeg' }), name: 'f.jpg' }]),
+  );
+  await act(async () => saves[0]?.answer());
+  await waitFor(() => expect(draft.rows).toHaveLength(0));
+  await waitFor(() => expect(proofQueue.uploads.entries).toHaveLength(0));
+});
+
+test('pencarian yang gagal sesudah tab nonaktif tak menjadwalkan ulang', async () => {
+  holdLookups = true;
+  await renderHost(['AAA111']);
+  await waitFor(() => expect(lookups).toHaveLength(1));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    act(() => controls.setActive(false));
+    const before = lookups.length;
+    await act(async () => failLookups[0]?.());
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(lookups.length).toBe(before);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -406,6 +406,8 @@ function RecordPageInner({
   const rows = draft ? draft.rows : ownRows;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   // Selalu lewat fungsi: daftar milik pemanggil bisa sudah berubah (hasil inject) sejak render terakhir, dan jawaban
   // async bisa tiba sesudah halaman ini dilepas.
   const setAllRows = useCallback((change: RowsUpdate) => {
@@ -449,7 +451,9 @@ function RecordPageInner({
   // tabel/kartu tidak menghentikannya. Draf hanya menyimpan foto yang sudah selesai (menempel pada `proofPhotos`).
   // Pemilik yang belum menjadi baris (dialog scan wajib foto, Ubah baris) memasang penerima sendiri di sini.
   const ownProof = useDraftProofUploads(setAllRows);
-  const { uploads: proofUploads, session: proofSession } = draft?.proof ?? ownProof;
+  const proof = draft?.proof ?? ownProof;
+  const { uploads: proofUploads, session: proofSession, lockSave, unlockSave } = proof;
+  const [saveToken] = useState(() => ({}));
   const proofUploadsRef = useRef(proofUploads);
   proofUploadsRef.current = proofUploads;
   // Foto baru untuk sebuah baris = isinya berubah: kiriman laporan yang menggantung tak boleh diulang apa adanya.
@@ -475,6 +479,19 @@ function RecordPageInner({
   const cancelRowUploads = useCallback((owners: Iterable<string>) => {
     for (const owner of owners) proofUploadsRef.current.cancelOwner(owner);
   }, []);
+  const removeSavedRows = useCallback(
+    (change: RowsUpdate) => {
+      let gone: string[] = [];
+      setAllRows((current) => {
+        const next = change(current);
+        const kept = new Set(next.map((row) => row.clientId));
+        gone = current.filter((row) => !kept.has(row.clientId)).map((row) => row.clientId);
+        return next;
+      });
+      cancelRowUploads(gone);
+    },
+    [setAllRows, cancelRowUploads],
+  );
   // Foto yang belum selesai (berjalan, menunggu, atau gagal) menahan Simpan; yang berjalan juga menahan keluar halaman.
   const uploadsPending = proofUploads.entries.length;
 
@@ -605,7 +622,7 @@ function RecordPageInner({
         askingRef.current = new Set();
         // Server mati atau LAN tanpa internet tidak memicu event `online`: coba lagi sendiri selagi halaman terbuka.
         clearTimeout(retryTimerRef.current);
-        if (failure !== null && mountedRef.current) {
+        if (failure !== null && mountedRef.current && activeRef.current) {
           retryTimerRef.current = setTimeout(() => void runLookupRef.current(), LOOKUP_RETRY_MS);
         }
         return { failure, changed };
@@ -754,7 +771,9 @@ function RecordPageInner({
 
   const [notice, setNotice] = useState<Notice | null>(null);
   const [summary, setSummary] = useState<SaveSummary | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingOwn, setSaving] = useState(false);
+  // Draft yang sama bisa sedang disimpan tampilan lain (mis. dialog yang sudah ditutup): ikut terkunci.
+  const saving = savingOwn || (proof.saver !== null && proof.saver !== saveToken);
   const [importing, setImporting] = useState(false);
   const [draftFailed, setDraftFailed] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -1761,7 +1780,15 @@ function RecordPageInner({
 
   /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
   async function handleSave(external = false): Promise<boolean> {
-    if (saving || importing || preparingRef.current) return false;
+    if (saving || importing || preparingRef.current || !lockSave(saveToken)) return false;
+    try {
+      return await handleSaveLocked(external);
+    } finally {
+      unlockSave(saveToken);
+    }
+  }
+
+  async function handleSaveLocked(external: boolean): Promise<boolean> {
     // Penambahan yang masih diperiksa ikut disimpan.
     if (pendingRef.current.length > 0) {
       preparingRef.current = true;
@@ -1831,7 +1858,7 @@ function RecordPageInner({
             priorTally.rechecked += counted.rechecked;
             priorReports += 1;
             const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-            setAllRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
+            removeSavedRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
           } catch (error) {
             if (!isAmbiguousReportError(error)) {
               ambiguousReportChunksRef.current.delete(chunk.key);
@@ -1939,6 +1966,8 @@ function RecordPageInner({
   } | null>(null);
   const rescanResolveRef = useRef<((proceed: boolean) => void) | null>(null);
   function confirmSave(summary: SaveConfirmSummary, warnings: RescanWarning[]): Promise<boolean> {
+    // Sudah dilepas: tak ada yang menjawab, dan kunci simpan draft tak boleh tertahan.
+    if (!mountedRef.current) return Promise.resolve(false);
     return new Promise((resolve) => {
       rescanResolveRef.current = resolve;
       setSaveConfirm({ summary, warnings });
@@ -1962,6 +1991,7 @@ function RecordPageInner({
     units: PendingFailedUnit[],
     initial: QcReportFormData | null,
   ): Promise<QcReportFormData | null> {
+    if (!mountedRef.current) return Promise.resolve(null);
     return new Promise((resolve) => {
       reportResolveRef.current = resolve;
       setReportAsk({ units, initial });
@@ -2238,7 +2268,7 @@ function RecordPageInner({
           tally.rechecked += counted.rechecked;
           reportsCreated += 1;
           const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-          setAllRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
+          removeSavedRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
         } catch (error) {
           if (isAmbiguousReportError(error)) {
             ambiguousReportChunksRef.current.set(chunk.key, chunk);
@@ -2294,7 +2324,7 @@ function RecordPageInner({
               else if (result.result === 'duplicate') tally.duplicate++;
               else tally.failed++;
             }
-            setAllRows((current) => applyResults(current, output.results));
+            removeSavedRows((current) => applyResults(current, output.results));
           } catch (error) {
             const message = describeError(error);
             const remaining = new Set(
