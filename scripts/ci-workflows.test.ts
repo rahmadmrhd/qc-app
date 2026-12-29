@@ -2410,6 +2410,11 @@ describe('desktop-beta.yml (spek 2026-12-29)', () => {
     const decide = JSON.stringify(wf.jobs.decide);
     expect(wf.jobs.decide?.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
     expect(decide).toContain('skip-deploy');
+    expect(wf.concurrency).toEqual({
+      group: 'desktop-beta',
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
     expect(decide).toContain('git/ref/deployed/desktop-beta');
     expect(wf.jobs.build?.needs).toBe('decide');
     expect(wf.jobs.build?.if).toContain("needs.decide.outputs.build == 'true'");

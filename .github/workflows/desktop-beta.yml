@@ -1,4 +1,5 @@
-# Installer desktop BETA tiap merge ke `dev` yang menyentuh aplikasi desktop (spek 2026-12-29-desktop-beta-design.md).
+# Installer desktop BETA saat merge ke `dev`, bila aplikasi desktop berubah sejak beta terakhir dan PR tak berlabel
+# `skip-deploy` (job `decide`; spek 2026-12-29-desktop-beta-design.md).
 # Kunci, token, dan folder Drive ada di environment `desktop-beta` (dibatasi ke ref `dev`), terpisah dari `desktop-release`.
 # Mati sampai Variable repositori `DESKTOP_BETA_ENABLED` = `true` (diisi sesudah environment siap).
 name: Desktop beta
@@ -11,9 +12,11 @@ on:
 permissions:
   contents: read
 
+# `queue: max`: run yang menunggu tak saling membatalkan, jadi run `skip-deploy` tak membuang dispatch atau build sah.
 concurrency:
   group: desktop-beta
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # Tanpa filter `paths`: yang dinilai adalah perubahan SEJAK beta terakhir (`refs/deployed/desktop-beta`), jadi build yang
@@ -37,14 +40,22 @@ jobs:
           set -euo pipefail
           decide() { echo "build=$1" >> "$GITHUB_OUTPUT"; echo "$2"; exit 0; }
           [ "$EVENT" = push ] || decide true "Dijalankan manual."
-          skip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
-            --jq 'any(.[] | select(.merge_commit_sha == env.GITHUB_SHA) | .labels[].name; . == "skip-deploy")')
-          [ "$skip" != true ] || decide false "PR berlabel skip-deploy."
+          # Kaitan commit dengan PR dapat terlambat terbaca tepat setelah merge. Gagal terus = run merah (tak membangun,
+          # disusulkan merge berikutnya); tanpa PR (push langsung) = lanjut menilai berkas.
+          pr=''
+          for attempt in 1 2 3; do
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq 'map(select(.merge_commit_sha == env.GITHUB_SHA)) | "\(length) \(any(.[].labels[].name; . == "skip-deploy"))"') || pr=''
+            [[ -z $pr || $pr == '0 '* ]] || break
+            [ "$attempt" = 3 ] || sleep 10
+          done
+          [ -n "$pr" ] || { echo "::error::Label PR tak dapat dibaca."; exit 1; }
+          [[ $pr != *' true' ]] || decide false "PR berlabel skip-deploy."
           base=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/deployed/desktop-beta" --jq .object.sha) || decide true "Belum ada catatan beta terakhir."
           diff=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA" \
             --jq '.status, (.files | length), (.files[] | .filename, .previous_filename // empty)') || decide true "Perbandingan gagal."
           { read -r status; read -r count; files=$(cat); } <<< "$diff"
-          [ "$status" != identical ] || decide false "Commit ini sudah dibangun."
+          [[ $status != identical && $status != behind ]] || decide false "Commit ini sudah tercakup beta terakhir."
           # API compare memuat paling banyak 300 berkas; di atas itu daftarnya terpotong.
           { [ "$status" = ahead ] && [ "$count" -lt 300 ]; } || decide true "Perubahan tak dapat dinilai ($status, $count berkas)."
           grep -qE '^(desktop|web|shared|countrylock)/|^(package\.json|bun\.lock|\.github/workflows/desktop-beta\.yml)$' <<< "$files" \
@@ -187,6 +198,9 @@ jobs:
       - name: Catat beta terakhir
         run: |
           set -uo pipefail
+          # "Re-run failed jobs" pada run lama tak boleh memundurkan penunjuk.
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/refs/deployed/desktop-beta...$GITHUB_SHA" --jq .status 2>/dev/null) || status=''
+          [ "$status" != behind ] || { echo "Penunjuk sudah lebih baru."; exit 0; }
           if gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/deployed/desktop-beta" -f "sha=$GITHUB_SHA" -F force=true > /dev/null; then
             echo "Penunjuk refs/deployed/desktop-beta diperbarui."
           elif gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/deployed/desktop-beta" -f "sha=$GITHUB_SHA" > /dev/null; then
