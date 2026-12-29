@@ -88,6 +88,7 @@ import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
 import { TerminalPanel } from './terminal-panel';
 import { UpdateAppButton } from './update-app-button';
+import { UploadLeaveGuard } from './upload-leave-guard';
 import { BottomPanel } from './workbench/bottom-panel';
 import { CommandPalette } from './workbench/command-palette';
 import { buildCommands, type WorkbenchCommand } from './workbench/commands';
@@ -1184,6 +1185,7 @@ export function CountryLockPage({
         </AlertDialogContent>
       </AlertDialog>
 
+      {draftProof.uploads.busy || draftProof.uploads.hasFailed ? <UploadLeaveGuard /> : null}
       {canRecord && draft.status === 'ready' ? (
         <RecordDialog
           open={recordOpen}
