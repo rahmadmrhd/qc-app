@@ -203,7 +203,7 @@ export function FieldBuilder({ fields, onChange, selectedKey, onSelect }: FieldB
           </SortableContext>
         </DndContext>
       )}
-      <div className="sticky bottom-[calc(var(--action-bar-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-md">
+      <div className="sticky bottom-[calc(var(--action-bar-h,0px)+var(--status-bar-h,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-md">
         <span className="mr-auto text-xs text-muted-foreground">
           {`${fields.length} dari ${QC_FORM_LIMITS.fieldsMax} isian`}
         </span>

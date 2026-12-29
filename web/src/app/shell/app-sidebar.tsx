@@ -33,6 +33,7 @@ import { isSidebarOverlayViewport } from '@/lib/layout';
 import { isDesktop } from '@/lib/platform';
 import { useMe } from '@/modules/auth/use-me';
 import { openInDesktop } from '@/modules/countrylock/lib/handoff';
+import { useCountryLockInjecting } from '@/modules/countrylock/lib/runtime-store';
 import { hasPendingGuide } from '@/modules/guide/lib/guide-for-route';
 import { useOfferedGuides } from '@/modules/guide/lib/use-offered-guides';
 import { useActiveLocations } from '@/modules/location/active-locations-context';
@@ -94,6 +95,8 @@ export function AppSidebar() {
     });
   }
 
+  const injecting = useCountryLockInjecting();
+
   function itemLink(item: NavItem, className?: string) {
     return (
       <Link
@@ -126,6 +129,9 @@ export function AppSidebar() {
       >
         <item.icon />
         <span>{item.label}</span>
+        {injecting && item.to === '/country-lock' && (
+          <span role="img" aria-label="Sedang inject" className={GUIDE_DOT_CLASS} />
+        )}
         {hasPendingGuide(offers, item.to as string) && (
           <span role="img" aria-label="Ada panduan" className={GUIDE_DOT_CLASS} />
         )}

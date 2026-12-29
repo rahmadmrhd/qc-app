@@ -8,6 +8,10 @@ const state = vi.hoisted(() => ({
   offers: [] as { entry: GuideEntry; stepCount: number }[],
   ready: true,
   path: '/',
+  injecting: false,
+}));
+vi.mock('@/modules/countrylock/lib/runtime-store', () => ({
+  useCountryLockInjecting: () => state.injecting,
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -30,7 +34,7 @@ vi.mock('@/modules/auth/use-me', () => ({
       email: 'a@qc.local',
       name: 'A',
       isSuperAdmin: false,
-      permissions: { item: 'view', sticker: 'view' },
+      permissions: { item: 'view', sticker: 'view', countrylock: 'view' },
       locations: [],
       businessUnits: [],
       sharedAccount: false,
@@ -74,6 +78,7 @@ beforeEach(() => {
   state.path = '/';
   state.offers = [];
   state.ready = true;
+  state.injecting = false;
   window.matchMedia = vi.fn(() => ({
     matches: false,
     addEventListener: () => undefined,
@@ -176,4 +181,13 @@ describe('AppSidebar submenu', () => {
     const parent = screen.getByRole('button', { name: /Tipe/ });
     expect(within(parent).getByLabelText('Ada panduan')).toBeInTheDocument();
   });
+});
+
+test('butir Country Lock ditandai hanya selagi ada perangkat yang di-inject', () => {
+  const view = renderSidebar();
+  expect(screen.queryByLabelText('Sedang inject')).toBeNull();
+  state.injecting = true;
+  view.rerender(<Tree />);
+  const item = screen.getByRole('link', { name: /Country Lock/ });
+  expect(within(item).getByLabelText('Sedang inject')).toBeInTheDocument();
 });

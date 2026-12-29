@@ -28,6 +28,7 @@ import { AppBreadcrumb } from './app-breadcrumb';
 import { AppSidebar } from './app-sidebar';
 import { AppUpdateChip } from './app-update-chip';
 import { BundleSyncChip } from './bundle-sync-chip';
+import { CountryLockStatusBar } from './country-lock-status-bar';
 import { HeaderSlotProviderIfMissing, HeaderSlotTarget } from './header-slot';
 import { OutboxChip } from './outbox-chip';
 import { PwaDownloadChip } from './pwa-download-chip';
@@ -144,6 +145,7 @@ export function AppShell({ children }: { children?: ReactNode } = {}) {
                   >
                     <PageContainer width={pageWidth}>{children ?? <Outlet />}</PageContainer>
                   </main>
+                  <CountryLockStatusBar />
                 </SidebarInset>
               </TourProvider>
             </SidebarProvider>

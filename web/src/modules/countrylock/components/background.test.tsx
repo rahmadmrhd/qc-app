@@ -1,11 +1,12 @@
 // Country Lock tetap berjalan di halaman lain (keputusan pemilik 2026-12-30): runtime di root tetap terpasang, halaman
 // boleh dilepas dan dipasang lagi.
 import type { InjectResult } from '@countrylock/bridge-contract';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetBusyForTests } from '@/app/pwa/busy';
+import { CountryLockStatusBar } from '@/app/shell/country-lock-status-bar';
 import { pickSelect } from '@/test/link-field';
 import { createFakeBridge, type FakeBridge, type FakeOverrides } from '../fake-bridge';
 import { buildInjectedRow } from '../lib/injected-row';
@@ -13,7 +14,17 @@ import { currentCountryLock, resetCountryLockRuntimeForTests } from '../lib/runt
 import { CountryLockPage } from './country-lock-page';
 import CountryLockRuntime from './country-lock-runtime';
 
+// Status bar hanya butuh alamat halaman dan tautan; router utuh tidak diperlukan di sini.
+const path = vi.hoisted(() => ({ current: '/country-lock' }));
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: path.current } }),
+  Link: ({ to, ...props }: { to: string }) => <a href={to} {...props} />,
+}));
+
 beforeEach(() => {
+  path.current = '/country-lock';
   localStorage.clear();
   sessionStorage.clear();
   resetBusyForTests();
@@ -179,4 +190,21 @@ test('pindah halaman menutup terminal dan penampil web, inject tetap jalan', asy
   expect(currentCountryLock()?.lock.state.injecting).toBe(true);
   await finish(DONE);
   await waitFor(async () => expect(await bridge.draft.load()).toHaveLength(1));
+});
+
+test('status bar di halaman lain: tampil saat inject, panel detail lewat klik, hilang di halaman Country Lock', async () => {
+  const { run, finish } = deferredRun();
+  const { show, bridge } = await startInject({ inject: { run } });
+  render(<CountryLockStatusBar />);
+  expect(screen.queryByRole('region', { name: 'Status Country Lock' })).not.toBeInTheDocument();
+
+  show(false);
+  path.current = '/item';
+  act(() => bridge.emitProgress({ stage: 'running', message: 'baris 1' }));
+  const bar = await screen.findByRole('region', { name: 'Status Country Lock' });
+  await userEvent.click(within(bar).getByRole('button', { name: /Progres/ }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel).toHaveAttribute('data-close-safe');
+  expect(within(panel).getByRole('link', { name: 'Buka Country Lock' })).toBeInTheDocument();
+  await finish(DONE);
 });

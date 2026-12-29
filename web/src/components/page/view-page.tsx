@@ -470,7 +470,7 @@ export function ViewPage({
                 className={cn(
                   'space-y-4 pt-4 wide:pt-[var(--main-pad)] wide:pb-[var(--main-pad)]',
                   gutterX,
-                  '@3xl/view:sticky @3xl/view:top-[var(--headroom-offset,3.5rem)] @3xl/view:max-h-[calc(100dvh_-_var(--headroom-offset,3.5rem))] @3xl/view:overflow-y-auto',
+                  '@3xl/view:sticky @3xl/view:top-[var(--headroom-offset,3.5rem)] @3xl/view:max-h-[calc(100dvh_-_var(--headroom-offset,3.5rem)_-_var(--status-bar-h,0px))] @3xl/view:overflow-y-auto',
                 )}
               >
                 {aside}

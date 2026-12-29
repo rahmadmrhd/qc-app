@@ -46,7 +46,7 @@ export function PwaUpdateBanner() {
       role="status"
       tabIndex={-1}
       data-testid="pwa-update-banner"
-      className="fixed inset-x-3 bottom-[calc(0.75rem+var(--action-bar-h,0px)+var(--kb,0px))] z-50 mx-auto flex max-w-md flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-lg sm:flex-row sm:items-center sm:gap-3"
+      className="fixed inset-x-3 bottom-[calc(0.75rem+var(--action-bar-h,0px)+var(--kb,0px)+var(--status-bar-h,0px))] z-50 mx-auto flex max-w-md flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-lg sm:flex-row sm:items-center sm:gap-3"
     >
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium">Ada versi baru</p>

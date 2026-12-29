@@ -11,7 +11,7 @@ function publishHeight() {
 
 /**
  * Bar aksi di tepi bawah layar ponsel (menghormati `env(safe-area-inset-bottom)`; z-index di bawah dialog).
- * `fixed inset-x-0 bottom-[var(--kb,0px)]` selebar layar, naik setinggi papan ketik layar
+ * `fixed inset-x-0 bottom-[calc(var(--kb,0px)+var(--status-bar-h,0px))]` selebar layar, naik setinggi papan ketik layar
  * lewat `--kb` (iOS tak mengecilkan viewport tata letak; review I8), dan mengukur tingginya ke `--action-bar-h` di
  * `<html>`; `<main>` memakai tinggi itu sebagai padding bawah, jadi isi terakhir halaman tak pernah tertutup. Hanya untuk
  * ponsel: dipakai `BulkBar`, `ViewPage` dan `FormPage` di ponsel, serta halaman lain yang butuh aksi selalu terlihat.

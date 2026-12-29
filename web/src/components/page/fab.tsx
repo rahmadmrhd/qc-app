@@ -22,7 +22,7 @@ export function FabDock({
       aria-busy={busy || undefined}
       data-slot="fab-dock"
       data-tour={tour}
-      className="fixed right-4 bottom-[calc(1rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)))] z-30 flex flex-col items-end"
+      className="fixed right-4 bottom-[calc(1rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)+var(--status-bar-h,0px)))] z-30 flex flex-col items-end"
     >
       {children}
     </section>

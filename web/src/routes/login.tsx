@@ -1,4 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
+import { CountryLockStatusBar } from '@/app/shell/country-lock-status-bar';
 import { UiUpdateBanner } from '@/app/shell/ui-update-banner';
 import { isDesktop } from '@/lib/platform';
 import { completeDesktopLogin } from '@/modules/auth/complete-desktop-login';
@@ -32,6 +33,7 @@ function LoginPage() {
         {/* `/auth/dev-login` tidak diteruskan proksi desktop. */}
         {import.meta.env.DEV && !isDesktop() ? <DevLoginLink /> : null}
       </LoginPanel>
+      <CountryLockStatusBar className="fixed inset-x-0" />
     </div>
   );
 }
