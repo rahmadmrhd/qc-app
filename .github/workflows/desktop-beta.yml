@@ -44,8 +44,8 @@ jobs:
           # disusulkan merge berikutnya); tanpa PR (push langsung) = lanjut menilai berkas.
           pr=''
           for attempt in 1 2 3; do
-            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
-              --jq 'map(select(.merge_commit_sha == env.GITHUB_SHA)) | "\(length) \(any(.[].labels[].name; . == "skip-deploy"))"') || pr=''
+            out=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq 'map(select(.merge_commit_sha == env.GITHUB_SHA)) | "\(length) \(any(.[].labels[].name; . == "skip-deploy"))"') && pr=$out
             [[ -z $pr || $pr == '0 '* ]] || break
             [ "$attempt" = 3 ] || sleep 10
           done
@@ -199,8 +199,11 @@ jobs:
         run: |
           set -uo pipefail
           # "Re-run failed jobs" pada run lama tak boleh memundurkan penunjuk.
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/refs/deployed/desktop-beta...$GITHUB_SHA" --jq .status 2>/dev/null) || status=''
-          [ "$status" != behind ] || { echo "Penunjuk sudah lebih baru."; exit 0; }
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/deployed/desktop-beta" > /dev/null; then
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/refs/deployed/desktop-beta...$GITHUB_SHA" --jq .status) \
+              || { echo "::warning::Penunjuk tak dapat dibandingkan; dibiarkan."; exit 0; }
+            [ "$status" != behind ] || { echo "Penunjuk sudah lebih baru."; exit 0; }
+          fi
           if gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/deployed/desktop-beta" -f "sha=$GITHUB_SHA" -F force=true > /dev/null; then
             echo "Penunjuk refs/deployed/desktop-beta diperbarui."
           elif gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/deployed/desktop-beta" -f "sha=$GITHUB_SHA" > /dev/null; then
