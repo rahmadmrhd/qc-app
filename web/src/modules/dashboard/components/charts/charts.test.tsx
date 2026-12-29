@@ -1,5 +1,6 @@
 import type { PartsData, SeriesData } from '@shared/dashboard';
 import { render, screen, within } from '@testing-library/react';
+import { cloneElement, type ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import {
   CHART_SERIES_TOKENS,
@@ -9,10 +10,21 @@ import {
 } from '../../lib/colors';
 import { BarListChart } from './bar-list-chart';
 import { ChartFrame } from './chart-frame';
+import { valueAxisWidth, wrapLabel } from './chart-values';
 import { ColumnChart } from './column-chart';
 import { DonutChart } from './donut-chart';
 import { LineChart } from './line-chart';
 import { ScrollBarChart } from './scroll-bar-chart';
+
+// jsdom tak punya tata letak: tanpa ukuran tetap recharts tak menggambar SVG sama sekali.
+vi.mock('recharts', async (load) => ({
+  ...(await load<typeof import('recharts')>()),
+  ResponsiveContainer: ({
+    children,
+  }: {
+    children: ReactElement<{ width?: number; height?: number }>;
+  }) => cloneElement(children, { width: 600, height: 300 }),
+}));
 
 const parts = (values: number[]): PartsData => ({
   kind: 'parts',
@@ -27,6 +39,28 @@ const series = (rows: Record<string, number[]>): SeriesData => ({
     { key: '2026-11-11', label: '11 Nov' },
   ],
   series: Object.entries(rows).map(([key, values]) => ({ key, label: `Seri ${key}`, values })),
+});
+
+describe('wrapLabel', () => {
+  test('memecah per kata dan kata panjang, tanpa membuang teks', () => {
+    expect(wrapLabel('Postel - SKW92', 11)).toEqual(['Postel -', 'SKW92']);
+    expect(wrapLabel('ABCDEFGHIJKLMN', 11)).toEqual(['ABCDEFGHIJK', 'LMN']);
+    expect(wrapLabel('', 11)).toEqual(['']);
+  });
+
+  test('kata panjang diutamakan pecah setelah - + /', () => {
+    expect(wrapLabel('MB - CRS326-24G-2S+RM', 11)).toEqual(['MB -', 'CRS326-24G-', '2S+RM']);
+    expect(wrapLabel('Postel U6-PLUS', 11)).toEqual(['Postel', 'U6-PLUS']);
+  });
+
+  test('M dan W dihitung lebih lebar', () => {
+    expect(wrapLabel('WWWWWWWWWW', 12)).toEqual(['WWWWWWWW', 'WW']);
+  });
+
+  test('lebar sumbu angka muat tick teratas dan tanda minus', () => {
+    expect(valueAxisWidth([3])).toBe(36);
+    expect(valueAxisWidth([-30000, 10])).toBe(56);
+  });
 });
 
 describe('warna seri', () => {
@@ -158,6 +192,89 @@ describe('BarListChart', () => {
   test('tanpa irisan = "Belum ada data"', () => {
     render(<BarListChart data={parts([])} label="Kosong" />);
     expect(screen.getByText('Belum ada data')).toBeTruthy();
+  });
+});
+
+describe('angka tampil tanpa hover', () => {
+  const printed = () =>
+    [...document.querySelectorAll('.recharts-label-list text')].map((node) => node.textContent);
+
+  test('batang kategori: semua nilai, termasuk nol, berformat id-ID', () => {
+    render(<ScrollBarChart data={parts([1200, 0])} label="Stok" />);
+    expect(printed()).toEqual(['1.200', '0']);
+  });
+
+  test('batang horizontal dan kolom', () => {
+    const bars = render(<BarListChart data={parts([20, -4])} label="Jenis" />);
+    expect(printed()).toEqual(['20', '-4']);
+    bars.unmount();
+    render(<ColumnChart data={series({ in: [4, 0], out: [7, 2] })} label="Gerak" />);
+    expect(printed().filter(Boolean)).toEqual(['4', '7', '2']);
+  });
+
+  test('garis: nol tidak diberi angka; deret panjang melebar dan dapat digulir', () => {
+    const points = Array.from({ length: 31 }, (_, i) => ({ key: `d${i}`, label: `${i + 1}` }));
+    const values = points.map((_, i) => (i === 0 ? 5 : 0));
+    render(
+      <LineChart
+        data={{ kind: 'series', bucket: 'day', points, series: [{ key: 'a', label: 'A', values }] }}
+        label="Tren"
+      />,
+    );
+    expect(printed().filter(Boolean)).toEqual(['5']);
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
+    expect((chart as HTMLElement).style.width).toBe('1066px');
+  });
+
+  test('angka panjang melebarkan slot agar tidak bertumpuk', () => {
+    render(<ColumnChart data={series({ a: [125000, 1] })} label="Besar" />);
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
+    // "125.000" = 7 karakter: ceil((7 x 7 + 6) x 1,15) = 64 px x 2 titik, ditambah sumbu 63 dan margin 8.
+    expect((chart as HTMLElement).style.width).toBe('199px');
+  });
+
+  test('semua label sumbu tampil utuh di SVG; wilayah gulir di luar role=img', () => {
+    // jsdom mengukur teks 0 px; tanpa ukuran palsu recharts tak pernah membuang label yang berdesakan.
+    const measure = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 200, height: 14 } as DOMRect);
+    const names = Array.from({ length: 24 }, (_, i) => `MB - CCR2004-16G-${i}S+`);
+    try {
+      render(
+        <ScrollBarChart
+          data={{ kind: 'parts', slices: names.map((n) => ({ key: n, label: n, value: 1 })) }}
+          label="Nama"
+        />,
+      );
+      const ticks = [...document.querySelectorAll('.recharts-xAxis-tick-labels text')];
+      expect(ticks.map((tick) => tick.textContent?.replaceAll(' ', ''))).toEqual(
+        names.map((name) => name.replaceAll(' ', '')),
+      );
+      expect(screen.getByRole('img').querySelector('section')).toBeNull();
+    } finally {
+      measure.mockRestore();
+    }
+  });
+});
+
+describe('ruang label', () => {
+  test('lebar gulir batang menghitung kolom, sumbu angka, dan margin', () => {
+    render(<ScrollBarChart data={parts([5, 1])} label="Stok" />);
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
+    // 2 kolom x 104 + sumbu 36 + margin 8.
+    expect((chart as HTMLElement).style.width).toBe('252px');
+  });
+
+  test('angka seri kedua tidak turun ke label tanggal', () => {
+    render(<LineChart data={series({ a: [100, 100], b: [1, 1] })} label="Dua" />);
+    const y = (selector: string) =>
+      Number(document.querySelector(selector)?.getAttribute('y') ?? Number.NaN);
+    const label = [...document.querySelectorAll('.recharts-label-list text')].find(
+      (node) => node.textContent === '1',
+    );
+    expect(
+      y('.recharts-xAxis-tick-labels text') - Number(label?.getAttribute('y')),
+    ).toBeGreaterThan(12);
   });
 });
 

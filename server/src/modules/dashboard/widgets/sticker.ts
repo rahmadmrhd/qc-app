@@ -192,7 +192,7 @@ const stickersByType: WidgetImpl = {
   },
 };
 
-/** Total stok SEMUA stiker dalam cakupan (semua lokasi), urut jenis lalu nama stiker (keputusan pemilik 2026-11-25). */
+/** Total stok SEMUA stiker dalam cakupan (semua lokasi), stok terkecil lebih dulu, seri = jenis lalu nama stiker (keputusan pemilik 2026-12-29). */
 const stockBySticker: WidgetImpl = {
   id: 'st.stockBySticker',
   async run(ctx): Promise<PartsData> {
@@ -200,7 +200,7 @@ const stockBySticker: WidgetImpl = {
     const where = stockConditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT k.id AS id, MAX(k.name) AS label, SUM(st.qty) AS total FROM sticker_stock st JOIN stickers k ON k.id = st.sticker_id LEFT JOIN sticker_types t ON t.id = k.type_id AND t.deleted_at = '' WHERE ${liveWhere('k')}${where.sql} GROUP BY k.id ORDER BY COALESCE(MAX(t.name), ''), label, k.id`,
+        `SELECT k.id AS id, MAX(k.name) AS label, SUM(st.qty) AS total FROM sticker_stock st JOIN stickers k ON k.id = st.sticker_id LEFT JOIN sticker_types t ON t.id = k.type_id AND t.deleted_at = '' WHERE ${liveWhere('k')}${where.sql} GROUP BY k.id ORDER BY total, COALESCE(MAX(t.name), ''), label, k.id`,
       )
       .bind(...where.binds)
       .all<{ id: string; label: string; total: number | string }>();

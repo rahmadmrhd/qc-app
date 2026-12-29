@@ -291,7 +291,7 @@ describe('st.stickersByType', () => {
 });
 
 describe('st.stockBySticker', () => {
-  test('SEMUA stiker dengan stok di cakupan, urut jenis lalu nama stiker (bukan menurut nilai)', async () => {
+  test('SEMUA stiker dengan stok di cakupan, urut stok terkecil lebih dulu', async () => {
     await seedSticker(env, { id: 's1', typeId: 't2', name: 'Alpha' });
     await seedSticker(env, { id: 's2', typeId: 't1', name: 'Zulu' });
     await seedSticker(env, { id: 's3', typeId: 't1', name: 'Bravo' });
@@ -301,8 +301,8 @@ describe('st.stockBySticker', () => {
     await seedStock(env, { stickerId: 's3', locationId: 'loc-b', qty: 6 });
     const data = (await run('st.stockBySticker')) as PartsData;
     expect(data.slices).toEqual([
-      { key: 's3', label: 'Bravo', value: 10 },
       { key: 's2', label: 'Zulu', value: 1 },
+      { key: 's3', label: 'Bravo', value: 10 },
       { key: 's1', label: 'Alpha', value: 500 },
     ]);
     const onlyA = (await run(
