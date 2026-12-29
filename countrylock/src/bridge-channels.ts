@@ -301,5 +301,7 @@ export const TERMINAL_STATUS_EVENT = 'qc:terminal:status';
  */
 export const APP_DOWNLOAD_BRIDGE_VERSION = 30;
 export const APP_UPDATE_EVENT = 'qc:app:updateState';
+/** v30: "Hentikan" sedang berjalan (`true`) atau sudah selesai/batal (`false`). */
+export const APP_STOPPING_EVENT = 'qc:app:stopping';
 /** Panjang maksimum satu `terminal.write`; renderer memecah tempelan yang lebih panjang. */
 export const TERMINAL_WRITE_MAX = 4096;

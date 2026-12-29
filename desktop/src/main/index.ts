@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  APP_STOPPING_EVENT,
   APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   BRIDGE_VERSION,
@@ -1370,6 +1371,9 @@ function runApp(): void {
     const stopActivities = createStopper({
       state: activityState,
       refuseInjects: (on) => ipcHandle?.refuseInjects(on),
+      announce: (stopping) => {
+        if (!contents.isDestroyed()) contents.send(APP_STOPPING_EVENT, stopping);
+      },
       stopWork: () => {
         ipcHandle?.cancelInjects();
         if (multiHost.isRunning()) void multiHost.handle('multiStop', []);
@@ -1403,11 +1407,13 @@ function runApp(): void {
         return prompt.choices[result.response]?.id ?? 'cancel';
       },
       stop: stopActivities,
-      stopFailed: () => {
+      stopFailed: (reason) => {
         void showMessage({
           type: 'warning',
           title: APP_TITLE,
-          message: 'Kegiatan belum berhenti, jadi jendela tidak ditutup. Coba tutup lagi nanti.',
+          message: `${
+            reason === 'timeout' ? 'Kegiatan belum berhenti' : 'Ada kegiatan baru saat menghentikan'
+          }, jadi jendela tidak ditutup. Coba tutup lagi nanti.`,
           buttons: ['OK'],
         });
       },

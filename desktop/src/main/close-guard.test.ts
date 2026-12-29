@@ -8,6 +8,7 @@ import {
   createStopper,
   installHoldOf,
   restartHoldOf,
+  type StopResult,
   shouldResumeHidden,
 } from './close-guard';
 
@@ -27,7 +28,7 @@ function setup(initial: Partial<ActivityState> = {}) {
   const state = { ...IDLE, ...initial };
   const prompts: ClosePrompt[] = [];
   const answers: ((choice: CloseChoice) => void)[] = [];
-  const stop = vi.fn(async () => true);
+  const stop = vi.fn(async (): Promise<StopResult> => 'stopped');
   const stopFailed = vi.fn();
   const proceed = vi.fn();
   const guard = createCloseGuard({
@@ -128,11 +129,13 @@ describe('createCloseGuard', () => {
     expect(t.stop).toHaveBeenCalledOnce();
     expect(t.proceed).toHaveBeenCalledOnce();
 
-    t.stop.mockResolvedValueOnce(false);
-    t.guard.request(t.proceed);
-    await t.answer('stop');
-    expect(t.proceed).toHaveBeenCalledOnce();
-    expect(t.stopFailed).toHaveBeenCalledOnce();
+    for (const reason of ['timeout', 'new-activity'] as const) {
+      t.stop.mockResolvedValueOnce(reason);
+      t.guard.request(t.proceed);
+      await t.answer('stop');
+      expect(t.proceed).toHaveBeenCalledOnce();
+      expect(t.stopFailed).toHaveBeenLastCalledWith(reason);
+    }
   });
 
   it('router mulai selagi dialog terbuka: ditanya ulang tanpa Hentikan', async () => {
@@ -175,6 +178,7 @@ describe('createStopper ("Hentikan")', () => {
     const resetReport = vi.fn();
     const stop = createStopper({
       state: () => ({ ...state }),
+      announce: (on) => calls.push(`announce ${on}`),
       refuseInjects: (on) => calls.push(`refuse ${on}`),
       stopWork: () => calls.push('stopWork'),
       reload,
@@ -188,19 +192,21 @@ describe('createStopper ("Hentikan")', () => {
     const t = stopper({ inject: true, autoInject: true });
     const done = t.stop();
     await vi.advanceTimersByTimeAsync(5000);
-    expect(t.calls).toEqual(['refuse true', 'stopWork']);
+    expect(t.calls).toEqual(['refuse true', 'announce true', 'stopWork']);
     t.state.inject = false;
     t.state.writing = true;
     await vi.advanceTimersByTimeAsync(3000);
     expect(t.reload).not.toHaveBeenCalled();
     t.state.writing = false;
     await vi.advanceTimersByTimeAsync(CLOSE_SETTLE_MS + 500);
-    await expect(done).resolves.toBe(true);
+    await expect(done).resolves.toBe('stopped');
     expect(t.calls).toEqual([
       'refuse true',
+      'announce true',
       'stopWork',
       'reload inject=false writing=false',
       'refuse false',
+      'announce false',
     ]);
     expect(t.resetReport).not.toHaveBeenCalled();
   });
@@ -209,9 +215,33 @@ describe('createStopper ("Hentikan")', () => {
     const t = stopper({ inject: true, unsaved: true });
     const done = t.stop();
     await vi.advanceTimersByTimeAsync(60_000);
-    await expect(done).resolves.toBe(false);
+    await expect(done).resolves.toBe('timeout');
     expect(t.reload).not.toHaveBeenCalled();
-    expect(t.calls.at(-1)).toBe('refuse false');
+    expect(t.calls.slice(-2)).toEqual(['refuse false', 'announce false']);
+  });
+
+  it.each(['router', 'network', 'multi', 'terminal', 'inject'] as const)(
+    '%s mulai selagi menunggu penulisan: batal tanpa muat ulang',
+    async (kind) => {
+      const t = stopper({ writing: true });
+      const done = t.stop();
+      await vi.advanceTimersByTimeAsync(1000);
+      t.state[kind] = true;
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(done).resolves.toBe('new-activity');
+      expect(t.reload).not.toHaveBeenCalled();
+    },
+  );
+
+  it('kegiatan baru selagi tampilan dimuat ulang: jendela tidak ditutup', async () => {
+    const t = stopper({ unsaved: true });
+    t.reload.mockImplementationOnce(async () => {
+      t.state.router = true;
+      return true;
+    });
+    const done = t.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(done).resolves.toBe('new-activity');
   });
 
   it('renderer macet: tetap selesai', async () => {
@@ -219,7 +249,7 @@ describe('createStopper ("Hentikan")', () => {
     t.reload.mockResolvedValueOnce(false);
     const done = t.stop();
     await vi.advanceTimersByTimeAsync(60_000);
-    await expect(done).resolves.toBe(true);
+    await expect(done).resolves.toBe('stopped');
     expect(t.resetReport).toHaveBeenCalledOnce();
   });
 });

@@ -98,6 +98,8 @@ export interface FakeBridge extends QcBridge {
   setBundle(bundle: BundleDto | null): void;
   /** Menetapkan status sinkron lalu memberitahu semua pendengar `bundle.onChange`. */
   emitBundle(status: Partial<BundleStatus>): void;
+  /** Tanda "sedang menghentikan" dari proses utama. */
+  emitStopping(stopping: boolean): void;
   /** Berapa kali tiap metode `network.*` dipanggil; `setAdapter` menyimpan argumennya menurut urutan. */
   readonly networkCalls: {
     status: number;
@@ -366,6 +368,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let currentBundle: BundleDto | null = createFakeBundle();
   let bundleStatus = createFakeBundleStatus();
   const bundleListeners = new Set<(s: BundleStatus) => void>();
+  const stoppingListeners = new Set<(stopping: boolean) => void>();
   const bundleCalls = { get: 0, apply: 0, sync: 0, status: 0 };
   const bundleSyncForced: boolean[] = [];
   let networkState = createFakeNetworkStatus();
@@ -682,6 +685,12 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       state: async () => ({ status: 'idle' as const }),
       onState: () => () => undefined,
       reportUnsaved: async () => undefined,
+      onStopping: (cb) => {
+        stoppingListeners.add(cb);
+        return () => {
+          stoppingListeners.delete(cb);
+        };
+      },
       check: async () => ({
         status: 'unavailable' as const,
         message: 'Pembaruan otomatis tidak aktif di instalasi ini',
@@ -843,6 +852,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     routerCheckManual,
     get routerState() {
       return routerState;
+    },
+    emitStopping: (stopping) => {
+      for (const listener of [...stoppingListeners]) listener(stopping);
     },
     emitRouter: (patch) => {
       routerState = { ...routerState, ...patch };

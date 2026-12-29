@@ -108,9 +108,9 @@ export interface CloseGuardDeps {
   updateReady(): boolean;
   /** Dialog bawaan OS, supaya tetap jalan walau renderer macet. */
   ask(prompt: ClosePrompt): Promise<CloseChoice>;
-  /** Menghentikan kegiatan; `false` = belum berhenti juga. */
-  stop(): Promise<boolean>;
-  stopFailed(): void;
+  /** Menghentikan kegiatan. */
+  stop(): Promise<StopResult>;
+  stopFailed(reason: StopFailure): void;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 }
@@ -154,8 +154,9 @@ export function createCloseGuard(deps: CloseGuardDeps): CloseGuard {
         return;
       }
       if (now.some((kind) => UNSTOPPABLE.includes(kind))) continue;
-      if (await deps.stop()) proceed();
-      else deps.stopFailed();
+      const result = await deps.stop();
+      if (result === 'stopped') proceed();
+      else deps.stopFailed(result);
       return;
     }
   }
@@ -178,8 +179,14 @@ const STOP_STEP_MS = 250;
 export const STOP_WORK_MS = 40_000;
 export const STOP_WRITE_MS = 10_000;
 
+/** `new-activity` = ada kegiatan baru (mis. penulisan router) selagi menghentikan. */
+export type StopFailure = 'timeout' | 'new-activity';
+export type StopResult = 'stopped' | StopFailure;
+
 export interface StopDeps {
   state(): ActivityState;
+  /** Memberi tahu tampilan: tanda "Sedang menghentikan…" dan Auto Inject dimatikan. */
+  announce(stopping: boolean): void;
   /** Selama `true`, inject baru ditolak (Auto Inject tak boleh mulai lagi). */
   refuseInjects(on: boolean): void;
   /** Membatalkan inject, menghentikan Multi, menutup terminal. */
@@ -194,7 +201,7 @@ export interface StopDeps {
  * Pilihan "Hentikan". Urutannya penting: tampilan baru dimuat ulang SESUDAH inject tertutup dan hasilnya tersimpan,
  * kalau tidak perangkat sudah ter-inject tanpa baris draft.
  */
-export function createStopper(deps: StopDeps): () => Promise<boolean> {
+export function createStopper(deps: StopDeps): () => Promise<StopResult> {
   /** `true` begitu `done` benar terus selama `calmMs`. */
   async function settle(done: () => boolean, calmMs: number, limitMs: number): Promise<boolean> {
     let calm = 0;
@@ -206,28 +213,30 @@ export function createStopper(deps: StopDeps): () => Promise<boolean> {
     return done();
   }
 
+  /** Kegiatan yang tak boleh terputus oleh penutupan; isian, dialog, dan penulisan draft tidak termasuk. */
+  const quiet = (): boolean => {
+    const now = deps.state();
+    return !(now.inject || now.multi || now.router || now.network || now.terminal);
+  };
+
   return async () => {
     deps.refuseInjects(true);
     try {
+      deps.announce(true);
       deps.stopWork();
-      const stopped = await settle(
-        () => {
-          const now = deps.state();
-          return !(now.inject || now.multi || now.router || now.network || now.terminal);
-        },
-        0,
-        STOP_WORK_MS,
-      );
-      if (!stopped) return false;
+      if (!(await settle(quiet, 0, STOP_WORK_MS))) return 'timeout';
       // Renderer macet bisa terus melapor "menulis": dibatasi, lalu lanjut.
       await settle(() => !deps.state().writing, CLOSE_SETTLE_MS, STOP_WRITE_MS);
+      // Keadaan dibaca ulang: penulisan router atau adapter bisa mulai selagi menunggu.
+      if (!quiet()) return 'new-activity';
       const left = deps.state();
       if (left.autoInject || left.unsaved || left.dialog || left.writing) {
         if (!(await deps.reload())) deps.resetReport();
       }
-      return true;
+      return quiet() ? 'stopped' : 'new-activity';
     } finally {
       deps.refuseInjects(false);
+      deps.announce(false);
     }
   };
 }

@@ -1376,6 +1376,15 @@ export function useCountryLock(
     [apply],
   );
 
+  // "Hentikan" saat menutup aplikasi: Auto Inject dimatikan dan tetap mati bila penutupan batal.
+  useEffect(
+    () =>
+      bridge.app?.onStopping?.((stopping) => {
+        if (stopping) toggleAuto(false);
+      }),
+    [bridge, toggleAuto],
+  );
+
   const cancel = useCallback(() => {
     const id = injectIdRef.current;
     if (id) void bridge.inject.cancel(id).catch(() => undefined);

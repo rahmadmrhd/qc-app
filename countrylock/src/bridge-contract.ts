@@ -584,6 +584,8 @@ export interface QcBridge {
     state?(): Promise<AppUpdateState>;
     onState?(cb: (state: AppUpdateState) => void): () => void;
     reportUnsaved?(report: UnsavedReport): Promise<void>;
+    /** Aplikasi sedang menghentikan kegiatan sebelum menutup (pilihan "Hentikan"). */
+    onStopping?(cb: (stopping: boolean) => void): () => void;
   };
   /** Jembatan v5 (`CATALOG_BRIDGE_VERSION`): katalog Tipe offline; pemakai memeriksa versinya. */
   catalog: {

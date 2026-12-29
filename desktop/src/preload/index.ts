@@ -3,6 +3,7 @@
 // jalur berkas tidak pernah sampai ke renderer. Validasi ada di proses utama (`ipc.ts`).
 
 import {
+  APP_STOPPING_EVENT,
   APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   BRIDGE_CHANNELS,
@@ -239,6 +240,13 @@ const bridge: QcBridge = {
       };
     },
     reportUnsaved: (report) => invoke(BRIDGE_CHANNELS.appReportUnsaved, report),
+    onStopping: (cb) => {
+      const listener = (_event: unknown, stopping: boolean): void => cb(stopping);
+      ipcRenderer.on(APP_STOPPING_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(APP_STOPPING_EVENT, listener);
+      };
+    },
   },
   catalog: {
     get: () => invoke(BRIDGE_CHANNELS.catalogGet),

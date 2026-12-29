@@ -350,9 +350,13 @@ describe('RouterSyncDialog: Berjalan', () => {
         })}
       />,
     );
-    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    const apply_ = await screen.findByRole('button', { name: /Terapkan/ });
+    // Tinjau = keputusan yang belum diambil: tetap menahan penutupan aplikasi.
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-close-safe');
+    await userEvent.click(apply_);
 
     const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('data-close-safe');
     expect(within(dialog).getByText(/tidak dapat ditutup/)).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -377,6 +381,7 @@ describe('RouterSyncDialog: Berjalan', () => {
       }),
     );
     expect(await screen.findByText(/Penerapan selesai/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-close-safe');
   });
 });
 

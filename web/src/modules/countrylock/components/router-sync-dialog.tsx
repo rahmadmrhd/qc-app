@@ -538,6 +538,8 @@ export function RouterSyncDialog({
         size="full-on-phone"
         className="sm:max-w-xl"
         showCloseButton={phase.kind !== 'berjalan'}
+        // Sesudah diterapkan, dialog ini bukan isian yang menahan penutupan aplikasi.
+        {...(phase.kind === 'tinjau' ? {} : { 'data-close-safe': '' })}
       >
         {phase.kind === 'tinjau' ? (
           <>
