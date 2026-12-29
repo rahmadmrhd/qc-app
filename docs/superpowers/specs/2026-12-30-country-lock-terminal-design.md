@@ -1,0 +1,32 @@
+# Terminal SSH di dalam aplikasi desktop (router jump dan perangkat)
+
+Keputusan pemilik produk 2026-12-29/30. Menggantikan pilihan terbuka di spek desktop §6.8.
+
+## Tujuan
+Operator mengetik perintah sendiri ke router jump atau ke perangkat, langsung di aplikasi desktop.
+
+## Pendekatan
+- **Dipilih:** `@xterm/xterm` + `@xterm/addon-fit` di web (dimuat malas), SSH `ssh2` (sudah ada) di proses utama.
+- Ditolak: meluncurkan PuTTY (jendela di luar aplikasi, sandi lewat argumen).
+
+## Perilaku
+- Tab **Terminal** di panel bawah ruang kerja. Tab itu hanya ada di jembatan >= 29 (`TERMINAL_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tetap 12.
+- Tombol pembuka: info Router, data perangkat (Tunggal), aksi baris perangkat (Multi).
+- **Satu sesi pada satu waktu.** Membuka sasaran lain menutup sesi sebelumnya. Keluaran sesi lama dibuang menurut id sesi.
+- Sesi tetap hidup saat tab lain dibuka. Ada tombol Putuskan dan Sambungkan lagi.
+- **Login otomatis**, sandi tidak pernah sampai ke renderer, log, atau galat:
+  - Router: sandi yang terbukti (simpanan router), jika tidak ada sandi bundel.
+  - Perangkat: kredensial yang diingat (MAC/alamat), antrean tambahan, lalu bawaan profil Merk. Semua ditolak = dialog kredensial yang sudah ada, lalu sambung lagi.
+  - Alamat perangkat: Tunggal = `profile.modes.single.ip`; Multi = IP perangkat menurut snapshot (MAC). Renderer tidak pernah mengirim alamat.
+- **Inject:** terminal perangkat tidak bisa dibuka selama perangkat itu di-inject, dan sesinya diputus saat inject dimulai. Terminal router tidak ditahan.
+- Sesi ditutup saat UI dimuat ulang atau crash, aplikasi keluar, bundel berganti, mode berganti, dan IP perangkat Multi berubah.
+- Ketikan di terminal tidak memicu pintasan halaman (Ctrl+Enter, Ctrl+B, palet perintah). Ctrl+C dengan teks terpilih menyalin; Ctrl+V menempel.
+
+## Keamanan
+Siapa pun yang membuka halaman Country Lock (tanpa login) mendapat shell admin router jump tanpa mengetahui sandinya. **Diterima pemilik 2026-12-30**, tanpa pembatasan izin. Catatan: status "sinkron" hanya membandingkan penanda `qc-state` dan berkas `/temp`, dan pemeriksaan sebelum inject hanya bridge/port/DHCP; perubahan manual lain (NAT, firewall, pengguna) tidak terdeteksi. Jangan dilaporkan ulang sebagai temuan.
+
+## Pengecualian "tanpa shell interaktif"
+Spek 2026-12-05 tetap berlaku untuk **inject**. Hanya `desktop/src/main/ssh/terminal-session.ts` yang boleh memanggil `shell`; dijaga `no-interactive-shell.test.ts`, yang juga menjaga jalur inject tidak mengimpor berkas itu.
+
+## Bukan tujuan
+Beberapa sesi sekaligus, SFTP, riwayat/rekaman sesi, verifikasi host key (sama dengan jalur inject).
