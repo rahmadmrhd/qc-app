@@ -452,6 +452,8 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
 | U5 | Draft Serial: cari MAC dengan pemisah (juga cari Tipe, BU, lokasi), ubah satu baris, hapus satu baris, pilih semua saat tersaring | Tabel sama dengan form Catat; pencarian cocok; hanya dialog "Ubah baris" yang terbuka dan menutup sendiri; hapus satu baris langsung; pilih semua hanya atas baris yang tampil | |
 | U5a2 | Selagi foto draft diunggah atau gagal, pindah ke halaman lain lewat sidebar; lalu ulangi dengan Keluar akun | Pindah halaman ditanya dulu (Batal tetap di halaman); Keluar akun tidak ditanya | |
+| U5a3 | Di dialog tekan Simpan, konfirmasi, lalu segera tutup dialog; buka lagi | Tab dan dialog terkunci sampai selesai; tidak ada kiriman kedua | |
+| U5a4 | Selagi foto diunggah atau gagal, klik notifikasi Windows, tekan F5/Ctrl+R | Halaman tidak dimuat ulang | |
 | U5b | Country Lock mode Tunggal dan Multi, termasuk jendela sempit dan baris perangkat terpilih | Garis bawah bar "Panel kontrol", bar alat tengah, dan "Penampil perangkat" satu garis lurus | |
 | U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
@@ -595,6 +597,7 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AC8a | Ulang AC7 dan AC8, pilih "Hentikan" (dengan dan tanpa pembaruan siap) | Kegiatan berhenti; Auto Inject mati; jendela tertutup; ada pembaruan = terpasang dan jalan lagi di tray | |
 | AC8b | Tutup jendela saat ubah adapter jaringan atau terapkan konfigurasi router | Tanpa tombol "Hentikan"; "Selesaikan dulu" menutup sesudah selesai | |
 | AC8e | Terapkan konfigurasi router, tutup jendela, "Selesaikan dulu" (dialog router tetap terbuka) | Sesudah tahap Selesai jendela tertutup sendiri | |
+| AC8g | Terapkan konfigurasi router sampai gagal, tutup jendela, "Selesaikan dulu" | Jendela tetap terbuka dengan pesan galat | |
 | AC8f | "Hentikan" saat inject lambat berhenti | Toast "Sedang menghentikan…", Auto Inject mati; kegiatan baru muncul = jendela tidak ditutup dan diberi tahu | |
 | AC8c | "Keluar" dari menu tray selagi ada kegiatan; lalu matikan Windows selagi ada kegiatan | Tray: dialog yang sama. Shutdown: tidak ditahan | |
 | AC8d | Tampilan macet (mis. jeda di DevTools build uji), tutup jendela lalu "Hentikan" | Dialog tetap muncul dan jendela akhirnya tertutup | |
