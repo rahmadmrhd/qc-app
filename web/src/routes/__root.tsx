@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, Outlet, useLocation } from '@tanstack/react-router';
+import { CountryLockActivator } from '@/app/country-lock-activator';
 import { ErrorView } from '@/app/shell/error-view';
 import { StatusMessage } from '@/app/shell/status-message';
 import { ScrollToTop } from '@/components/page/scroll-to-top';
@@ -27,6 +28,7 @@ function Root() {
   return (
     <>
       <Outlet />
+      <CountryLockActivator />
       <ScrollToTop key={href} />
       <Toaster richColors position="top-center" />
     </>

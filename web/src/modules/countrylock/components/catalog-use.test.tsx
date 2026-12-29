@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
 import { createFakeBridge } from '../fake-bridge';
-import { CountryLockPage } from './country-lock-page';
+import { pageWithRuntime } from './test-page';
 
 // Tipe katalog -> form inject (spek desktop §6.6, keputusan pemilik 2026-11-18; alur aplikasi lama: Merk -> Tipe ->
 // Firmware): Tipe dipilih di dropdown form; Tipe dengan firmware yang ada di bundel mengisi dan mengunci Firmware,
@@ -87,7 +87,7 @@ function setup(catalog: DesktopCatalogDto = CATALOG, version?: number) {
   if (bridge.routerState.router !== null && bridge.routerState.router.marker === 'none') {
     bridge.emitRouter({ router: { ...bridge.routerState.router, marker: 'in-sync' } });
   }
-  render(<CountryLockPage bridge={bridge} />);
+  render(pageWithRuntime(bridge));
   return bridge;
 }
 
@@ -214,7 +214,7 @@ describe('Tipe katalog -> form inject', () => {
 
   test('build tanpa katalog (jembatan lama atau token kosong): dropdown Tipe tidak ada, form tetap manual', async () => {
     const bridge = createFakeBridge();
-    render(<CountryLockPage bridge={bridge} />);
+    render(pageWithRuntime(bridge));
     await pickBrand();
     expect(screen.queryByRole('combobox', { name: 'Tipe' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeEnabled();
@@ -316,7 +316,7 @@ describe('BU dan Lokasi -> form inject', () => {
     const bridge = createFakeBridge({
       catalog: { get: async () => null, status: async () => OK },
     });
-    render(<CountryLockPage bridge={bridge} />);
+    render(pageWithRuntime(bridge));
     await pickBrand();
     expect(await screen.findByText(/Katalog belum tersinkron: tekan tombol sinkron/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
@@ -339,14 +339,14 @@ describe('BU dan Lokasi -> form inject', () => {
   });
 
   test('pilihan terakhir diingat saat halaman dibuka lagi; yang sudah tak ada di katalog dibuang', async () => {
-    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    const first = render(pageWithRuntime(setupBridge(CATALOG)));
     await pickBrand();
     await waitForLocations();
     await pickLink(screen, 'Lokasi', 'QC-A - QC A');
     await pickLink(screen, 'Business Unit', 'BBB - BU B');
     first.unmount();
 
-    const second = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    const second = render(pageWithRuntime(setupBridge(CATALOG)));
     await pickBrand();
     await waitFor(() => expect(location()).toHaveValue('QC-A - QC A'));
     expect(bu()).toHaveValue('BBB - BU B');
@@ -357,18 +357,18 @@ describe('BU dan Lokasi -> form inject', () => {
       ...CATALOG,
       locations: [{ id: 'loc-b', code: 'WH-B', name: 'Gudang B' }],
     };
-    render(<CountryLockPage bridge={setupBridge(trimmed)} />);
+    render(pageWithRuntime(setupBridge(trimmed)));
     await pickBrand();
     await waitFor(() => expect(location()).toHaveValue('WH-B - Gudang B'));
   });
 
   test('tampilan dimuat ulang: Merk, Tipe, dan Firmware kembali sendiri; Auto Inject tidak', async () => {
-    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    const first = render(pageWithRuntime(setupBridge(CATALOG)));
     await pickBrand('Ubiquiti');
     await pickTipe('AF-5XHD');
     await waitFor(() => expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('i2'));
     first.unmount();
-    render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    render(pageWithRuntime(setupBridge(CATALOG)));
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveValue('AF-5XHD'),
     );
@@ -377,7 +377,7 @@ describe('BU dan Lokasi -> form inject', () => {
   });
 
   test('tampilan dimuat ulang: firmware pilihan manual ikut kembali', async () => {
-    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    const first = render(pageWithRuntime(setupBridge(CATALOG)));
     await pickBrand();
     await pickTipe('Tanpa Firmware');
     await pickSelect(screen, 'Firmware', 'AC 6.x');
@@ -385,7 +385,7 @@ describe('BU dan Lokasi -> form inject', () => {
       expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('"firmwareCode":"AC"'),
     );
     first.unmount();
-    render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    render(pageWithRuntime(setupBridge(CATALOG)));
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('AC 6.x'),
     );

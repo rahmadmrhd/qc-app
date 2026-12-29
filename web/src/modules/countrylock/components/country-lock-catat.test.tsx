@@ -24,7 +24,7 @@ vi.mock('sonner', () => ({
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 
-import { CountryLockPage } from './country-lock-page';
+import { pageWithRuntime } from './test-page';
 
 // Catat Serial Number bersama di halaman Country Lock desktop (draft SQLite, serial hasil inject terkunci).
 
@@ -75,9 +75,7 @@ function renderPage(
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <CountryLockPage bridge={bridge} {...props} />
-    </QueryClientProvider>,
+    <QueryClientProvider client={client}>{pageWithRuntime(bridge, props)}</QueryClientProvider>,
   );
   return bridge;
 }

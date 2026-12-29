@@ -43,6 +43,8 @@ export interface BackgroundUploads {
   forOwner(owner: string): OwnerUploads;
   /** Membatalkan dan membuang semua entri milik `owner`. */
   cancelOwner(owner: string): void;
+  /** Membatalkan semua unggahan (sesi berakhir). */
+  cancelAll(): void;
 }
 
 export interface BackgroundUploadsOptions {
@@ -280,6 +282,7 @@ export function useBackgroundUploads(options: BackgroundUploadsOptions): Backgro
     (owner: string) => removeKeys((e) => e.owner === owner),
     [removeKeys],
   );
+  const cancelAll = useCallback(() => removeKeys(() => true), [removeKeys]);
 
   // Dilepas: batalkan semua; hasil yang tiba sesudahnya dibuang (`alive` false). Strict Mode memasang ulang.
   useEffect(() => {
@@ -320,7 +323,8 @@ export function useBackgroundUploads(options: BackgroundUploadsOptions): Backgro
       blocking: entries.length > 0,
       forOwner,
       cancelOwner,
+      cancelAll,
     }),
-    [entries, forOwner, cancelOwner],
+    [entries, forOwner, cancelOwner, cancelAll],
   );
 }

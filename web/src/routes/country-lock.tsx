@@ -51,7 +51,7 @@ function CountryLockRoute() {
   const bridge = getBridge();
   // `<main>` tanpa padding (bleed): ajakan di peramban memberi jarak sendiri.
   const content = bridge ? (
-    <CountryLockPage bridge={bridge} canRecord={canRecord} />
+    <CountryLockPage canRecord={canRecord} />
   ) : (
     <div className="p-4">
       <OpenInDesktop />

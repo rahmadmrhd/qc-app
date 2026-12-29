@@ -27,7 +27,7 @@ import {
 import { LAYOUT_KEY_PREFIX } from '../lib/layout-prefs';
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
-import { CountryLockPage } from './country-lock-page';
+import { pageWithRuntime } from './test-page';
 
 // jsdom tak punya kanvas: xterm diganti tiruan kosong.
 vi.mock('../lib/terminal-xterm', () => ({
@@ -83,7 +83,7 @@ function renderPage(bridge: ReturnType<typeof createFakeBridge>) {
   return render(
     <HeaderSlotProvider>
       <HeaderSlotTarget />
-      <CountryLockPage bridge={bridge} />
+      {pageWithRuntime(bridge)}
     </HeaderSlotProvider>,
   );
 }
@@ -796,7 +796,7 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
         <SidebarProvider onOpenChange={onOpenChange}>
           <HeaderSlotProvider>
             <HeaderSlotTarget />
-            <CountryLockPage bridge={bridge} />
+            {pageWithRuntime(bridge)}
           </HeaderSlotProvider>
         </SidebarProvider>,
       );

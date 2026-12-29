@@ -50,8 +50,23 @@ export function isAuthenticated(): boolean {
   return state.authenticated;
 }
 
+const listeners = new Set<() => void>();
+
+/** Dipanggil tiap sesi berganti (masuk, keluar, berakhir). */
+export function onSessionChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function emit(): void {
+  for (const listener of listeners) listener();
+}
+
 export function initSession(next: SessionState): void {
   state = next;
+  emit();
 }
 
 export function markAuthenticated(email: string): void {
@@ -63,6 +78,7 @@ export function markAuthenticated(email: string): void {
     authErrorEmail: null,
     serverUnreachable: false,
   };
+  emit();
 }
 
 /** Sesi berakhir/keluar: buang status, token dev, dan cache tersimpan. */
@@ -70,4 +86,5 @@ export function clearSession(): void {
   state = { ...state, authenticated: false, email: null };
   safeRemove(PERSISTED_CACHE_KEY);
   for (const key of LEGACY_PERSISTED_CACHE_KEYS) safeRemove(key);
+  emit();
 }

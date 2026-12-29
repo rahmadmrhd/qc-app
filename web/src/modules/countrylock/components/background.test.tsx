@@ -1,0 +1,108 @@
+// Country Lock tetap berjalan di halaman lain (keputusan pemilik 2026-12-30): runtime di root tetap terpasang, halaman
+// boleh dilepas dan dipasang lagi.
+import type { InjectResult } from '@countrylock/bridge-contract';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { resetBusyForTests } from '@/app/pwa/busy';
+import { pickSelect } from '@/test/link-field';
+import { createFakeBridge, type FakeBridge, type FakeOverrides } from '../fake-bridge';
+import { currentCountryLock, resetCountryLockRuntimeForTests } from '../lib/runtime-store';
+import { CountryLockPage } from './country-lock-page';
+import CountryLockRuntime from './country-lock-runtime';
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  resetBusyForTests();
+  resetCountryLockRuntimeForTests();
+});
+afterEach(() => vi.restoreAllMocks());
+
+const App = ({ bridge, page }: { bridge: FakeBridge; page: boolean }) => (
+  <>
+    <CountryLockRuntime bridge={bridge} />
+    {page ? <CountryLockPage /> : <p>halaman lain</p>}
+  </>
+);
+
+function deferredRun() {
+  let finish: (result: InjectResult) => void = () => undefined;
+  const run = vi.fn(
+    () =>
+      new Promise<InjectResult>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  return { run, finish: (result: InjectResult) => act(async () => finish(result)) };
+}
+
+const DONE: InjectResult = {
+  ok: true,
+  stage: 'completed',
+  message: 'Inject selesai',
+  info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+};
+
+async function startInject(overrides: FakeOverrides = {}) {
+  const bridge = createFakeBridge(overrides);
+  const router = bridge.routerState.router;
+  if (router) bridge.emitRouter({ router: { ...router, marker: 'in-sync' } });
+  const view = render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await pickSelect(screen, 'Merk', 'Mikrotik');
+  await pickSelect(screen, 'Firmware', 'AC 6.x');
+  const button = screen.getByRole('button', { name: 'Inject' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+  const show = (page: boolean) => view.rerender(<App bridge={bridge} page={page} />);
+  return { bridge, show };
+}
+
+const rows = () => currentCountryLock()?.draft.rows ?? [];
+
+test('pindah halaman di tengah inject, kembali, sunting draft: SN ada tepat satu kali', async () => {
+  const { run, finish } = deferredRun();
+  const { bridge, show } = await startInject({ inject: { run } });
+  show(false);
+  show(true);
+  await finish(DONE);
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  act(() =>
+    currentCountryLock()?.draft.replace((current) =>
+      current.map((row) => ({ ...row, note: 'disunting' })),
+    ),
+  );
+  await waitFor(async () =>
+    expect(await bridge.draft.load()).toMatchObject([{ note: 'disunting' }]),
+  );
+  expect((await bridge.draft.load()).map((row) => (row as { serial: string }).serial)).toEqual([
+    'ABC123',
+  ]);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test('inject selesai di halaman lain: toast sekali dan draft tersimpan', async () => {
+  const success = vi.spyOn(toast, 'success');
+  const { run, finish } = deferredRun();
+  const { bridge, show } = await startInject({ inject: { run } });
+  show(false);
+  await finish(DONE);
+  await waitFor(async () => expect(await bridge.draft.load()).toHaveLength(1));
+  expect(
+    success.mock.calls.filter(([text]) => String(text).includes('Country berhasil')),
+  ).toHaveLength(1);
+  expect(success.mock.calls.filter(([text]) => String(text).includes('tercatat'))).toHaveLength(1);
+});
+
+test('pindah halaman menutup terminal dan penampil web, inject tetap jalan', async () => {
+  const { run, finish } = deferredRun();
+  const { bridge, show } = await startInject({ inject: { run } });
+  const close = vi.spyOn(bridge.deviceWeb, 'close');
+  show(false);
+  expect(close).toHaveBeenCalled();
+  expect(currentCountryLock()?.lock.state.injecting).toBe(true);
+  await finish(DONE);
+  await waitFor(async () => expect(await bridge.draft.load()).toHaveLength(1));
+});
