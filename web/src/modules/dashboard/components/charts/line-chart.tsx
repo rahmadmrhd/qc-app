@@ -73,8 +73,9 @@ export function LineChart({ data, label }: { data: SeriesData; label: string }) 
               <LabelList
                 dataKey={`s${index}`}
                 // Seri selang-seling di atas dan bawah titik agar angka yang berdekatan tak bertumpuk.
+                // shortcut: cukup untuk satu atau dua seri (semua widget garis kini satu seri); atur ulang bila lebih.
                 position={index % 2 === 0 ? 'top' : 'bottom'}
-                offset={8 + Math.floor(index / 2) * 14}
+                offset={8}
                 {...SERIES_LABEL}
               />
             </Line>

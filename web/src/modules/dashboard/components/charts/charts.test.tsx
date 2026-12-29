@@ -50,6 +50,11 @@ describe('wrapLabel', () => {
 
   test('kata panjang diutamakan pecah setelah - + /', () => {
     expect(wrapLabel('MB - CRS326-24G-2S+RM', 11)).toEqual(['MB -', 'CRS326-24G-', '2S+RM']);
+    expect(wrapLabel('Postel U6-PLUS', 11)).toEqual(['Postel', 'U6-PLUS']);
+  });
+
+  test('M dan W dihitung lebih lebar', () => {
+    expect(wrapLabel('WWWWWWWWWW', 12)).toEqual(['WWWWWWWW', 'WW']);
   });
 
   test('lebar sumbu angka muat tick teratas dan tanda minus', () => {
@@ -228,24 +233,48 @@ describe('angka tampil tanpa hover', () => {
     expect((chart as HTMLElement).style.width).toBe('199px');
   });
 
-  test('semua label sumbu tampil utuh di SVG; wilayah gambar tak membungkus elemen berfokus', () => {
+  test('semua label sumbu tampil utuh di SVG; wilayah gulir di luar role=img', () => {
     // jsdom mengukur teks 0 px; tanpa ukuran palsu recharts tak pernah membuang label yang berdesakan.
     const measure = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockReturnValue({ width: 200, height: 14 } as DOMRect);
     const names = Array.from({ length: 24 }, (_, i) => `MB - CCR2004-16G-${i}S+`);
-    render(
-      <ScrollBarChart
-        data={{ kind: 'parts', slices: names.map((n) => ({ key: n, label: n, value: 1 })) }}
-        label="Nama"
-      />,
+    try {
+      render(
+        <ScrollBarChart
+          data={{ kind: 'parts', slices: names.map((n) => ({ key: n, label: n, value: 1 })) }}
+          label="Nama"
+        />,
+      );
+      const ticks = [...document.querySelectorAll('.recharts-xAxis-tick-labels text')];
+      expect(ticks.map((tick) => tick.textContent?.replaceAll(' ', ''))).toEqual(
+        names.map((name) => name.replaceAll(' ', '')),
+      );
+      expect(screen.getByRole('img').querySelector('section')).toBeNull();
+    } finally {
+      measure.mockRestore();
+    }
+  });
+});
+
+describe('ruang label', () => {
+  test('lebar gulir batang menghitung kolom, sumbu angka, dan margin', () => {
+    render(<ScrollBarChart data={parts([5, 1])} label="Stok" />);
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
+    // 2 kolom x 104 + sumbu 36 + margin 8.
+    expect((chart as HTMLElement).style.width).toBe('252px');
+  });
+
+  test('angka seri kedua tidak turun ke label tanggal', () => {
+    render(<LineChart data={series({ a: [100, 100], b: [1, 1] })} label="Dua" />);
+    const y = (selector: string) =>
+      Number(document.querySelector(selector)?.getAttribute('y') ?? Number.NaN);
+    const label = [...document.querySelectorAll('.recharts-label-list text')].find(
+      (node) => node.textContent === '1',
     );
-    const ticks = [...document.querySelectorAll('.recharts-xAxis-tick-labels text')];
-    expect(ticks.map((tick) => tick.textContent?.replaceAll(' ', ''))).toEqual(
-      names.map((name) => name.replaceAll(' ', '')),
-    );
-    expect(screen.getByRole('img').querySelector('section')).toBeNull();
-    measure.mockRestore();
+    expect(
+      y('.recharts-xAxis-tick-labels text') - Number(label?.getAttribute('y')),
+    ).toBeGreaterThan(12);
   });
 });
 

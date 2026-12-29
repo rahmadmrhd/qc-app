@@ -4,18 +4,35 @@ import { AXIS_TICK } from './chart-frame';
 /** Tinggi satu baris label sumbu (px). */
 export const LINE_HEIGHT = 14;
 
-/** Memecah label menjadi baris maks. `max` karakter, utamakan di spasi lalu setelah - + /; teks tak pernah dibuang. */
+/** Lebar teks dalam satuan huruf; M dan W jauh lebih lebar daripada huruf lain. */
+const units = (text: string): number => text.length + (text.match(/[MW]/g)?.length ?? 0) / 2;
+
+/** Potongan selebar maks. `max` satuan. */
+function chunk(text: string, max: number): string[] {
+  const chunks = [''];
+  for (const char of text) {
+    const next = (chunks.at(-1) ?? '') + char;
+    if (units(next) <= max) chunks[chunks.length - 1] = next;
+    else chunks.push(char);
+  }
+  return chunks;
+}
+
+/**
+ * Memecah label menjadi baris maks. `max` satuan di spasi; hanya kata yang lebih panjang dipecah setelah - + /
+ * (atau di mana saja bila tetap tak muat). Teks tak pernah dibuang.
+ */
 export function wrapLabel(text: string, max: number): string[] {
   const lines: string[] = [];
-  const pattern = new RegExp(`[^\\s]{0,${max - 1}}[-+/](?=\\S)|\\S{1,${max}}`, 'gu');
-  let end = 0;
-  for (const { 0: part, index } of text.matchAll(pattern)) {
-    const glue = index > end ? ' ' : '';
-    end = index + part.length;
-    const line = lines.at(-1);
-    if (line !== undefined && line.length + glue.length + part.length <= max)
-      lines[lines.length - 1] = `${line}${glue}${part}`;
-    else lines.push(part);
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const parts =
+      units(word) <= max ? [word] : word.split(/(?<=[-+/])/).flatMap((part) => chunk(part, max));
+    for (const [index, part] of parts.entries()) {
+      const line = lines.at(-1);
+      const joined = `${line}${index === 0 ? ' ' : ''}${part}`;
+      if (line !== undefined && units(joined) <= max) lines[lines.length - 1] = joined;
+      else lines.push(part);
+    }
   }
   return lines.length > 0 ? lines : [text];
 }
