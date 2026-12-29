@@ -76,7 +76,7 @@ export function DonutChart({
       legend={slices.map((slice, index) => ({
         key: slice.key,
         label: slice.label,
-        value: slice.value,
+        value: formatNumber(slice.value),
         color: sliceColor(slice.key, index),
       }))}
     >

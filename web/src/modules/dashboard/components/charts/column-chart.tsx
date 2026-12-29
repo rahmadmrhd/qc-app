@@ -1,9 +1,13 @@
 import type { SeriesData } from '@shared/dashboard';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from 'recharts';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import { seriesColor } from '../../lib/colors';
 import { AXIS_TICK, ChartFrame, EmptyChart } from './chart-frame';
+import { ChartScroller, SERIES_LABEL } from './chart-values';
 import { hasSeriesData, seriesConfig, seriesRows, seriesTable } from './series-data';
+
+/** Lebar minimal per batang (per seri per titik) agar angkanya terbaca. */
+const BAR_WIDTH = 28;
 
 /** Grafik kolom per bucket; dua seri atau lebih = kolom berkelompok. */
 export function ColumnChart({ data, label }: { data: SeriesData; label: string }) {
@@ -19,36 +23,46 @@ export function ColumnChart({ data, label }: { data: SeriesData; label: string }
         color: seriesColor(index),
       }))}
     >
-      <ChartContainer config={seriesConfig(data)} className="aspect-auto h-[240px] w-full">
-        <BarChart data={seriesRows(data)} margin={{ left: 0, right: 8, top: 8 }}>
-          <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis
-            dataKey="label"
-            tickLine={false}
-            axisLine={false}
-            tick={AXIS_TICK}
-            interval="preserveStartEnd"
-            minTickGap={16}
-          />
-          <YAxis
-            allowDecimals={false}
-            tickLine={false}
-            axisLine={false}
-            width={36}
-            tick={AXIS_TICK}
-          />
-          <ChartTooltip content={<ChartTooltipContent />} />
-          {data.series.map((item, index) => (
-            <Bar
-              key={item.key}
-              dataKey={`s${index}`}
-              fill={seriesColor(index)}
-              radius={[3, 3, 0, 0]}
-              isAnimationActive={false}
-            />
-          ))}
-        </BarChart>
-      </ChartContainer>
+      <ChartScroller label={label} width={data.points.length * data.series.length * BAR_WIDTH}>
+        {(style) => (
+          <ChartContainer
+            config={seriesConfig(data)}
+            className="aspect-auto h-[240px]"
+            style={style}
+          >
+            <BarChart data={seriesRows(data)} margin={{ left: 0, right: 8, top: 20 }}>
+              <CartesianGrid vertical={false} stroke="var(--border)" />
+              <XAxis
+                dataKey="label"
+                tickLine={false}
+                axisLine={false}
+                tick={AXIS_TICK}
+                interval="preserveStartEnd"
+                minTickGap={16}
+              />
+              <YAxis
+                allowDecimals={false}
+                tickLine={false}
+                axisLine={false}
+                width={36}
+                tick={AXIS_TICK}
+              />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              {data.series.map((item, index) => (
+                <Bar
+                  key={item.key}
+                  dataKey={`s${index}`}
+                  fill={seriesColor(index)}
+                  radius={[3, 3, 0, 0]}
+                  isAnimationActive={false}
+                >
+                  <LabelList dataKey={`s${index}`} position="top" {...SERIES_LABEL} />
+                </Bar>
+              ))}
+            </BarChart>
+          </ChartContainer>
+        )}
+      </ChartScroller>
     </ChartFrame>
   );
 }

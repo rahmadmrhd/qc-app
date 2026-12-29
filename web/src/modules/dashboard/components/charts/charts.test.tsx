@@ -1,5 +1,6 @@
 import type { PartsData, SeriesData } from '@shared/dashboard';
 import { render, screen, within } from '@testing-library/react';
+import { cloneElement, type ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import {
   CHART_SERIES_TOKENS,
@@ -13,6 +14,16 @@ import { ColumnChart } from './column-chart';
 import { DonutChart } from './donut-chart';
 import { LineChart } from './line-chart';
 import { ScrollBarChart } from './scroll-bar-chart';
+
+// jsdom tak punya tata letak: tanpa ukuran tetap recharts tak menggambar SVG sama sekali.
+vi.mock('recharts', async (load) => ({
+  ...(await load<typeof import('recharts')>()),
+  ResponsiveContainer: ({
+    children,
+  }: {
+    children: ReactElement<{ width?: number; height?: number }>;
+  }) => cloneElement(children, { width: 600, height: 300 }),
+}));
 
 const parts = (values: number[]): PartsData => ({
   kind: 'parts',
@@ -158,6 +169,38 @@ describe('BarListChart', () => {
   test('tanpa irisan = "Belum ada data"', () => {
     render(<BarListChart data={parts([])} label="Kosong" />);
     expect(screen.getByText('Belum ada data')).toBeTruthy();
+  });
+});
+
+describe('angka tampil tanpa hover', () => {
+  const printed = () =>
+    [...document.querySelectorAll('.recharts-label-list text')].map((node) => node.textContent);
+
+  test('batang kategori: semua nilai, termasuk nol, berformat id-ID', () => {
+    render(<ScrollBarChart data={parts([1200, 0])} label="Stok" />);
+    expect(printed()).toEqual(['1.200', '0']);
+  });
+
+  test('batang horizontal dan kolom', () => {
+    const bars = render(<BarListChart data={parts([20, -4])} label="Jenis" />);
+    expect(printed()).toEqual(['20', '-4']);
+    bars.unmount();
+    render(<ColumnChart data={series({ in: [4, 0], out: [7, 2] })} label="Gerak" />);
+    expect(printed().filter(Boolean)).toEqual(['4', '7', '2']);
+  });
+
+  test('garis: nol tidak diberi angka; deret panjang melebar dan dapat digulir', () => {
+    const points = Array.from({ length: 31 }, (_, i) => ({ key: `d${i}`, label: `${i + 1}` }));
+    const values = points.map((_, i) => (i === 0 ? 5 : 0));
+    render(
+      <LineChart
+        data={{ kind: 'series', bucket: 'day', points, series: [{ key: 'a', label: 'A', values }] }}
+        label="Tren"
+      />,
+    );
+    expect(printed().filter(Boolean)).toEqual(['5']);
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [data-slot="chart"]');
+    expect((chart as HTMLElement).style.width).toBe('992px');
   });
 });
 

@@ -1,5 +1,5 @@
 import type { PartsData } from '@shared/dashboard';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from 'recharts';
 import {
   type ChartConfig,
   ChartContainer,
@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/chart';
 import { seriesColor } from '../../lib/colors';
 import { AXIS_TICK, ChartFrame, EmptyChart } from './chart-frame';
+import { ChartScroller, VALUE_LABEL } from './chart-values';
 
 /** Lebar minimal tiap batang; bila total melebihi lebar kartu, grafik digulir ke samping (keputusan pemilik 2026-11-25). */
 const COLUMN_WIDTH = 56;
@@ -27,52 +28,49 @@ export function ScrollBarChart({ data, label }: { data: PartsData; label: string
       head={['Kategori', 'Jumlah']}
       rows={data.slices.map((slice) => [slice.label, slice.value])}
     >
-      <section
-        data-slot="chart-scroller"
-        aria-label={`${label} (dapat digulir)`}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: wilayah gulir harus dapat difokus keyboard (axe: scrollable-region-focusable)
-        tabIndex={0}
-        className="w-full overflow-x-auto"
-      >
-        <ChartContainer
-          config={config}
-          className="aspect-auto"
-          style={{
-            height: CHART_HEIGHT,
-            minWidth: '100%',
-            width: data.slices.length * COLUMN_WIDTH,
-          }}
-        >
-          <BarChart data={data.slices} margin={{ left: 0, right: 8, top: 8 }}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
-            <XAxis
-              dataKey="label"
-              interval={0}
-              height={56}
-              angle={-35}
-              textAnchor="end"
-              tickLine={false}
-              axisLine={false}
-              tick={AXIS_TICK}
-              tickFormatter={truncate}
-            />
-            <YAxis
-              allowDecimals={false}
-              tickLine={false}
-              axisLine={false}
-              width={40}
-              tick={AXIS_TICK}
-            />
-            <ChartTooltip content={<ChartTooltipContent hideLabel={false} />} />
-            <Bar
-              dataKey="value"
-              fill="var(--color-value)"
-              radius={[3, 3, 0, 0]}
-              isAnimationActive={false}
-            />
-          </BarChart>
-        </ChartContainer>
-      </section>
+      <ChartScroller label={label} width={data.slices.length * COLUMN_WIDTH}>
+        {(style) => (
+          <ChartContainer
+            config={config}
+            className="aspect-auto"
+            style={{ height: CHART_HEIGHT, ...style }}
+          >
+            <BarChart data={data.slices} margin={{ left: 0, right: 8, top: 20 }}>
+              <CartesianGrid vertical={false} stroke="var(--border)" />
+              <XAxis
+                dataKey="label"
+                interval={0}
+                height={56}
+                angle={-35}
+                textAnchor="end"
+                tickLine={false}
+                axisLine={false}
+                tick={AXIS_TICK}
+                tickFormatter={truncate}
+              />
+              <YAxis
+                allowDecimals={false}
+                tickLine={false}
+                axisLine={false}
+                width={40}
+                padding={{ bottom: data.slices.some((slice) => slice.value < 0) ? 16 : 0 }}
+                tick={AXIS_TICK}
+              />
+              <ChartTooltip content={<ChartTooltipContent hideLabel={false} />} />
+              <Bar
+                dataKey="value"
+                fill="var(--color-value)"
+                radius={[3, 3, 0, 0]}
+                // Tanpa ini batang bernilai 0 tak digambar, sehingga angkanya ikut hilang.
+                minPointSize={1}
+                isAnimationActive={false}
+              >
+                <LabelList dataKey="value" position="top" {...VALUE_LABEL} />
+              </Bar>
+            </BarChart>
+          </ChartContainer>
+        )}
+      </ChartScroller>
     </ChartFrame>
   );
 }

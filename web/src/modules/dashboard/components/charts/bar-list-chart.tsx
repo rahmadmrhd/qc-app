@@ -1,5 +1,5 @@
 import type { PartsData } from '@shared/dashboard';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from 'recharts';
 import {
   type ChartConfig,
   ChartContainer,
@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/chart';
 import { seriesColor } from '../../lib/colors';
 import { AXIS_TICK, ChartFrame, EmptyChart } from './chart-frame';
+import { VALUE_LABEL } from './chart-values';
 
 const ROW_HEIGHT = 32;
 const LABEL_MAX = 18;
@@ -30,10 +31,12 @@ export function BarListChart({ data, label }: { data: PartsData; label: string }
         className="aspect-auto w-full"
         style={{ height: Math.max(120, data.slices.length * ROW_HEIGHT + 32) }}
       >
-        <BarChart data={data.slices} layout="vertical" margin={{ left: 0, right: 16, top: 4 }}>
+        <BarChart data={data.slices} layout="vertical" margin={{ left: 0, right: 56, top: 4 }}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
           <XAxis
             type="number"
+            // Angka batang negatif butuh ruang di kiri agar tak menimpa label kategori.
+            padding={{ left: data.slices.some((slice) => slice.value < 0) ? 40 : 0 }}
             allowDecimals={false}
             tickLine={false}
             axisLine={false}
@@ -49,7 +52,16 @@ export function BarListChart({ data, label }: { data: PartsData; label: string }
             tickFormatter={truncate}
           />
           <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-          <Bar dataKey="value" fill="var(--color-value)" radius={4} isAnimationActive={false} />
+          <Bar
+            dataKey="value"
+            fill="var(--color-value)"
+            radius={4}
+            // Tanpa ini batang bernilai 0 tak digambar, sehingga angkanya ikut hilang.
+            minPointSize={1}
+            isAnimationActive={false}
+          >
+            <LabelList dataKey="value" position="right" {...VALUE_LABEL} />
+          </Bar>
         </BarChart>
       </ChartContainer>
     </ChartFrame>
