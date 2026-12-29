@@ -7,6 +7,8 @@
 
 export interface ReloadGateDeps {
   isInjecting(): boolean;
+  /** Tampilan punya isian belum disimpan atau penulisan berjalan (mis. unggahan foto) yang hilang bila dimuat ulang. */
+  isDirty?(): boolean;
   /** Memuat URL di jendela utama (`webContents.loadURL`). */
   load(url: string): void;
   /**
@@ -19,6 +21,8 @@ export interface ReloadGateDeps {
 export interface ReloadGate {
   /** Muat sekarang (`now`) atau tunda sampai inject selesai (`deferred`). Yang terakhir menang. */
   load(url: string): 'now' | 'deferred';
+  /** Seperti `load`, untuk perpindahan yang boleh batal (notifikasi, tautan): batal bila `isDirty`. */
+  loadUnlessDirty(url: string): 'now' | 'deferred' | 'dropped';
   /** Dipanggil saat tak ada lagi inject yang berjalan. */
   notifyIdle(): void;
   /** Pintasan muat ulang harus diblokir sekarang? */
@@ -52,20 +56,25 @@ export function createReloadGate(deps: ReloadGateDeps): ReloadGate {
     }, deps.settleMs);
   }
 
+  function load(url: string): 'now' | 'deferred' {
+    if (deps.isInjecting()) {
+      pendingUrl = url;
+      return 'deferred';
+    }
+    // Permintaan baru menggantikan yang tertunda (dan membatalkan masa tenangnya).
+    pendingUrl = null;
+    clear();
+    deps.load(url);
+    return 'now';
+  }
+
+  const dirty = (): boolean => deps.isDirty?.() ?? false;
+
   return {
-    load(url) {
-      if (deps.isInjecting()) {
-        pendingUrl = url;
-        return 'deferred';
-      }
-      // Permintaan baru menggantikan yang tertunda (dan membatalkan masa tenangnya).
-      pendingUrl = null;
-      clear();
-      deps.load(url);
-      return 'now';
-    },
+    load,
+    loadUnlessDirty: (url) => (dirty() ? 'dropped' : load(url)),
     notifyIdle,
-    isReloadBlocked: () => deps.isInjecting(),
+    isReloadBlocked: () => deps.isInjecting() || dirty(),
   };
 }
 

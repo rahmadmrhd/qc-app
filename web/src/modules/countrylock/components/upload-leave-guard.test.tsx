@@ -10,12 +10,15 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { UploadLeaveGuard } from './upload-leave-guard';
 
 const suspended = vi.hoisted(() => ({ value: false }));
+const session = vi.hoisted(() => ({ signedIn: true }));
+vi.mock('@/modules/auth/session', () => ({ isAuthenticated: () => session.signedIn }));
 vi.mock('@/modules/serial/lib/draft-store', () => ({
   draftWritesSuspended: () => suspended.value,
 }));
 
 afterEach(() => {
   suspended.value = false;
+  session.signedIn = true;
   vi.restoreAllMocks();
 });
 
@@ -54,6 +57,15 @@ test('keluar akun tidak ditahan', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const leave = await renderGuard();
   suspended.value = true;
+  await leave();
+  expect(await screen.findByText('tujuan')).toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+test('pengalihan karena sesi berakhir tidak ditanya', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const leave = await renderGuard();
+  session.signedIn = false;
   await leave();
   expect(await screen.findByText('tujuan')).toBeInTheDocument();
   expect(confirm).not.toHaveBeenCalled();

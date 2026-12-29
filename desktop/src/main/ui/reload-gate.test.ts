@@ -150,3 +150,22 @@ describe('shouldBlockReloadKey', () => {
     expect(shouldBlockReloadKey(key({ key: 'F5', type: 'keyUp' }), true)).toBe(false);
   });
 });
+
+describe('isian belum disimpan atau penulisan berjalan', () => {
+  test('pintasan muat ulang diblokir dan pindah halaman opsional dibatalkan', () => {
+    let dirty = true;
+    const loaded: string[] = [];
+    const gate = createReloadGate({
+      isInjecting: () => false,
+      isDirty: () => dirty,
+      load: (url) => loaded.push(url),
+      settleMs: 1500,
+    });
+    expect(gate.isReloadBlocked()).toBe(true);
+    expect(gate.loadUnlessDirty('app://qc/a')).toBe('dropped');
+    expect(loaded).toEqual([]);
+    dirty = false;
+    expect(gate.loadUnlessDirty('app://qc/a')).toBe('now');
+    expect(loaded).toEqual(['app://qc/a']);
+  });
+});

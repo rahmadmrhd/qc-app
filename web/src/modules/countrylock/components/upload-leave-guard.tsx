@@ -1,5 +1,6 @@
 import { useBlocker } from '@tanstack/react-router';
 import { leaveBlocker } from '@/lib/leave-blocker';
+import { isAuthenticated } from '@/modules/auth/session';
 import { draftWritesSuspended } from '@/modules/serial/lib/draft-store';
 
 const MESSAGE =
@@ -8,8 +9,10 @@ const MESSAGE =
 /** Dipasang hanya selama ada unggahan berjalan atau gagal: antreannya milik halaman Country Lock. */
 export function UploadLeaveGuard() {
   useBlocker({
-    // Keluar akun membatalkan antrean tanpa ditanya.
-    shouldBlockFn: leaveBlocker(() => !draftWritesSuspended() && !window.confirm(MESSAGE)),
+    // Keluar akun dan sesi berakhir membatalkan antrean tanpa ditanya.
+    shouldBlockFn: leaveBlocker(
+      () => isAuthenticated() && !draftWritesSuspended() && !window.confirm(MESSAGE),
+    ),
     // Menutup jendela sudah dijaga proses utama; `beforeunload` di sini akan menahan muat ulang "Hentikan".
     enableBeforeUnload: false,
   });

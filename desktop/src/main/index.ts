@@ -390,7 +390,7 @@ function runApp(): void {
     if (route && mainWindow && !mainWindow.isDestroyed()) {
       // Ditunda bila inject berjalan: memuat halaman baru membuang hasil inject dari renderer.
       const url = `app://qc${route}`;
-      if (reloadGate) reloadGate.load(url);
+      if (reloadGate) reloadGate.loadUnlessDirty(url);
       else void mainWindow.loadURL(url);
     }
   });
@@ -634,6 +634,10 @@ function runApp(): void {
       // cangkang basi -- SEMUANYA menyela render sekarang, bukan status tampilan saja.
       isInjecting: () =>
         (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
+      isDirty: () => {
+        const { unsaved, writing } = activityState();
+        return unsaved || writing;
+      },
       load: (url) => {
         if (mainWindow && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
       },
@@ -1436,7 +1440,7 @@ function runApp(): void {
         mainWindow.isFocused(),
       show: showOsNotification,
       focusWindow,
-      openPath: (path) => gate.load(`${APP_ORIGIN}${path}`),
+      openPath: (path) => gate.loadUnlessDirty(`${APP_ORIGIN}${path}`),
     });
     const stream = createNotificationStream({
       serverUrl: () => settings.get().serverUrl,
