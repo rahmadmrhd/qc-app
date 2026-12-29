@@ -50,6 +50,8 @@ import type { Brand } from './script-template';
 export {
   ACCESS_REQUEST_BRIDGE_VERSION,
   APP_BRIDGE_VERSION,
+  APP_DOWNLOAD_BRIDGE_VERSION,
+  APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   AUTH_ERROR_BRIDGE_VERSION,
   BRIDGE_CHANNELS,
@@ -319,6 +321,23 @@ export type UpdateCheckResult =
   | { status: 'available'; version: string; notes: string }
   | { status: 'up-to-date' | 'busy' | 'unavailable' | 'failed'; message: string };
 
+/** Keadaan unduhan pembaruan (v30). `total` 0 = ukuran tak diketahui; `error` = unduhan terakhir gagal. */
+export type AppUpdateState =
+  | { status: 'idle'; error?: string }
+  | { status: 'downloading'; version: string; transferred: number; total: number }
+  | { status: 'ready'; version: string };
+
+export interface UpdateDownloadResult {
+  status: 'ready' | 'up-to-date' | 'busy' | 'unavailable' | 'failed';
+  message: string;
+}
+
+/** Yang akan hilang bila aplikasi dimulai ulang: isian belum tersimpan atau penulisan berjalan, dan dialog terbuka. */
+export interface UnsavedReport {
+  unsaved: boolean;
+  dialog: boolean;
+}
+
 export interface QcBridge {
   version: number;
   /**
@@ -554,6 +573,13 @@ export interface QcBridge {
     openDownloads(): Promise<void>;
     /** Jembatan v27 (`UPDATE_CHECK_BRIDGE_VERSION`): cek versi saja; pasang tetap lewat `update()`. */
     check(): Promise<UpdateCheckResult>;
+    /** Jembatan v30 (`APP_DOWNLOAD_BRIDGE_VERSION`), semua: unduh saja; selesai = `ready`. */
+    download?(expectedVersion?: string): Promise<UpdateDownloadResult>;
+    /** Pasang yang sudah terunduh lalu mulai ulang. */
+    install?(): Promise<UpdateNowResult>;
+    state?(): Promise<AppUpdateState>;
+    onState?(cb: (state: AppUpdateState) => void): () => void;
+    reportUnsaved?(report: UnsavedReport): Promise<void>;
   };
   /** Jembatan v5 (`CATALOG_BRIDGE_VERSION`): katalog Tipe offline; pemakai memeriksa versinya. */
   catalog: {
@@ -1002,6 +1028,11 @@ const RouterSerialSchema = z.string().min(1).max(100);
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
  */
+const AppVersionArg = z
+  .string()
+  .max(64)
+  .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+
 export const BRIDGE_ARGS = {
   devicePing: z.tuple([HostSchema]),
   deviceReadInfo: z.tuple([DeviceRequestSchema]),
@@ -1101,16 +1132,12 @@ export const BRIDGE_ARGS = {
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),
   multiOpenWeb: z.tuple([MacArgSchema]),
   appVersion: z.tuple([]),
-  appUpdate: z.union([
-    z.tuple([]),
-    z.tuple([
-      z
-        .string()
-        .max(64)
-        .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
-    ]),
-  ]),
+  appUpdate: z.union([z.tuple([]), z.tuple([AppVersionArg])]),
   appCheck: z.tuple([]),
+  appDownload: z.union([z.tuple([]), z.tuple([AppVersionArg])]),
+  appInstall: z.tuple([]),
+  appState: z.tuple([]),
+  appReportUnsaved: z.tuple([z.object({ unsaved: z.boolean(), dialog: z.boolean() }).strict()]),
   appOpenDownloads: z.tuple([]),
 } as const satisfies Record<keyof typeof BRIDGE_CHANNELS, z.ZodType>;
 

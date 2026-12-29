@@ -230,6 +230,10 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       update: vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang pembaruan' })),
       openDownloads: vi.fn(async () => undefined),
       check: vi.fn(async () => ({ status: 'up-to-date' as const, message: 'Sudah terbaru' })),
+      download: vi.fn(async () => ({ status: 'ready' as const, message: 'Siap' })),
+      install: vi.fn(() => ({ status: 'restarting' as const, message: 'Memasang' })),
+      state: vi.fn(() => ({ status: 'idle' as const })),
+      reportUnsaved: vi.fn(),
     },
     multi,
     credentials,
@@ -1121,6 +1125,30 @@ describe('registerIpc', () => {
         await expect(untrusted.call(channel)).rejects.toThrow(/tidak dipercaya/);
       }
       expect(untrusted.deps.app.update).not.toHaveBeenCalled();
+      untrusted.store.close();
+    });
+  });
+
+  describe('app (unduh dan pasang, jembatan v30)', () => {
+    test('meneruskan ke dependensi; argumen liar dan pengirim tak dipercaya ditolak', async () => {
+      const { deps, call, store } = setup();
+      await call(BRIDGE_CHANNELS.appDownload, '1.2.3');
+      await call(BRIDGE_CHANNELS.appInstall);
+      expect(await call(BRIDGE_CHANNELS.appState)).toEqual({ status: 'idle' });
+      await call(BRIDGE_CHANNELS.appReportUnsaved, { unsaved: true, dialog: false });
+      expect(deps.app.download).toHaveBeenCalledWith('1.2.3');
+      expect(deps.app.install).toHaveBeenCalledOnce();
+      expect(deps.app.reportUnsaved).toHaveBeenCalledWith({ unsaved: true, dialog: false });
+      await expect(call(BRIDGE_CHANNELS.appDownload, 'https://jahat.example')).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      await expect(call(BRIDGE_CHANNELS.appInstall, 1)).rejects.toThrow(/Argumen tidak valid/);
+      await expect(call(BRIDGE_CHANNELS.appReportUnsaved, { unsaved: 1 })).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      store.close();
+      const untrusted = setup({ isTrustedSender: () => false });
+      await expect(untrusted.call(BRIDGE_CHANNELS.appInstall)).rejects.toThrow(/tidak dipercaya/);
       untrusted.store.close();
     });
   });

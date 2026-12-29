@@ -24,7 +24,7 @@
  * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v29: `terminal` (terminal SSH ke router jump dan perangkat); di jembatan lama tab dan
  * tombolnya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 29;
+export const BRIDGE_VERSION = 30;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -109,6 +109,11 @@ export const BRIDGE_CHANNELS = {
   appUpdate: 'qc:app:update',
   appCheck: 'qc:app:check',
   appOpenDownloads: 'qc:app:openDownloads',
+  // Unduh-saja, pasang, dan progres pembaruan (jembatan v30, `APP_DOWNLOAD_BRIDGE_VERSION`).
+  appDownload: 'qc:app:download',
+  appInstall: 'qc:app:install',
+  appState: 'qc:app:state',
+  appReportUnsaved: 'qc:app:reportUnsaved',
   // Rotasi interface Mode Tunggal (jembatan v19, `ROUTER_ROTATION_BRIDGE_VERSION`). Grup kanal "routerrotation"
   // (huruf kecil semua di STRING kanal, pola sama dengan "routersync" di atas -- hanya KUNCI properti yang
   // camelCase) terpisah dari "router" (hanya-baca, v15) dan "routersync" (terapkan selisih, v18).
@@ -290,5 +295,11 @@ export const TERMINAL_BRIDGE_VERSION = 29;
 export const TERMINAL_DATA_EVENT = 'qc:terminal:data';
 /** Keadaan sesi terminal (proses utama -> renderer): `TerminalStatusDto`, tanpa sandi atau teks galat. */
 export const TERMINAL_STATUS_EVENT = 'qc:terminal:status';
+/**
+ * v30: progres unduhan pembaruan, unduh terpisah dari pasang, dan laporan "isian belum tersimpan" dari renderer (dipakai
+ * pasang saat jendela ditutup). UI memeriksa versinya; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const APP_DOWNLOAD_BRIDGE_VERSION = 30;
+export const APP_UPDATE_EVENT = 'qc:app:updateState';
 /** Panjang maksimum satu `terminal.write`; renderer memecah tempelan yang lebih panjang. */
 export const TERMINAL_WRITE_MAX = 4096;

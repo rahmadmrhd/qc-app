@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
@@ -142,6 +143,11 @@ import { createUiBundleManager } from './ui/ui-bundle';
 import { type AppUpdater, shouldRunAppUpdater } from './update/app-updater';
 import { downloadsPageUrl } from './update/downloads-url';
 import { loadAutoUpdater } from './update/load-updater';
+import {
+  clearRelaunchMarker,
+  consumeRelaunchMarker,
+  writeRelaunchMarker,
+} from './update/relaunch-marker';
 import { RELEASE_PUBLIC_KEY_PEM } from './update/release-public-key';
 import { startAppUpdate } from './update/start-app-update';
 import { createMainWindow, lockDownSession } from './window';
@@ -391,7 +397,14 @@ function runApp(): void {
 
   app.whenReady().then(() => {
     lockDownSession();
-    if (betaServer) {
+    // Mulai ulang sesudah pasang-saat-ditutup: jalan tersembunyi di tray (juga tanpa dialog pilih server beta).
+    const relaunchMarker = join(app.getPath('userData'), 'relaunch-hidden.json');
+    const resumeHidden =
+      consumeRelaunchMarker(relaunchMarker) &&
+      !process.argv.some((arg) => arg.startsWith(`${DEEP_LINK}://`));
+    // Laporan renderer (jembatan v30); dibersihkan saat halaman dimuat ulang atau prosesnya mati.
+    let unsavedReport = { unsaved: false, dialog: false };
+    if (betaServer && !resumeHidden) {
       const other = betaServer === 'staging' ? 'production' : 'staging';
       const choice = dialog.showMessageBoxSync({
         type: betaServer === 'production' ? 'warning' : 'question',
@@ -1205,6 +1218,22 @@ function runApp(): void {
       },
       app: {
         version: () => app.getVersion(),
+        download: async (expectedVersion) =>
+          appUpdater
+            ? appUpdater.download(expectedVersion)
+            : {
+                status: 'unavailable' as const,
+                message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+              },
+        install: () =>
+          appUpdater?.installNow() ?? {
+            status: 'unavailable' as const,
+            message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+          },
+        state: () => appUpdater?.state() ?? { status: 'idle' as const },
+        reportUnsaved: (report) => {
+          unsavedReport = report;
+        },
         update: async (expectedVersion) =>
           appUpdater
             ? appUpdater.updateNow(expectedVersion)
@@ -1262,7 +1291,16 @@ function runApp(): void {
       route: initialRoute,
       iconPath: devIconPath(),
       blockReload: () => gate.isReloadBlocked(),
+      // Tanpa token, `syncBackground` di bawah tetap menampilkannya.
+      show: !resumeHidden,
     });
+    // Halaman baru atau proses mati: tak ada lagi isian di sana (halaman baru melapor ulang sendiri).
+    const resetUnsaved = (): void => {
+      unsavedReport = { unsaved: false, dialog: false };
+    };
+    mainWindow.webContents.on('did-navigate', resetUnsaved);
+    mainWindow.webContents.on('render-process-gone', resetUnsaved);
+    mainWindow.webContents.on('destroyed', resetUnsaved);
     mainWindow.on('closed', () => {
       deviceWeb?.closeFor('quit');
       terminal?.closeWhere(() => true, true);
@@ -1376,6 +1414,8 @@ function runApp(): void {
       }
       event.preventDefault();
       mainWindow?.hide();
+      // Pembaruan terunduh: pasang senyap sekarang, lalu aplikasi jalan lagi tersembunyi.
+      if (appUpdater?.installOnClose()) return;
       if (!trayHinted) {
         trayHinted = true;
         tray.hint(
@@ -1504,6 +1544,8 @@ function runApp(): void {
     // Jendela yang ditutup hanya sembunyi ke tray: menampilkannya lagi = aplikasi dibuka kembali, jadi bundel yang menunggu
     // dipakai (selama masih sibuk tetap menunggu).
     mainWindow.on('show', () => {
+      // Pasang-saat-ditutup yang gagal membiarkan aplikasi hidup: jendela dibuka lagi = penanda tak berlaku.
+      clearRelaunchMarker(relaunchMarker);
       try {
         clBundles.apply();
       } catch {
@@ -1538,6 +1580,18 @@ function runApp(): void {
         arch: process.arch === 'arm64' ? 'arm64' : 'x64',
         fetchImpl: net.fetch as typeof fetch,
         dialog: { showMessageBox: (options) => dialog.showMessageBox(options) },
+        cacheBase: process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local'),
+        onState: (state) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(APP_UPDATE_EVENT, state);
+          }
+        },
+        hasUnsaved: () => unsavedReport.unsaved,
+        // Dialog terbuka (isian di dalamnya hilang), sesi terminal, atau adapter jaringan sedang diubah.
+        closeHeld: () =>
+          unsavedReport.dialog || (terminal?.isOpen() ?? false) || networkService.status().busy,
+        markRelaunch: () => writeRelaunchMarker(relaunchMarker),
+        clearRelaunch: () => clearRelaunchMarker(relaunchMarker),
         // Audit K13 (perbaikan final putaran whole-branch, nama eksplisit "restart auto-updater" pada
         // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
         // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab

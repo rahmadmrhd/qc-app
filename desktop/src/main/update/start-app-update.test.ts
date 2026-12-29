@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { removeTempDirSync } from '../../../test-support/safe-rm';
 import { QcUpdateProvider } from './app-update-provider';
 import type { AppUpdaterLike } from './app-updater';
-import { startAppUpdate } from './start-app-update';
+import { pendingBytes, startAppUpdate } from './start-app-update';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -31,6 +31,19 @@ function fakeUpdater() {
   };
   return { updater: updater as typeof updater & AppUpdaterLike, calls };
 }
+
+describe('pendingBytes', () => {
+  it('berkas temp baru saja yang dihitung; folder tak ada atau sisa lama = 0', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qc-pend-'));
+    dirs.push(dir);
+    expect(pendingBytes(join(dir, 'tiada'), 0)).toBe(0);
+    writeFileSync(join(dir, 'temp-QC.exe'), 'abcd');
+    writeFileSync(join(dir, '0-temp-QC.exe'), 'abcdefg');
+    writeFileSync(join(dir, 'QC-lama.exe'), 'x'.repeat(50));
+    expect(pendingBytes(dir, Date.now() - 1000)).toBe(7);
+    expect(pendingBytes(dir, Date.now() + 60_000)).toBe(0);
+  });
+});
 
 describe('startAppUpdate', () => {
   it('hasil cek provider sampai ke pengendali: gagal diperiksa bukan "sudah terbaru"', async () => {

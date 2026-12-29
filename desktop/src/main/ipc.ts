@@ -9,6 +9,7 @@ import {
   type ApplyObjectType,
   type ApplyPlanResult,
   type ApplyStep,
+  type AppUpdateState,
   type AuthStatus,
   BRIDGE_ARGS,
   BRIDGE_CHANNELS,
@@ -41,7 +42,9 @@ import {
   type RouterSetupResult,
   type RouterStatus,
   RouterSyncPlanSchema,
+  type UnsavedReport,
   type UpdateCheckResult,
+  type UpdateDownloadResult,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
@@ -287,6 +290,10 @@ export interface IpcDeps {
     update(expectedVersion?: string): Promise<UpdateNowResult>;
     openDownloads(): Promise<void>;
     check(): Promise<UpdateCheckResult>;
+    download(expectedVersion?: string): Promise<UpdateDownloadResult>;
+    install(): UpdateNowResult;
+    state(): AppUpdateState;
+    reportUnsaved(report: UnsavedReport): void;
   };
   /** Kirim progres ke renderer (`webContents.send(INJECT_PROGRESS_EVENT, ...)`). */
   emitProgress(event: { id: string } & InjectProgressDto): void;
@@ -1307,6 +1314,26 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.appUpdate, async (_event, ...args): Promise<UpdateNowResult> => {
     const [expectedVersion] = parseArgs(BRIDGE_ARGS.appUpdate, args);
     return deps.app.update(expectedVersion);
+  });
+
+  handle(BRIDGE_CHANNELS.appDownload, async (_event, ...args): Promise<UpdateDownloadResult> => {
+    const [expectedVersion] = parseArgs(BRIDGE_ARGS.appDownload, args);
+    return deps.app.download(expectedVersion);
+  });
+
+  handle(BRIDGE_CHANNELS.appInstall, async (_event, ...args): Promise<UpdateNowResult> => {
+    parseArgs(BRIDGE_ARGS.appInstall, args);
+    return deps.app.install();
+  });
+
+  handle(BRIDGE_CHANNELS.appState, async (_event, ...args): Promise<AppUpdateState> => {
+    parseArgs(BRIDGE_ARGS.appState, args);
+    return deps.app.state();
+  });
+
+  handle(BRIDGE_CHANNELS.appReportUnsaved, async (_event, ...args): Promise<void> => {
+    const [report] = parseArgs(BRIDGE_ARGS.appReportUnsaved, args);
+    deps.app.reportUnsaved(report);
   });
 
   handle(BRIDGE_CHANNELS.appCheck, async (_event, ...args): Promise<UpdateCheckResult> => {

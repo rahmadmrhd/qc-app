@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { AppUpdateState } from '@countrylock/bridge-contract';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type AppUpdaterLike,
   CHECK_INTERVAL_MS,
   createAppUpdater,
   DOWNLOAD_MAX_MS,
+  PROGRESS_POLL_MS,
   START_DELAY_MS,
   shouldRunAppUpdater,
 } from './app-updater';
@@ -457,7 +459,10 @@ describe('unduhan', () => {
     const { api, timers, cancel } = setup();
     const result = api.updateNow('1.1.0');
     await new Promise((resolve) => setImmediate(resolve));
-    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([[DOWNLOAD_MAX_MS, false]]);
+    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([
+      [DOWNLOAD_MAX_MS, false],
+      [PROGRESS_POLL_MS, false],
+    ]);
     expect(cancel).not.toHaveBeenCalled();
     timers[0]?.fn();
     expect(cancel).toHaveBeenCalledOnce();
@@ -469,7 +474,7 @@ describe('unduhan', () => {
     const { api, timers, downloadUpdate } = setup();
     downloadUpdate.mockResolvedValue(undefined);
     expect((await api.updateNow('1.1.0')).status).toBe('restarting');
-    expect(timers.map((entry) => entry.cleared)).toEqual([true]);
+    expect(timers.every((entry) => entry.cleared)).toBe(true);
   });
 
   it('versi beda dari yang dikonfirmasi tak diunduh', async () => {
@@ -477,5 +482,162 @@ describe('unduhan', () => {
     expect((await api.updateNow('1.0.9')).status).toBe('failed');
     expect(downloadUpdate).not.toHaveBeenCalled();
     expect(quitAndInstall).not.toHaveBeenCalled();
+  });
+});
+
+describe('progres, unduh-saja, dan pasang saat ditutup (jembatan v30)', () => {
+  function setup(over: Partial<Parameters<typeof createAppUpdater>[0]> = {}) {
+    const states: AppUpdateState[] = [];
+    let finish: (error?: Error) => void = () => undefined;
+    const updater = {
+      autoDownload: true,
+      autoInstallOnAppQuit: false,
+      disableDifferentialDownload: false,
+      checkForUpdates: vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: { version: '1.1.0', files: [{ size: 100 }] },
+      })),
+      downloadUpdate: vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = (error) => (error ? reject(error) : resolve([]));
+          }),
+      ),
+      quitAndInstall: vi.fn(),
+    };
+    const bytes = { value: 0 };
+    const flags = { busy: false, unsaved: false, held: false, marked: true };
+    const calls: string[] = [];
+    const api = createAppUpdater({
+      updater,
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      isBusy: () => flags.busy,
+      hasUnsaved: () => flags.unsaved,
+      closeHeld: () => flags.held,
+      markRelaunch: () => {
+        calls.push('mark');
+        return flags.marked;
+      },
+      clearRelaunch: () => calls.push('clear'),
+      downloadedBytes: () => bytes.value,
+      onState: (state) => states.push(state),
+      log: () => undefined,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
+      ...over,
+    });
+    return { api, updater, states, bytes, flags, calls, finish: (e?: Error) => finish(e) };
+  }
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function ready(h: ReturnType<typeof setup>) {
+    const done = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish();
+    return done;
+  }
+
+  it('progres dari ukuran berkas sementara, dijepit ke ukuran manifest, lalu siap tanpa memasang', async () => {
+    const h = setup();
+    const done = h.api.download('1.1.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.api.state()).toEqual({
+      status: 'downloading',
+      version: '1.1.0',
+      transferred: 0,
+      total: 100,
+    });
+    h.bytes.value = 40;
+    await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
+    expect(h.api.state()).toMatchObject({ transferred: 40 });
+    h.bytes.value = 500;
+    await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
+    expect(h.api.state()).toMatchObject({ transferred: 100 });
+    h.finish();
+    expect((await done).status).toBe('ready');
+    expect(h.api.state()).toEqual({ status: 'ready', version: '1.1.0' });
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('unduhan gagal (juga sesudah pernah siap) = idle dengan pesan, tak ada yang dipasang', async () => {
+    const h = setup();
+    await ready(h);
+    const done = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish(new Error('terputus'));
+    expect((await done).status).toBe('failed');
+    expect(h.api.state()).toMatchObject({ status: 'idle', error: expect.any(String) });
+    expect(h.api.installOnClose()).toBe(false);
+    expect(h.api.installNow().status).toBe('unavailable');
+  });
+
+  it('versi yang dikonfirmasi sudah berganti: tak diunduh', async () => {
+    const h = setup();
+    expect((await h.api.download('9.9.9')).status).toBe('failed');
+    expect(h.updater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it('installNow: ditahan inject dan isian; tidak ditahan dialog; penanda dibuang', async () => {
+    const h = setup();
+    expect(h.api.installNow().status).toBe('unavailable');
+    await ready(h);
+    h.flags.busy = true;
+    expect(h.api.installNow().status).toBe('busy');
+    h.flags.busy = false;
+    h.flags.unsaved = true;
+    expect(h.api.installNow().status).toBe('busy');
+    h.flags.unsaved = false;
+    h.flags.held = true;
+    expect(h.api.installNow().status).toBe('restarting');
+    expect(h.calls).toEqual(['clear']);
+    expect(h.updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it.each(['busy', 'unsaved', 'held'] as const)('installOnClose ditahan: %s', async (flag) => {
+    const h = setup();
+    await ready(h);
+    h.flags[flag] = true;
+    expect(h.api.installOnClose()).toBe(false);
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(h.calls).toEqual([]);
+  });
+
+  it('installOnClose: tulis penanda lalu pasang senyap; penanda gagal = tak memasang', async () => {
+    const h = setup();
+    await ready(h);
+    h.flags.marked = false;
+    expect(h.api.installOnClose()).toBe(false);
+    h.flags.marked = true;
+    expect(h.api.installOnClose()).toBe(true);
+    expect(h.updater.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true);
+  });
+
+  it('updateNow menumpangi unduhan yang sedang berjalan lalu memasang', async () => {
+    const h = setup();
+    const first = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    const update = h.api.updateNow();
+    h.finish();
+    await first;
+    expect((await update).status).toBe('restarting');
+    expect(h.updater.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(h.updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('installNow tetap jalan selagi dialog OS "Mulai ulang" masih terbuka', async () => {
+    let call = 0;
+    const h = setup({
+      dialog: {
+        showMessageBox: () =>
+          call++ === 0 ? Promise.resolve({ response: 0 }) : new Promise(() => undefined),
+      },
+    });
+    void h.api.checkNow();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.api.installNow().status).toBe('restarting');
   });
 });

@@ -25,6 +25,8 @@ export interface TerminalHost {
   write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number): void;
   close(id: string): void;
+  /** Ada sesi (juga yang masih menyambung)? */
+  isOpen(): boolean;
   /** Menutup sesi (juga yang masih menyambung) bila sasarannya cocok. `silent`: jendela penerima sudah hancur. */
   closeWhere(match: (target: TerminalTarget) => boolean, silent?: boolean): void;
   /** Inject mulai pada perangkat sasaran: sesinya diputus. */
@@ -124,6 +126,7 @@ export function createTerminalHost(deps: TerminalHostDeps): TerminalHost {
       current.rows = rows;
       current.session?.resize(cols, rows);
     },
+    isOpen: () => current !== null,
     close(id) {
       if (current?.id === id) finish(current, 'closed');
     },
