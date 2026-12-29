@@ -51,7 +51,8 @@ export function useDraftProofUploads(update: (change: RowsUpdate) => void): Draf
   const [saver, setSaver] = useState<object | null>(null);
   const saverRef = useRef<object | null>(null);
   const lockSave = useCallback((token: object) => {
-    if (saverRef.current !== null && saverRef.current !== token) return false;
+    // Juga menolak token yang sama: klik Simpan kedua tak boleh berbagi (lalu melepas) kunci yang pertama.
+    if (saverRef.current !== null) return false;
     saverRef.current = token;
     setSaver(token);
     return true;

@@ -168,4 +168,24 @@ describe('isian belum disimpan atau penulisan berjalan', () => {
     expect(gate.loadUnlessDirty('app://qc/a')).toBe('now');
     expect(loaded).toEqual(['app://qc/a']);
   });
+
+  test('URL tertunda dari loadUnlessDirty dibuang bila isian muncul selama menunggu', () => {
+    vi.useFakeTimers();
+    let injecting = true;
+    let dirty = false;
+    const loaded: string[] = [];
+    const gate = createReloadGate({
+      isInjecting: () => injecting,
+      isDirty: () => dirty,
+      load: (url) => loaded.push(url),
+      settleMs: 1500,
+    });
+    expect(gate.loadUnlessDirty('app://qc/a')).toBe('deferred');
+    injecting = false;
+    dirty = true;
+    gate.notifyIdle();
+    vi.advanceTimersByTime(1500);
+    expect(loaded).toEqual([]);
+    vi.useRealTimers();
+  });
 });

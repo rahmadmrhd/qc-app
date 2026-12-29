@@ -31,6 +31,7 @@ export interface ReloadGate {
 
 export function createReloadGate(deps: ReloadGateDeps): ReloadGate {
   let pendingUrl: string | null = null;
+  let pendingDroppable = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const clear = (): void => {
@@ -52,13 +53,16 @@ export function createReloadGate(deps: ReloadGateDeps): ReloadGate {
       }
       const url = pendingUrl;
       pendingUrl = null;
+      // Isian dapat muncul selama ditunda: diperiksa lagi saat akan dimuat.
+      if (pendingDroppable && dirty()) return;
       deps.load(url);
     }, deps.settleMs);
   }
 
-  function load(url: string): 'now' | 'deferred' {
+  function load(url: string, droppable: boolean): 'now' | 'deferred' {
     if (deps.isInjecting()) {
       pendingUrl = url;
+      pendingDroppable = droppable;
       return 'deferred';
     }
     // Permintaan baru menggantikan yang tertunda (dan membatalkan masa tenangnya).
@@ -71,8 +75,8 @@ export function createReloadGate(deps: ReloadGateDeps): ReloadGate {
   const dirty = (): boolean => deps.isDirty?.() ?? false;
 
   return {
-    load,
-    loadUnlessDirty: (url) => (dirty() ? 'dropped' : load(url)),
+    load: (url) => load(url, false),
+    loadUnlessDirty: (url) => (dirty() ? 'dropped' : load(url, true)),
     notifyIdle,
     isReloadBlocked: () => deps.isInjecting() || dirty(),
   };
