@@ -162,6 +162,8 @@ test('jembatan v30: unduh di latar dengan bilah kemajuan, dialog tak terkunci, l
   bridge.app.download = download;
   bridge.app.install = install;
   show();
+  // Tanpa penanda ini, menutup jendela dengan dialog Tentang terbuka tak memasang pembaruan.
+  expect(screen.getByRole('dialog')).toHaveAttribute('data-close-safe');
   await userEvent.click(screen.getByRole('button', { name: 'Periksa pembaruan' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Unduh' }));
   expect(download).toHaveBeenCalledWith('9.9.9');

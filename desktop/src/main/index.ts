@@ -399,8 +399,10 @@ function runApp(): void {
     lockDownSession();
     // Mulai ulang sesudah pasang-saat-ditutup: jalan tersembunyi di tray (juga tanpa dialog pilih server beta).
     const relaunchMarker = join(app.getPath('userData'), 'relaunch-hidden.json');
+    // Hanya peluncuran oleh installer (`--updated`); penanda tetap dibuang bila pengguna yang membuka lebih dulu.
     const resumeHidden =
       consumeRelaunchMarker(relaunchMarker) &&
+      process.argv.includes('--updated') &&
       !process.argv.some((arg) => arg.startsWith(`${DEEP_LINK}://`));
     // Laporan renderer (jembatan v30); dibersihkan saat halaman dimuat ulang atau prosesnya mati.
     let unsavedReport = { unsaved: false, dialog: false };

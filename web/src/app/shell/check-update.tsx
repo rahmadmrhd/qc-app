@@ -148,7 +148,7 @@ export function CheckUpdate({
       {downloadable && update.status === 'downloading' ? (
         <AppUpdateProgress state={update} />
       ) : null}
-      {downloadable && update.status === 'idle' && update.error ? (
+      {downloadable && !message && update.status === 'idle' && update.error ? (
         <p role="alert" className="w-full text-sm text-destructive-text">
           {update.error}
         </p>
