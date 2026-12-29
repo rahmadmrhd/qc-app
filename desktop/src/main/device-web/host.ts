@@ -29,6 +29,7 @@ export interface DeviceWebHostDeps {
   contentSize(): { width: number; height: number };
   focusMain(): void;
   emit(status: DeviceWebStatus): void;
+  openExternal(url: string): Promise<void>;
   /** Inject sedang berjalan pada perangkat itu: penampil tidak dibuka. */
   blocked(target: DeviceWebTarget): boolean;
 }
@@ -38,6 +39,8 @@ export type DeviceWebCloseReason = 'navigation' | 'crash' | 'mode' | 'bundle' | 
 export interface DeviceWebHost {
   open(target: DeviceWebTarget): Promise<DeviceWebStatus>;
   reload(): DeviceWebStatus;
+  /** Alamat yang dibuka (hasil `resolve`, bukan alamat dari renderer) ke peramban sistem; tanpa tampilan = diam. */
+  openExternal(): Promise<void>;
   close(reason?: DeviceWebCloseReason): DeviceWebStatus;
   setBounds(rect: Rect): void;
   setVisible(visible: boolean): void;
@@ -88,6 +91,7 @@ const IDLE: DeviceWebStatus = { state: 'idle', host: null, visible: false, error
 export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
   let view: DeviceWebView | null = null;
   let current: DeviceWebTarget | null = null;
+  let currentUrl = '';
   let status: DeviceWebStatus = IDLE;
   /** Keinginan renderer (bawaan tampil); tampilan baru benar-benar terlihat bila ada kotak yang layak. */
   let wantVisible = true;
@@ -233,6 +237,7 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       }
       view = created;
       current = target;
+      currentUrl = resolved.url;
       attach(created);
       publish({ state: 'loading', host: resolved.host, visible: false, error: null });
       // Kotak yang tiba selama pergantian langsung diterapkan (tanpa menunggu renderer mengirim ulang).
@@ -252,6 +257,10 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       applyVisibility();
       view.reload();
       return { ...status };
+    },
+
+    async openExternal() {
+      if (view !== null) await deps.openExternal(currentUrl);
     },
 
     close,

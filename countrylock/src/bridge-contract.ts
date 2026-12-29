@@ -479,6 +479,8 @@ export interface QcBridge {
     setVisible(visible: boolean): Promise<void>;
     status(): Promise<DeviceWebStatus>;
     onChange(listener: (status: DeviceWebStatus) => void): () => void;
+    /** Membuka alamat penampil yang sedang terbuka di peramban sistem (v28). Tanpa argumen: alamat milik proses utama. */
+    openExternal?(): Promise<void>;
   };
   device: {
     ping(host: string): Promise<PingResult>;
@@ -1013,6 +1015,7 @@ export const BRIDGE_ARGS = {
   deviceWebSetBounds: z.tuple([DeviceWebRectSchema]),
   deviceWebSetVisible: z.tuple([z.boolean()]),
   deviceWebStatus: z.tuple([]),
+  deviceWebOpenExternal: z.tuple([]),
   credentialAdd: z.tuple([CredentialAddSchema]),
   credentialStatus: z.tuple([]),
   credentialList: z.tuple([]),

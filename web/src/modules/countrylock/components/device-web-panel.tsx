@@ -93,14 +93,14 @@ export function DeviceWebPanel({
   activeMac?: string | null;
   /** Alasan luar yang memaksa penampil tersembunyi (lihat `DeviceWebForcedHidden`); `undefined` = tak dipaksa. */
   forcedHidden?: DeviceWebForcedHidden;
-  /** Membuka perangkat di peramban sistem (jalur lama `multi.openWeb`); hanya ditawarkan bila ada MAC aktif. */
+  /** Jalur jembatan lama (< v28, `multi.openWeb`); hanya dipakai bila `device.openExternal` tiada dan ada MAC aktif. */
   onOpenInBrowser?: (mac: string) => void;
   /** "Coba lagi" saat pembukaan ditolak (belum ada tampilan untuk dimuat ulang); bawaan memuat ulang tampilan yang ada. */
   onRetry?: () => void;
   /** Mode tunggal: membuka lagi penampil yang sudah ditutup lewat tombol "Muat ulang". */
   onReopen?: () => void;
 }) {
-  const { status, setBounds, setVisible, reload, close } = device;
+  const { status, setBounds, setVisible, reload, close, openExternal } = device;
   const { open, setOpen } = fold;
   const overlay = useOverlayOpen();
   const [geometry, setGeometry] = useState<Geometry>('ok');
@@ -250,7 +250,19 @@ export function DeviceWebPanel({
           <RefreshCw />
           Muat ulang
         </Button>
-        {activeMac !== null && onOpenInBrowser ? (
+        {openExternal ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            color="primary"
+            disabled={!hasView}
+            onClick={openExternal}
+          >
+            <ExternalLink />
+            Buka di peramban
+          </Button>
+        ) : activeMac !== null && onOpenInBrowser ? (
           <Button
             type="button"
             size="sm"

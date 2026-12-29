@@ -2,7 +2,10 @@
 // menampilkannya dan meneruskan perintah. Renderer hanya menyebut sasaran (merk atau MAC) dan kotak letak: tak pernah URL
 // atau IP. Jembatan lama tak punya `deviceWeb`: hook mengembalikan `supported: false` dan tak memanggil apa pun.
 
-import { DEVICE_WEB_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import {
+  DEVICE_WEB_BRIDGE_VERSION,
+  DEVICE_WEB_EXTERNAL_BRIDGE_VERSION,
+} from '@countrylock/bridge-channels';
 import type {
   DeviceWebStatus,
   DeviceWebTarget,
@@ -29,6 +32,8 @@ export interface UseDeviceWeb {
    */
   openSeq: number;
   open(target: DeviceWebTarget): Promise<void>;
+  /** Tiada di jembatan tanpa fungsi ini (< v28). */
+  openExternal?: () => void;
   reload(): void;
   close(): void;
   /** `true` bila proses utama menerima kotak; `false` bila ditolak atau gagal (pemanggil mencoba lagi nanti). */
@@ -135,5 +140,23 @@ export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
     [bridge, supported],
   );
 
-  return { supported, status, openSeq, open, reload, close, setBounds, setVisible };
+  const canOpenExternal =
+    supported &&
+    bridge.version >= DEVICE_WEB_EXTERNAL_BRIDGE_VERSION &&
+    typeof bridge.deviceWeb.openExternal === 'function';
+  const openExternal = useCallback(() => {
+    bridge.deviceWeb.openExternal?.().catch(() => undefined);
+  }, [bridge]);
+
+  return {
+    supported,
+    status,
+    openSeq,
+    open,
+    reload,
+    close,
+    setBounds,
+    setVisible,
+    ...(canOpenExternal ? { openExternal } : {}),
+  };
 }

@@ -121,6 +121,7 @@ export interface FakeBridge extends QcBridge {
   /** Panggilan `deviceWeb.*` menurut urutan (`status` dan `onChange` tidak dicatat). `open` mencatat sasarannya apa adanya. */
   readonly deviceWebCalls: Array<
     | { name: 'open'; target: DeviceWebTarget }
+    | { name: 'openExternal' }
     | { name: 'reload' | 'close' }
     | { name: 'setBounds'; rect: Rect }
     | { name: 'setVisible'; visible: boolean }
@@ -567,6 +568,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         deviceWebCalls.push({ name: 'setVisible', visible });
       },
       status: async () => deviceWebState,
+      openExternal: async () => {
+        deviceWebCalls.push({ name: 'openExternal' });
+      },
       onChange: (cb) => {
         deviceWebListeners.add(cb);
         return () => {

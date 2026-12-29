@@ -23,7 +23,7 @@
  * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
  * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 27;
+export const BRIDGE_VERSION = 28;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -71,6 +71,7 @@ export const BRIDGE_CHANNELS = {
   deviceWebSetBounds: 'qc:deviceweb:setBounds',
   deviceWebSetVisible: 'qc:deviceweb:setVisible',
   deviceWebStatus: 'qc:deviceweb:status',
+  deviceWebOpenExternal: 'qc:deviceweb:openExternal',
   // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). `credentialStatus` hanya
   // jumlah; `credentialList` mengembalikan `{id, username, password}` LENGKAP (keputusan pemilik produk
   // 2026-12-07, butir 63: membalik rancangan awal "sandi tak pernah keluar dari proses utama" — lihat
@@ -275,3 +276,5 @@ export const CREDENTIAL_TRY_BRIDGE_VERSION = 26;
 export const ROUTER_PORT_BRIDGE_VERSION = 26;
 /** v27: `app.check` (cek versi beserta catatan rilis, tanpa mengunduh). */
 export const UPDATE_CHECK_BRIDGE_VERSION = 27;
+/** v28: `deviceWeb.openExternal` (buka alamat penampil di peramban sistem). */
+export const DEVICE_WEB_EXTERNAL_BRIDGE_VERSION = 28;

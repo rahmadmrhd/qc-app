@@ -62,6 +62,7 @@ function setup(
   const views: ReturnType<typeof fakeView>[] = [];
   const emitted: DeviceWebStatus[] = [];
   const focusMain = vi.fn();
+  const openExternal = vi.fn(async (_url: string) => {});
   const createView = vi.fn((_host: string) => {
     const made = fakeView();
     views.push(made);
@@ -80,9 +81,24 @@ function setup(
     focusMain,
     emit: (status) => emitted.push(status),
     blocked: () => flags.blocked,
+    openExternal,
   });
-  return { host, views, emitted, focusMain, createView, resolve, flags };
+  return { openExternal, host, views, emitted, focusMain, createView, resolve, flags };
 }
+
+describe('openExternal', () => {
+  test('membuka alamat hasil resolve hanya selama ada tampilan', async () => {
+    const { host, openExternal } = setup();
+    await host.openExternal();
+    expect(openExternal).not.toHaveBeenCalled();
+    await host.open(SINGLE);
+    await host.openExternal();
+    expect(openExternal).toHaveBeenCalledWith('https://192.168.88.5/');
+    host.close();
+    await host.openExternal();
+    expect(openExternal).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('open', () => {
   test('memuat URL hasil resolve, status loading dengan host saja', async () => {

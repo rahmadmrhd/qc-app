@@ -131,8 +131,18 @@ describe('keterangan keadaan', () => {
     expect(bridge.deviceWebCalls).toContainEqual({ name: 'close' });
   });
 
-  test('Buka di peramban hanya ada bila ada MAC aktif dan memanggil jalur dengan MAC itu', async () => {
+  test('Buka di peramban membuka alamat penampil, juga tanpa MAC (mode Tunggal)', async () => {
     const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    const button = () => screen.getByRole('button', { name: /Buka di peramban/ });
+    expect(button()).toBeDisabled();
+    await openLoaded(bridge);
+    await userEvent.click(button());
+    expect(bridge.deviceWebCalls).toContainEqual({ name: 'openExternal' });
+  });
+
+  test('jembatan lama (< v28): hanya ada bila ada MAC aktif dan memanggil jalur dengan MAC itu', async () => {
+    const bridge = createFakeBridge({ version: 27 });
     const onOpenInBrowser = vi.fn();
     const { rerender } = render(<Harness bridge={bridge} onOpenInBrowser={onOpenInBrowser} />);
     await openLoaded(bridge);

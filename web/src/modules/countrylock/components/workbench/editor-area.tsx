@@ -34,6 +34,8 @@ export interface EditorAreaProps {
   onMultiRatioChange(ratio: number): void;
   /** Ringkasan baris perangkat yang sedang dipilih (Multi); ditampilkan di atas `web`, hanya bila ada. */
   selected?: ReactNode;
+  /** Bar alat di atas tabel perangkat Multi (hanya selebar kolom tabel). */
+  toolbar?: ReactNode;
   /** Tabel perangkat Multi; hanya dirender saat `multi`. */
   deviceTable?: ReactNode;
   /** Penampil halaman perangkat (Tunggal) atau penampil baris terpilih (Multi). */
@@ -54,8 +56,9 @@ export function EditorArea(p: EditorAreaProps) {
   } else if (!p.showWeb) {
     // Fix item 4: TANPA kotak placeholder untuk `web` — tabel mengisi 100% lebar editor, tanpa pembatas.
     body = (
-      <div data-slot="workbench-editor-table-full" className="h-full min-h-0 w-full overflow-auto">
-        {p.deviceTable}
+      <div data-slot="workbench-editor-table-full" className="flex h-full min-h-0 w-full flex-col">
+        {p.toolbar}
+        <div className="min-h-0 flex-1 overflow-auto">{p.deviceTable}</div>
       </div>
     );
   } else {
@@ -71,7 +74,10 @@ export function EditorArea(p: EditorAreaProps) {
           minSize={String(tableMinPct)}
           maxSize={String(tableMaxPct)}
         >
-          <div className="h-full min-h-0 min-w-0 overflow-auto border-r">{p.deviceTable}</div>
+          <div className="flex h-full min-h-0 min-w-0 flex-col border-r">
+            {p.toolbar}
+            <div className="min-h-0 flex-1 overflow-auto">{p.deviceTable}</div>
+          </div>
         </ResizablePanel>
         <ResizableHandle
           data-slot="workbench-sash"

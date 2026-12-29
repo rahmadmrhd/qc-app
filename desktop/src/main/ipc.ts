@@ -255,7 +255,7 @@ export interface IpcDeps {
    */
   deviceWeb: Pick<
     DeviceWebHost,
-    'open' | 'reload' | 'close' | 'setBounds' | 'setVisible' | 'status'
+    'open' | 'reload' | 'openExternal' | 'close' | 'setBounds' | 'setVisible' | 'status'
   >;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
   auth: {
@@ -1019,6 +1019,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.deviceWebReload, async (_event, ...args): Promise<DeviceWebStatus> => {
     parseArgs(BRIDGE_ARGS.deviceWebReload, args);
     return webStatus(deps.deviceWeb.reload());
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebOpenExternal, async (_event, ...args): Promise<void> => {
+    parseArgs(BRIDGE_ARGS.deviceWebOpenExternal, args);
+    await deps.deviceWeb.openExternal();
   });
 
   handle(BRIDGE_CHANNELS.deviceWebClose, async (_event, ...args): Promise<DeviceWebStatus> => {

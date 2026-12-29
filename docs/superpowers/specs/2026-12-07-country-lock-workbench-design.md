@@ -235,6 +235,14 @@ Pilihan perancang BARU (dapat diubah pemilik): (g) keadaan kosong Tunggal (Panel
 - **Tab Log diwarnai menurut jenis** (galat, peringatan, berhasil, info). [Pilihan implementer] Mode Tunggal menyimpan jenisnya di baris log; log Multi (teks dari mesin) dan data lama ditebak dari teksnya.
 - **Hasil inject diingat menurut SN**: perangkat yang dipindah interface, berganti IP, dimulai ulang, atau dibaca sesudah aplikasi dibuka lagi menampilkan hasil dan log SSH terbarunya. Penyimpanan tetap per interface dan SN (dipakai rotasi dan pemastian hasil); batas 20 catatan tetap berlaku.
 
+**Keputusan pemilik produk 2026-12-29 (revisi tampilan sesudah mencoba beta):**
+
+- **Baris perangkat Multi tanpa tombol mata** ("Buka di peramban" dipindah ke panel web).
+- **Panel web punya tombol "Buka di peramban"** di kepalanya, untuk Tunggal dan Multi (jembatan v28 `deviceWeb.openExternal`, tanpa argumen: alamat yang dibuka adalah alamat penampil yang dihitung proses utama). Desktop lama memakai jalur `multi.openWeb` (Multi saja).
+- **Footer panel kontrol Multi = Auto Inject + Mulai/Hentikan** (sama dengan Tunggal) beserta petunjuk isian; Concurrent tetap di form.
+- **Scan, Inject All, Stop Antrean, Cancel All di atas tabel perangkat**, di bar alat kolom tengah; di Multi bar itu hanya selebar kolom tabel (tombol panel web di ujung kanannya, mengikuti gambar pemilik), kecuali rentang `small`.
+- **Tabel perangkat tanpa bingkai dan tanpa jarak** ke pembungkusnya.
+
 ## 10. Diserahkan ke builder
 
 Nama berkas baru dan pemecahan komponen di `web/src/modules/countrylock/`; kelas Tailwind dan ukuran piksel tepat (ikuti mockup); teks bantuan dan toast dalam bahasa Indonesia santai; bentuk fixture uji; urutan fokus rinci; cara `useWorkbenchHeight` mengukur spanduk; warna/posisi badge "Perlu dicek ulang"; apakah `deviceWeb.setVisible` butuh parameter tambahan atau kanal yang sudah ada (jembatan v16) sudah cukup untuk kebutuhan "sembunyikan tanpa membuang sesi".

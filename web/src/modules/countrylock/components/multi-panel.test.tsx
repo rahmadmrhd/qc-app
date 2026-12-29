@@ -1,6 +1,7 @@
 import type { MultiDeviceDto } from '@countrylock/bridge-contract';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { useRowSelection } from '@/components/data-table';
 import { createFakeBundle, createFakeMultiDevice, createFakeMultiSnapshot } from '../fake-bridge';
@@ -68,9 +69,10 @@ function Harness({
   selectedMac?: string | null;
   onSelectRow?: (mac: string) => void;
   onOpenCredentials?: () => void;
-  part?: 'footer' | 'deviceTable' | 'selected';
+  part?: 'footer' | 'toolbar' | 'deviceTable' | 'selected';
 }) {
   const selection = useRowSelection('multi');
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const parts = MultiPanel({
     bundle: BUNDLE,
     catalog: null,
@@ -82,8 +84,17 @@ function Harness({
     onSelectRow,
     selection,
     onOpenCredentials,
+    actionSlot,
+    onActionSlot: setActionSlot,
   });
-  if (part === 'footer') return <>{parts.footer}</>;
+  if (part === 'toolbar') return <>{parts.toolbar}</>;
+  if (part === 'footer')
+    return (
+      <>
+        {parts.target}
+        {parts.footer}
+      </>
+    );
   if (part === 'selected') return <>{parts.selected ?? 'tidak ada'}</>;
   return <>{parts.deviceTable}</>;
 }
@@ -145,12 +156,12 @@ describe('multiRowOf', () => {
 describe('footer', () => {
   test('Scan/Inject All/Stop Antrean/Cancel All nonaktif saat tidak berjalan; aktif saat berjalan', () => {
     const { multi } = multiOf({ running: false });
-    const { rerender } = render(<Harness multi={multi} part="footer" />);
+    const { rerender } = render(<Harness multi={multi} part="toolbar" />);
     for (const label of ['Scan', 'Inject All', 'Stop Antrean', 'Cancel All']) {
       expect(screen.getByRole('button', { name: label })).toBeDisabled();
     }
     const { multi: running } = multiOf({ running: true });
-    rerender(<Harness multi={running} part="footer" />);
+    rerender(<Harness multi={running} part="toolbar" />);
     for (const label of ['Scan', 'Inject All', 'Stop Antrean', 'Cancel All']) {
       expect(screen.getByRole('button', { name: label })).toBeEnabled();
     }
@@ -158,7 +169,7 @@ describe('footer', () => {
 
   test('klik Inject All/Stop Antrean/Cancel All/Scan memanggil aksi mesin yang sesuai', async () => {
     const { multi, actions } = multiOf({ running: true });
-    render(<Harness multi={multi} part="footer" />);
+    render(<Harness multi={multi} part="toolbar" />);
     await userEvent.click(screen.getByRole('button', { name: 'Scan' }));
     expect(actions.scan).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Inject All' }));
@@ -249,25 +260,12 @@ describe('deviceTable: rowActions per status', () => {
     ).not.toBeInTheDocument();
   });
 
-  test('disconnected: tanpa "Buka di peramban"', () => {
-    const device = createFakeMultiDevice({ status: 'disconnected' });
+  test('baris perangkat tanpa tombol mata (dibuka dari panel web)', () => {
+    const device = createFakeMultiDevice({ status: 'ready' });
     const { multi } = multiOf({ devices: [device] });
     render(<Harness multi={multi} />);
     const row = screen.getByText(device.ip).closest('tr') as HTMLElement;
-    expect(
-      within(row).queryByRole('button', { name: `Buka di peramban ${device.mac}` }),
-    ).not.toBeInTheDocument();
-  });
-
-  test('klik "Buka di peramban" memanggil actions.openWeb', async () => {
-    const device = createFakeMultiDevice({ status: 'ready' });
-    const { multi, actions } = multiOf({ devices: [device] });
-    render(<Harness multi={multi} />);
-    const row = screen.getByText(device.ip).closest('tr') as HTMLElement;
-    await userEvent.click(
-      within(row).getByRole('button', { name: `Buka di peramban ${device.mac}` }),
-    );
-    expect(actions.openWeb).toHaveBeenCalledWith(device.mac);
+    expect(within(row).queryByRole('button', { name: /peramban/i })).not.toBeInTheDocument();
   });
 });
 
@@ -279,6 +277,16 @@ describe('deviceTable: kredensial ditolak', () => {
     render(<Harness multi={multi} onOpenCredentials={onOpenCredentials} />);
     await userEvent.click(screen.getByRole('button', { name: /isi kredensial/i }));
     expect(onOpenCredentials).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('footer', () => {
+  test('memuat Auto Inject dan Mulai, tanpa tombol batch', () => {
+    const { multi } = multiOf({});
+    render(<Harness multi={multi} part="footer" />);
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Auto Inject' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Inject All' })).not.toBeInTheDocument();
   });
 });
 

@@ -126,6 +126,7 @@ const bridge: QcBridge = {
     setBounds: (rect) => invoke(BRIDGE_CHANNELS.deviceWebSetBounds, rect),
     setVisible: (visible) => invoke(BRIDGE_CHANNELS.deviceWebSetVisible, visible),
     status: () => invoke(BRIDGE_CHANNELS.deviceWebStatus),
+    openExternal: () => invoke(BRIDGE_CHANNELS.deviceWebOpenExternal),
     onChange: (cb) => {
       // Hanya `DeviceWebStatus` yang diteruskan; objek `event` Electron tidak bocor ke renderer.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
