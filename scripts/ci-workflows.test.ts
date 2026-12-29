@@ -48,7 +48,7 @@ interface Job {
 interface Workflow {
   on?: Record<string, unknown>;
   permissions?: Record<string, string>;
-  concurrency?: { group: string; 'cancel-in-progress': boolean };
+  concurrency?: { group: string; 'cancel-in-progress': boolean; queue?: 'single' | 'max' };
   jobs: Record<string, Job>;
 }
 
