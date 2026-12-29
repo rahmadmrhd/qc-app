@@ -1,4 +1,5 @@
-# Pasang installer x64 diam-diam, periksa shortcut Desktop dan Start (nama, target, ikon, AppUserModelID), lalu copot.
+# Pasang installer x64 diam-diam, periksa shortcut Desktop dan Start (nama, target, ikon, AppUserModelID), belokkan keduanya
+# lalu pasang lagi sebagai pembaruan (sasaran harus kembali benar), lalu copot.
 # AUMID shortcut menentukan nama dan ikon di taskbar. -VerifyOnly: hanya memeriksa instalasi yang sudah ada.
 # Tanpa -VerifyOnly hanya untuk runner CI: skrip mencopot aplikasi yang dipasangnya.
 param([switch]$VerifyOnly)
@@ -24,20 +25,37 @@ $explorer = New-Object -ComObject Shell.Application
 $links = foreach ($folder in 'Desktop', 'Programs') {
   Join-Path ([Environment]::GetFolderPath($folder)) "$name.lnk"
 }
-foreach ($link in $links) {
-  if (-not (Test-Path $link)) { throw "Shortcut tidak ada: $link" }
-  $shortcut = $shell.CreateShortcut($link)
-  $target = $shortcut.TargetPath
-  if ((Split-Path $target -Leaf) -ne "$exeName.exe" -or -not (Test-Path $target)) { throw "Target salah: $link -> $target" }
-  $icon = ($shortcut.IconLocation -split ',')[0]
-  if ($icon -and $icon -ne $target) { throw "Ikon shortcut bukan ikon exe: $link -> $icon" }
-  $item = $explorer.Namespace((Split-Path $link)).ParseName((Split-Path $link -Leaf))
-  $actual = $item.ExtendedProperty('System.AppUserModel.ID')
-  if ($actual -ne $aumid) { throw "AppUserModelID shortcut '$actual', seharusnya '$aumid': $link" }
-  Write-Host "OK $link"
+function Test-Links {
+  foreach ($link in $links) {
+    if (-not (Test-Path $link)) { throw "Shortcut tidak ada: $link" }
+    $shortcut = $shell.CreateShortcut($link)
+    $target = $shortcut.TargetPath
+    if ((Split-Path $target -Leaf) -ne "$exeName.exe" -or -not (Test-Path $target)) { throw "Target salah: $link -> $target" }
+    $icon = ($shortcut.IconLocation -split ',')[0]
+    if ($icon -and $icon -ne $target) { throw "Ikon shortcut bukan ikon exe: $link -> $icon" }
+    $item = $explorer.Namespace((Split-Path $link)).ParseName((Split-Path $link -Leaf))
+    $actual = $item.ExtendedProperty('System.AppUserModel.ID')
+    if ($actual -ne $aumid) { throw "AppUserModelID shortcut '$actual', seharusnya '$aumid': $link" }
+    Write-Host "OK $link"
+  }
+  $target
 }
 
+$target = Test-Links
+
 if (-not $VerifyOnly) {
+  # Jalur pembaruan: shortcut lama dipertahankan installer, jadi sasaran yang terbelokkan harus ditulis ulang.
+  $decoy = Join-Path $env:WINDIR 'notepad.exe'
+  foreach ($link in $links) {
+    $shortcut = $shell.CreateShortcut($link)
+    $shortcut.TargetPath = $decoy
+    $shortcut.Save()
+    if ($shell.CreateShortcut($link).TargetPath -ne $decoy) { throw "Sasaran tidak dapat dibelokkan: $link" }
+  }
+  Start-Process $installer.FullName -ArgumentList '--updated', '/S', '/currentuser' -Wait
+  $target = Test-Links
+  Write-Host 'OK pembaruan'
+
   Start-Process (Join-Path (Split-Path $target) "Uninstall $exeName.exe") -ArgumentList '/S', '/currentuser' -Wait
   # Uninstaller NSIS berjalan dari salinan sementara, jadi proses pertama selesai lebih dulu.
   $deadline = (Get-Date).AddSeconds(90)
