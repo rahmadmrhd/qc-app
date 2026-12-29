@@ -1,11 +1,11 @@
 ; Tambahan installer NSIS (electron-builder `nsis.include`).
 
 ; Pembaruan otomatis berjalan senyap (`quitAndInstall(true, true)`), jadi tanpa jendela ini layar kosong sampai aplikasi
-; terbuka lagi.
+; terbuka lagi. Teks netral: aplikasi bisa jalan lagi tersembunyi di tray, atau tidak jalan lagi (belum login).
 !macro customInit
   ${if} ${Silent}
   ${andIf} ${isUpdated}
-    Banner::show "Memasang pembaruan ${PRODUCT_NAME}. Aplikasi akan terbuka sendiri, mohon tunggu..."
+    Banner::show "Memasang pembaruan ${PRODUCT_NAME}, mohon tunggu..."
   ${endIf}
 !macroend
 
