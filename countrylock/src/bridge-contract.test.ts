@@ -197,7 +197,7 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(27);
+    expect(BRIDGE_VERSION).toBe(28);
     expect(BUNDLE_APPLY_BRIDGE_VERSION).toBe(20);
     expect(ROUTER_ROTATION_BRIDGE_VERSION).toBe(19);
     expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
@@ -744,14 +744,15 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
     deviceWebClose: 'qc:deviceweb:close',
     deviceWebSetBounds: 'qc:deviceweb:setBounds',
     deviceWebSetVisible: 'qc:deviceweb:setVisible',
+    deviceWebOpenExternal: 'qc:deviceweb:openExternal',
     deviceWebStatus: 'qc:deviceweb:status',
   } as const;
 
-  test('enam kanal qc:deviceweb:*, peristiwa qc:deviceweb:changed, UI_MIN_BRIDGE_VERSION tetap 12', () => {
+  test('tujuh kanal qc:deviceweb:* (v28 menambah openExternal), peristiwa qc:deviceweb:changed, UI_MIN_BRIDGE_VERSION tetap 12', () => {
     for (const [key, name] of Object.entries(CHANNELS)) {
       expect(BRIDGE_CHANNELS[key as keyof typeof CHANNELS]).toBe(name);
     }
-    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('deviceWeb'))).toHaveLength(6);
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('deviceWeb'))).toHaveLength(7);
     expect(DEVICE_WEB_CHANGE_EVENT).toBe('qc:deviceweb:changed');
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
   });
@@ -815,7 +816,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('enam kanal qc:credentials:* (v26 menambah tryDevice), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(27);
+    expect(BRIDGE_VERSION).toBe(28);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');

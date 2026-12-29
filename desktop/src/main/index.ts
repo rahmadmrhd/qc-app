@@ -1024,6 +1024,7 @@ function runApp(): void {
     // Penampil halaman web perangkat di dalam jendela utama. URL SELALU dari sini (bundel aktif atau snapshot Multi) lewat
     // `resolveDeviceTarget`; renderer hanya menyebut sasaran dan kotak letak. Tampilannya tanpa preload di partisi sendiri.
     deviceWeb = createDeviceWebHost({
+      openExternal: (url) => shell.openExternal(url),
       createView: (host) => {
         if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Jendela belum siap');
         return createElectronDeviceView(mainWindow, host);

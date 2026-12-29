@@ -136,7 +136,7 @@ export function MultiDeviceTable(p: {
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-2">
+    <div className="flex h-full min-h-0 flex-col">
       <BulkBar count={p.selection.count} onClear={p.selection.clear} busy={busy}>
         <Button type="button" size="sm" variant="outline" color="primary" onClick={inject.run}>
           Inject
@@ -162,6 +162,7 @@ export function MultiDeviceTable(p: {
           onOpen={(row) => p.onSelectRow(row.mac)}
           rowClassName={(row) => (row.mac === p.selectedMac ? 'bg-primary/5' : undefined)}
           fit="parent"
+          bare
           empty="Belum ada perangkat yang terdeteksi."
         />
       </div>

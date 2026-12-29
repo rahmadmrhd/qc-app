@@ -1,6 +1,7 @@
 import type { BundleDto } from '@countrylock/bridge-contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LinkField } from '@/components/link-field';
 import { Select } from '@/components/select';
 import {
@@ -43,11 +44,14 @@ export function MultiForm({
   multi,
   merk,
   startHeld,
+  actionSlot,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
   merk: UseMultiBrand;
+  /** Footer panel kontrol: Auto Inject, Mulai/Hentikan, dan petunjuk isian dirender di sana. */
+  actionSlot: HTMLElement | null;
   /** Bundel sedang diunduh, jaringan komputer, atau mode router belum sesuai: batch baru tak dapat dimulai (Hentikan tetap bisa). */
   startHeld: boolean;
 }) {
@@ -264,69 +268,73 @@ export function MultiForm({
         </p>
       ) : null}
 
-      <div className="grid items-start gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="multi-concurrency">Concurrent</Label>
-          <Input
-            id="multi-concurrency"
-            type="number"
-            inputMode="numeric"
-            min={MULTI_CONCURRENCY_MIN}
-            max={MULTI_CONCURRENCY_MAX}
-            value={concurrencyText}
-            aria-invalid={concurrency === null}
-            onChange={(event) => changeConcurrency(event.target.value)}
-          />
-          {concurrency === null ? (
-            <p className="text-xs text-destructive-text">
-              Concurrent harus {MULTI_CONCURRENCY_MIN} sampai {MULTI_CONCURRENCY_MAX}.
-            </p>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2 pt-6">
-          <Checkbox
-            id="multi-auto"
-            checked={autoInject}
-            onCheckedChange={(checked) => {
-              // Konfirmasi hanya saat dinyalakan; mematikan tanpa konfirmasi (sama dengan mode tunggal).
-              if (checked === true) setConfirmAuto(true);
-              else changeAuto(false);
-            }}
-          />
-          <Label htmlFor="multi-auto">Auto Inject</Label>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {running ? (
-          <Button
-            type="button"
-            variant="soft"
-            color="destructive"
-            onClick={() => void multi.stop()}
-          >
-            Hentikan
-          </Button>
-        ) : (
-          <Button type="button" onClick={start} disabled={!canStart}>
-            Mulai
-          </Button>
-        )}
-      </div>
-      {!running && missing.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Wajib diisi sebelum Multi dimulai: {missing.join(', ')}.
-          {!catalogReady
-            ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
-            : ''}
-        </p>
-      ) : null}
-      {running && tipe === null ? (
-        <p className="text-sm text-muted-foreground">
-          Batch sedang berjalan (dimulai sebelum jendela ini dimuat ulang); Merk, Tipe, BU, dan
-          Lokasinya dipegang proses utama.
-        </p>
-      ) : null}
+      {actionSlot === null
+        ? null
+        : createPortal(
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="multi-concurrency">Concurrent</Label>
+                <Input
+                  id="multi-concurrency"
+                  type="number"
+                  inputMode="numeric"
+                  min={MULTI_CONCURRENCY_MIN}
+                  max={MULTI_CONCURRENCY_MAX}
+                  value={concurrencyText}
+                  aria-invalid={concurrency === null}
+                  onChange={(event) => changeConcurrency(event.target.value)}
+                />
+                {concurrency === null ? (
+                  <p className="text-xs text-destructive-text">
+                    Concurrent harus {MULTI_CONCURRENCY_MIN} sampai {MULTI_CONCURRENCY_MAX}.
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="multi-auto"
+                    checked={autoInject}
+                    onCheckedChange={(checked) => {
+                      // Konfirmasi hanya saat dinyalakan; mematikan tanpa konfirmasi (sama dengan mode tunggal).
+                      if (checked === true) setConfirmAuto(true);
+                      else changeAuto(false);
+                    }}
+                  />
+                  <Label htmlFor="multi-auto">Auto Inject</Label>
+                </div>
+                {running ? (
+                  <Button
+                    type="button"
+                    variant="soft"
+                    color="destructive"
+                    onClick={() => void multi.stop()}
+                  >
+                    Hentikan
+                  </Button>
+                ) : (
+                  <Button type="button" onClick={start} disabled={!canStart}>
+                    Mulai
+                  </Button>
+                )}
+              </div>
+              {!running && missing.length > 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Wajib diisi sebelum Multi dimulai: {missing.join(', ')}.
+                  {!catalogReady
+                    ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
+                    : ''}
+                </p>
+              ) : null}
+              {running && tipe === null ? (
+                <p className="text-sm text-muted-foreground">
+                  Batch sedang berjalan (dimulai sebelum jendela ini dimuat ulang); Merk, Tipe, BU,
+                  dan Lokasinya dipegang proses utama.
+                </p>
+              ) : null}
+            </div>,
+            actionSlot,
+          )}
 
       <AlertDialog open={confirmAuto} onOpenChange={setConfirmAuto}>
         <AlertDialogContent>

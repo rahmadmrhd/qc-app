@@ -96,3 +96,16 @@ describe('ControlPanel', () => {
     expect(screen.getByTestId('credentials')).toBeInTheDocument();
   });
 });
+
+test('melipat bagian target tidak melepas isinya (footer Multi bergantung padanya)', async () => {
+  const user = userEvent.setup();
+  render(
+    <ControlPanel
+      sections={{ target: <p>Isi target</p>, targetTitle: 'Konfigurasi batch', credentials: null }}
+      footer={null}
+      onHide={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Konfigurasi batch' }));
+  expect(screen.getByText('Isi target').closest('[data-state="closed"]')).not.toBeNull();
+});

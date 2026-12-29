@@ -51,13 +51,14 @@ function CenterToolbar(p: {
   onShowPanel(): void;
   showWeb: boolean;
   onToggleWeb(): void;
+  actions?: ReactNode;
 }) {
   return (
     <div
       role="toolbar"
       aria-label="Editor"
       data-slot="workbench-editor-toolbar"
-      className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-2 py-1"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/40 px-2 py-1"
     >
       {p.showPanelButton ? (
         <Button type="button" size="sm" variant="outline" color="secondary" onClick={p.onShowPanel}>
@@ -65,6 +66,7 @@ function CenterToolbar(p: {
           Tampilkan panel kontrol
         </Button>
       ) : null}
+      {p.actions}
       <span className="flex-1" />
       <ToggleWebButton showWeb={p.showWeb} onToggleWeb={p.onToggleWeb} />
     </div>
@@ -77,7 +79,8 @@ export interface WorkbenchFrameProps {
   panelOpenMobile: boolean;
   onPanelOpenMobileChange(open: boolean): void;
   controls: ReactNode;
-  editor: ReactNode;
+  /** Fungsi = Multi: bar alat diserahkan ke editor agar hanya selebar kolom tabel (kecuali rentang `small`). */
+  editor: ReactNode | ((toolbar: ReactNode) => ReactNode);
   bottom: ReactNode;
   status: ReactNode;
   multi: boolean;
@@ -107,6 +110,8 @@ export interface WorkbenchFrameProps {
    */
   showPanelButton: boolean;
   onShowPanel(): void;
+  /** Tombol batch Multi di sisi kiri bar alat. */
+  toolbarActions?: ReactNode;
   /** Jalur toggle `showWeb` dari toolbar (selain menu Layout dan palet perintah). */
   onToggleWeb(): void;
 }
@@ -215,6 +220,19 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
     layout.setSizes({ bottom: DEFAULT_LAYOUT.sizes.bottom });
   };
 
+  const toolbar = (
+    <CenterToolbar
+      actions={p.toolbarActions}
+      showPanelButton={p.showPanelButton}
+      onShowPanel={p.onShowPanel}
+      showWeb={p.showWeb}
+      onToggleWeb={p.onToggleWeb}
+    />
+  );
+  const toolbarInEditor = p.multi && !small && typeof p.editor === 'function';
+  const editorNode =
+    typeof p.editor === 'function' ? p.editor(toolbarInEditor ? toolbar : null) : p.editor;
+
   // Rentang small + Multi: tabel perangkat dan penampil bergantian sebagai tab; keduanya tetap terpasang. Fix item 4
   // (spek §5.8): bila panel web disembunyikan (`showWeb=false`), tab "Penampil" tak dirender sama sekali — tanpa
   // tablist, `editorLeft` (tabel) mengisi 100% sendirian, sama dengan Multi di rentang lebih luas.
@@ -254,14 +272,14 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
             {p.editorLeft}
           </div>
           <div className={cn('min-h-0 flex-1', smallTab !== 'penampil' && 'hidden')}>
-            {p.editor}
+            {editorNode}
           </div>
         </div>
       ) : (
         <div className="h-full min-h-0 flex-1 overflow-auto">{p.editorLeft}</div>
       )
     ) : (
-      p.editor
+      editorNode
     );
 
   // Pada Tunggal, `showWeb=false` melipat region editor sepenuhnya (bukan sekadar menyembunyikannya lewat kelas).
@@ -351,12 +369,7 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
             >
               {/* Baris permanen (fix item 5, butir 68): DI LUAR `center` (yang dapat melipat seluruhnya saat
                   Tunggal + `showWeb=false`), jadi tombolnya selalu ada untuk mengembalikan panel yang terlipat. */}
-              <CenterToolbar
-                showPanelButton={p.showPanelButton}
-                onShowPanel={p.onShowPanel}
-                showWeb={p.showWeb}
-                onToggleWeb={p.onToggleWeb}
-              />
+              {toolbarInEditor ? null : toolbar}
               <div className="relative min-h-0 flex-1">{center}</div>
             </div>
           </ResizablePanel>

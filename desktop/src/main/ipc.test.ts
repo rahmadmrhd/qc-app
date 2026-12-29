@@ -175,6 +175,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     close: vi.fn(() => webStatus),
     setBounds: vi.fn(),
     setVisible: vi.fn(),
+    openExternal: vi.fn(async () => {}),
     status: vi.fn(() => webStatus),
   };
   const progress: Array<{ id: string } & InjectProgressDto> = [];

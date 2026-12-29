@@ -10,7 +10,7 @@ import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { beginBusy } from '@/app/pwa/busy';
 import { HeaderSlot } from '@/app/shell/header-slot';
@@ -189,6 +189,8 @@ export function CountryLockPage({
   } = useCountryLock(bridge, draft, network.status, router.status, mode, routerModeBlocker);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  /** Tempat di footer panel kontrol untuk Auto Inject + Mulai milik `MultiForm`. */
+  const [multiActionSlot, setMultiActionSlot] = useState<HTMLElement | null>(null);
   /** Baris draft yang sedang diubah: hanya form ubahnya yang tampil, tanpa dialog Catat. */
   const [editDraftId, setEditDraftId] = useState<string | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
@@ -562,6 +564,8 @@ export function CountryLockPage({
           // Jembatan lama tanpa uji kredensial: tetap ke panel kredensial.
           onOpenCredentials: supportsCredentialTry ? multiCredential.open : openCredentials,
           injectedSerials,
+          actionSlot: multiActionSlot,
+          onActionSlot: setMultiActionSlot,
         })
       : null;
 
@@ -704,8 +708,9 @@ export function CountryLockPage({
   const onShowPanel = () => (wide ? layout.setFlag('showPanel', true) : setPanelOpenMobile(true));
   const onToggleWeb = () => layout.setFlag('showWeb', !layout.prefs.showWeb);
 
-  const editor = (
+  const editor = (toolbar: ReactNode) => (
     <EditorArea
+      toolbar={toolbar}
       multi={activeMode === 'multi' && !small}
       showWeb={layout.prefs.showWeb}
       multiRatio={layout.prefs.sizes.multi}
@@ -1047,6 +1052,7 @@ export function CountryLockPage({
             onPanelOpenMobileChange={setPanelOpenMobile}
             controls={controlPanel}
             editor={editor}
+            toolbarActions={multiParts?.toolbar}
             bottom={bottomPanel}
             status={statusBar}
             multi={activeMode === 'multi'}

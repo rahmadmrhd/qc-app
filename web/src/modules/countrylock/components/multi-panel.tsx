@@ -162,15 +162,6 @@ function rowActionsOf(
       onSelect: () => actions.cancelDevice(device.mac),
     });
   }
-  if (device.status !== 'disconnected') {
-    entries.push({
-      id: 'open-web',
-      action: 'view',
-      label: `Buka di peramban ${device.mac}`,
-      shortLabel: 'Buka di peramban',
-      onSelect: () => actions.openWeb(device.mac),
-    });
-  }
   return entries;
 }
 
@@ -179,8 +170,10 @@ function rowActionsOf(
 export interface MultiPanelParts {
   /** Isi `ControlPanel.sections.target` (`MultiForm` apa adanya; judul "Konfigurasi batch" milik pemanggil). */
   target: ReactNode;
-  /** Isi footer panel kontrol: Scan/Inject All/Stop Antrean/Cancel All + pesan status, selalu terlihat. */
+  /** Isi footer panel kontrol: Auto Inject + Mulai/Hentikan (diisi `MultiForm`) dan pesan status. */
   footer: ReactNode;
+  /** Scan/Inject All/Stop Antrean/Cancel All, di atas tabel perangkat. */
+  toolbar: ReactNode;
   /** Tabel perangkat (`EditorArea.deviceTable`, dan `editorLeft` pada rentang `small`). */
   deviceTable: ReactNode;
   /** Ringkasan baris terpilih (`EditorArea.selected`); `undefined` bila belum ada yang dipilih. */
@@ -205,6 +198,8 @@ export function MultiPanel({
   selection,
   onOpenCredentials,
   injectedSerials,
+  actionSlot,
+  onActionSlot,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
@@ -222,6 +217,9 @@ export function MultiPanel({
   /** Membuka bagian "Kredensial" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
   onOpenCredentials(mac: string): void;
   injectedSerials?: ReadonlySet<string>;
+  /** Elemen footer tempat `MultiForm` menaruh Auto Inject dan Mulai (keadaannya tetap milik form). */
+  actionSlot: HTMLElement | null;
+  onActionSlot(element: HTMLElement | null): void;
 }): MultiPanelParts {
   const { snapshot, actions } = multi;
   const running = snapshot?.running === true;
@@ -230,44 +228,58 @@ export function MultiPanel({
   const heldReason = running ? (snapshot?.blockedReason ?? null) : injectBlocker;
 
   const target = (
-    <MultiForm bundle={bundle} catalog={catalog} multi={multi} merk={merk} startHeld={startHeld} />
+    <MultiForm
+      bundle={bundle}
+      catalog={catalog}
+      multi={multi}
+      merk={merk}
+      startHeld={startHeld}
+      actionSlot={actionSlot}
+    />
+  );
+
+  const toolbar = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        color="primary"
+        disabled={!running}
+        onClick={actions.scan}
+      >
+        <Radar />
+        Scan
+      </Button>
+      <Button type="button" size="sm" disabled={!running} onClick={actions.injectAll}>
+        Inject All
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        color="primary"
+        disabled={!running}
+        onClick={actions.stopQueue}
+      >
+        Stop Antrean
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="soft"
+        color="destructive"
+        disabled={!running}
+        onClick={actions.cancelAll}
+      >
+        Cancel All
+      </Button>
+    </>
   );
 
   const footer = (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="soft"
-          color="destructive"
-          disabled={!running}
-          onClick={actions.cancelAll}
-        >
-          Cancel All
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          color="primary"
-          disabled={!running}
-          onClick={actions.stopQueue}
-        >
-          Stop Antrean
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          color="primary"
-          disabled={!running}
-          onClick={actions.scan}
-        >
-          <Radar />
-          Scan
-        </Button>
-        <Button type="button" disabled={!running} onClick={actions.injectAll}>
-          Inject All
-        </Button>
-      </div>
+      <div ref={onActionSlot} />
       {snapshot?.message ? (
         <p role="status" className="text-sm">
           {snapshot.message}
@@ -328,5 +340,5 @@ export function MultiPanel({
     ? `${selectedDevice.mac} · ${selectedDevice.ip === '' ? '—' : selectedDevice.ip} · ${STATUS_LABEL[selectedDevice.status]}`
     : undefined;
 
-  return { target, footer, deviceTable, selected };
+  return { target, footer, toolbar, deviceTable, selected };
 }

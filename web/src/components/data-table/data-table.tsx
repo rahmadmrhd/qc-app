@@ -86,6 +86,8 @@ interface DataTableBase<T> {
    * flex induk (`flex-1 min-h-0`, untuk panel terpisah). Bawaan: `viewport` di dalam `ListPage`, selain itu `content`.
    */
   fit?: 'viewport' | 'content' | 'parent';
+  /** Tanpa bingkai dan sudut membulat: untuk tabel yang menempel ke tepi panel pembungkusnya. */
+  bare?: boolean;
   /** `fit="viewport"` di dalam halaman yang bleed ke tepi `<main>` (mis. `FormPage` di layar lebar). */
   fitBleed?: boolean;
 }
@@ -175,6 +177,7 @@ function DataTableImpl<T>({
   rowClassName,
   fit: fitProp,
   fitBleed = false,
+  bare = false,
 }: DataTableProps<T>) {
   const desktop = useIsDesktop();
   const inList = useContext(ListFrameContext);
@@ -375,6 +378,7 @@ function DataTableImpl<T>({
         onClearFilters={onClearFilters}
         empty={empty}
         emptyAction={emptyAction}
+        bare={bare}
       >
         {desktop ? (
           <section
@@ -394,6 +398,7 @@ function DataTableImpl<T>({
               'group/scroller relative isolate max-w-full scroll-pl-[calc(var(--sticky-w,7rem)+0.5rem)] overflow-auto rounded-lg border focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
               fit === 'content' && CONTENT_MAX_H,
               fit === 'parent' && 'min-h-0 flex-1',
+              bare && 'rounded-none border-0',
             )}
           >
             {table}

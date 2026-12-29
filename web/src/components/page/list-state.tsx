@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 /**
  * Keadaan daftar yang seragam di semua halaman (spek redesain §6.12, butir 39): galat muat awal (pesan + "Coba lagi"),
@@ -17,6 +18,7 @@ export function ListState({
   onClearFilters,
   empty = 'Tidak ada data yang cocok.',
   emptyAction,
+  bare = false,
   children,
 }: {
   /** Galat muat AWAL (tanpa data); galat refetch tidak boleh menyembunyikan baris yang sudah ada. */
@@ -32,6 +34,8 @@ export function ListState({
   empty?: ReactNode;
   /** Ajakan aksi pada kosong biasa, mis. tombol Tambah. */
   emptyAction?: ReactNode;
+  /** Keadaan kosong tanpa bingkai (tabel yang menempel ke tepi panel). */
+  bare?: boolean;
   children: ReactNode;
 }) {
   if (isError && isEmpty) {
@@ -51,7 +55,10 @@ export function ListState({
     return (
       <div
         data-slot="list-empty-filtered"
-        className="flex flex-col items-center gap-3 rounded-lg border p-8 text-center text-sm text-muted-foreground"
+        className={cn(
+          'flex flex-col items-center gap-3 rounded-lg border p-8 text-center text-sm text-muted-foreground',
+          bare && 'rounded-none border-0',
+        )}
       >
         <p>Tidak ada hasil untuk filter ini.</p>
         {onClearFilters ? (
@@ -71,7 +78,10 @@ export function ListState({
   return (
     <div
       data-slot="list-empty"
-      className="flex flex-col items-center gap-3 rounded-lg border p-8 text-center text-sm text-muted-foreground"
+      className={cn(
+        'flex flex-col items-center gap-3 rounded-lg border p-8 text-center text-sm text-muted-foreground',
+        bare && 'rounded-none border-0',
+      )}
     >
       <div>{empty}</div>
       {emptyAction}

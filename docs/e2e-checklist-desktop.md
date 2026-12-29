@@ -537,6 +537,15 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 - Perangkat yang dipakai (model, firmware): 
 - Ringkasan temuan dan keputusan lanjut: 
 
+## AA. Revisi ruang kerja Multi (2026-12-29; BELUM diuji)
+
+| No | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| AA1 | Mode Multi, lihat baris perangkat | Tidak ada tombol mata | |
+| AA2 | Pilih perangkat (Multi) dan buka penampil (Tunggal), tekan "Buka di peramban" di panel web | Peramban sistem membuka alamat perangkat itu | |
+| AA3 | Mode Multi, isi form | Concurrent, Auto Inject, dan Mulai/Hentikan di dasar panel kontrol (tetap ada saat "Konfigurasi batch" dilipat); petunjuk isian di bawahnya | |
+| AA4 | Multi berjalan, pakai Scan, Inject All, Stop Antrean, Cancel All di atas tabel | Bekerja; tabel menempel tanpa bingkai dan jarak | |
+
 ## Z. QC App Beta (2026-12-29; BELUM diuji)
 
 | No | Langkah | Hasil yang diharapkan | Hasil |
