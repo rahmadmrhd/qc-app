@@ -522,7 +522,7 @@ export function CountryLockPage({
   // Ketikan di terminal tak sampai ke penghitung diam `useAutoUiReload`, jadi sesi hidup ikut menahan muat ulang.
   const terminalLive = terminal.session !== null && terminal.session.state !== 'closed';
   const holdReload = multiRunning || brandSwitch.following || terminalLive;
-  useEffect(() => (holdReload ? beginBusy() : undefined), [holdReload]);
+  useEffect(() => (holdReload ? beginBusy('reload') : undefined), [holdReload]);
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }

@@ -17,7 +17,7 @@ export const START_DELAY_MS = 90 * 1000;
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const BUSY_RETRY_MS = 30 * 1000;
 export const PROGRESS_POLL_MS = 500;
-const UNSAVED = 'Simpan isian dulu sebelum memasang pembaruan';
+const IDLE_POLL_MS = 1000;
 const DOWNLOAD_FAILED = 'Pembaruan gagal diunduh';
 const NOTES_MAX_CHARS = 600;
 /** Dialog di aplikasi dapat digulir, jadi batasnya jauh lebih longgar daripada dialog bawaan OS. */
@@ -78,10 +78,10 @@ export interface AppUpdaterDeps {
   /** Byte berkas sementara unduhan yang berubah sejak `since` (server tak mengirim `content-length`). */
   downloadedBytes?: (since: number) => number;
   onState?: (state: AppUpdateState) => void;
-  /** Renderer punya isian belum tersimpan atau penulisan berjalan: jangan pasang. */
-  hasUnsaved?: () => boolean;
-  /** Penahan khusus pasang-saat-ditutup (dialog terbuka, sesi terminal, dan sejenisnya). */
-  closeHeld?: () => boolean;
+  /** Alasan menahan "Pasang sekarang" (kegiatan selain yang sudah dicakup `isBusy`). */
+  installHold?: () => string | null;
+  /** Alasan menahan mulai ulang yang tak diminta saat itu juga: dialog OS dan layar "Perlu pembaruan". */
+  restartHold?: () => string | null;
   /** Penanda "jalankan tersembunyi" sebelum pasang saat ditutup; `false` = gagal ditulis, jadi jangan pasang. */
   markRelaunch?: () => boolean;
   clearRelaunch?: () => void;
@@ -97,14 +97,15 @@ export interface AppUpdater {
   checkNow(): Promise<void>;
   /**
    * Memperbarui sekarang TANPA dialog (dipanggil layar penahan saat versi aplikasi di bawah `minClient` server):
-   * periksa, unduh, lalu pasang dan mulai ulang. Tak pernah menjalankan dialog "Perbarui sekarang/Nanti".
+   * periksa, unduh, lalu pasang dan mulai ulang. Selama ada kegiatan, menunggu sampai selesai.
+   * Tak pernah menjalankan dialog "Perbarui sekarang/Nanti".
    */
   updateNow(expectedVersion?: string): Promise<UpdateNowResult>;
   /** Unduh saja (tombol "Unduh"); pemasangan lewat `installNow()` atau `installOnClose()`. */
   download(expectedVersion?: string): Promise<UpdateDownloadResult>;
   /** "Pasang sekarang": hanya yang sudah terunduh; ditahan inject dan isian belum tersimpan. */
   installNow(): UpdateNowResult;
-  /** Jendela ditutup: pasang senyap lalu jalan tersembunyi. `false` = tak dipasang (ditahan atau belum ada). */
+  /** Jendela ditutup (kegiatan sudah dikonfirmasi `close-guard`): pasang senyap lalu jalan tersembunyi. */
   installOnClose(): boolean;
   state(): AppUpdateState;
   /** Tombol "Periksa pembaruan": cek saja, UI yang meminta konfirmasi lalu mengunduh. */
@@ -207,22 +208,30 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     updater.quitAndInstall(true, true);
   }
 
-  const hasUnsaved = (): boolean => deps.hasUnsaved?.() ?? false;
+  const restartHeld = (): boolean => isBusy() || (deps.restartHold?.() ?? null) !== null;
+
+  /** Menunggu sampai tenang dua kali berturut-turut (renderer masih menyimpan sesudah inject). */
+  async function whenFree(held: () => boolean): Promise<void> {
+    let calm = held() ? 0 : 2;
+    while (calm < 2) {
+      await new Promise<void>((resolve) => setTimer(resolve, IDLE_POLL_MS));
+      calm = held() ? 0 : calm + 1;
+    }
+  }
 
   function installNow(): UpdateNowResult {
     if (state.status !== 'ready') {
       return { status: 'unavailable', message: 'Belum ada pembaruan yang siap dipasang' };
     }
     if (isBusy()) return { status: 'busy', message: busyMessage() };
-    if (hasUnsaved()) return { status: 'busy', message: UNSAVED };
+    const hold = deps.installHold?.() ?? null;
+    if (hold !== null) return { status: 'busy', message: hold };
     restartNow();
     return { status: 'restarting', message: 'Memasang pembaruan, aplikasi akan mulai ulang...' };
   }
 
   function installOnClose(): boolean {
-    if (state.status !== 'ready' || isBusy() || hasUnsaved() || (deps.closeHeld?.() ?? false)) {
-      return false;
-    }
+    if (state.status !== 'ready' || isBusy()) return false;
     if (!(deps.markRelaunch?.() ?? false)) return false;
     updater.quitAndInstall(true, true);
     return true;
@@ -241,8 +250,8 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     const later = (): void => {
       retry = setTimer(() => void offerRestart(version), BUSY_RETRY_MS);
     };
-    // Jangan mengganggu inject atau isian; tetap terpasang saat aplikasi ditutup.
-    if (isBusy() || hasUnsaved()) return later();
+    // Jangan mengganggu kegiatan; tetap terpasang saat jendela ditutup.
+    if (restartHeld()) return later();
     const answer = await dialog.showMessageBox({
       type: 'info',
       title: 'Pembaruan siap dipasang',
@@ -255,7 +264,10 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
       noLink: true,
     });
     if (answer.response !== 0) return;
-    if (isBusy() || hasUnsaved()) return later();
+    // Selama dialog terbuka unduhan lain bisa mengganti atau menghapus berkasnya.
+    const current = state as AppUpdateState;
+    if (current.status !== 'ready' || current.version !== version) return;
+    if (restartHeld()) return later();
     restartNow();
   }
 
@@ -324,37 +336,42 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     }
   }
 
-  async function updateNow(expectedVersion?: string): Promise<UpdateNowResult> {
-    if (isBusy()) return { status: 'busy', message: busyMessage() };
-    const restarting = (): UpdateNowResult => {
-      // Inject/apply bisa mulai selama unduhan berjalan: jangan menutup aplikasinya, pasang saat keluar saja.
-      if (isBusy()) return { status: 'busy', message: busyMessage() };
-      restartNow();
-      return { status: 'restarting', message: 'Memasang pembaruan, aplikasi akan mulai ulang...' };
-    };
-    // Unduhan yang sedang berjalan (tombol "Unduh" atau dialog OS) ditumpangi, lalu dipasang.
+  async function runUpdateNow(expectedVersion?: string): Promise<UpdateNowResult> {
+    // Tak mengecek atau mengunduh selama inject.
+    await whenFree(isBusy);
     if (inFlight) {
+      // Unduhan yang sedang berjalan (tombol "Unduh" atau dialog OS) ditumpangi.
       try {
         await inFlight;
       } catch {
         return { status: 'failed', message: DOWNLOAD_FAILED };
       }
-      return restarting();
+    } else if (running) {
+      // Dialog OS "Mulai ulang" masih terbuka (`running`), tetapi unduhannya sudah siap.
+      if (state.status !== 'ready') return { status: 'busy', message: 'Pembaruan sedang berjalan' };
+    } else {
+      running = true;
+      try {
+        const result = await checkAndFetch(expectedVersion);
+        if (result.status !== 'ready') return { status: result.status, message: result.message };
+      } finally {
+        running = false;
+      }
     }
-    // Dialog OS "Mulai ulang" masih terbuka (`running`), tetapi unduhannya sudah siap.
-    if (running) {
-      return state.status === 'ready'
-        ? restarting()
-        : { status: 'busy', message: 'Pembaruan sedang berjalan' };
+    await whenFree(restartHeld);
+    if ((state as AppUpdateState).status !== 'ready') {
+      return { status: 'failed', message: DOWNLOAD_FAILED };
     }
-    running = true;
-    try {
-      const result = await checkAndFetch(expectedVersion);
-      if (result.status === 'ready') return restarting();
-      return { status: result.status, message: result.message };
-    } finally {
-      running = false;
-    }
+    restartNow();
+    return { status: 'restarting', message: 'Memasang pembaruan, aplikasi akan mulai ulang...' };
+  }
+
+  let updating: Promise<UpdateNowResult> | null = null;
+  function updateNow(expectedVersion?: string): Promise<UpdateNowResult> {
+    updating ??= runUpdateNow(expectedVersion).finally(() => {
+      updating = null;
+    });
+    return updating;
   }
 
   async function check(): Promise<UpdateCheckResult> {

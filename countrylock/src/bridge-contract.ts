@@ -334,8 +334,12 @@ export interface UpdateDownloadResult {
 
 /** Yang akan hilang bila aplikasi dimulai ulang: isian belum tersimpan atau penulisan berjalan, dan dialog terbuka. */
 export interface UnsavedReport {
+  /** Formulir kotor. */
   unsaved: boolean;
+  /** Penulisan berjalan (selesai sendiri). */
+  writing: boolean;
   dialog: boolean;
+  autoInject: boolean;
 }
 
 export interface QcBridge {
@@ -1024,15 +1028,15 @@ const RouterModeSchema = z.enum(['single', 'multi']);
 const RouterPasswordSchema = z.string().max(128);
 const RouterSerialSchema = z.string().min(1).max(100);
 
-/**
- * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
- * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
- */
 const AppVersionArg = z
   .string()
   .max(64)
   .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
 
+/**
+ * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
+ * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
+ */
 export const BRIDGE_ARGS = {
   devicePing: z.tuple([HostSchema]),
   deviceReadInfo: z.tuple([DeviceRequestSchema]),
@@ -1137,7 +1141,16 @@ export const BRIDGE_ARGS = {
   appDownload: z.union([z.tuple([]), z.tuple([AppVersionArg])]),
   appInstall: z.tuple([]),
   appState: z.tuple([]),
-  appReportUnsaved: z.tuple([z.object({ unsaved: z.boolean(), dialog: z.boolean() }).strict()]),
+  appReportUnsaved: z.tuple([
+    z
+      .object({
+        unsaved: z.boolean(),
+        writing: z.boolean(),
+        dialog: z.boolean(),
+        autoInject: z.boolean(),
+      })
+      .strict(),
+  ]),
   appOpenDownloads: z.tuple([]),
 } as const satisfies Record<keyof typeof BRIDGE_CHANNELS, z.ZodType>;
 

@@ -5,16 +5,25 @@ Keputusan pemilik produk 2026-12-30. Mengubah alur "Unduh dan pasang" (spek desk
 ## Perilaku
 - **Progres:** dialog "Tentang aplikasi" menampilkan bilah kemajuan (persen dan MB). Dipakai juga oleh layar "Perlu pembaruan" dan unduhan yang dimulai dari dialog OS.
 - **Unduh sambil kerja:** dialog boleh ditutup saat mengunduh; indikator kecil di header menampilkan persen, dan "siap dipasang" setelah selesai. Diklik = membuka dialog "Tentang aplikasi".
-- **Sesudah terunduh:** tombol "Pasang sekarang" (mulai ulang dan tampil seperti biasa). Ditahan selama ada isian belum tersimpan, inject, atau penulisan berjalan.
-- **Pasang saat ditutup (sudah login, jendela biasanya disembunyikan ke tray):** menekan close memasang pembaruan secara senyap, lalu aplikasi jalan lagi **tersembunyi di tray** agar notifikasi tetap masuk. Membuka aplikasi sesudahnya menampilkan jendela seperti biasa.
-- Close **tetap hanya menyembunyikan** ke tray bila: inject/apply router berjalan, ada isian belum tersimpan atau penulisan berjalan, atau sesi terminal masih hidup.
-- Belum login (tanpa tray): close = keluar, pembaruan terpasang tanpa dijalankan lagi (perilaku `autoInstallOnAppQuit` yang sudah ada).
-- Layar "Perlu pembaruan" (versi di bawah `minClient`) tetap: unduh, pasang, mulai ulang otomatis.
+- **Sesudah terunduh:** tombol "Pasang sekarang" (mulai ulang dan tampil seperti biasa). Ditahan selama ada inject, Multi, Auto Inject, penerapan router, ubah adapter jaringan, atau isian/penulisan; pesannya menyebut kegiatan itu. Sesi terminal tidak menahannya (tombol yang sengaja ditekan).
+- Belum login (tanpa tray): close = keluar (dengan konfirmasi bila ada kegiatan), pembaruan terpasang tanpa dijalankan lagi (perilaku `autoInstallOnAppQuit` yang sudah ada).
+- Layar "Perlu pembaruan" (versi di bawah `minClient`): unduh, lalu pasang dan mulai ulang otomatis. Selama ada kegiatan, **tidak mulai ulang**: menunggu sampai semuanya selesai, baru memasang.
+
+## Menutup jendela (keputusan pemilik 2026-12-30)
+Menutup jendela diperlakukan seperti menghentikan aplikasi, ada pembaruan atau tidak.
+
+- **Kegiatan:** inject Tunggal; sesi Multi (juga yang sedang menunggu perangkat); Auto Inject Tunggal menyala; ubah adapter jaringan; penerapan/sinkron router; dialog terbuka (selain "Tentang aplikasi"); isian belum tersimpan; penulisan berjalan; terminal tersambung.
+- **Tanpa kegiatan:** perilaku biasa tanpa pertanyaan (sembunyi ke tray; bila pembaruan siap: pasang senyap lalu jalan lagi tersembunyi di tray).
+- **Ada kegiatan:** dialog bawaan OS (tetap jalan walau tampilan macet):
+  - **Selesaikan dulu:** jendela tetap ada. Bila yang berjalan selesai sendiri (inject Tunggal, adapter, router, penulisan), close dilanjutkan otomatis sesudah tenang 1,5 detik. Selain itu jendela dibiarkan terbuka; pengguna menyelesaikan sendiri lalu menutup lagi.
+  - **Batal:** tidak jadi menutup.
+  - **Hentikan:** tampilan dimuat ulang (Auto Inject, isian, dan dialog hilang), inject dibatalkan, Multi dihentikan, terminal ditutup, lalu close dilanjutkan. Bila 40 detik belum berhenti, jendela tidak ditutup dan diberi tahu. Tidak ditawarkan selama ubah adapter atau penerapan router.
+- **Keluar dari menu tray** memakai aturan yang sama (akhirnya keluar, bukan sembunyi). Mematikan Windows tidak ditahan.
 
 ## Teknis
 - Server tidak mengirim `content-length` (Bun membuangnya pada respons stream; diuji 2026-12-30), jadi `download-progress` electron-updater tak pernah terpancar. Proses utama menghitung progres dari **ukuran berkas sementara** di `<cache updater>/pending/` dibagi ukuran pada manifest rilis bertanda tangan. Server tidak diubah.
 - Jembatan v30 (`UI_MIN_BRIDGE_VERSION` tetap 12; jembatan lama memakai alur lama).
 - Relaunch tersembunyi: penanda di `userData` ditulis sebelum memasang, dibaca sekali saat mulai, berlaku 15 menit, hanya bila token masih ada dan aplikasi dijalankan installer (argumen `--updated`); aplikasi yang dibuka pengguna selalu tampil. Penanda basi atau rusak diabaikan.
-- Penahan saat close dirinci saat implementasi (2026-12-30, menunggu konfirmasi pemilik): selain yang di atas, close juga hanya menyembunyikan bila ada **dialog terbuka** (isian di dalamnya hilang; dialog "Tentang aplikasi" dikecualikan) **adapter jaringan sedang diubah**, atau **sesi Multi berjalan** walau sedang menunggu perangkat. "Pasang sekarang" tidak ditahan dialog maupun sesi terminal.
-- Dialog OS "Mulai ulang sekarang" juga ditahan selama ada isian belum tersimpan. Pilihan keduanya kini "Nanti saat ditutup".
+- Satu sumber kegiatan di proses utama (`desktop/src/main/close-guard.ts`) untuk tutup jendela, keluar, "Pasang sekarang", dialog OS, dan layar "Perlu pembaruan". Renderer melaporkan `{unsaved, writing, dialog, autoInject}`; penahan muat ulang UI (terminal, batch Multi) bukan penulisan.
+- Dialog OS "Mulai ulang sekarang" juga ditahan selama ada kegiatan. Pilihan keduanya kini "Nanti saat ditutup".
 - Unduhan gagal: pesan tampil di dialog dan di indikator header; unduhan yang sudah siap sebelumnya ikut hilang (electron-updater mengosongkan `pending`).

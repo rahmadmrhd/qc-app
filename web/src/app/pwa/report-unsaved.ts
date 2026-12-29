@@ -4,7 +4,7 @@
 import { APP_DOWNLOAD_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type { QueryClient } from '@tanstack/react-query';
 import { getBridge } from '@/lib/platform';
-import { isBusy, subscribeBusy } from './busy';
+import { isAutoInjectOn, isWriting, subscribeBusy } from './busy';
 import { hasUnsavedChanges, subscribeUnsavedChanges } from './unsaved-changes';
 
 /** Dialog yang tak memuat isian (Tentang aplikasi) menandai dirinya `data-close-safe`. */
@@ -20,10 +20,12 @@ export function startUnsavedReporter(client: QueryClient): () => void {
   let last = '';
   const send = (): void => {
     const next = {
-      unsaved: hasUnsavedChanges() || isBusy() || client.isMutating() > 0,
+      unsaved: hasUnsavedChanges(),
+      writing: isWriting() || client.isMutating() > 0,
       dialog: document.querySelector(HELD_DIALOG) !== null,
+      autoInject: isAutoInjectOn(),
     };
-    const key = `${next.unsaved}|${next.dialog}`;
+    const key = Object.values(next).join('|');
     if (key === last) return;
     last = key;
     void report(next).catch(() => {

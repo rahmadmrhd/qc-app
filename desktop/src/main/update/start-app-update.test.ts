@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +42,18 @@ describe('pendingBytes', () => {
     writeFileSync(join(dir, 'QC-lama.exe'), 'x'.repeat(50));
     expect(pendingBytes(dir, Date.now() - 1000)).toBe(7);
     expect(pendingBytes(dir, Date.now() + 60_000)).toBe(0);
+  });
+});
+
+describe('pendingBytes: berkas terbaru', () => {
+  it('sisa unduhan yang lebih besar tetapi lebih lama tidak dipakai', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qc-pend-'));
+    dirs.push(dir);
+    writeFileSync(join(dir, 'temp-lama.exe'), 'x'.repeat(50));
+    const earlier = new Date(Date.now() - 1000);
+    utimesSync(join(dir, 'temp-lama.exe'), earlier, earlier);
+    writeFileSync(join(dir, 'temp-baru.exe'), 'abc');
+    expect(pendingBytes(dir, Date.now() - 1500)).toBe(3);
   });
 });
 

@@ -37,8 +37,8 @@ export interface StartAppUpdateDeps {
   /** `app.baseCachePath` electron-updater (Windows: `%LOCALAPPDATA%`), tempat berkas sementara unduhan. */
   cacheBase?: string;
   onState?: AppUpdaterDeps['onState'];
-  hasUnsaved?: AppUpdaterDeps['hasUnsaved'];
-  closeHeld?: AppUpdaterDeps['closeHeld'];
+  installHold?: AppUpdaterDeps['installHold'];
+  restartHold?: AppUpdaterDeps['restartHold'];
   markRelaunch?: AppUpdaterDeps['markRelaunch'];
   clearRelaunch?: AppUpdaterDeps['clearRelaunch'];
 }
@@ -48,18 +48,22 @@ export interface StartAppUpdateDeps {
  * `temp-<installer>` (atau `<n>-temp-<installer>` bila yang lama terkunci). Tak ada berkas = 0.
  */
 export function pendingBytes(pendingDir: string, since: number): number {
-  let largest = 0;
+  let size = 0;
+  let newest = -1;
   try {
     for (const name of readdirSync(pendingDir)) {
       if (!name.includes('temp-')) continue;
       const stat = statSync(join(pendingDir, name));
       // Sisa unduhan lama tak dihitung; 2 dtk = ketelitian waktu berkas.
-      if (stat.mtimeMs >= since - 2000) largest = Math.max(largest, stat.size);
+      if (stat.mtimeMs >= since - 2000 && stat.mtimeMs > newest) {
+        newest = stat.mtimeMs;
+        size = stat.size;
+      }
     }
   } catch {
     // Folder belum ada atau berkas baru saja diganti nama.
   }
-  return largest;
+  return size;
 }
 
 export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdater> {
@@ -98,8 +102,8 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
     lastCheckFailed: () => checkFailed,
     log: deps.log,
     onState: deps.onState,
-    hasUnsaved: deps.hasUnsaved,
-    closeHeld: deps.closeHeld,
+    installHold: deps.installHold,
+    restartHold: deps.restartHold,
     markRelaunch: deps.markRelaunch,
     clearRelaunch: deps.clearRelaunch,
     downloadedBytes: deps.cacheBase

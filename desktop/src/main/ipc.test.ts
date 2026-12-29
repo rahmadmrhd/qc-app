@@ -1135,10 +1135,20 @@ describe('registerIpc', () => {
       await call(BRIDGE_CHANNELS.appDownload, '1.2.3');
       await call(BRIDGE_CHANNELS.appInstall);
       expect(await call(BRIDGE_CHANNELS.appState)).toEqual({ status: 'idle' });
-      await call(BRIDGE_CHANNELS.appReportUnsaved, { unsaved: true, dialog: false });
+      await call(BRIDGE_CHANNELS.appReportUnsaved, {
+        unsaved: true,
+        writing: false,
+        dialog: false,
+        autoInject: false,
+      });
       expect(deps.app.download).toHaveBeenCalledWith('1.2.3');
       expect(deps.app.install).toHaveBeenCalledOnce();
-      expect(deps.app.reportUnsaved).toHaveBeenCalledWith({ unsaved: true, dialog: false });
+      expect(deps.app.reportUnsaved).toHaveBeenCalledWith({
+        unsaved: true,
+        writing: false,
+        dialog: false,
+        autoInject: false,
+      });
       await expect(call(BRIDGE_CHANNELS.appDownload, 'https://jahat.example')).rejects.toThrow(
         /Argumen tidak valid/,
       );
@@ -1502,6 +1512,32 @@ describe('registerIpc', () => {
       });
       const result = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { message: string };
       expect(result.message).toBe('Terjadi galat saat menyiapkan inject');
+      store.close();
+    });
+
+    test('cancelInjects membatalkan semua inject tunggal (pilihan "Hentikan")', async () => {
+      let started: () => void = () => undefined;
+      const startedPromise = new Promise<void>((r) => {
+        started = r;
+      });
+      const aborted = vi.fn();
+      const runInject = vi.fn(
+        (opts: InjectOptions) =>
+          new Promise<InjectOutcome>((resolveOutcome) => {
+            started();
+            opts.signal?.addEventListener('abort', () => {
+              aborted();
+              resolveOutcome({ ok: false, reason: 'cancelled' });
+            });
+          }),
+      );
+      const { call, store, ipc } = setup({ runInject });
+      const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+      await startedPromise;
+      ipc.cancelInjects();
+      await running;
+      expect(aborted).toHaveBeenCalledOnce();
+      expect(ipc.isSingleInjecting()).toBe(false);
       store.close();
     });
 

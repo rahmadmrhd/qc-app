@@ -359,6 +359,10 @@ export interface IpcHandle {
    * semua pemakai `isInjecting()` (sebagian, mis. status tampilan murni, tak punya konsekuensi yang sama).
    */
   isRouterApplying(): boolean;
+  /** Adapter jaringan sedang diubah, termasuk jendela sebelum layanan menandai dirinya sibuk. */
+  isNetworkApplying(): boolean;
+  /** Membatalkan semua inject tunggal yang berjalan (pilihan "Hentikan" saat menutup jendela). */
+  cancelInjects(): void;
   /**
    * I-1 (re-review putaran 2): klaim `routerApplyInFlight` -- SATU-SATUNYA penjaga mutual exclusion untuk
    * SEMUA operasi tulis router (manual, `routerSyncBackupAndApply` di bawah, DAN silent-write C1 di
@@ -1425,6 +1429,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     isSingleInjecting: () => running.size > 0,
     isMultiBusy: () => deps.multi.isInjecting(),
     isRouterApplying: () => routerApplyInFlight,
+    isNetworkApplying: () => networkApplyPending || deps.network.status().busy,
+    cancelInjects: () => {
+      for (const controller of running.values()) controller.abort();
+    },
     acquireRouterWrite,
     releaseRouterWrite,
     // Catatan butir 1 (task 6, jembatan v19): cek-dulu-klaim-belakangan -- BUKAN klaim-dulu-lepas-bila-sibuk.

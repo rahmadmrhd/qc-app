@@ -73,6 +73,13 @@ import {
   readBetaServer,
   writeBetaServer,
 } from './channel';
+import {
+  type ActivityState,
+  createCloseGuard,
+  installHoldOf,
+  restartHoldOf,
+  shouldResumeHidden,
+} from './close-guard';
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
@@ -400,12 +407,26 @@ function runApp(): void {
     // Mulai ulang sesudah pasang-saat-ditutup: jalan tersembunyi di tray (juga tanpa dialog pilih server beta).
     const relaunchMarker = join(app.getPath('userData'), 'relaunch-hidden.json');
     // Hanya peluncuran oleh installer (`--updated`); penanda tetap dibuang bila pengguna yang membuka lebih dulu.
-    const resumeHidden =
-      consumeRelaunchMarker(relaunchMarker) &&
-      process.argv.includes('--updated') &&
-      !process.argv.some((arg) => arg.startsWith(`${DEEP_LINK}://`));
+    const resumeHidden = shouldResumeHidden({
+      marker: consumeRelaunchMarker(relaunchMarker),
+      argv: process.argv,
+      deepLink: DEEP_LINK,
+    });
     // Laporan renderer (jembatan v30); dibersihkan saat halaman dimuat ulang atau prosesnya mati.
-    let unsavedReport = { unsaved: false, dialog: false };
+    const NOTHING = { unsaved: false, writing: false, dialog: false, autoInject: false };
+    let report = NOTHING;
+    const activityState = (): ActivityState => {
+      const multi = multiHost.isRunning();
+      return {
+        router: ipcHandle?.isRouterApplying() ?? false,
+        network: ipcHandle?.isNetworkApplying() ?? false,
+        // Batch Multi yang sudah dihentikan tetapi inject-nya belum tertutup juga dihitung.
+        inject: (ipcHandle?.isSingleInjecting() ?? false) || (!multi && multiHost.isInjecting()),
+        multi,
+        ...report,
+        terminal: terminal?.isOpen() ?? false,
+      };
+    };
     if (betaServer && !resumeHidden) {
       const other = betaServer === 'staging' ? 'production' : 'staging';
       const choice = dialog.showMessageBoxSync({
@@ -1233,8 +1254,8 @@ function runApp(): void {
             message: 'Pembaruan otomatis tidak aktif di instalasi ini',
           },
         state: () => appUpdater?.state() ?? { status: 'idle' as const },
-        reportUnsaved: (report) => {
-          unsavedReport = report;
+        reportUnsaved: (next) => {
+          report = next;
         },
         update: async (expectedVersion) =>
           appUpdater
@@ -1298,7 +1319,7 @@ function runApp(): void {
     });
     // Halaman baru atau proses mati: tak ada lagi isian di sana (halaman baru melapor ulang sendiri).
     const resetUnsaved = (): void => {
-      unsavedReport = { unsaved: false, dialog: false };
+      report = NOTHING;
     };
     mainWindow.webContents.on('did-navigate', resetUnsaved);
     mainWindow.webContents.on('render-process-gone', resetUnsaved);
@@ -1324,40 +1345,75 @@ function runApp(): void {
 
     // Notifikasi latar (Web Push tidak tersedia di Electron; keputusan pemilik 2026-11-16): selama masuk, aliran
     // SSE dari server menjadi notifikasi OS dan menutup jendela hanya menyembunyikannya ke tray.
-    // Keluar sungguhan membatalkan inject Multi yang berjalan (mesinnya hidup di proses ini): tanyakan dulu.
-    let confirmingQuit = false;
-    const requestQuit = async (): Promise<void> => {
-      if (!multiHost.isInjecting()) {
-        app.quit();
-        return;
+    const contents = mainWindow.webContents;
+    // Penjaga `beforeunload` di halaman diam-diam membatalkan tutup/muat ulang. Sesudah diputuskan, jangan.
+    let unloadAllowed = false;
+    contents.on('will-prevent-unload', (event) => {
+      if (quitting || unloadAllowed) event.preventDefault();
+    });
+    const delay = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+    const waitUntil = async (done: () => boolean, ms: number): Promise<boolean> => {
+      for (let waited = 0; !done() && waited < ms; waited += 250) await delay(250);
+      return done();
+    };
+    /** Pilihan "Hentikan". Halaman dimuat ulang dulu: Auto Inject dan isian hilang sebelum inject dibatalkan. */
+    const stopActivities = async (): Promise<boolean> => {
+      const before = activityState();
+      if (before.autoInject || before.unsaved || before.dialog || before.writing) {
+        await waitUntil(() => !report.writing, 3000);
+        unloadAllowed = true;
+        const loaded = new Promise<void>((done) => contents.once('did-finish-load', () => done()));
+        contents.reloadIgnoringCache();
+        // Renderer macet tak boleh menahan penutupan.
+        await Promise.race([loaded, delay(5000)]);
+        unloadAllowed = false;
+        report = NOTHING;
       }
-      if (confirmingQuit) return;
-      confirmingQuit = true;
-      try {
+      ipcHandle?.cancelInjects();
+      if (multiHost.isRunning()) void multiHost.handle('multiStop', []);
+      terminal?.closeWhere(() => true);
+      // Lebih lama dari masa tenggang batal inject mesin Multi (30 dtk).
+      return waitUntil(() => {
+        const now = activityState();
+        return !(now.inject || now.multi || now.router || now.network || now.terminal);
+      }, 40_000);
+    };
+    const showMessage = (options: Electron.MessageBoxOptions) =>
+      mainWindow && !mainWindow.isDestroyed()
+        ? dialog.showMessageBox(mainWindow, options)
+        : dialog.showMessageBox(options);
+    const closeGuard = createCloseGuard({
+      state: activityState,
+      updateReady: () => appUpdater?.state().status === 'ready',
+      ask: async (prompt) => {
         focusWindow();
-        const options = {
-          type: 'warning' as const,
-          title: 'Keluar dari QC App?',
-          message: 'Inject Multi-Device masih berjalan.',
-          detail:
-            'Keluar membatalkan inject yang sedang berjalan; perangkat yang belum selesai perlu di-inject ulang.',
-          buttons: ['Keluar', 'Tetap berjalan'],
-          defaultId: 1,
+        const result = await showMessage({
+          type: 'warning',
+          title: 'Tutup QC App?',
+          message: prompt.message,
+          detail: prompt.detail,
+          buttons: prompt.choices.map((choice) => choice.label),
+          defaultId: 0,
           cancelId: 1,
           noLink: true,
-        };
-        const result =
-          mainWindow && !mainWindow.isDestroyed()
-            ? await dialog.showMessageBox(mainWindow, options)
-            : await dialog.showMessageBox(options);
-        if (result.response === 0) app.quit();
-      } finally {
-        confirmingQuit = false;
-      }
-    };
+        });
+        return prompt.choices[result.response]?.id ?? 'cancel';
+      },
+      stop: stopActivities,
+      stopFailed: () => {
+        void showMessage({
+          type: 'warning',
+          title: APP_TITLE,
+          message: 'Kegiatan belum berhenti, jadi jendela tidak ditutup. Coba tutup lagi nanti.',
+          buttons: ['OK'],
+        });
+      },
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    });
     const tray = createTrayController({
       openWindow: focusWindow,
-      quit: () => void requestQuit(),
+      quit: () => closeGuard.request(() => app.quit()),
       iconPath: devIconPath(),
     });
     const notifier = createNotifier({
@@ -1404,17 +1460,12 @@ function runApp(): void {
       }
     }
     let trayHinted = false;
-    mainWindow.on('close', (event) => {
-      if (quitting) return;
+    const finishClose = (): void => {
+      // Tanpa login tak ada tray: menutup jendela = keluar.
       if (!tokens.get()) {
-        // Tanpa login tak ada tray: menutup jendela = keluar. Bila Multi sedang meng-inject, tanyakan dulu.
-        if (multiHost.isInjecting()) {
-          event.preventDefault();
-          void requestQuit();
-        }
+        app.quit();
         return;
       }
-      event.preventDefault();
       mainWindow?.hide();
       // Pembaruan terunduh: pasang senyap sekarang, lalu aplikasi jalan lagi tersembunyi.
       if (appUpdater?.installOnClose()) return;
@@ -1425,6 +1476,12 @@ function runApp(): void {
           'Notifikasi tetap diterima. Klik ikon ini untuk membuka kembali.',
         );
       }
+    };
+    mainWindow.on('close', (event) => {
+      if (quitting) return;
+      if (!tokens.get() && closeGuard.idle()) return;
+      event.preventDefault();
+      closeGuard.request(finishClose);
     });
     mainWindow.on('session-end', () => {
       quitting = true;
@@ -1452,7 +1509,6 @@ function runApp(): void {
 
     // Pemulihan UI: muat berhasil mereset hitungan; dua kegagalan berturut-turut kembali ke bundel
     // sebelumnya lalu ke UI dasar (dan memuat ulang).
-    const contents = mainWindow.webContents;
     const announceReady = (): void => {
       const uiVersion = bundles.readyVersion();
       if (uiVersion && !contents.isDestroyed()) {
@@ -1588,10 +1644,8 @@ function runApp(): void {
             mainWindow.webContents.send(APP_UPDATE_EVENT, state);
           }
         },
-        hasUnsaved: () => unsavedReport.unsaved,
-        // Dialog terbuka (isian di dalamnya hilang), sesi terminal, atau adapter jaringan sedang diubah.
-        closeHeld: () =>
-          unsavedReport.dialog || (terminal?.isOpen() ?? false) || networkService.status().busy,
+        installHold: () => installHoldOf(activityState()),
+        restartHold: () => restartHoldOf(activityState()),
         markRelaunch: () => writeRelaunchMarker(relaunchMarker),
         clearRelaunch: () => clearRelaunchMarker(relaunchMarker),
         // Audit K13 (perbaikan final putaran whole-branch, nama eksplisit "restart auto-updater" pada

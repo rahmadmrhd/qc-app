@@ -1,0 +1,174 @@
+// Menutup jendela = menghentikan aplikasi (keputusan pemilik 2026-12-30): selama ada kegiatan, pengguna diminta memilih
+// dulu. Satu sumber "kegiatan" untuk tutup jendela, keluar, dan mulai ulang pembaruan. Murni terhadap Electron.
+
+export interface ActivityState {
+  router: boolean;
+  network: boolean;
+  inject: boolean;
+  multi: boolean;
+  autoInject: boolean;
+  writing: boolean;
+  unsaved: boolean;
+  dialog: boolean;
+  terminal: boolean;
+}
+
+export type ActivityKind = keyof ActivityState;
+
+/** `text` untuk dialog tutup, `wait` untuk penolakan "Pasang sekarang". Urutan = urutan tampil. */
+const ACTIVITIES: Record<ActivityKind, { text: string; wait: string }> = {
+  router: {
+    text: 'Konfigurasi router sedang diterapkan',
+    wait: 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu',
+  },
+  network: {
+    text: 'Adapter jaringan sedang diubah',
+    wait: 'Adapter jaringan sedang diubah, tunggu selesai dulu',
+  },
+  inject: { text: 'Inject sedang berjalan', wait: 'Inject sedang berjalan, tunggu selesai dulu' },
+  multi: { text: 'Mode Multi sedang berjalan', wait: 'Mode Multi sedang berjalan, hentikan dulu' },
+  autoInject: { text: 'Auto Inject menyala', wait: 'Matikan Auto Inject dulu' },
+  writing: { text: 'Data sedang disimpan', wait: 'Data sedang disimpan, tunggu sebentar' },
+  unsaved: { text: 'Ada isian yang belum disimpan', wait: 'Simpan isian dulu' },
+  dialog: { text: 'Ada dialog yang masih terbuka', wait: 'Tutup dialog dulu' },
+  terminal: { text: 'Terminal masih tersambung', wait: 'Tutup terminal dulu' },
+};
+
+const SELF_FINISHING: readonly ActivityKind[] = ['router', 'network', 'inject', 'writing'];
+const UNSTOPPABLE: readonly ActivityKind[] = ['router', 'network'];
+
+export function activeKinds(state: ActivityState): ActivityKind[] {
+  return (Object.keys(ACTIVITIES) as ActivityKind[]).filter((kind) => state[kind]);
+}
+
+/** Alasan menahan "Pasang sekarang". Dialog dan terminal tidak menahannya: itu tombol yang sengaja ditekan. */
+export function installHoldOf(state: ActivityState): string | null {
+  const kind = activeKinds(state).find((k) => k !== 'dialog' && k !== 'terminal');
+  return kind ? ACTIVITIES[kind].wait : null;
+}
+
+/** Alasan menahan mulai ulang yang tidak diminta saat itu juga (dialog OS, layar "Perlu pembaruan"). */
+export function restartHoldOf(state: ActivityState): string | null {
+  const kind = activeKinds(state)[0];
+  return kind ? ACTIVITIES[kind].wait : null;
+}
+
+/** Mulai ulang oleh installer sesudah pasang-saat-ditutup = jalan tersembunyi di tray. */
+export function shouldResumeHidden(input: {
+  marker: boolean;
+  argv: readonly string[];
+  deepLink: string;
+}): boolean {
+  return (
+    input.marker &&
+    input.argv.includes('--updated') &&
+    !input.argv.some((arg) => arg.startsWith(`${input.deepLink}://`))
+  );
+}
+
+export type CloseChoice = 'wait' | 'cancel' | 'stop';
+
+export interface ClosePrompt {
+  message: string;
+  detail: string;
+  /** Urutan tombol; pertama = bawaan. */
+  choices: { id: CloseChoice; label: string }[];
+}
+
+export function closePromptOf(kinds: ActivityKind[], updateReady: boolean): ClosePrompt {
+  const canStop = !kinds.some((kind) => UNSTOPPABLE.includes(kind));
+  const lines = kinds.map((kind) => `• ${ACTIVITIES[kind].text}`);
+  lines.push('');
+  lines.push(
+    kinds.every((kind) => SELF_FINISHING.includes(kind))
+      ? 'Selesaikan dulu: jendela ditutup sendiri begitu selesai.'
+      : 'Selesaikan dulu: jendela tetap terbuka. Selesaikan sendiri, lalu tutup lagi.',
+  );
+  if (canStop) {
+    lines.push('Hentikan: kegiatan dihentikan. Isian yang belum disimpan bisa hilang.');
+  }
+  if (updateReady) lines.push('Sesudah ditutup, pembaruan dipasang dan aplikasi jalan lagi.');
+  return {
+    message: 'Masih ada kegiatan di QC App.',
+    detail: lines.join('\n'),
+    choices: [
+      { id: 'wait', label: 'Selesaikan dulu' },
+      { id: 'cancel', label: 'Batal' },
+      ...(canStop ? [{ id: 'stop' as const, label: 'Hentikan' }] : []),
+    ],
+  };
+}
+
+export const CLOSE_POLL_MS = 500;
+/** Harus tenang selama ini: sesudah inject, renderer masih menyimpan draft dan memindah interface. */
+export const CLOSE_SETTLE_MS = 1500;
+
+export interface CloseGuardDeps {
+  state(): ActivityState;
+  updateReady(): boolean;
+  /** Dialog bawaan OS, supaya tetap jalan walau renderer macet. */
+  ask(prompt: ClosePrompt): Promise<CloseChoice>;
+  /** Menghentikan kegiatan; `false` = belum berhenti juga. */
+  stop(): Promise<boolean>;
+  stopFailed(): void;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+}
+
+export interface CloseGuard {
+  idle(): boolean;
+  /** `proceed` dijalankan hanya bila tak ada kegiatan, atau sesudah pengguna memilih dan kegiatannya selesai. */
+  request(proceed: () => void): void;
+}
+
+export function createCloseGuard(deps: CloseGuardDeps): CloseGuard {
+  let asking = false;
+  let armed: unknown = null;
+
+  const disarm = (): void => {
+    if (armed !== null) deps.clearTimer(armed);
+    armed = null;
+  };
+
+  function arm(proceed: () => void, calm: number): void {
+    armed = deps.setTimer(() => {
+      armed = null;
+      const kinds = activeKinds(deps.state());
+      if (kinds.some((kind) => !SELF_FINISHING.includes(kind))) return;
+      const next = kinds.length === 0 ? calm + CLOSE_POLL_MS : 0;
+      if (next >= CLOSE_SETTLE_MS) proceed();
+      else arm(proceed, next);
+    }, CLOSE_POLL_MS);
+  }
+
+  async function confirm(proceed: () => void): Promise<void> {
+    for (;;) {
+      const kinds = activeKinds(deps.state());
+      if (kinds.length === 0) return proceed();
+      const choice = await deps.ask(closePromptOf(kinds, deps.updateReady()));
+      if (choice === 'cancel') return;
+      // Kegiatan bisa berubah selama dialog terbuka.
+      const now = activeKinds(deps.state());
+      if (choice === 'wait') {
+        if (now.every((kind) => SELF_FINISHING.includes(kind))) arm(proceed, 0);
+        return;
+      }
+      if (now.some((kind) => UNSTOPPABLE.includes(kind))) continue;
+      if (await deps.stop()) proceed();
+      else deps.stopFailed();
+      return;
+    }
+  }
+
+  return {
+    idle: () => activeKinds(deps.state()).length === 0,
+    request(proceed) {
+      if (asking) return;
+      disarm();
+      asking = true;
+      void confirm(proceed).finally(() => {
+        asking = false;
+      });
+    },
+  };
+}

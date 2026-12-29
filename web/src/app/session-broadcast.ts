@@ -1,6 +1,7 @@
 import { discardBoardWrites } from '@/app/board-persist';
 import { loadMe } from '@/app/boot';
 import { isBusy } from '@/app/pwa/busy';
+import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { discardOutboxCopy, suspendOutboxWrites } from '@/modules/handover/lib/outbox';
 import { clearSending } from '@/modules/handover/lib/outbox-status';
 
@@ -72,7 +73,7 @@ export interface ResumeDeps {
 const defaultResume: ResumeDeps = {
   loadMe: () => loadMe(),
   reload: () => window.location.reload(),
-  isBusy,
+  isBusy: () => isBusy() || hasUnsavedChanges(),
 };
 
 /**

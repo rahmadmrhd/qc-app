@@ -36,7 +36,7 @@ import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { injectText, normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { runBusy } from '@/app/pwa/busy';
+import { holdAutoInject, runBusy } from '@/app/pwa/busy';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
 import {
   awaitingReboot,
@@ -1364,6 +1364,9 @@ export function useCountryLock(
     },
     [apply, clearTipe],
   );
+
+  // Menutup aplikasi desktop menghitung Auto Inject sebagai kegiatan.
+  useEffect(() => (state.autoInject ? holdAutoInject() : undefined), [state.autoInject]);
 
   const toggleAuto = useCallback(
     (on: boolean) => {

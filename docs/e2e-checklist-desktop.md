@@ -583,10 +583,15 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AC4 | "Pasang sekarang" | Aplikasi mulai ulang di N+1 dengan jendela tampil | |
 | AC5 | Sudah login, sudah terunduh: tekan tutup jendela | Terpasang senyap; aplikasi jalan lagi tersembunyi di tray; notifikasi tetap masuk; dibuka dari tray = N+1 | |
 | AC6 | Sesudah AC5, periksa shortcut Start Menu dan desktop, serta pin taskbar | Masih ada, ikon benar, membuka aplikasi | |
-| AC7 | Ulang AC5 dengan form terisi belum disimpan, dengan dialog terbuka, lalu dengan terminal tersambung | Jendela hanya tersembunyi; isian dan sesi utuh | |
-| AC8 | Ulang AC5 saat inject dan saat Multi berjalan | Jendela hanya tersembunyi; inject selesai normal | |
+| AC7 | Tutup jendela dengan isian belum disimpan, dialog terbuka, terminal tersambung, Auto Inject menyala, atau Multi menunggu perangkat | Muncul dialog "Selesaikan dulu / Batal / Hentikan"; "Batal" dan "Selesaikan dulu" membiarkan jendela terbuka, isian dan sesi utuh | |
+| AC8 | Tutup jendela saat inject Tunggal, pilih "Selesaikan dulu" | Jendela tetap ada; sesudah inject selesai jendela tertutup sendiri dan hasil tercatat di draft | |
+| AC8a | Ulang AC7 dan AC8, pilih "Hentikan" (dengan dan tanpa pembaruan siap) | Kegiatan berhenti; Auto Inject mati; jendela tertutup; ada pembaruan = terpasang dan jalan lagi di tray | |
+| AC8b | Tutup jendela saat ubah adapter jaringan atau terapkan konfigurasi router | Tanpa tombol "Hentikan"; "Selesaikan dulu" menutup sesudah selesai | |
+| AC8c | "Keluar" dari menu tray selagi ada kegiatan; lalu matikan Windows selagi ada kegiatan | Tray: dialog yang sama. Shutdown: tidak ditahan | |
+| AC8d | Tampilan macet (mis. jeda di DevTools build uji), tutup jendela lalu "Hentikan" | Dialog tetap muncul dan jendela akhirnya tertutup | |
 | AC9 | Sesudah AC5, buka ikon aplikasi (instans kedua) dan tautan `qc://country-lock` | Jendela tampil | |
 | AC10 | Belum login, sudah terunduh: tutup jendela | Aplikasi keluar, terpasang, tidak jalan lagi sendiri | |
 | AC11 | Beta: ulangi AC5 | Tidak muncul dialog pilih server; server tetap yang dipakai sebelumnya | |
 | AC12 | Layar "Perlu pembaruan" > Perbarui sekarang | Bilah kemajuan, lalu mulai ulang otomatis | |
+| AC13 | Ulang AC12 dengan inject/terminal/Auto Inject aktif di Country Lock | "Menunggu kegiatan selesai"; baru mulai ulang sesudah semuanya selesai | |
 

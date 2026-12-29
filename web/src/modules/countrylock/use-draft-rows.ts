@@ -66,6 +66,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<StagingRow[]>([]);
   const [saveFailed, setSaveFailed] = useState(false);
+  // Baris yang gagal tersimpan hanya ada di memori: tampilan tidak boleh dimuat ulang sendiri sampai berhasil.
   useUnsavedChanges(saveFailed);
 
   const rowsRef = useRef<StagingRow[]>([]);
@@ -234,9 +235,6 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     },
     [isRegistered, persist, recordInject, setNow],
   );
-
-  // Baris yang gagal tersimpan hanya ada di memori: tampilan tidak boleh dimuat ulang sendiri sampai berhasil.
-  useEffect(() => (saveFailed ? beginBusy() : undefined), [saveFailed]);
 
   const needsRecheck = useMemo(
     () =>
