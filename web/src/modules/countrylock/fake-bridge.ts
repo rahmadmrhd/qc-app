@@ -4,6 +4,7 @@
 
 import { BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type {
+  ActiveInject,
   AuthStatus,
   BundleDto,
   BundleStatus,
@@ -24,6 +25,7 @@ import type {
   RouterDiff,
   RouterInventory,
   RouterStatus,
+  SingleInjectEvent,
   TerminalDataDto,
   TerminalStatusDto,
 } from '@countrylock/bridge-contract';
@@ -61,6 +63,10 @@ export interface MultiCall {
 }
 
 export interface FakeBridge extends QcBridge {
+  /** Hasil inject Tunggal yang belum di-ack (tes mengisinya; `inject.ack` membuangnya). */
+  readonly singleEvents: SingleInjectEvent[];
+  /** Menyiarkan inject Tunggal yang berjalan di proses utama. */
+  emitActive(active: ActiveInject | null): void;
   readonly terminalCalls: Array<{ name: 'open' | 'write' | 'resize' | 'close'; args: unknown[] }>;
   emitTerminalData(id: string, data: Uint8Array): void;
   emitTerminalStatus(status: TerminalStatusDto): void;
@@ -350,6 +356,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const draftRows: unknown[] = [];
   const injectRequests: InjectRequest[] = [];
   let lastInjectId = '';
+  const singleEvents: SingleInjectEvent[] = [];
+  let activeInject: ActiveInject | null = null;
+  const activeListeners = new Set<(active: ActiveInject | null) => void>();
   const multiCalls: MultiCall[] = [];
   const multiEvents: InjectedEvent[] = [];
   const multiListeners = new Set<(s: MultiSnapshot) => void>();
@@ -635,6 +644,19 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
           listeners.delete(cb);
         };
       },
+      active: async () => activeInject,
+      onActive: (cb) => {
+        activeListeners.add(cb);
+        return () => {
+          activeListeners.delete(cb);
+        };
+      },
+      pending: async () => structuredClone(singleEvents),
+      ack: async (ids) => {
+        for (let i = singleEvents.length - 1; i >= 0; i -= 1) {
+          if (ids.includes(singleEvents[i]?.eventId ?? '')) singleEvents.splice(i, 1);
+        }
+      },
       ...overrides.inject,
       // Dibungkus agar id terakhir tercatat (dipakai `emitProgress`) dan permintaan dapat diperiksa.
       run: async (req) => {
@@ -819,6 +841,11 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     emitProgress: (progress, id) => emit({ id: id ?? lastInjectId, ...progress }),
     pendingList,
     draftRows,
+    singleEvents,
+    emitActive: (next) => {
+      activeInject = next;
+      for (const listener of [...activeListeners]) listener(next);
+    },
     injectRequests,
     multiCalls,
     multiEvents,

@@ -69,6 +69,7 @@ export {
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
+  INJECT_ACTIVE_EVENT,
   INJECT_PROGRESS_EVENT,
   MIN_BRIDGE_VERSION,
   MULTI_ACK_MAX,
@@ -167,6 +168,47 @@ export interface RouterDeviceRequest {
   password: string;
 }
 
+/** Bahan baris draft yang ikut disimpan proses utama bersama hasil inject (jembatan v31). */
+export interface InjectRecord {
+  itemId: string;
+  itemLabel: string;
+  serialCount: 1 | 2;
+  buId: string;
+  buLabel: string;
+  locationId: string;
+  locationLabel: string;
+  /** Label firmware yang tampil. */
+  firmware: string;
+  /** Port router jump; '' = tidak diketahui. */
+  interface: string;
+}
+
+/** Hasil satu inject Tunggal yang belum di-ack. Ditulis saat serial diketahui, lalu diganti oleh hasil akhirnya. */
+export interface SingleInjectEvent extends InjectRecord {
+  /** Id inject. */
+  eventId: string;
+  brandId: string;
+  outcome: 'success' | 'failed' | 'cancelled';
+  /** Waktu proses utama (ISO UTC). */
+  at: string;
+  serial: string;
+  model: string;
+  /** Hanya dari bacaan SESUDAH skrip; '' = belum terbukti. */
+  country: string;
+  address: string;
+  message: string;
+}
+
+/** Inject Tunggal yang sedang berjalan di proses utama. */
+export interface ActiveInject extends InjectRecord {
+  id: string;
+  brandId: string;
+  address: string;
+  serial: string;
+  model: string;
+  firmwareCode: string;
+}
+
 export interface InjectRequest {
   id: string;
   /** Driver (cara inject). */
@@ -184,6 +226,8 @@ export interface InjectRequest {
    * tak ada (tak pernah terbaca).
    */
   knownInfo?: { model: string; serial: string; country: string };
+  /** Jembatan v31; tak dikirim ke jembatan lama (skema mereka menolaknya). */
+  record?: InjectRecord;
 }
 
 export interface InjectResult {
@@ -550,6 +594,11 @@ export interface QcBridge {
     run(req: InjectRequest): Promise<InjectResult>;
     cancel(id: string): Promise<void>;
     onProgress(cb: (e: { id: string } & InjectProgressDto) => void): () => void;
+    /** Jembatan v31 (`SINGLE_EVENT_BRIDGE_VERSION`); tiada di jembatan lama. */
+    active?(): Promise<ActiveInject | null>;
+    onActive?(cb: (active: ActiveInject | null) => void): () => void;
+    pending?(): Promise<SingleInjectEvent[]>;
+    ack?(eventIds: string[]): Promise<void>;
   };
   auth: {
     status(): Promise<AuthStatus>;
@@ -755,6 +804,18 @@ export const KnownDeviceInfoSchema = z.strictObject({
   country: InfoFieldSchema,
 });
 
+export const InjectRecordSchema = z.strictObject({
+  itemId: plain(100, 0),
+  itemLabel: plain(200, 0),
+  serialCount: z.union([z.literal(1), z.literal(2)]),
+  buId: plain(100, 0),
+  buLabel: plain(200, 0),
+  locationId: plain(100, 0),
+  locationLabel: plain(200, 0),
+  firmware: plain(100, 0),
+  interface: plain(100, 0),
+});
+
 export const InjectRequestSchema = z.strictObject({
   id: InjectIdSchema,
   brand: BrandSchema,
@@ -769,6 +830,7 @@ export const InjectRequestSchema = z.strictObject({
     .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE),
   // `knownInfo` (butir 70): data perangkat SUDAH DIKETAHUI dari bacaan sebelum skrip — lihat `InjectRequest`.
   knownInfo: KnownDeviceInfoSchema.optional(),
+  record: InjectRecordSchema.optional(),
 });
 
 const IsoTimestamp = z.iso.datetime({ offset: true });
@@ -1045,6 +1107,9 @@ export const BRIDGE_ARGS = {
   deviceReadRouterInfo: z.tuple([RouterDeviceRequestSchema]),
   injectRun: z.tuple([InjectRequestSchema]),
   injectCancel: z.tuple([InjectIdSchema]),
+  injectActive: z.tuple([]),
+  injectPending: z.tuple([]),
+  injectAck: z.tuple([z.array(InjectIdSchema).max(100)]),
   pendingList: z.tuple([]),
   pendingAdd: z.tuple([PendingEntrySchema]),
   pendingRemove: z.tuple([SerialArgSchema]),

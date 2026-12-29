@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetBusyForTests } from '@/app/pwa/busy';
 import { pickSelect } from '@/test/link-field';
 import { createFakeBridge, type FakeBridge, type FakeOverrides } from '../fake-bridge';
+import { buildInjectedRow } from '../lib/injected-row';
 import { currentCountryLock, resetCountryLockRuntimeForTests } from '../lib/runtime-store';
 import { CountryLockPage } from './country-lock-page';
 import CountryLockRuntime from './country-lock-runtime';
@@ -90,10 +91,83 @@ test('inject selesai di halaman lain: toast sekali dan draft tersimpan', async (
   show(false);
   await finish(DONE);
   await waitFor(async () => expect(await bridge.draft.load()).toHaveLength(1));
+  // Sudah tercatat: peristiwa proses utama di-ack, tidak dicatat dua kali sesudah dimuat ulang.
+  await waitFor(() => expect(bridge.singleEvents).toHaveLength(0));
   expect(
     success.mock.calls.filter(([text]) => String(text).includes('Country berhasil')),
   ).toHaveLength(1);
   expect(success.mock.calls.filter(([text]) => String(text).includes('tercatat'))).toHaveLength(1);
+});
+
+const record = {
+  itemId: 'item-1',
+  itemLabel: 'RB941',
+  serialCount: 1 as const,
+  buId: 'bu-1',
+  buLabel: 'Retail',
+  locationId: 'loc-1',
+  locationLabel: 'Gudang',
+  firmware: 'AC 6.x',
+  interface: 'ether2',
+};
+const active = {
+  ...record,
+  id: 'inj-lama-1',
+  brandId: '',
+  firmwareCode: 'AC',
+  address: '192.168.88.1',
+  serial: 'ABC123',
+  model: 'RB941',
+};
+const finished = {
+  ...record,
+  eventId: active.id,
+  brandId: '',
+  outcome: 'success' as const,
+  at: '2026-12-30T01:00:00.000Z',
+  serial: 'ABC123',
+  model: 'RB941',
+  country: 'indonesia',
+  address: '192.168.88.1',
+  message: 'Inject selesai',
+};
+
+// Tampilan dimuat ulang: runtime baru di atas proses utama yang masih menjalankan inject.
+test.each([
+  ['sebelum baris tercatat', false],
+  ['sesudah baris tercatat saat verifikasi', true],
+])('dimuat ulang di tengah inject (%s): hasil tercatat tepat satu kali', async (_name, saved) => {
+  const success = vi.spyOn(toast, 'success');
+  const bridge = createFakeBridge();
+  if (saved) {
+    await bridge.draft.save([
+      buildInjectedRow(
+        { ...record, serial: 'ABC123' },
+        { clientId: 'row-lama-1', now: new Date('2026-12-30T00:59:00.000Z') },
+      ),
+    ]);
+  }
+  bridge.emitActive(active);
+  // Hasil sementara di proses utama selama inject berjalan tidak boleh dicatat.
+  bridge.singleEvents.push({ ...finished, outcome: 'failed', country: '' });
+  render(<App bridge={bridge} page={false} />);
+  await waitFor(() => expect(currentCountryLock()?.lock.state.injecting).toBe(true));
+  expect(currentCountryLock()?.lock.injectBlocker).toBe('Inject masih berjalan');
+  expect(bridge.singleEvents).toHaveLength(1);
+  expect(await bridge.draft.load()).toHaveLength(saved ? 1 : 0);
+
+  act(() => {
+    bridge.singleEvents.splice(0, 1, finished);
+    bridge.emitActive(null);
+  });
+  await waitFor(() => expect(bridge.singleEvents).toHaveLength(0));
+  expect(await bridge.draft.load()).toMatchObject([
+    { serial: 'ABC123', inject: { outcome: 'success', country: 'Indonesia' } },
+  ]);
+  expect(currentCountryLock()?.lock.state.injecting).toBe(false);
+  expect(
+    success.mock.calls.filter(([text]) => String(text).includes('Country berhasil')),
+  ).toHaveLength(1);
 });
 
 test('pindah halaman menutup terminal dan penampil web, inject tetap jalan', async () => {

@@ -24,7 +24,7 @@
  * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v29: `terminal` (terminal SSH ke router jump dan perangkat); di jembatan lama tab dan
  * tombolnya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 30;
+export const BRIDGE_VERSION = 31;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -34,6 +34,9 @@ export const BRIDGE_CHANNELS = {
   deviceReadRouterInfo: 'qc:device:readRouterInfo',
   injectRun: 'qc:inject:run',
   injectCancel: 'qc:inject:cancel',
+  injectActive: 'qc:inject:active',
+  injectPending: 'qc:inject:pending',
+  injectAck: 'qc:inject:ack',
   pendingList: 'qc:pending:list',
   pendingAdd: 'qc:pending:add',
   pendingRemove: 'qc:pending:remove',
@@ -139,6 +142,13 @@ export const BRIDGE_CHANNELS = {
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */
 export const INJECT_PROGRESS_EVENT = 'qc:inject:progress';
+/**
+ * v31: hasil inject Tunggal disimpan proses utama sampai di-ack (`inject.pending|ack`) dan inject yang sedang berjalan
+ * dapat dibaca (`inject.active`), agar selamat dari muat ulang tampilan. `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const SINGLE_EVENT_BRIDGE_VERSION = 31;
+/** `ActiveInject | null` (proses utama -> renderer). */
+export const INJECT_ACTIVE_EVENT = 'qc:inject:activeState';
 /** Peristiwa status login berubah (proses utama -> renderer); isinya hanya `AuthStatus`, tanpa token. */
 export const AUTH_CHANGE_EVENT = 'qc:auth:change';
 /** Bundel UI baru sudah diunduh dan diverifikasi (proses utama -> renderer); isinya `UiUpdateInfo`. */

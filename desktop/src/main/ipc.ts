@@ -4,6 +4,7 @@
 //
 // Mode inject: `InjectRequest` selalu mode tunggal; mode Multi (jembatan v9) lewat kanal `multi*` ke `multi/host.ts`.
 
+import type { ActiveInject } from '@countrylock/bridge-contract';
 import {
   type AccessRequestResult,
   type ApplyObjectType,
@@ -72,6 +73,7 @@ import type { BundleSync } from './bundle/bundle-sync';
 import type { CredentialAttempt } from './credentials/pool';
 import { deviceMac, type RememberedCredentials } from './device/remembered-credentials';
 import type { DeviceWebHost } from './device-web/host';
+import { createInjectJournal } from './inject-journal';
 import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
@@ -99,6 +101,7 @@ import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { TerminalHost } from './ssh/terminal-host';
 import type { DraftStore } from './store/draft-store';
+import type { SingleEventStore } from './store/multi-event-store';
 import type { PendingStore } from './store/pending-store';
 
 /** Sebagian kecil `IpcMainInvokeEvent` yang dipakai; memudahkan tes tanpa memuat `electron`. */
@@ -122,6 +125,10 @@ export interface IpcDeps {
   fetchHostKey(opts: HostKeyOptions): Promise<HostKey>;
   runInject(opts: InjectOptions): Promise<InjectOutcome>;
   pending: PendingStore;
+  /** Hasil inject Tunggal yang belum dicatat renderer (jembatan v31). */
+  injectEvents: Pick<SingleEventStore, 'add' | 'list' | 'ack'>;
+  /** Keadaan inject Tunggal yang sedang berjalan ke renderer (`INJECT_ACTIVE_EVENT`). */
+  emitInjectActive(active: ActiveInject | null): void;
   /** Draft Catat Serial Number (jembatan v8): snapshot tunggal; galatnya sampai ke renderer apa adanya. */
   draft: DraftStore;
   /** Host mode Multi-Device (jembatan v9); argumen kanal `multi*` sudah divalidasi di sini sebelum sampai ke host. */
@@ -540,11 +547,18 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     });
   };
 
+  const journal = createInjectJournal({
+    events: deps.injectEvents,
+    emitActive: deps.emitInjectActive,
+  });
   const runner = createInjectRunner({
     ensureBundle: () => deps.bundles.ensure(),
     fetchHostKey: deps.fetchHostKey,
     runInject: deps.runInject,
-    emitProgress: deps.emitProgress,
+    emitProgress: (event) => {
+      journal.progress(event);
+      deps.emitProgress(event);
+    },
     // Tahap `verifying` (butir 64): HANYA jalur mode tunggal (lewat `ipc.ts`). `multiRunner` di `index.ts` tidak
     // menerima dep ini, jadi mesin Multi tak tersentuh (N2).
     readDeviceInfo: async (brand, conn) => {
@@ -1285,7 +1299,31 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         held: true,
       } satisfies InjectResult;
     }
-    return runInjectRequest(req);
+    // Id yang sedang berjalan ditolak di dalam; catatan inject itu tak boleh tertimpa.
+    if (running.has(req.id)) return runInjectRequest(req);
+    journal.begin(req);
+    let result: InjectResult | null = null;
+    try {
+      result = await runInjectRequest(req);
+      return result;
+    } finally {
+      journal.finish(req, result ?? { ok: false, stage: 'failed', message: REASON_MESSAGES.error });
+    }
+  });
+
+  handle(BRIDGE_CHANNELS.injectActive, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.injectActive, args);
+    return journal.active();
+  });
+
+  handle(BRIDGE_CHANNELS.injectPending, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.injectPending, args);
+    return journal.pending();
+  });
+
+  handle(BRIDGE_CHANNELS.injectAck, async (_event, ...args) => {
+    const [ids] = parseArgs(BRIDGE_ARGS.injectAck, args);
+    journal.ack(ids);
   });
 
   handle(BRIDGE_CHANNELS.injectCancel, async (_event, ...args) => {

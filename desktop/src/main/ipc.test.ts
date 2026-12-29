@@ -208,6 +208,8 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
     runInject: vi.fn(async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' })),
     pending: store,
+    injectEvents: { add: vi.fn(), list: vi.fn(() => []), ack: vi.fn() },
+    emitInjectActive: vi.fn(),
     draft: draftStore,
     auth: {
       status: vi.fn(() => ({ signedIn: false, email: null, serverUrl: DEFAULT_SERVER_URL })),

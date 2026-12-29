@@ -13,6 +13,7 @@ import type {
   NetworkStatus,
   QcBridge,
   RouterStatus,
+  SingleInjectEvent,
 } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { isCredentialFailure } from '@countrylock/credential-failure';
@@ -33,7 +34,7 @@ import {
 } from '@countrylock/session-machine';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
-import { injectText, normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
+import { injectText, normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { holdAutoInject, runBusy } from '@/app/pwa/busy';
@@ -55,6 +56,7 @@ import { type DeviceRef, logLine, useDeviceRecords } from './use-device-records'
 import type { AddInjectedResult, DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
 import { type UseRouterRotation, useRouterRotation } from './use-router-rotation';
+import { supportsSingleEvents, useSingleEvents } from './use-single-events';
 
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
 export const AUTO_CLOSE_MS = 1000;
@@ -229,6 +231,7 @@ const successText = (country: string) => {
 
 /** Satu toast untuk satu proses inject: memuat, lalu diganti hasilnya. */
 const INJECT_TOAST = 'country-lock-inject';
+const RESUMED_BLOCK = 'Inject masih berjalan';
 
 let injectCounter = 0;
 /** Alasan draft memblokir inject (`null` = tidak diblokir). */
@@ -407,6 +410,12 @@ export function useCountryLock(
   /** Kredensial ditolak: pembacaan info berhenti sampai kredensial baru atau perangkat berganti. */
   const deniedRef = useRef(false);
   const injectIdRef = useRef<string | null>(null);
+  /** Inject yang hasilnya sedang ditangani `runInject` (termasuk pencatatannya). */
+  const liveIdRef = useRef<string | null>(null);
+  /** Inject yang berjalan di proses utama sejak sebelum tampilan ini ada (jembatan v31). */
+  const resumedRef = useRef(false);
+  /** Peristiwa yang gagalnya sudah diberitahukan: percobaan ulang tidak mengulang toast. */
+  const unsavedEventsRef = useRef(new Set<string>());
   const secretsRef = useRef<string[]>([]);
   /**
    * SN-lebih-awal (butir 64): begitu tahap `verifying` membawa `info` (SN terbaca), baris draft dicatat SEKARANG,
@@ -509,7 +518,12 @@ export function useCountryLock(
         // SN-lebih-awal (butir 64): SEKALI per inject (`id`), begitu baca-ulang verifikasi berhasil, catat ke
         // draft SEKARANG — tidak menunggu hasil akhir. `runInject` menunggu promise ini sebelum menyimpulkan
         // berhasil/gagal catat, dan menandai "perlu dicek ulang" bila hasil akhirnya ternyata tidak sukses.
-        if (event.stage === 'verifying' && event.info && verifyingAddRef.current?.id !== event.id) {
+        if (
+          event.stage === 'verifying' &&
+          event.info &&
+          !resumedRef.current &&
+          verifyingAddRef.current?.id !== event.id
+        ) {
           const info = event.info;
           const picked = tipeRef.current;
           const target = targetRef.current;
@@ -661,6 +675,7 @@ export function useCountryLock(
     const readInfo = async () => {
       const current = stateRef.current;
       if (
+        resumedRef.current ||
         current.injecting ||
         current.serial !== '' ||
         deniedRef.current ||
@@ -935,6 +950,7 @@ export function useCountryLock(
     };
     const id = newInjectId();
     injectIdRef.current = id;
+    liveIdRef.current = id;
     // Inject baru: baris draft lebih-awal (bila ada) milik percobaan SEBELUMNYA, bukan ini.
     verifyingAddRef.current = null;
     secretsRef.current = credentialQueue.supported
@@ -991,6 +1007,10 @@ export function useCountryLock(
       else toast.error(text, { description: `SN ${normalizeSerial(serial)}`, duration: 10_000 });
     };
     setProgress({ id, stage: 'connecting', message: '', running: true, outcome: null });
+    const firmwareLabel =
+      firmwaresOf(bundleRef.current, brandName, config.brandId).find(
+        (firmware) => firmware.code === start.firmwareCode,
+      )?.label || start.firmwareCode;
 
     let result: InjectResult;
     try {
@@ -1006,6 +1026,22 @@ export function useCountryLock(
         // proses utama memakainya LANGSUNG untuk tahap `verifying`, tanpa menunggu bacaan baru pasca-skrip (skrip
         // inject rutin diakhiri reboot perangkat sehingga bacaan baru nyaris selalu time-out).
         knownInfo: { model: device.model, serial: device.serial, country: device.country },
+        // Bahan baris draft bila tampilan dimuat ulang sebelum hasilnya dicatat.
+        ...(supportsSingleEvents(bridge)
+          ? {
+              record: {
+                itemId: picked?.id ?? '',
+                itemLabel: (picked?.name ?? '').slice(0, 200),
+                serialCount: picked?.item.serialCount === 2 ? (2 as const) : (1 as const),
+                buId: target.buId ?? '',
+                buLabel: target.buLabel ?? '',
+                locationId: target.locationId ?? '',
+                locationLabel: target.locationLabel ?? '',
+                firmware: injectText(firmwareLabel),
+                interface: injectText(startedOn.interface),
+              },
+            }
+          : {}),
       });
     } catch (error) {
       result = {
@@ -1058,6 +1094,7 @@ export function useCountryLock(
             locationId: target.locationId ?? '',
             locationLabel: target.locationLabel ?? '',
           });
+          added = recorded;
           reportDraft(recorded);
         } catch {
           reportDraft(null);
@@ -1093,20 +1130,22 @@ export function useCountryLock(
     // Hasil ikut ke data Serial Number lewat baris draftnya. SN yang sudah tercatat lebih awal (tahap `verifying`) tetap
     // ada walau inject akhirnya gagal atau dibatalkan; hasilnya itulah yang menandainya "perlu dicek ulang".
     if (outcome === 'success' || verifyingAdd) {
-      const label = firmwaresOf(bundleRef.current, brandName, config.brandId).find(
-        (firmware) => firmware.code === start.firmwareCode,
-      )?.label;
-      await draftRef.current
+      const saved = await draftRef.current
         .recordInject(verifyingAdd?.info.serial ?? serial, {
           outcome,
           at: new Date().toISOString(),
           model: injectText(info?.model || device.model),
           country: injectText(country),
-          firmware: injectText(label || (start.firmwareCode ?? '')),
+          firmware: injectText(firmwareLabel),
           interface: injectText(deviceRef().interface),
         })
-        .catch(() => undefined);
+        .catch(() => false);
+      // Dibuang hanya setelah barisnya benar-benar tersimpan; selain itu dicoba lagi lewat peristiwa tertunda.
+      if (saved && (added === 'added' || added === 'duplicate') && supportsSingleEvents(bridge)) {
+        await bridge.inject.ack?.([id]).catch(() => undefined);
+      }
     }
+    liveIdRef.current = null;
     updateDevice(deviceRef(), (record) => ({
       last: {
         outcome,
@@ -1287,6 +1326,108 @@ export function useCountryLock(
     });
   }, [info, state.injecting, draft, records, updateDevice, advanceInterface]);
 
+  // --- Jembatan v31: inject dari sebelum tampilan dimuat ulang, dan hasil yang belum dicatat -------
+  const recordPending = useCallback(
+    async (event: SingleInjectEvent): Promise<boolean> => {
+      const country = countryLabel(event.country);
+      const inject: SerialInject = {
+        outcome: event.outcome,
+        at: event.at,
+        model: injectText(event.model),
+        country: injectText(country),
+        firmware: injectText(event.firmware),
+        interface: injectText(event.interface),
+      };
+      const added = await draftRef.current.addInjected({
+        serial: event.serial,
+        itemId: event.itemId,
+        itemLabel: event.itemLabel,
+        serialCount: event.serialCount,
+        buId: event.buId,
+        buLabel: event.buLabel,
+        locationId: event.locationId,
+        locationLabel: event.locationLabel,
+        injectedAt: event.at,
+        inject,
+      });
+      const key = normalizeSerial(event.serial);
+      if (added !== 'added' && added !== 'duplicate') {
+        if (!unsavedEventsRef.current.has(event.eventId)) {
+          unsavedEventsRef.current.add(event.eventId);
+          toast.error('Hasil inject belum tersimpan ke draft', {
+            description: `SN ${key}`,
+            duration: 10_000,
+          });
+        }
+        return false;
+      }
+      const unverified = event.outcome === 'success' && !isIndonesia(country);
+      const message = safeLine(event.message, secretsRef.current);
+      const summary =
+        event.outcome === 'success'
+          ? successText(country)
+          : event.outcome === 'cancelled'
+            ? 'Inject dibatalkan'
+            : `Inject gagal: ${message}`;
+      if (event.outcome === 'success') injectedSerialsRef.current.add(key);
+      const at = Date.parse(event.at);
+      const info = { model: event.model, serial: event.serial, country: event.country };
+      updateDevice({ interface: event.interface, serial: event.serial }, (current) =>
+        current.last && current.last.at >= at
+          ? {}
+          : {
+              address: event.address,
+              last: {
+                outcome: event.outcome,
+                at,
+                message,
+                info,
+                brandId: event.brandId,
+                ...(unverified ? { unverified: true as const } : {}),
+              },
+              log: [...current.log, logLine(summary, OUTCOME_KIND[event.outcome])],
+            },
+      );
+      const show = event.outcome !== 'success' || unverified ? toast.warning : toast.success;
+      show(summary, {
+        id: INJECT_TOAST,
+        description: `SN ${key} tercatat di draft`,
+        duration: 10_000,
+        closeButton: true,
+      });
+      return true;
+    },
+    [updateDevice],
+  );
+  const resumed = useSingleEvents({
+    bridge,
+    draft,
+    injecting: state.injecting,
+    liveIdRef,
+    record: recordPending,
+  });
+  resumedRef.current = resumed !== null;
+  if (resumed) injectBlockerRef.current = RESUMED_BLOCK;
+  useEffect(() => {
+    if (!resumed) return;
+    const device = { interface: resumed.interface, serial: resumed.serial };
+    injectIdRef.current = resumed.id;
+    injectDeviceRef.current = device;
+    setInjectDevice(device);
+    setProgress({
+      id: resumed.id,
+      stage: 'connecting',
+      message: '',
+      running: true,
+      outcome: null,
+    });
+    return () => {
+      injectDeviceRef.current = null;
+      setInjectDevice(null);
+      setProgress((current) => (current?.id === resumed.id ? null : current));
+    };
+  }, [resumed]);
+
   // --- Auto inject ------------------------------------------------------------------------
   // biome-ignore lint/correctness/useExhaustiveDependencies: `autoRetry` sengaja menjadi pemicu
   useEffect(() => {
@@ -1458,7 +1599,8 @@ export function useCountryLock(
   const device = picked && !injectDevice ? withSerialHistory(records, picked) : picked;
 
   return {
-    state,
+    // Inject yang dilanjutkan terlihat sebagai sedang berjalan oleh semua pembaca (form, mode, sidebar).
+    state: resumed ? { ...state, injecting: true } : state,
     bundle,
     bundleStatus,
     pendingBundle,
@@ -1475,7 +1617,7 @@ export function useCountryLock(
     credentialQueue,
     credentialsExhausted,
     canTestCredential: canTryCredential && state.devicePingable,
-    injectBlocker,
+    injectBlocker: resumed ? RESUMED_BLOCK : injectBlocker,
     routerRotation,
     completedInterfaces,
     heldCount,

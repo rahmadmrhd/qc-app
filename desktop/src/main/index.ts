@@ -19,6 +19,7 @@ import {
   CATALOG_CHANGE_EVENT,
   CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_CHANGE_EVENT,
+  INJECT_ACTIVE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
@@ -143,7 +144,12 @@ import { runInjectDetailed } from './ssh/inject-session';
 import { createTerminalHost, type TerminalHost } from './ssh/terminal-host';
 import { resolveTerminalTarget } from './ssh/terminal-target';
 import { type DraftStore, openDraftStore } from './store/draft-store';
-import { type MultiEventStore, openMultiEventStore } from './store/multi-event-store';
+import {
+  type MultiEventStore,
+  openMultiEventStore,
+  openSingleEventStore,
+  type SingleEventStore,
+} from './store/multi-event-store';
 import { openPendingStore } from './store/pending-store';
 import { UI_PUBLIC_KEY_PEM } from './ui/public-key';
 import { createReloadGate, type ReloadGate } from './ui/reload-gate';
@@ -625,6 +631,19 @@ function runApp(): void {
         throw new Error(message);
       };
       multiEvents = { add: broken, list: broken, ack: broken, close: () => undefined };
+    }
+
+    // Hasil inject Tunggal yang belum dicatat: gagal dibuka tidak menutup aplikasi, inject tetap jalan tanpa cadangan.
+    let injectEvents: SingleEventStore;
+    try {
+      injectEvents = openSingleEventStore(join(userData, 'draft.db'));
+    } catch {
+      injectEvents = {
+        add: () => undefined,
+        list: () => [],
+        ack: () => undefined,
+        close: () => undefined,
+      };
     }
 
     reloadGate = createReloadGate({
@@ -1219,6 +1238,12 @@ function runApp(): void {
         logout: () => flow.logout(),
         requestAccess: () => flow.requestAccess(),
       },
+      injectEvents,
+      emitInjectActive: (active) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(INJECT_ACTIVE_EVENT, active);
+        }
+      },
       emitProgress: (event) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);
@@ -1512,6 +1537,7 @@ function runApp(): void {
       pending.close();
       draft.close();
       multiEvents.close();
+      injectEvents.close();
       rotationStore.close(); // Minor, review akhir: lupa ditutup saat shutdown (pola sama dengan tiga di atas)
     });
     syncBackground();

@@ -12,6 +12,7 @@ import {
   CATALOG_CHANGE_EVENT,
   CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_CHANGE_EVENT,
+  INJECT_ACTIVE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
@@ -188,6 +189,16 @@ const bridge: QcBridge = {
   inject: {
     run: (req) => invoke(BRIDGE_CHANNELS.injectRun, req),
     cancel: (id) => invoke(BRIDGE_CHANNELS.injectCancel, id),
+    active: () => invoke(BRIDGE_CHANNELS.injectActive),
+    pending: () => invoke(BRIDGE_CHANNELS.injectPending),
+    ack: (eventIds) => invoke(BRIDGE_CHANNELS.injectAck, [...eventIds]),
+    onActive: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(INJECT_ACTIVE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(INJECT_ACTIVE_EVENT, listener);
+      };
+    },
     onProgress: (cb) => {
       // Hanya data progres yang diteruskan; objek `event` Electron tidak bocor ke renderer.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
