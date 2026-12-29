@@ -79,6 +79,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
       'assets/xlsx-*.js',
       'assets/pdf-lib-*.js',
       'assets/use-qr-export-*.js',
+      // Terminal Country Lock hanya berguna di desktop (aset lokal): tidak dipra-cache.
+      'assets/terminal-xterm-*.js',
     ],
     importScripts: ['push-sw.js', 'sync-sw.js'],
     maximumFileSizeToCacheInBytes: PRECACHE_MAX_FILE_BYTES,

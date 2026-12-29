@@ -71,6 +71,7 @@ import { useRestoreSelection } from '../use-restore-selection';
 import { useRouter } from '../use-router';
 import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from '../use-router-mode';
 import { supportsBrandMove, supportsRouterRotation } from '../use-router-rotation';
+import { type TerminalSpec, useTerminal } from '../use-terminal';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
@@ -86,6 +87,7 @@ import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
 import { RouterPortDialog, supportsRouterPort } from './router-port-dialog';
 import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
+import { TerminalPanel } from './terminal-panel';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
 import { CommandPalette } from './workbench/command-palette';
@@ -219,6 +221,7 @@ export function CountryLockPage({
   );
   const multiRunning = multi.snapshot?.running === true;
   const deviceWeb = useDeviceWeb(bridge);
+  const terminal = useTerminal(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
   useMultiToasts(multi.snapshot);
@@ -376,6 +379,7 @@ export function CountryLockPage({
     setSelectedMac(null);
     setViewTarget(null);
     deviceWeb.close();
+    terminal.end();
   }
 
   /** Tombol Tutup: sasaran ikut dilepas agar perangkat Multi yang sengaja ditutup tak terbuka lagi sendiri. */
@@ -430,6 +434,31 @@ export function CountryLockPage({
     } else {
       setPanelOpenMobile(true);
     }
+  }
+
+  function openTerminal(spec: TerminalSpec) {
+    layout.setBottomTab('terminal');
+    if (!layout.prefs.showBottom) layout.setFlag('showBottom', true);
+    terminal.open(spec);
+  }
+
+  function openRouterTerminal() {
+    openTerminal({ target: { kind: 'router' }, label: 'Router jump' });
+  }
+
+  function openMultiTerminal(mac: string) {
+    const found = multi.snapshot?.devices.find((d) => d.mac === mac);
+    const brand = multiBrand.brand;
+    if (!found || !brand) return;
+    openTerminal({
+      target: { kind: 'multi', mac },
+      label: `Perangkat ${found.ip}`,
+      device: {
+        brand: brand.driver,
+        host: found.ip,
+        username: profileOf(bundle, brand.brandId)?.username ?? '',
+      },
+    });
   }
 
   function toggleBottomMax() {
@@ -490,7 +519,9 @@ export function CountryLockPage({
     [draft.needsRecheck],
   );
   // Tampilan baru menunggu batch Multi dan port yang masih harus menyusul.
-  const holdReload = multiRunning || brandSwitch.following;
+  // Ketikan di terminal tak sampai ke penghitung diam `useAutoUiReload`, jadi sesi hidup ikut menahan muat ulang.
+  const terminalLive = terminal.session !== null && terminal.session.state !== 'closed';
+  const holdReload = multiRunning || brandSwitch.following || terminalLive;
   useEffect(() => (holdReload ? beginBusy() : undefined), [holdReload]);
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
@@ -566,6 +597,7 @@ export function CountryLockPage({
           injectedSerials,
           actionSlot: multiActionSlot,
           onActionSlot: setMultiActionSlot,
+          onTerminal: terminal.supported ? openMultiTerminal : undefined,
         })
       : null;
 
@@ -836,7 +868,11 @@ export function CountryLockPage({
 
   const bottomPanel = (
     <BottomPanel
-      tab={layout.prefs.bottomTab}
+      tab={
+        layout.prefs.bottomTab === 'terminal' && !terminal.supported
+          ? 'hasil'
+          : layout.prefs.bottomTab
+      }
       onTab={(tab: BottomTab) => layout.setBottomTab(tab)}
       counts={{ log: logLines.length, draft: draft.rows.length }}
       maximized={bottomMaxed}
@@ -861,7 +897,36 @@ export function CountryLockPage({
           onRemove={removeDraftRow}
         />
       }
-      data={<DeviceDataPanel rows={dataRows} />}
+      data={
+        <>
+          {terminal.supported &&
+          activeMode === 'single' &&
+          brandId !== null &&
+          profile &&
+          deviceIp !== '' ? (
+            <div className="border-b px-3 py-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                color="primary"
+                disabled={state.injecting}
+                onClick={() =>
+                  openTerminal({
+                    target: { kind: 'single', brandId },
+                    label: `Perangkat ${deviceIp}`,
+                    device: { brand: profile.driver, host: deviceIp, username: profile.username },
+                  })
+                }
+              >
+                Terminal
+              </Button>
+            </div>
+          ) : null}
+          <DeviceDataPanel rows={dataRows} />
+        </>
+      }
+      terminal={terminal.supported ? <TerminalPanel terminal={terminal} /> : undefined}
     />
   );
 
@@ -918,6 +983,7 @@ export function CountryLockPage({
         onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
         onSetup={supportsRouterSetup(bridge) ? () => setSetupOpen(true) : undefined}
         onAddPort={supportsRouterPort(bridge) ? () => setPortOpen(true) : undefined}
+        onTerminal={terminal.supported ? openRouterTerminal : undefined}
       />
     ) : undefined;
   const statusBar = (
@@ -1143,9 +1209,23 @@ export function CountryLockPage({
 
       {/* Satu dialog untuk kedua mode, agar tak pernah bertumpuk. */}
       <CredentialDialog
-        prompt={activeMode === 'multi' ? multiCredential.prompt : credentialPrompt}
-        onSubmit={activeMode === 'multi' ? multiCredential.submit : actions.submitCredentials}
-        onCancel={activeMode === 'multi' ? multiCredential.dismiss : actions.dismissCredentials}
+        prompt={
+          terminal.prompt ?? (activeMode === 'multi' ? multiCredential.prompt : credentialPrompt)
+        }
+        onSubmit={
+          terminal.prompt
+            ? terminal.submitCredentials
+            : activeMode === 'multi'
+              ? multiCredential.submit
+              : actions.submitCredentials
+        }
+        onCancel={
+          terminal.prompt
+            ? terminal.dismissCredentials
+            : activeMode === 'multi'
+              ? multiCredential.dismiss
+              : actions.dismissCredentials
+        }
       />
 
       {brandSwitch.dialog}

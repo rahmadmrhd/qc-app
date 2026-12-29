@@ -30,6 +30,7 @@ import {
   Save,
   Send,
   SlidersHorizontal,
+  SquareTerminal,
   Sticker,
   TextCursorInput,
   Trash2,
@@ -46,6 +47,7 @@ import type { UiColor, UiVariant } from '@/components/ui/variant-style';
 export type ActionKind =
   | 'create'
   | 'credential'
+  | 'terminal'
   | 'save'
   | 'edit'
   | 'delete'
@@ -200,6 +202,13 @@ export const ACTIONS: Record<ActionKind, ActionSpec> = {
   credential: {
     icon: KeyRound,
     label: 'Isi kredensial',
+    color: 'primary',
+    variant: 'soft',
+    compactVariant: 'ghost',
+  },
+  terminal: {
+    icon: SquareTerminal,
+    label: 'Terminal',
     color: 'primary',
     variant: 'soft',
     compactVariant: 'ghost',

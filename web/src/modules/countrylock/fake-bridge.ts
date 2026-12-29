@@ -24,6 +24,8 @@ import type {
   RouterDiff,
   RouterInventory,
   RouterStatus,
+  TerminalDataDto,
+  TerminalStatusDto,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
 
@@ -38,6 +40,7 @@ export type FakeOverrides = {
   routerSetup?: Partial<QcBridge['routerSetup']>;
   routerPort?: Partial<QcBridge['routerPort']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
+  terminal?: Partial<NonNullable<QcBridge['terminal']>>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -58,6 +61,9 @@ export interface MultiCall {
 }
 
 export interface FakeBridge extends QcBridge {
+  readonly terminalCalls: Array<{ name: 'open' | 'write' | 'resize' | 'close'; args: unknown[] }>;
+  emitTerminalData(id: string, data: Uint8Array): void;
+  emitTerminalStatus(status: TerminalStatusDto): void;
   /** Mengirim peristiwa progres ke semua pendengar (id bawaan: inject terakhir yang dijalankan). */
   emitProgress(progress: InjectProgressDto, id?: string): void;
   /** Daftar pending di memori (dipakai tes untuk memeriksa pencatatan). */
@@ -377,6 +383,14 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const routerListeners = new Set<(s: RouterStatus) => void>();
   const routerCalls: FakeBridge['routerCalls'] = { status: 0, check: 0 };
   const routerCheckManual: boolean[] = [];
+  const terminalCalls: FakeBridge['terminalCalls'] = [];
+  const terminalData = new Set<(event: TerminalDataDto) => void>();
+  const terminalStatus = new Set<(status: TerminalStatusDto) => void>();
+  const terminalCall =
+    (name: FakeBridge['terminalCalls'][number]['name']) =>
+    async (...args: unknown[]) => {
+      terminalCalls.push({ name, args });
+    };
   let deviceWebState = createFakeDeviceWebStatus();
   const deviceWebListeners = new Set<(s: DeviceWebStatus) => void>();
   const deviceWebCalls: FakeBridge['deviceWebCalls'] = [];
@@ -544,6 +558,28 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       deviceMode: async () => null,
       requestAdvanced: async () => ({ ok: true as const }),
       ...overrides.routerSetup,
+    },
+    terminalCalls,
+    emitTerminalData: (id, data) => {
+      for (const listener of terminalData) listener({ id, data });
+    },
+    emitTerminalStatus: (status) => {
+      for (const listener of terminalStatus) listener(status);
+    },
+    terminal: {
+      open: terminalCall('open'),
+      write: terminalCall('write'),
+      resize: terminalCall('resize'),
+      close: terminalCall('close'),
+      onData: (cb) => {
+        terminalData.add(cb);
+        return () => terminalData.delete(cb);
+      },
+      onStatus: (cb) => {
+        terminalStatus.add(cb);
+        return () => terminalStatus.delete(cb);
+      },
+      ...overrides.terminal,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.

@@ -132,6 +132,7 @@ function rowActionsOf(
   device: MultiDeviceDto | undefined,
   actions: MultiActions,
   onFillCredential: (mac: string) => void,
+  onTerminal?: (mac: string) => void,
 ): RowAction[] {
   if (!device) return [];
   const act = rowAction(device);
@@ -160,6 +161,23 @@ function rowActionsOf(
       action: 'cancel',
       label: `Cancel ${device.mac}`,
       onSelect: () => actions.cancelDevice(device.mac),
+    });
+  }
+  if (onTerminal && device.ip !== '') {
+    const reason =
+      device.status === 'injecting'
+        ? 'Perangkat sedang di-inject'
+        : device.status === 'disconnected'
+          ? 'Perangkat terputus'
+          : null;
+    entries.push({
+      id: 'terminal',
+      action: 'terminal',
+      label: `Terminal ${device.mac}`,
+      shortLabel: 'Terminal',
+      disabled: reason !== null,
+      ...(reason === null ? {} : { disabledReason: reason }),
+      onSelect: () => onTerminal(device.mac),
     });
   }
   return entries;
@@ -200,6 +218,7 @@ export function MultiPanel({
   injectedSerials,
   actionSlot,
   onActionSlot,
+  onTerminal,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
@@ -220,6 +239,8 @@ export function MultiPanel({
   /** Elemen footer tempat `MultiForm` menaruh Auto Inject dan Mulai (keadaannya tetap milik form). */
   actionSlot: HTMLElement | null;
   onActionSlot(element: HTMLElement | null): void;
+  /** Membuka terminal perangkat; tiada di jembatan lama. */
+  onTerminal?: (mac: string) => void;
 }): MultiPanelParts {
   const { snapshot, actions } = multi;
   const running = snapshot?.running === true;
@@ -331,7 +352,7 @@ export function MultiPanel({
           }
         },
       }}
-      rowActions={(row) => rowActionsOf(byMac.get(row.mac), actions, onOpenCredentials)}
+      rowActions={(row) => rowActionsOf(byMac.get(row.mac), actions, onOpenCredentials, onTerminal)}
     />
   );
 

@@ -1,4 +1,4 @@
-// Kerangka panel bawah ruang kerja (butir 60): tiga tab tetap TERPASANG (hidden, bukan dilepas) agar keadaan tiap
+// Kerangka panel bawah ruang kerja (butir 60): semua tab tetap TERPASANG (hidden, bukan dilepas) agar keadaan tiap
 // tab (gulir log, dst.) tidak hilang saat berpindah tab. Toolbar kanan: perbesar/kembalikan ukuran dan tutup.
 
 import { cn } from 'cn';
@@ -17,6 +17,8 @@ const TABS: readonly { id: BottomPanelTab; label: string }[] = [
   { id: 'log', label: 'Log' },
   { id: 'draft', label: 'Draft Serial' },
 ];
+
+const TERMINAL_TAB = { id: 'terminal', label: 'Terminal' } as const;
 
 function Tip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -43,6 +45,8 @@ export function BottomPanel(p: {
   log: ReactNode;
   draft: ReactNode;
   data: ReactNode;
+  /** Tab Terminal; tanpa isi (jembatan lama) tabnya tidak ada. */
+  terminal?: ReactNode;
 }) {
   const maxLabel = p.maximized ? 'Kembalikan ukuran panel bawah' : 'Perbesar panel bawah';
   return (
@@ -57,7 +61,7 @@ export function BottomPanel(p: {
         className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/40 pr-1 text-sm"
       >
         <div className="flex min-w-0 overflow-x-auto">
-          {TABS.map(({ id, label }) => {
+          {(p.terminal ? [...TABS, TERMINAL_TAB] : TABS).map(({ id, label }) => {
             const active = p.tab === id;
             const count = id === 'log' ? p.counts.log : id === 'draft' ? p.counts.draft : null;
             return (
@@ -111,7 +115,7 @@ export function BottomPanel(p: {
           </Tip>
         </div>
       </div>
-      {p.tab === 'draft' ? null : p.stamp}
+      {p.tab === 'draft' || p.tab === 'terminal' ? null : p.stamp}
       <div className="min-h-0 flex-1 overflow-hidden">
         <div
           role="tabpanel"
@@ -147,6 +151,16 @@ export function BottomPanel(p: {
         >
           {p.draft}
         </div>
+        {p.terminal ? (
+          <div
+            role="tabpanel"
+            aria-label="Terminal"
+            hidden={p.tab !== 'terminal'}
+            className="h-full min-h-0"
+          >
+            {p.terminal}
+          </div>
+        ) : null}
       </div>
     </div>
   );
