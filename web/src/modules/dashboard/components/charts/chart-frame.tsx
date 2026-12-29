@@ -27,19 +27,36 @@ export function ChartFrame({
   legend,
   head,
   rows,
+  scrollWidth,
   children,
 }: {
   label: string;
   legend?: readonly LegendItem[];
   head: readonly string[];
   rows: readonly (readonly (string | number)[])[];
+  /** Diisi = grafik selebar minimal ini (px) dan digulir ke samping bila tak muat. */
+  scrollWidth?: number;
   children: ReactNode;
 }) {
   return (
     <div data-slot="chart-frame" className="flex flex-col gap-2">
-      <div role="img" aria-label={label}>
-        {children}
-      </div>
+      {scrollWidth === undefined ? (
+        <div role="img" aria-label={label}>
+          {children}
+        </div>
+      ) : (
+        <section
+          data-slot="chart-scroller"
+          aria-label={`${label} (dapat digulir)`}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: wilayah gulir harus dapat difokus keyboard (axe: scrollable-region-focusable)
+          tabIndex={0}
+          className="w-full overflow-x-auto"
+        >
+          <div role="img" aria-label={label} style={{ minWidth: '100%', width: scrollWidth }}>
+            {children}
+          </div>
+        </section>
+      )}
       <table className="sr-only">
         <caption>{label}</caption>
         <thead>

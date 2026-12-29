@@ -1,5 +1,49 @@
-import type { ReactNode } from 'react';
 import { formatNumber } from '../../lib/format';
+import { AXIS_TICK } from './chart-frame';
+
+/** Tinggi satu baris label sumbu (px). */
+export const LINE_HEIGHT = 14;
+
+/** Memecah label per kata menjadi baris maks. `max` karakter; teksnya tidak pernah dipotong. */
+export function wrapLabel(text: string, max: number): string[] {
+  const lines: string[] = [];
+  const parts = text.match(new RegExp(`[^\\s]{1,${max}}`, 'gu')) ?? [text];
+  for (const part of parts) {
+    const line = lines.at(-1);
+    if (line !== undefined && line.length + part.length < max)
+      lines[lines.length - 1] = `${line} ${part}`;
+    else lines.push(part);
+  }
+  return lines;
+}
+
+/** Label sumbu kategori utuh dalam beberapa baris; `middle` = dipusatkan tegak (sumbu kiri). */
+export function wrappedTick(max: number, middle = false) {
+  return ({
+    x,
+    y,
+    textAnchor,
+    payload,
+  }: {
+    x?: number | string;
+    y?: number | string;
+    textAnchor?: 'start' | 'middle' | 'end' | 'inherit';
+    payload?: { value: unknown };
+  }) => {
+    const lines = wrapLabel(String(payload?.value ?? ''), max);
+    const first = middle ? 4 - ((lines.length - 1) * LINE_HEIGHT) / 2 : 12;
+    return (
+      <text x={x} y={y} textAnchor={textAnchor} {...AXIS_TICK}>
+        {lines.map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baris teks statis, boleh kembar
+          <tspan key={index} x={x} dy={index === 0 ? first : LINE_HEIGHT}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+    );
+  };
+}
 
 /** Angka yang selalu tampil di grafik, tanpa perlu hover (keputusan pemilik 2026-12-29). */
 export const VALUE_LABEL = {
@@ -14,25 +58,17 @@ export const SERIES_LABEL = {
   formatter: (value: unknown) => (Number(value) === 0 ? '' : formatNumber(Number(value))),
 } as const;
 
-/** Wilayah gulir horizontal: grafik selebar minimal `width` px agar angka tiap titik tidak bertumpuk. */
-export function ChartScroller({
-  label,
-  width,
-  children,
-}: {
-  label: string;
-  width: number;
-  children: (style: { minWidth: string; width: number }) => ReactNode;
-}) {
-  return (
-    <section
-      data-slot="chart-scroller"
-      aria-label={`${label} (dapat digulir)`}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: wilayah gulir harus dapat difokus keyboard (axe: scrollable-region-focusable)
-      tabIndex={0}
-      className="w-full overflow-x-auto"
-    >
-      {children({ minWidth: '100%', width })}
-    </section>
-  );
-}
+/** Perkiraan lebar angka terpanjang (px, huruf 12 px) berikut jaraknya. */
+export const labelWidth = (values: readonly number[]): number =>
+  Math.max(0, ...values.map((value) => formatNumber(value).length)) * 7 + 6;
+
+/** Perkiraan lebar label teks terpanjang (px, huruf 12 px) berikut jaraknya. */
+export const textWidth = (labels: readonly string[]): number =>
+  Math.max(0, ...labels.map((label) => label.length)) * 7 + 8;
+
+/**
+ * Lebar sumbu angka agar tick terpanjang tak terpotong. `width="auto"` recharts masih memotong digit pertama.
+ * Tick teratas bisa melewati nilai terbesar, jadi dilebihkan 1,5 kali; tanda minus selalu dicadangkan.
+ */
+export const valueAxisWidth = (values: readonly number[]): number =>
+  Math.max(36, textWidth([`-${Math.ceil(Math.max(0, ...values.map(Math.abs)) * 1.5)}`]) + 6);

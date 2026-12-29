@@ -10,6 +10,7 @@ import {
 } from '../../lib/colors';
 import { BarListChart } from './bar-list-chart';
 import { ChartFrame } from './chart-frame';
+import { wrapLabel } from './chart-values';
 import { ColumnChart } from './column-chart';
 import { DonutChart } from './donut-chart';
 import { LineChart } from './line-chart';
@@ -38,6 +39,14 @@ const series = (rows: Record<string, number[]>): SeriesData => ({
     { key: '2026-11-11', label: '11 Nov' },
   ],
   series: Object.entries(rows).map(([key, values]) => ({ key, label: `Seri ${key}`, values })),
+});
+
+describe('wrapLabel', () => {
+  test('memecah per kata dan kata panjang, tanpa membuang teks', () => {
+    expect(wrapLabel('Postel - SKW92', 11)).toEqual(['Postel -', 'SKW92']);
+    expect(wrapLabel('ABCDEFGHIJKLMN', 11)).toEqual(['ABCDEFGHIJK', 'LMN']);
+    expect(wrapLabel('', 11)).toEqual(['']);
+  });
 });
 
 describe('warna seri', () => {
@@ -199,8 +208,15 @@ describe('angka tampil tanpa hover', () => {
       />,
     );
     expect(printed().filter(Boolean)).toEqual(['5']);
-    const chart = document.querySelector('[data-slot="chart-scroller"] > [data-slot="chart"]');
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
     expect((chart as HTMLElement).style.width).toBe('992px');
+  });
+
+  test('angka panjang melebarkan slot agar tidak bertumpuk', () => {
+    render(<ColumnChart data={series({ a: [125000, 1] })} label="Besar" />);
+    const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
+    // "125.000" = 7 karakter: ceil((7 x 7 + 6) x 1,15) = 64 px x 2 titik.
+    expect((chart as HTMLElement).style.width).toBe('128px');
   });
 });
 

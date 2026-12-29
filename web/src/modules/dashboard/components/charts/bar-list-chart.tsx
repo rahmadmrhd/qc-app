@@ -8,18 +8,19 @@ import {
 } from '@/components/ui/chart';
 import { seriesColor } from '../../lib/colors';
 import { AXIS_TICK, ChartFrame, EmptyChart } from './chart-frame';
-import { VALUE_LABEL } from './chart-values';
+import { LINE_HEIGHT, VALUE_LABEL, wrapLabel, wrappedTick } from './chart-values';
 
 const ROW_HEIGHT = 32;
-const LABEL_MAX = 18;
-
-const truncate = (text: string): string =>
-  text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
+const LABEL_MAX = 15;
 
 /** Batang horizontal per kategori (satu seri, satu warna); nilai negatif tetap digambar ke kiri. */
 export function BarListChart({ data, label }: { data: PartsData; label: string }) {
   if (data.slices.length === 0) return <EmptyChart />;
   const config: ChartConfig = { value: { label, color: seriesColor(0) } };
+  const lineCount = Math.max(
+    ...data.slices.map((slice) => wrapLabel(slice.label, LABEL_MAX).length),
+  );
+  const rowHeight = Math.max(ROW_HEIGHT, lineCount * LINE_HEIGHT + 8);
   return (
     <ChartFrame
       label={label}
@@ -29,7 +30,7 @@ export function BarListChart({ data, label }: { data: PartsData; label: string }
       <ChartContainer
         config={config}
         className="aspect-auto w-full"
-        style={{ height: Math.max(120, data.slices.length * ROW_HEIGHT + 32) }}
+        style={{ height: Math.max(120, data.slices.length * rowHeight + 32) }}
       >
         <BarChart data={data.slices} layout="vertical" margin={{ left: 0, right: 56, top: 4 }}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
@@ -45,11 +46,11 @@ export function BarListChart({ data, label }: { data: PartsData; label: string }
           <YAxis
             type="category"
             dataKey="label"
-            width={120}
+            width={140}
             tickLine={false}
             axisLine={false}
-            tick={AXIS_TICK}
-            tickFormatter={truncate}
+            interval={0}
+            tick={wrappedTick(LABEL_MAX, true)}
           />
           <ChartTooltip content={<ChartTooltipContent hideLabel />} />
           <Bar
