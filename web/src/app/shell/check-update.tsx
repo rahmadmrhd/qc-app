@@ -1,8 +1,10 @@
 import type { QcBridge, UpdateCheckResult } from '@countrylock/bridge-contract';
 import { RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { hasUpdateDownload, startAppUpdateWatch, useAppUpdateState } from '@/app/app-update-store';
 import { isBusy } from '@/app/pwa/busy';
 import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
+import { AppUpdateProgress } from '@/app/shell/app-update-progress';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,7 +23,10 @@ const FAILED = 'Pembaruan aplikasi gagal. Coba lagi nanti.';
 const CHECK_FAILED = 'Gagal memeriksa pembaruan';
 const RESTART_WAIT_MS = 15_000;
 
-/** Cek versi, lalu konfirmasi beserta catatan rilis sebelum mengunduh, memasang, dan memulai ulang. */
+/**
+ * Cek versi, lalu konfirmasi beserta catatan rilis. Jembatan v30: hanya mengunduh (dialog boleh ditutup), pemasangan
+ * lewat "Pasang sekarang" atau saat jendela ditutup. Jembatan lama: unduh, pasang, dan mulai ulang sekaligus.
+ */
 export function CheckUpdate({
   bridge,
   onLockChange,
@@ -35,6 +40,11 @@ export function CheckUpdate({
   // `found` tetap diisi saat dialog menutup agar judulnya tak sempat kosong.
   const [found, setFound] = useState<Available | null>(null);
   const [open, setOpen] = useState(false);
+  const downloadable = hasUpdateDownload(bridge);
+  const update = useAppUpdateState();
+  useEffect(() => {
+    startAppUpdateWatch();
+  }, []);
 
   function show(next: Available) {
     setFound(next);
@@ -46,12 +56,39 @@ export function CheckUpdate({
     setMessage('');
     try {
       const result = await bridge.app.check();
-      if (result.status === 'available') show(result);
-      else setMessage(result.message);
+      if (result.status !== 'available') setMessage(result.message);
+      else if (update.status === 'ready' && update.version === result.version) {
+        setMessage('Versi ini sudah diunduh.');
+      } else show(result);
     } catch {
       setMessage(CHECK_FAILED);
     }
     setBusy(false);
+  }
+
+  async function download() {
+    setOpen(false);
+    setMessage('');
+    try {
+      const result = await bridge.app.download?.(found?.version);
+      if (result && result.status !== 'ready') setMessage(result.message);
+    } catch {
+      setMessage(FAILED);
+    }
+  }
+
+  async function installNow() {
+    setMessage('');
+    if (hasUnsavedChanges() || isBusy()) {
+      setMessage('Simpan isian dulu sebelum memperbarui.');
+      return;
+    }
+    try {
+      const result = await bridge.app.install?.();
+      if (result) setMessage(result.message);
+    } catch {
+      setMessage(FAILED);
+    }
   }
 
   async function install() {
@@ -89,27 +126,54 @@ export function CheckUpdate({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" disabled={busy} onClick={() => void check()}>
+      <Button
+        type="button"
+        size="sm"
+        disabled={busy || (downloadable && update.status === 'downloading')}
+        onClick={() => void check()}
+      >
         <RefreshCw />
         Periksa pembaruan
       </Button>
+      {downloadable && update.status === 'ready' ? (
+        <>
+          <Button type="button" size="sm" onClick={() => void installNow()}>
+            Pasang sekarang
+          </Button>
+          <p role="status" className="w-full text-sm">
+            Versi {update.version} siap dipasang. Bisa juga terpasang saat jendela ditutup.
+          </p>
+        </>
+      ) : null}
+      {downloadable && update.status === 'downloading' ? (
+        <AppUpdateProgress state={update} />
+      ) : null}
+      {downloadable && update.status === 'idle' && update.error ? (
+        <p role="alert" className="w-full text-sm text-destructive-text">
+          {update.error}
+        </p>
+      ) : null}
       {message ? (
         <p role="status" className="text-sm text-muted-foreground">
           {message}
         </p>
       ) : null}
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent data-close-safe="">
           <AlertDialogHeader>
             <AlertDialogTitle>Versi {found?.version} tersedia</AlertDialogTitle>
             <AlertDialogDescription>
-              Setelah diunduh, aplikasi langsung mulai ulang untuk memasangnya.
+              {downloadable
+                ? 'Unduhan berjalan di latar dan dialog ini boleh ditutup. Sesudah selesai, pasang sekarang atau saat jendela ditutup.'
+                : 'Setelah diunduh, aplikasi langsung mulai ulang untuk memasangnya.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p className="text-sm break-words whitespace-pre-wrap">{found?.notes}</p>
           <AlertDialogFooter>
             <AlertDialogCancel>Nanti</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void install()}>Unduh dan pasang</AlertDialogAction>
+            <AlertDialogAction onClick={() => void (downloadable ? download() : install())}>
+              {downloadable ? 'Unduh' : 'Unduh dan pasang'}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

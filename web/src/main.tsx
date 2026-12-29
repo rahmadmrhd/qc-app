@@ -3,12 +3,14 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { startAppUpdateWatch } from '@/app/app-update-store';
 import { restoreBoardCache, startBoardPersistence } from '@/app/board-persist';
 import { loadMeForBoot, readAuthError, resolveInitialSession } from '@/app/boot';
 import { startBundleSyncWatch } from '@/app/bundle-sync-store';
 import { startOutboxSync } from '@/app/outbox-sync';
 import { insertParentChain } from '@/app/parent-chain';
 import { startInstallCapture } from '@/app/pwa/install';
+import { startUnsavedReporter } from '@/app/pwa/report-unsaved';
 import { setMutationSource } from '@/app/pwa/safe-reload';
 import { attachNavigationTrigger, startPwaUpdates } from '@/app/pwa/update';
 import { PwaUpdateBanner } from '@/app/pwa/update-banner';
@@ -45,6 +47,9 @@ async function start() {
   startUiUpdateWatch();
   // Desktop: status sinkron bundel Country Lock untuk indikator header (hanya bila jembatan punya `bundle`).
   startBundleSyncWatch();
+  // Desktop: progres pembaruan aplikasi, dan laporan isian belum tersimpan untuk pasang-saat-ditutup.
+  startAppUpdateWatch();
+  startUnsavedReporter(queryClient);
   // beforeinstallprompt dapat tiba sebelum React dirender; tangkap sejak awal (FR-P5).
   startInstallCapture();
 

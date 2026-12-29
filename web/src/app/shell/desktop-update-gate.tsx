@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { startAppUpdateWatch, useAppUpdateState } from '@/app/app-update-store';
 import { Button } from '@/components/ui/button';
+import { AppUpdateProgress } from './app-update-progress';
 import { getAppBridge, useDesktopBlock } from './use-desktop-block';
 
 type Phase =
@@ -27,6 +29,10 @@ export function DesktopUpdateGate({ children }: { children: ReactNode }) {
 function UpdateRequiredScreen() {
   const [phase, setPhase] = useState<Phase>({ step: 'idle' });
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const download = useAppUpdateState();
+  useEffect(() => {
+    startAppUpdateWatch();
+  }, []);
 
   async function update() {
     const bridge = getAppBridge();
@@ -69,6 +75,7 @@ function UpdateRequiredScreen() {
             Mengunduh pembaruan, paling lama 30 menit...
           </p>
         )}
+        {download.status === 'downloading' && <AppUpdateProgress state={download} />}
         {restarting && (
           <p role="status" className="text-sm">
             {RESTARTING_TEXT}

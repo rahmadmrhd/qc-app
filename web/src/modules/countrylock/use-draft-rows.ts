@@ -3,6 +3,7 @@ import type { PendingEntry } from '@countrylock/pending';
 import { normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginBusy } from '@/app/pwa/busy';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import type { StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
@@ -65,10 +66,13 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<StagingRow[]>([]);
   const [saveFailed, setSaveFailed] = useState(false);
+  useUnsavedChanges(saveFailed);
 
   const rowsRef = useRef<StagingRow[]>([]);
   const readyRef = useRef(false);
   const dirtyRef = useRef(false);
+  /** Menandai "sibuk" selama simpan tertunda: aplikasi tak boleh dimulai ulang sebelum suntingan tersimpan. */
+  const pendingRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chainRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -89,6 +93,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     }
     dirtyRef.current = false;
     const release = beginBusy();
+    pendingRef.current?.();
+    pendingRef.current = null;
     const run = chainRef.current.then(async () => {
       // Snapshot dibaca saat gilirannya tiba: penyimpanan yang mengantre di belakang yang lambat selalu menulis keadaan
       // terbaru, bukan keadaan saat dipanggil.
@@ -162,6 +168,9 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
           .then(() => bridge.draft.save(rowsRef.current))
           .catch(() => undefined);
       }
+      const release = pendingRef.current;
+      pendingRef.current = null;
+      if (release) void chainRef.current.finally(release);
     },
     [bridge],
   );
@@ -171,6 +180,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       if (!readyRef.current) return;
       setNow(next);
       dirtyRef.current = true;
+      pendingRef.current ??= beginBusy();
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => void persist(), AUTOSAVE_DELAY_MS);
     },

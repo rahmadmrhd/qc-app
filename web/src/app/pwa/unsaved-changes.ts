@@ -9,7 +9,7 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-function subscribeUnsavedChanges(listener: () => void): () => void {
+export function subscribeUnsavedChanges(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
