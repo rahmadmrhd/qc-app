@@ -363,6 +363,8 @@ export interface IpcHandle {
   isNetworkApplying(): boolean;
   /** Membatalkan semua inject tunggal yang berjalan (pilihan "Hentikan" saat menutup jendela). */
   cancelInjects(): void;
+  /** Selama `true`, `injectRun` menolak dengan `held` (perangkat belum tersentuh). */
+  refuseInjects(on: boolean): void;
   /**
    * I-1 (re-review putaran 2): klaim `routerApplyInFlight` -- SATU-SATUNYA penjaga mutual exclusion untuk
    * SEMUA operasi tulis router (manual, `routerSyncBackupAndApply` di bawah, DAN silent-write C1 di
@@ -404,6 +406,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * sama masih ditulis (arah sebaliknya dari `isInjectBusy`/`routerSyncBusy` di bawah).
    */
   let routerApplyInFlight = false;
+  /** Sedang menghentikan kegiatan sebelum jendela ditutup. */
+  let refusing = false;
 
   /**
    * I-1 (re-review putaran 2): bungkus `routerApplyInFlight = true`/`= false` menjadi fungsi yang dapat dipakai
@@ -1272,6 +1276,15 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         } satisfies InjectResult;
       }
     }
+    // Diperiksa sesudah semua `await`: sejak sini inject tercatat berjalan dan dapat dibatalkan.
+    if (refusing) {
+      return {
+        ok: false,
+        stage: 'failed',
+        message: 'Aplikasi sedang menghentikan kegiatan',
+        held: true,
+      } satisfies InjectResult;
+    }
     return runInjectRequest(req);
   });
 
@@ -1430,6 +1443,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     isMultiBusy: () => deps.multi.isInjecting(),
     isRouterApplying: () => routerApplyInFlight,
     isNetworkApplying: () => networkApplyPending || deps.network.status().busy,
+    refuseInjects: (on) => {
+      refusing = on;
+    },
     cancelInjects: () => {
       for (const controller of running.values()) controller.abort();
     },

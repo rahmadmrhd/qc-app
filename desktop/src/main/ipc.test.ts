@@ -1541,6 +1541,21 @@ describe('registerIpc', () => {
       store.close();
     });
 
+    test('refuseInjects menolak inject baru tanpa menyentuh perangkat, lalu dapat dilepas', async () => {
+      const runInject = vi.fn(async () => ({ ok: false as const, reason: 'cancelled' as const }));
+      const { call, store, ipc } = setup({ runInject });
+      ipc.refuseInjects(true);
+      expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toMatchObject({
+        ok: false,
+        held: true,
+      });
+      expect(runInject).not.toHaveBeenCalled();
+      ipc.refuseInjects(false);
+      await call(BRIDGE_CHANNELS.injectRun, injectReq());
+      expect(runInject).toHaveBeenCalledOnce();
+      store.close();
+    });
+
     test('inject.cancel menghentikan inject yang sedang berjalan', async () => {
       let started: () => void = () => undefined;
       const startedPromise = new Promise<void>((r) => {

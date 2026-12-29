@@ -177,15 +177,12 @@ test('jembatan v30: unduh di latar dengan bilah kemajuan, dialog tak terkunci, l
   expect(install).toHaveBeenCalledOnce();
 });
 
-test('jembatan v30: pasang sekarang ditahan selama ada isian belum tersimpan', async () => {
+test('jembatan v30: penolakan proses utama ditampilkan dengan alasannya', async () => {
   const bridge = desktopBridge();
   bridge.app.state = async () => ({ status: 'ready', version: '9.9.9' });
-  const install = vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang' }));
-  bridge.app.install = install;
+  bridge.app.install = async () => ({ status: 'busy', message: 'Data sedang disimpan' });
   bridge.version = 30;
-  renderHook(() => useUnsavedChanges(true));
   show();
   await userEvent.click(await screen.findByRole('button', { name: 'Pasang sekarang' }));
-  expect(screen.getByText('Simpan isian dulu sebelum memperbarui.')).toBeInTheDocument();
-  expect(install).not.toHaveBeenCalled();
+  expect(await screen.findByText('Data sedang disimpan')).toBeInTheDocument();
 });

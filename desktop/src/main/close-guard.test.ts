@@ -5,6 +5,7 @@ import {
   type CloseChoice,
   type ClosePrompt,
   createCloseGuard,
+  createStopper,
   installHoldOf,
   restartHoldOf,
   shouldResumeHidden,
@@ -159,5 +160,66 @@ describe('alasan penahan', () => {
     expect(shouldResumeHidden({ ...base, marker: false })).toBe(false);
     expect(shouldResumeHidden({ ...base, argv: ['app.exe'] })).toBe(false);
     expect(shouldResumeHidden({ ...base, argv: [...base.argv, 'qc://country-lock'] })).toBe(false);
+  });
+});
+
+describe('createStopper ("Hentikan")', () => {
+  function stopper(initial: Partial<ActivityState>) {
+    const state = { ...IDLE, ...initial };
+    const calls: string[] = [];
+    const reload = vi.fn(async () => {
+      calls.push(`reload inject=${state.inject} writing=${state.writing}`);
+      state.autoInject = false;
+      return true;
+    });
+    const resetReport = vi.fn();
+    const stop = createStopper({
+      state: () => ({ ...state }),
+      refuseInjects: (on) => calls.push(`refuse ${on}`),
+      stopWork: () => calls.push('stopWork'),
+      reload,
+      resetReport,
+      delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+    return { state, calls, stop, reload, resetReport };
+  }
+
+  it('tolak inject dulu; muat ulang hanya sesudah inject tertutup dan penulisan selesai', async () => {
+    const t = stopper({ inject: true, autoInject: true });
+    const done = t.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.calls).toEqual(['refuse true', 'stopWork']);
+    t.state.inject = false;
+    t.state.writing = true;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.reload).not.toHaveBeenCalled();
+    t.state.writing = false;
+    await vi.advanceTimersByTimeAsync(CLOSE_SETTLE_MS + 500);
+    await expect(done).resolves.toBe(true);
+    expect(t.calls).toEqual([
+      'refuse true',
+      'stopWork',
+      'reload inject=false writing=false',
+      'refuse false',
+    ]);
+    expect(t.resetReport).not.toHaveBeenCalled();
+  });
+
+  it('tak mau berhenti: false, tanpa muat ulang, penahan inject dilepas', async () => {
+    const t = stopper({ inject: true, unsaved: true });
+    const done = t.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(done).resolves.toBe(false);
+    expect(t.reload).not.toHaveBeenCalled();
+    expect(t.calls.at(-1)).toBe('refuse false');
+  });
+
+  it('renderer macet: tetap selesai', async () => {
+    const t = stopper({ writing: true });
+    t.reload.mockResolvedValueOnce(false);
+    const done = t.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(done).resolves.toBe(true);
+    expect(t.resetReport).toHaveBeenCalledOnce();
   });
 });

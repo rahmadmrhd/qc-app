@@ -87,7 +87,7 @@ export function closePromptOf(kinds: ActivityKind[], updateReady: boolean): Clos
   if (canStop) {
     lines.push('Hentikan: kegiatan dihentikan. Isian yang belum disimpan bisa hilang.');
   }
-  if (updateReady) lines.push('Sesudah ditutup, pembaruan dipasang dan aplikasi jalan lagi.');
+  if (updateReady) lines.push('Pembaruan yang sudah diunduh ikut dipasang.');
   return {
     message: 'Masih ada kegiatan di QC App.',
     detail: lines.join('\n'),
@@ -170,5 +170,64 @@ export function createCloseGuard(deps: CloseGuardDeps): CloseGuard {
         asking = false;
       });
     },
+  };
+}
+
+const STOP_STEP_MS = 250;
+/** Lebih lama dari masa tenggang batal inject mesin Multi (30 dtk). */
+export const STOP_WORK_MS = 40_000;
+export const STOP_WRITE_MS = 10_000;
+
+export interface StopDeps {
+  state(): ActivityState;
+  /** Selama `true`, inject baru ditolak (Auto Inject tak boleh mulai lagi). */
+  refuseInjects(on: boolean): void;
+  /** Membatalkan inject, menghentikan Multi, menutup terminal. */
+  stopWork(): void;
+  /** Memuat ulang tampilan; `false` = tak selesai pada waktunya (renderer macet). */
+  reload(): Promise<boolean>;
+  resetReport(): void;
+  delay(ms: number): Promise<void>;
+}
+
+/**
+ * Pilihan "Hentikan". Urutannya penting: tampilan baru dimuat ulang SESUDAH inject tertutup dan hasilnya tersimpan,
+ * kalau tidak perangkat sudah ter-inject tanpa baris draft.
+ */
+export function createStopper(deps: StopDeps): () => Promise<boolean> {
+  /** `true` begitu `done` benar terus selama `calmMs`. */
+  async function settle(done: () => boolean, calmMs: number, limitMs: number): Promise<boolean> {
+    let calm = 0;
+    for (let waited = 0; waited < limitMs; waited += STOP_STEP_MS) {
+      if (done() && calm >= calmMs) return true;
+      await deps.delay(STOP_STEP_MS);
+      calm = done() ? calm + STOP_STEP_MS : 0;
+    }
+    return done();
+  }
+
+  return async () => {
+    deps.refuseInjects(true);
+    try {
+      deps.stopWork();
+      const stopped = await settle(
+        () => {
+          const now = deps.state();
+          return !(now.inject || now.multi || now.router || now.network || now.terminal);
+        },
+        0,
+        STOP_WORK_MS,
+      );
+      if (!stopped) return false;
+      // Renderer macet bisa terus melapor "menulis": dibatasi, lalu lanjut.
+      await settle(() => !deps.state().writing, CLOSE_SETTLE_MS, STOP_WRITE_MS);
+      const left = deps.state();
+      if (left.autoInject || left.unsaved || left.dialog || left.writing) {
+        if (!(await deps.reload())) deps.resetReport();
+      }
+      return true;
+    } finally {
+      deps.refuseInjects(false);
+    }
   };
 }

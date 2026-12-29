@@ -76,6 +76,7 @@ import {
 import {
   type ActivityState,
   createCloseGuard,
+  createStopper,
   installHoldOf,
   restartHoldOf,
   shouldResumeHidden,
@@ -1351,33 +1352,34 @@ function runApp(): void {
     contents.on('will-prevent-unload', (event) => {
       if (quitting || unloadAllowed) event.preventDefault();
     });
-    const delay = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-    const waitUntil = async (done: () => boolean, ms: number): Promise<boolean> => {
-      for (let waited = 0; !done() && waited < ms; waited += 250) await delay(250);
-      return done();
+    /** Renderer macet tak boleh menahan penutupan: paling lama 5 dtk. */
+    const reloadUi = async (): Promise<boolean> => {
+      unloadAllowed = true;
+      let timer: NodeJS.Timeout | undefined;
+      const loaded = new Promise<boolean>((done) => {
+        contents.once('did-finish-load', () => done(true));
+        timer = setTimeout(() => done(false), 5000);
+      });
+      contents.reloadIgnoringCache();
+      const ok = await loaded;
+      clearTimeout(timer);
+      unloadAllowed = false;
+      return ok;
     };
-    /** Pilihan "Hentikan". Halaman dimuat ulang dulu: Auto Inject dan isian hilang sebelum inject dibatalkan. */
-    const stopActivities = async (): Promise<boolean> => {
-      const before = activityState();
-      if (before.autoInject || before.unsaved || before.dialog || before.writing) {
-        await waitUntil(() => !report.writing, 3000);
-        unloadAllowed = true;
-        const loaded = new Promise<void>((done) => contents.once('did-finish-load', () => done()));
-        contents.reloadIgnoringCache();
-        // Renderer macet tak boleh menahan penutupan.
-        await Promise.race([loaded, delay(5000)]);
-        unloadAllowed = false;
+    const stopActivities = createStopper({
+      state: activityState,
+      refuseInjects: (on) => ipcHandle?.refuseInjects(on),
+      stopWork: () => {
+        ipcHandle?.cancelInjects();
+        if (multiHost.isRunning()) void multiHost.handle('multiStop', []);
+        terminal?.closeWhere(() => true);
+      },
+      reload: reloadUi,
+      resetReport: () => {
         report = NOTHING;
-      }
-      ipcHandle?.cancelInjects();
-      if (multiHost.isRunning()) void multiHost.handle('multiStop', []);
-      terminal?.closeWhere(() => true);
-      // Lebih lama dari masa tenggang batal inject mesin Multi (30 dtk).
-      return waitUntil(() => {
-        const now = activityState();
-        return !(now.inject || now.multi || now.router || now.network || now.terminal);
-      }, 40_000);
-    };
+      },
+      delay: (ms) => new Promise((done) => setTimeout(done, ms)),
+    });
     const showMessage = (options: Electron.MessageBoxOptions) =>
       mainWindow && !mainWindow.isDestroyed()
         ? dialog.showMessageBox(mainWindow, options)

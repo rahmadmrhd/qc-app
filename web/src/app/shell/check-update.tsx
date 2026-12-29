@@ -2,7 +2,7 @@ import type { QcBridge, UpdateCheckResult } from '@countrylock/bridge-contract';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { hasUpdateDownload, startAppUpdateWatch, useAppUpdateState } from '@/app/app-update-store';
-import { isBusy, isWriting } from '@/app/pwa/busy';
+import { isBusy } from '@/app/pwa/busy';
 import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { AppUpdateProgress } from '@/app/shell/app-update-progress';
 import {
@@ -79,11 +79,6 @@ export function CheckUpdate({
 
   async function installNow() {
     setMessage('');
-    // Kegiatan lain ditolak proses utama dengan alasannya sendiri.
-    if (hasUnsavedChanges() || isWriting()) {
-      setMessage('Simpan isian dulu sebelum memperbarui.');
-      return;
-    }
     try {
       const result = await bridge.app.install?.();
       if (result) setMessage(result.message);

@@ -72,9 +72,11 @@ function UpdateRequiredScreen() {
         </p>
         {running && (
           <p role="status" className="text-sm">
-            {download.status === 'ready'
-              ? 'Menunggu kegiatan selesai, pembaruan dipasang sesudahnya...'
-              : 'Mengunduh pembaruan, paling lama 30 menit...'}
+            {download.status === 'downloading'
+              ? 'Mengunduh pembaruan, paling lama 30 menit...'
+              : download.status === 'ready'
+                ? 'Menunggu kegiatan selesai, pembaruan dipasang sesudahnya...'
+                : 'Menyiapkan pembaruan, menunggu bila masih ada kegiatan...'}
           </p>
         )}
         {download.status === 'downloading' && <AppUpdateProgress state={download} />}
