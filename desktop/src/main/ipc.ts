@@ -94,6 +94,7 @@ import type { RouterService } from './router/service';
 import type { SetupService } from './router/setup-service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
+import type { TerminalHost } from './ssh/terminal-host';
 import type { DraftStore } from './store/draft-store';
 import type { PendingStore } from './store/pending-store';
 
@@ -257,6 +258,8 @@ export interface IpcDeps {
     DeviceWebHost,
     'open' | 'reload' | 'openExternal' | 'close' | 'setBounds' | 'setVisible' | 'status'
   >;
+  /** Terminal SSH (jembatan v29): alamat, sandi, dan blokir inject diputuskan host di proses utama. */
+  terminal: Pick<TerminalHost, 'open' | 'write' | 'resize' | 'close'>;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
   auth: {
     status(): AuthStatus;
@@ -1009,6 +1012,23 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     host: status.host,
     visible: status.visible,
     error: status.error,
+  });
+
+  handle(BRIDGE_CHANNELS.terminalOpen, async (_event, ...args): Promise<void> => {
+    const [request] = parseArgs(BRIDGE_ARGS.terminalOpen, args);
+    deps.terminal.open(request);
+  });
+  handle(BRIDGE_CHANNELS.terminalWrite, async (_event, ...args): Promise<void> => {
+    const [id, data] = parseArgs(BRIDGE_ARGS.terminalWrite, args);
+    deps.terminal.write(id, data);
+  });
+  handle(BRIDGE_CHANNELS.terminalResize, async (_event, ...args): Promise<void> => {
+    const [id, cols, rows] = parseArgs(BRIDGE_ARGS.terminalResize, args);
+    deps.terminal.resize(id, cols, rows);
+  });
+  handle(BRIDGE_CHANNELS.terminalClose, async (_event, ...args): Promise<void> => {
+    const [id] = parseArgs(BRIDGE_ARGS.terminalClose, args);
+    deps.terminal.close(id);
   });
 
   handle(BRIDGE_CHANNELS.deviceWebOpen, async (_event, ...args): Promise<DeviceWebStatus> => {

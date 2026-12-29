@@ -17,6 +17,8 @@ import {
   ROUTER_CHANGE_EVENT,
   ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
+  TERMINAL_DATA_EVENT,
+  TERMINAL_STATUS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import type { QcBridge } from '@countrylock/bridge-contract';
@@ -118,6 +120,26 @@ const bridge: QcBridge = {
     run: (password, serial) => invoke(BRIDGE_CHANNELS.routerSetupRun, password, serial),
     deviceMode: () => invoke(BRIDGE_CHANNELS.routerSetupDeviceMode),
     requestAdvanced: () => invoke(BRIDGE_CHANNELS.routerSetupRequestAdvanced),
+  },
+  terminal: {
+    open: (request) => invoke(BRIDGE_CHANNELS.terminalOpen, request),
+    write: (id, data) => invoke(BRIDGE_CHANNELS.terminalWrite, id, data),
+    resize: (id, cols, rows) => invoke(BRIDGE_CHANNELS.terminalResize, id, cols, rows),
+    close: (id) => invoke(BRIDGE_CHANNELS.terminalClose, id),
+    onData: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(TERMINAL_DATA_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(TERMINAL_DATA_EVENT, listener);
+      };
+    },
+    onStatus: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(TERMINAL_STATUS_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(TERMINAL_STATUS_EVENT, listener);
+      };
+    },
   },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),

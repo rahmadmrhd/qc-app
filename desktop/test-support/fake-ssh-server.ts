@@ -1,7 +1,8 @@
 // Server SSH palsu untuk tes (bukan produk): meniru cukup banyak perilaku `exec` BusyBox/dropbear dan
 // RouterOS (serta SFTP) agar eksekutor inject dan harness spike dapat dites tanpa perangkat nyata. Perilaku
 // `exec` mengikuti uji perangkat nyata (spek 2026-12-05 §3); asumsi tiruan lain dapat meleset dari
-// perangkat sungguhan, dan spike di perangkat nyata yang menentukan. Permintaan shell ditolak.
+// perangkat sungguhan, dan spike di perangkat nyata yang menentukan. Permintaan shell ditolak kecuali
+// `interactiveShell` dinyalakan (tes terminal).
 
 import { generateKeyPairSync } from 'node:crypto';
 import {
@@ -34,6 +35,8 @@ export interface FakeSshServerOptions {
   username: string;
   password: string;
   shell: FakeShell;
+  /** Terima shell interaktif: banner, gema ketikan, dan `exit\r` menutup kanal. */
+  interactiveShell?: boolean;
   /** Jenis kunci host (bawaan 'rsa'). */
   hostKeyType?: FakeHostKeyType;
   /** RouterOS: keluaran `/system device-mode print` dan apakah `/import` diblokir (spike T9). */
@@ -75,6 +78,8 @@ export interface FakeSshServer {
   openConnections(): number;
   /** Jumlah permintaan pty di sesi mana pun. */
   ptyRequests(): number;
+  /** Ukuran terminal yang diterima, berurutan: saat pty lalu tiap `window-change`. */
+  windowSizes: Array<{ cols: number; rows: number; term?: string }>;
   /** Memutus semua sambungan klien dari sisi server. */
   dropConnections(): void;
   close(): Promise<void>;
@@ -396,6 +401,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
   const busybox = { localFiles, scpSource: opts.scpSource };
   const connections = new Set<{ end(): void }>();
   let ptyCount = 0;
+  const windowSizes: FakeSshServer['windowSizes'] = [];
 
   const execResult = async (command: string): Promise<FakeExecResult> => {
     const custom = opts.exec?.(command);
@@ -417,7 +423,25 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
       conn.on('session', (acceptSession) => {
         const session = acceptSession();
         let ptyRequested = false;
-        session.on('pty', (accept) => {
+        session.on('window-change', (accept, _reject, info) => {
+          windowSizes.push({ cols: info.cols, rows: info.rows });
+          accept?.();
+        });
+        if (opts.interactiveShell) {
+          session.on('shell', (accept) => {
+            const stream = accept();
+            stream.on('error', () => {});
+            stream.write('selamat datang\r\n> ');
+            stream.on('data', (chunk: Buffer) => {
+              if (chunk.toString() === 'exit\r') {
+                stream.exit(0);
+                stream.end();
+              } else stream.write(chunk);
+            });
+          });
+        }
+        session.on('pty', (accept, _reject, info) => {
+          windowSizes.push({ cols: info.cols, rows: info.rows, term: info.term });
           ptyRequested = true;
           ptyCount += 1;
           accept?.();
@@ -457,6 +481,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
         localFiles,
         openConnections: () => connections.size,
         ptyRequests: () => ptyCount,
+        windowSizes,
         dropConnections: () => {
           for (const conn of connections) conn.end();
         },

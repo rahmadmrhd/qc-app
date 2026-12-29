@@ -11,6 +11,7 @@ import {
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
   MULTI_ACK_MAX,
+  TERMINAL_WRITE_MAX,
 } from './bridge-channels';
 import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
@@ -82,6 +83,7 @@ export {
   ROUTER_ROTATION_BRIDGE_VERSION,
   ROUTER_SYNC_BRIDGE_VERSION,
   ROUTER_SYNC_PROGRESS_EVENT,
+  TERMINAL_WRITE_MAX,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
 export type {
@@ -504,6 +506,18 @@ export interface QcBridge {
     /** Jembatan v26: menguji login perangkat; hanya yang berhasil masuk antrean dan diingat. */
     tryDevice(req: CredentialTryDto): Promise<DeviceInfoResult>;
   };
+  /**
+   * Jembatan v29 (`TERMINAL_BRIDGE_VERSION`): satu sesi terminal SSH pada satu waktu. Renderer membuat `id` sendiri
+   * (agar data pertama tak hilang atau tertukar) dan hanya menyebut sasaran; alamat dan sandi milik proses utama.
+   */
+  terminal?: {
+    open(request: TerminalOpenRequest): Promise<void>;
+    write(id: string, data: string): Promise<void>;
+    resize(id: string, cols: number, rows: number): Promise<void>;
+    close(id: string): Promise<void>;
+    onData(listener: (event: TerminalDataDto) => void): () => void;
+    onStatus(listener: (status: TerminalStatusDto) => void): () => void;
+  };
   /** Jembatan v26: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
   routerPort: {
     inspect(): Promise<RouterPortInspectDto>;
@@ -840,6 +854,46 @@ export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('multi'), mac: MacArgSchema }),
 ]);
 
+/** Sasaran terminal: router jump, perangkat mode Tunggal (merk), atau perangkat Multi (MAC). */
+export const TerminalTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('router') }),
+  ...DeviceWebTargetSchema.options,
+]);
+export type TerminalTarget = z.input<typeof TerminalTargetSchema>;
+
+const TerminalSizeSchema = z.number().int().min(1).max(1000);
+export const TerminalOpenSchema = z.strictObject({
+  id: InjectIdSchema,
+  target: TerminalTargetSchema,
+  cols: TerminalSizeSchema,
+  rows: TerminalSizeSchema,
+});
+export type TerminalOpenRequest = z.input<typeof TerminalOpenSchema>;
+
+export type TerminalReason =
+  /** Ditutup operator, diganti sesi lain, atau ditutup aplikasi. */
+  | 'closed'
+  /** Perangkat menutup sesi (mis. `exit` atau reboot). */
+  | 'ended'
+  | 'auth-failed'
+  | 'unreachable'
+  | 'login-prompt'
+  /** Perangkat sedang di-inject. */
+  | 'blocked'
+  /** Tak ada bundel, profil, atau perangkat untuk sasaran itu. */
+  | 'unavailable';
+
+export interface TerminalStatusDto {
+  id: string;
+  state: 'connecting' | 'connected' | 'closed';
+  reason?: TerminalReason;
+}
+
+export interface TerminalDataDto {
+  id: string;
+  data: Uint8Array;
+}
+
 const RectSize = z.number().int().min(0).max(20000);
 // Posisi boleh negatif: pada tata letak satu kolom badan penampil ikut tergulir dan dapat berada di atas tepi jendela.
 // Proses utama menjepitnya ke area konten.
@@ -1009,6 +1063,11 @@ export const BRIDGE_ARGS = {
   routerSetupRun: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
   routerSetupDeviceMode: z.tuple([]),
   routerSetupRequestAdvanced: z.tuple([]),
+  terminalOpen: z.tuple([TerminalOpenSchema]),
+  // Bukan `plain()`: ketikan terminal memuat karakter kontrol (Enter, Esc, Ctrl+C).
+  terminalWrite: z.tuple([InjectIdSchema, z.string().min(1).max(TERMINAL_WRITE_MAX)]),
+  terminalResize: z.tuple([InjectIdSchema, TerminalSizeSchema, TerminalSizeSchema]),
+  terminalClose: z.tuple([InjectIdSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),

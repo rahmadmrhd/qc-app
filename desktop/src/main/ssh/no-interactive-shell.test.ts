@@ -26,10 +26,21 @@ describe('tanpa terminal interaktif', () => {
     expect(files.length).toBeGreaterThan(50);
   });
 
-  test('tidak ada berkas di desktop/src maupun desktop/spike yang membuka shell', () => {
-    const offenders = files.filter((file) =>
-      SHELL_CALL.test(stripComments(readFileSync(file, 'utf8'))),
+  const read = (file: string): string => stripComments(readFileSync(file, 'utf8'));
+  const nameOf = (file: string): string => relative(DESKTOP, file).replaceAll('\\', '/');
+
+  test('hanya terminal-session.ts yang membuka shell (spek 2026-12-30)', () => {
+    const offenders = files.filter((file) => SHELL_CALL.test(read(file)));
+    expect(offenders.map(nameOf)).toEqual(['src/main/ssh/terminal-session.ts']);
+  });
+
+  test('hanya host terminal yang mengimpor nilai dari terminal-session: jalur inject tidak', () => {
+    // `import type` tidak membawa kode, jadi dibuang dulu.
+    const importers = files.filter(
+      (file) =>
+        !file.endsWith('.test.ts') &&
+        /from '[^']*\/terminal-session'/.test(read(file).replace(/import type [^;]*;/g, '')),
     );
-    expect(offenders.map((file) => relative(DESKTOP, file))).toEqual([]);
+    expect(importers.map(nameOf)).toEqual(['src/main/ssh/terminal-host.ts']);
   });
 });

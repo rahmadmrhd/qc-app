@@ -178,6 +178,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     openExternal: vi.fn(async () => {}),
     status: vi.fn(() => webStatus),
   };
+  const terminal = { open: vi.fn(), write: vi.fn(), resize: vi.fn(), close: vi.fn() };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
     state: 'idle',
@@ -288,6 +289,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     },
     injectPreflight: vi.fn(async () => null),
     deviceWeb,
+    terminal,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -312,6 +314,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     network,
     router,
     deviceWeb,
+    terminal,
     clStore,
     clBundles,
     bundleSync,

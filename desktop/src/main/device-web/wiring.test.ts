@@ -52,7 +52,9 @@ describe('index.ts: penampil web perangkat', () => {
     expect(source).toContain(
       "if (deviceWeb?.target()?.kind === 'multi') deviceWeb.closeFor('mode')",
     );
-    expect(source).toContain("onStarted: () => deviceWeb?.closeFor('mode')");
+    expect(source).toContain("onStarted: () => { deviceWeb?.closeFor('mode');");
+    expect(source).toContain("terminal?.closeWhere((target) => target.kind !== 'router')");
+    expect(source).toContain("terminal?.closeWhere((target) => target.kind === 'multi')");
   });
 
   test('S5: snapshot Multi memeriksa perubahan IP dan inject (checkIp dan refreshBlocked)', () => {
@@ -60,8 +62,9 @@ describe('index.ts: penampil web perangkat', () => {
     // refreshBlocked: perubahan Multi, progres inject tunggal, inject selesai, dan inject tunggal mulai (N3).
     expect(source.match(/deviceWeb\?\.refreshBlocked\(\)/g)).toHaveLength(4);
     expect(source).toMatch(
-      /onInjectStart: \(\) => \{ router\?\.injectionChanged\(\); deviceWeb\?\.refreshBlocked\(\); \}/,
+      /onInjectStart: \(\) => \{ router\?\.injectionChanged\(\); deviceWeb\?\.refreshBlocked\(\); terminal\?\.refreshBlocked\(\); \}/,
     );
+    expect(source.match(/terminal\?\.refreshBlocked\(\)/g)).toHaveLength(3);
   });
 
   test('jendela utama closed dan webContents destroyed menutup penampil (keluar)', () => {

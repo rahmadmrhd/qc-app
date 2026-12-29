@@ -23,6 +23,8 @@ import {
   ROUTER_CHANGE_EVENT,
   ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
+  TERMINAL_DATA_EVENT,
+  TERMINAL_STATUS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 // `createRotationService` (task 4) + `openRotationStore` (task 3): rotasi interface Mode Tunggal, fase 6
@@ -73,7 +75,7 @@ import {
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
-import { createRememberedCredentials } from './device/remembered-credentials';
+import { createRememberedCredentials, deviceMac } from './device/remembered-credentials';
 import { createRememberedDevices } from './device/remembered-devices';
 import { createElectronDeviceView } from './device-web/electron-view';
 import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
@@ -128,6 +130,8 @@ import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
 import { runInjectDetailed } from './ssh/inject-session';
+import { createTerminalHost, type TerminalHost } from './ssh/terminal-host';
+import { resolveTerminalTarget } from './ssh/terminal-target';
 import { type DraftStore, openDraftStore } from './store/draft-store';
 import { type MultiEventStore, openMultiEventStore } from './store/multi-event-store';
 import { openPendingStore } from './store/pending-store';
@@ -676,6 +680,7 @@ function runApp(): void {
     let router: RouterService | null = null;
     // Penampil web perangkat (ruang kerja): dibuat sesudah host Multi; pergantian bundel menutupnya.
     let deviceWeb: DeviceWebHost | null = null;
+    let terminal: TerminalHost | null = null;
     let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
@@ -695,6 +700,7 @@ function runApp(): void {
           network?.bundleChanged();
           router?.bundleChanged();
           deviceWeb?.closeFor('bundle');
+          terminal?.closeWhere(() => true);
         }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
@@ -769,6 +775,8 @@ function runApp(): void {
         // Penampil: IP perangkat yang dilihat berubah = ditutup; baris itu mulai/selesai inject = disembunyikan/ditampilkan.
         deviceWeb?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null);
         deviceWeb?.refreshBlocked();
+        terminal?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null);
+        terminal?.refreshBlocked();
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
@@ -782,8 +790,13 @@ function runApp(): void {
         // Mode berganti: tampilan perangkat Multi (MAC dari batch itu) tak berlaku lagi. `onStopped` juga datang terlambat
         // dari sesi inject yang baru tertutup; tampilan mode tunggal yang dibuka sesudah Multi berhenti tak ikut ditutup.
         if (deviceWeb?.target()?.kind === 'multi') deviceWeb.closeFor('mode');
+        terminal?.closeWhere((target) => target.kind === 'multi');
       },
-      onStarted: () => deviceWeb?.closeFor('mode'),
+      onStarted: () => {
+        deviceWeb?.closeFor('mode');
+        // Terminal router tidak ditahan oleh batch.
+        terminal?.closeWhere((target) => target.kind !== 'router');
+      },
     });
 
     // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
@@ -1058,6 +1071,36 @@ function runApp(): void {
           : multiHost.isDeviceInjecting(target.mac),
     });
 
+    terminal = createTerminalHost({
+      resolve: (target) =>
+        resolveTerminalTarget(target, {
+          router: () => {
+            const loaded = clBundles.peek();
+            return loaded ? routerOptionsOf(loaded) : null;
+          },
+          profiles: () => clBundles.peek()?.settings.profiles ?? [],
+          multiDevice: (mac) => multiHost.webTarget(mac),
+          candidates: (base) => credentialPool.candidates(base),
+          touch: (id) => credentialPool.touch(id),
+          remembered: rememberedCredentials,
+          mac: (host) => deviceMac(clBundles.peek()?.settings, host, readArp),
+        }),
+      blocked: (target) =>
+        target.kind === 'single'
+          ? (ipcHandle?.isSingleInjecting() ?? false)
+          : target.kind === 'multi' && multiHost.isDeviceInjecting(target.mac),
+      emitData: (id, data) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(TERMINAL_DATA_EVENT, { id, data });
+        }
+      },
+      emitStatus: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(TERMINAL_STATUS_EVENT, status);
+        }
+      },
+    });
+
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
     // (tak terkemas, tanpa kunci rilis, `--smoke`).
     let appUpdater: AppUpdater | null = null;
@@ -1082,6 +1125,7 @@ function runApp(): void {
       network: networkService,
       router: routerService,
       deviceWeb,
+      terminal,
       // Terapkan selisih router jump, langkah 3 (jembatan v18): I/O nyata (REST, cadangan berkas) disuntik sama
       // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
       routerSync: {
@@ -1139,6 +1183,7 @@ function runApp(): void {
         router?.injectionChanged();
         // Inject tunggal berjalan: penampil perangkat itu disembunyikan proses utama sendiri (tak hanya oleh renderer).
         deviceWeb?.refreshBlocked();
+        terminal?.refreshBlocked();
       },
       catalog: {
         snapshot: () => {
@@ -1186,6 +1231,7 @@ function runApp(): void {
       onInjectStart: () => {
         router?.injectionChanged();
         deviceWeb?.refreshBlocked();
+        terminal?.refreshBlocked();
       },
       onInjectIdle: () => {
         router?.injectionChanged();
@@ -1219,6 +1265,7 @@ function runApp(): void {
     });
     mainWindow.on('closed', () => {
       deviceWeb?.closeFor('quit');
+      terminal?.closeWhere(() => true, true);
       mainWindow = null;
     });
     // Penampil ikut ditutup saat halaman utama dinavigasi (muat ulang, ganti rute lewat muat penuh) atau prosesnya mati;
@@ -1226,6 +1273,12 @@ function runApp(): void {
     mainWindow.webContents.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) deviceWeb?.closeFor('navigation');
     });
+    // Terminal ikut ditutup saat UI dimuat ulang atau crash, dan saat jendela hancur.
+    mainWindow.webContents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) terminal?.closeWhere(() => true);
+    });
+    mainWindow.webContents.on('render-process-gone', () => terminal?.closeWhere(() => true, true));
+    mainWindow.webContents.on('destroyed', () => terminal?.closeWhere(() => true, true));
     mainWindow.webContents.on('render-process-gone', () => deviceWeb?.closeFor('crash'));
     mainWindow.webContents.on('destroyed', () => deviceWeb?.closeFor('quit'));
 
@@ -1336,6 +1389,7 @@ function runApp(): void {
     });
     app.on('will-quit', () => {
       deviceWeb?.closeFor('quit');
+      terminal?.closeWhere(() => true, true);
       networkService.stop();
       routerService.stop();
       stream.stop();
