@@ -13,6 +13,7 @@ import type {
   Rect,
 } from '@countrylock/bridge-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 export function supportsDeviceWeb(bridge: QcBridge | null): bridge is QcBridge {
   return (
@@ -145,7 +146,7 @@ export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
     bridge.version >= DEVICE_WEB_EXTERNAL_BRIDGE_VERSION &&
     typeof bridge.deviceWeb.openExternal === 'function';
   const openExternal = useCallback(() => {
-    bridge.deviceWeb.openExternal?.().catch(() => undefined);
+    bridge.deviceWeb.openExternal?.().catch(() => toast.error('Peramban tidak dapat dibuka.'));
   }, [bridge]);
 
   return {

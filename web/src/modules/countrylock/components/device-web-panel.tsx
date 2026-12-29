@@ -256,7 +256,8 @@ export function DeviceWebPanel({
             size="sm"
             variant="ghost"
             color="primary"
-            disabled={!hasView}
+            // Ditolak (tanpa host) = proses utama tak memegang alamat apa pun.
+            disabled={!hasView || status?.host == null}
             onClick={openExternal}
           >
             <ExternalLink />
