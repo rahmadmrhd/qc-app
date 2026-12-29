@@ -2402,12 +2402,26 @@ describe('desktop-beta.yml (spek 2026-12-29)', () => {
 
   test('hanya push ke dev dan dispatch; tanpa pull_request', () => {
     expect(Object.keys(wf.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch']);
-    expect(wf.on?.push).toMatchObject({ branches: ['dev'] });
+    // Tanpa `paths`: build yang dilewati harus tersusul oleh merge yang tak menyentuh desktop.
+    expect(wf.on?.push).toEqual({ branches: ['dev'] });
+  });
+
+  test('melewati skip-deploy, menilai perubahan sejak beta terakhir, dan mencatatnya sesudah terbit', () => {
+    const decide = JSON.stringify(wf.jobs.decide);
+    expect(wf.jobs.decide?.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
+    expect(decide).toContain('skip-deploy');
+    expect(decide).toContain('git/ref/deployed/desktop-beta');
+    expect(wf.jobs.build?.needs).toBe('decide');
+    expect(wf.jobs.build?.if).toContain("needs.decide.outputs.build == 'true'");
+    expect(wf.jobs.mark?.needs).toBe('publish');
+    expect(wf.jobs.mark?.permissions).toEqual({ contents: 'write' });
+    expect(JSON.stringify(wf.jobs.mark)).not.toContain('uses');
+    expect(JSON.stringify(wf.jobs.mark)).not.toContain('secrets.');
   });
 
   test('mati tanpa saklar, hanya ref dev, environment desktop-beta, izin baca saja', () => {
-    expect(wf.jobs.build?.if).toContain("vars.DESKTOP_BETA_ENABLED == 'true'");
-    expect(wf.jobs.build?.if).toContain("github.ref == 'refs/heads/dev'");
+    expect(wf.jobs.decide?.if).toContain("vars.DESKTOP_BETA_ENABLED == 'true'");
+    expect(wf.jobs.decide?.if).toContain("github.ref == 'refs/heads/dev'");
     expect(wf.jobs.build?.environment).toBe('desktop-beta');
     expect(wf.jobs.publish?.environment).toBe('desktop-beta');
     expect(wf.jobs.publish?.needs).toBe('build');
