@@ -556,3 +556,17 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | Z3 | Buka ulang, "Ganti ke production" | Aplikasi terbuka ulang, judul PRODUCTION; login dan draft staging tidak terbawa | |
 | Z4 | Tekan menu Country Lock di web saat keduanya terpasang | Web production membuka versi rilis; web staging membuka beta | |
 | Z5 | Merge perubahan desktop ke `dev` sesudah beta terpasang | Beta menawarkan pembaruan, juga saat memakai server production | |
+
+## AB. Terminal SSH (2026-12-30; spek `2026-12-30-country-lock-terminal-design.md`; BELUM diuji)
+
+| No | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| AB1 | Info Router, tekan "Terminal" | Tab Terminal terbuka, login otomatis, perintah RouterOS jalan | |
+| AB2 | Data perangkat (Tunggal) dan aksi baris (Multi), tekan "Terminal" | Masuk ke perangkat yang dipilih; sesi sebelumnya tertutup | |
+| AB3 | Ketik Ctrl+Enter, Ctrl+B, Esc di terminal | Tidak memicu inject, sidebar, atau panel; diterima perangkat | |
+| AB4 | Pilih teks lalu Ctrl+C; tempel skrip panjang dengan Ctrl+V | Tersalin; tertempel utuh | |
+| AB5 | Ganti tab panel lalu kembali; ubah tinggi panel | Sesi tetap hidup; ukuran baris/kolom mengikuti | |
+| AB6 | Perangkat dengan sandi yang tak dikenal | Dialog kredensial, lalu tersambung sesudah sandi benar | |
+| AB7 | Mulai inject pada perangkat yang terminalnya terbuka | Sesi diputus; terminal perangkat itu tak bisa dibuka sampai selesai; terminal router tetap | |
+| AB8 | Ganti mode, IP perangkat Multi berubah, atau muat ulang UI | Sesi ditutup | |
+| AB9 | Buka terminal di aplikasi desktop lama (jembatan < 29) | Tab dan tombol Terminal tidak tampil | |

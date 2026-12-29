@@ -226,7 +226,7 @@ Kamera lewat `getUserMedia`; pengenalan teks Tesseract.js dengan **satu worker y
 Mengikuti web: halaman Country Lock memakai komponen shadcn dan pola TanStack yang sama; tampilan Multi (kartu responsif, badge status klik-untuk-filter, dialog progres inject dengan Cancel/Close, auto-tutup 1 dtk saat sukses/batal dan dibiarkan terbuka saat gagal). Detail tampilan tidak diputuskan di dokumen ini (diserahkan ke rencana implementasi, dengan komponen web yang ada sebagai acuan).
 
 ### 6.8 Terminal manual
-Tombol Terminal lama menjalankan `putty.exe -ssh admin@<server>` dengan `admin` tertanam. Di desktop baru: terminal manual ke router jump memakai `server.username` dari konfigurasi; bentuknya (sesi terminal tertanam atau meluncurkan PuTTY yang dibundel) diserahkan ke builder.
+Tombol Terminal lama menjalankan `putty.exe -ssh admin@<server>` dengan `admin` tertanam. Di desktop baru: terminal manual ke router jump memakai `server.username` dari konfigurasi; bentuknya sesi terminal tertanam (keputusan pemilik 2026-12-29/30: bukan PuTTY), ke router jump **dan** ke perangkat, dengan login otomatis. Rinci dan penerimaan risikonya: `2026-12-30-country-lock-terminal-design.md`.
 
 ## 7. Perilaku lama yang wajib sama
 **Aturan paritas** [Pemilik, 2026-11-06]: yang dibangun ulang adalah perilaku **yang benar-benar dipakai**; kode usang atau tidak terpakai di aplikasi lama (mis. `InfoDevice.GetInfo` statis, `Get` BackgroundWorker, `GetMikrotikFromServer/Device`, `AutoSelect`, `ConfigCL.SN`, `Pinger.OnErrorCredential`) tidak diportir. Daftar kode mati ada di lampiran §9.
