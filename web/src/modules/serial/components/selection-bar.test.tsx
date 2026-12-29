@@ -61,7 +61,7 @@ test('urutan DOM: Batalkan pilihan, "n dipilih", aksi; ponsel memajukan teks lew
 test('bar fixed tanpa margin bawah di ponsel (tidak terangkat oleh space-y pembungkus)', () => {
   render(<SelectionBar count={1} onEdit={vi.fn()} onRemove={vi.fn()} onClear={vi.fn()} />);
   const bar = screen.getByRole('region', { name: 'Aksi baris terpilih' });
-  expect(bar.className).toContain('bottom-0');
+  expect(bar.className).toContain('bottom-[var(--status-bar-h,0px)]');
   expect(bar.className).toContain('narrow:m-0');
 });
 

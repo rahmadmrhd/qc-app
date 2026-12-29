@@ -63,7 +63,7 @@ export function StickyActionBar({
         'z-20 flex items-center gap-2 border-t bg-background p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-lg',
         placement === 'inline'
           ? 'sticky -bottom-4 -mx-4 -mb-4'
-          : 'fixed inset-x-0 bottom-[var(--kb,0px)]',
+          : 'fixed inset-x-0 bottom-[calc(var(--kb,0px)+var(--status-bar-h,0px))]',
         className,
       )}
     >

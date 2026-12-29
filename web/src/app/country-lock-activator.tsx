@@ -2,10 +2,18 @@
 // aplikasi/tampilan dibuka lagi selagi masih ada Multi berjalan atau hasil yang belum tercatat.
 import { MULTI_BRIDGE_VERSION, SINGLE_EVENT_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import { lazy, Suspense, useEffect } from 'react';
+import { toast } from 'sonner';
 import { getBridge } from '@/lib/platform';
 import { useCountryLockWanted, wantCountryLock } from '@/modules/countrylock/lib/runtime-store';
+import { SilentBoundary } from '@/modules/guide/components/tour/silent-boundary';
 
 const Runtime = lazy(() => import('@/modules/countrylock/components/country-lock-runtime'));
+
+const reportRuntimeFailure = () =>
+  toast.error('Country Lock gagal dimuat', {
+    description: 'Muat ulang aplikasi untuk mencoba lagi.',
+    duration: Number.POSITIVE_INFINITY,
+  });
 
 export function CountryLockActivator() {
   const bridge = getBridge();
@@ -27,8 +35,11 @@ export function CountryLockActivator() {
   }, [bridge]);
   if (!bridge || !wanted) return null;
   return (
-    <Suspense fallback={null}>
-      <Runtime bridge={bridge} />
-    </Suspense>
+    // Runtime hidup di samping semua halaman: galatnya tak boleh menjatuhkan halaman yang sedang dibuka.
+    <SilentBoundary onError={reportRuntimeFailure}>
+      <Suspense fallback={null}>
+        <Runtime bridge={bridge} />
+      </Suspense>
+    </SilentBoundary>
   );
 }

@@ -28,6 +28,8 @@ Disetujui pemilik produk 2026-12-30. Dikerjakan SESUDAH cabang terminal (+ revis
 - Jembatan v31: proses utama menyimpan hasil inject Tunggal sejak serial diketahui (tabel `single_injected` di `draft.db`) sampai di-ack. Hasil sementara bernilai gagal tanpa negara, sehingga aplikasi yang mati di tengah inject tetap menghasilkan baris "perlu dicek ulang". Gagal menyimpan tidak menggagalkan inject. Kunci idempoten barisnya `clientId` `inj-evt-<id inject>` (sama untuk pencatatan langsung dan ulangan); serial yang sudah ada di draft tetap tidak digandakan. Peristiwa baru di-ack setelah hasilnya tersimpan; selama simpan draft gagal tidak ada yang di-ack.
 - Sesudah UI dimuat ulang di tengah inject: inject ditahan, Cancel tetap berfungsi, dan hasilnya dicatat sekali. Rotasi interface otomatis TIDAK dijalankan untuk inject yang dilanjutkan, dan log SSH sebelum muat ulang tidak dipulihkan.
 - Status bar menempel di dasar area isi (juga halaman login), diukur ke `--status-bar-h`; disembunyikan di `/country-lock`.
+- Sesudah Country Lock dibuka sekali, runtime tetap hidup sampai aplikasi ditutup: ping perangkat dan login SSH dengan kredensial tersimpan tetap berjalan di halaman mana pun.
+- Galat runtime (render atau gagal memuat potongan) dibatasi error boundary sendiri: halaman lain tetap jalan dan operator diberi tahu lewat toast.
 
 ## Belum diuji
 Belum dicoba di aplikasi desktop terpasang maupun dengan perangkat nyata (checklist `docs/e2e-checklist-desktop.md` bagian AD).

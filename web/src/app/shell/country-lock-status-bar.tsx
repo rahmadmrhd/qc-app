@@ -3,6 +3,7 @@
 import { useRouterState } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
 import { useCountryLockRuntime } from '@/modules/countrylock/lib/runtime-store';
+import { SilentBoundary } from '@/modules/guide/components/tour/silent-boundary';
 
 const StatusBar = lazy(() => import('./country-lock-status-view'));
 
@@ -12,8 +13,10 @@ export function CountryLockStatusBar({ className }: { className?: string }) {
   // Halaman Country Lock sudah menampilkannya sendiri.
   if (!core || pathname === '/country-lock') return null;
   return (
-    <Suspense fallback={null}>
-      <StatusBar core={core} className={className} />
-    </Suspense>
+    <SilentBoundary>
+      <Suspense fallback={null}>
+        <StatusBar core={core} className={className} />
+      </Suspense>
+    </SilentBoundary>
   );
 }
