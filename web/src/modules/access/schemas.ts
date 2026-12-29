@@ -150,14 +150,19 @@ export const businessUnitFormSchema = z.object({
     .max(10, 'Maksimal 10 karakter')
     .regex(/^[A-Z0-9-]*$/, 'Hanya huruf, angka, dan tanda hubung'),
   name: z.string().trim().min(1, 'Wajib diisi').max(100, 'Maksimal 100 karakter'),
+  logoFileId: z.string(),
 });
 export type BusinessUnitFormInput = z.input<typeof businessUnitFormSchema>;
 export type BusinessUnitFormOutput = z.output<typeof businessUnitFormSchema>;
 
 export function toBusinessUnitFormDefaults(
-  businessUnit?: Pick<BusinessUnitDto, 'code' | 'name'>,
+  businessUnit?: Pick<BusinessUnitDto, 'code' | 'name' | 'logoFileId'>,
 ): BusinessUnitFormInput {
-  return { code: businessUnit?.code ?? '', name: businessUnit?.name ?? '' };
+  return {
+    code: businessUnit?.code ?? '',
+    name: businessUnit?.name ?? '',
+    logoFileId: businessUnit?.logoFileId ?? '',
+  };
 }
 
 export function toLocationFormDefaults(

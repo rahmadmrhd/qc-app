@@ -184,6 +184,7 @@ Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), bundel aktif yang memua
 | J14 | Server SSH router mati atau perintah lease gagal | Pesan galat tampil, batch yang berjalan tidak crash, pemindaian dicoba lagi berjenjang | |
 | J15 | Jalankan di build dengan jembatan lama (< 9) | Tombol mode Multi tidak tampil; mode tunggal normal | |
 | J16 | Tambah kredensial di panel, inject satu perangkat yang butuh kredensial itu, biarkan ia reboot lebih dari 60 dtk, lalu cabut semua perangkat, tunggu sampai hilang dari daftar (bergantung masa sewa DHCP router: catat nilainya dan lamanya), lalu tunggu lagi lebih dari 33 menit | Sesudah reboot perangkat masuk lagi dengan "Antrian #N"; lebih dari 33 menit sesudah semua perangkat hilang dari daftar, jumlah antrean kredensial menjadi 0. Selama lease router masih "bound", perangkat yang sudah dicabut tetap di daftar dan password-nya belum mulai dihitung | |
+| J17 | Mode Multi: tunggu satu perangkat terbaca, cabut lebih dari 60 dtk sampai barisnya hilang, pasang lagi; ulangi dengan aplikasi ditutup di antaranya | Model, Serial Number, negara, dan log lama langsung tampil pada baris itu, lalu info dibaca ulang; perangkat lain yang mendapat IP bekas tidak menampilkan data itu | |
 
 ## K. Pembaruan otomatis (rilis desktop)
 
@@ -227,17 +228,23 @@ Pembaruan paksa dan layar penahan (fase 3 versi API, 2026-11-20; spek `2026-11-2
 | K24 | Di staging jadikan sebuah versi API klien `deprecated` (build server uji), buka tab web lama | Spanduk "Aplikasi ini perlu diperbarui biar tetap bisa dipakai." dengan tombol "Muat ulang"; tidak memuat ulang sendiri. Di aplikasi desktop spanduk ini tidak tampil | |
 | K25 | Hapus rute yang dipakai tab web lama (catat di `RETIRED_ROUTES`, build server uji), lakukan aksi yang memanggilnya di tab itu | Server menjawab 426 `CLIENT_OUTDATED`; tab memuat ulang sendiri bila tak ada ketikan belum tersimpan, selain itu menunggu sampai tersimpan atau dibuang | |
 | K26 | Matikan koneksi, isi centang/komentar di PWA hingga masuk antrean offline, hapus rute yang dipakai entri itu di server uji, sambungkan kembali | Entri ditolak 426 dibuang ke jalur "ditolak" dengan alasan jelas (diumumkan sekali), tidak dicoba ulang tanpa henti dan tidak hilang tanpa jejak; berlaku untuk pengirim halaman DAN Background Sync (Chrome/Edge) | |
+| K27 | Di aplikasi terpasang buka menu akun > Tentang aplikasi, tekan "Periksa pembaruan" saat ada versi lebih baru | Dialog menampilkan versi dan catatan rilis; "Nanti" tak mengunduh apa pun; "Unduh dan pasang" mengunduh lalu aplikasi mulai ulang di versi baru | |
+| K28 | Ulangi saat sudah versi terbaru, lalu saat ada form terisi belum disimpan | Pesan "Tidak ada pembaruan yang ditemukan"; dengan isian belum tersimpan muncul "Simpan isian dulu" dan tak ada unduhan | |
+| K29 | Buka halaman login dari aplikasi desktop | Footer memuat versi server dan versi desktop | |
+| K30 | Putuskan jaringan, tekan "Periksa pembaruan" | Pesan "Gagal memeriksa pembaruan", bukan "Tidak ada pembaruan yang ditemukan" | |
+| K31 | Selama "Mengunduh pembaruan...", coba tutup dialog Tentang (Esc, klik luar) | Dialog tidak bisa ditutup sampai unduhan selesai atau gagal | |
+| K32 | Jalankan Mode Multi (menunggu perangkat), tekan "Periksa pembaruan" | Pesan "Mode Multi sedang berjalan, hentikan dulu" | |
 
 ## L. Sinkron bundel Country Lock (fase 2 sudah dikodekan; BELUM diuji di perangkat nyata)
 
-Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.10 butir 4) SEBELUM rilis desktop fase 2 dipasang di komputer operator. Fase 1 (server, admin web, unggah biner, impor, unduhan publik) sudah ada di kode. Fase 2 (sinkron komputer) sudah ada di desktop; jaringan (fase 3) dan router jump (fase 5) belum dibangun. Jangan menandai hasil sebelum diuji di perangkat nyata.
+Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.10 butir 4) SEBELUM rilis desktop fase 2 dipasang di komputer operator. Fase 1 (server, admin web, unggah biner, impor, unduhan publik) sudah ada di kode. Fase 2 (sinkron komputer) sudah ada di desktop; jaringan (fase 3, bagian M) dan konfigurasi router jump (fase 5, bagian N dan T) juga sudah ada; pengiriman berkas router ke `/temp` belum dibangun. Jangan menandai hasil sebelum diuji di perangkat nyata.
 
 | # | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|
 | L1 | Di komputer tanpa folder paket, buka Country Lock dengan server terjangkau | Halaman tidak meminta folder atau `config.QC`; bundel terbaru terunduh dan `sha256` setiap berkas cocok | |
 | L2 | Matikan server, buka Country Lock lagi | Bundel lokal terakhir yang utuh dipakai; mode tunggal tetap bisa inject | |
 | L3 | Putuskan jaringan di tengah unduhan bundel | Bundel setengah jadi tidak aktif; bundel sebelumnya tetap dipakai | |
-| L4 | (Fase 5, belum dibangun) Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
+| L4 | (Router dari pabrik dan ganti mode single/multi belum dibangun; konfigurasi dan kirim berkas `/temp` sudah) Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
 | L5 | Terbitkan bundel dengan IP komputer yang berbeda dari bundel sebelumnya | Peringatan keras tampil sebelum terbit berisi daftar akibatnya; setelah sinkron kartu jaringan di halaman Country Lock menyatakan alamat baru belum ada di adapter dan inject ditahan sampai "Perbaiki jaringan" dijalankan (bagian M) | |
 | L6 | `GET /api/desktop/countrylock/manifest` tanpa token, lalu dengan token salah 20 kali | Tanpa token atau token salah: 404 problem+json yang sama; setelah 20 kegagalan dari satu IP: 429 | |
 | L7 | `GET /api/desktop/countrylock/files/<sha256>` dengan header `Range` | Respons 206 dengan `Content-Range`; isi sesuai rentang; `sha256` berkas utuh cocok | |
@@ -247,7 +254,7 @@ Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowe
 | L11 | Terbitkan bundel baru di server saat inject sedang berjalan di komputer | Bundel baru terunduh, tetapi inject yang berjalan tetap memakai bundel lama; inject berikutnya memakai bundel baru setelah inject selesai | |
 | L12 | Server mati saat pertama kali membuka Country Lock di komputer tanpa bundel lokal | Keadaan "belum ada bundel" dengan alasan jelas, tanpa galat fatal; setelah server hidup dan dibuka lagi, sinkron berhasil | |
 | L13 | Picu 429: lebih dari 600 permintaan sah dalam 10 menit dari satu IP (mis. skrip uji), lalu buka halaman, fokus jendela, dan tekan "Sinkronkan sekarang" (di samping nomor bundel) berulang | Sinkron ditahan sesuai `Retry-After` (maks. 1 jam); selama ditahan pemicu otomatis tidak mengirim permintaan, tombol manual pun tertahan; bundel aktif tetap dipakai | |
-| L14 | Terbitkan bundel dengan `minApp` lebih tinggi dari versi aplikasi uji, atau pakai aplikasi yang lebih tua | Bundel ditolak `APP_TOO_OLD`; bundel aktif tetap dipakai; pesan meminta pembaruan aplikasi tampil beserta tombol "Perbarui aplikasi" (di keadaan tanpa bundel dan di peringatan bila bundel lama masih dipakai); hasil tombol (mis. sudah versi terbaru) tampil sebagai teks | |
+| L14 | Terbitkan bundel dengan `minApp` lebih tinggi dari versi aplikasi uji, atau pakai aplikasi yang lebih tua | Bundel ditolak `APP_TOO_OLD`; bundel aktif tetap dipakai; pesan meminta pembaruan aplikasi tampil beserta tombol "Perbarui aplikasi" (di keadaan tanpa bundel dan di peringatan bila bundel lama masih dipakai); hasil tombol (mis. tidak ada pembaruan) tampil sebagai teks | |
 | L15 | Saat sinkron berjalan, tekan "Jalankan di background", buka menu lain, lalu kembali ke Country Lock | Dialog tertutup dan sinkron tetap jalan; indikator status tampil di header; kembali ke Country Lock memunculkan dialog lagi; memulai inject terkunci selama unduhan (rincian L20); bila sinkron selesai saat dialog tampil, hasilnya (berhasil atau sebab gagal) tampil sampai ditutup | |
 | L16 | Terbitkan bundel baru saat inject berjalan, lalu sebelum inject selesai aktifkan ulang bundel sebelumnya di server dan sinkronkan | Setelah inject selesai komputer tetap memakai bundel yang sedang disajikan server; bundel yang ditarik tidak pernah aktif | |
 | L17 | Matikan server, rusak berkas pengaturan bundel aktif di `<userData>/countrylock/blobs` (tanpa bundel sebelumnya), buka Country Lock | Judul "Bundel Country Lock rusak" (bukan "Belum ada bundel"); inject terblokir; setelah server hidup dan disinkronkan bundel pulih | |
@@ -263,10 +270,10 @@ Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowe
 | L27 | Buka form inject di mode Tunggal dan Multi (Multi: hanya Merk bercara Ubiquiti) dengan bundel yang punya dua atau lebih profil Merk | Pilihan "Merk" menampilkan Merk berprofil di bundel dengan nama dari katalog (nama cara inject bila katalog belum memuatnya), bukan "Mikrotik/Ubiquiti"; Tipe dan Firmware tersaring menurut Merk itu | |
 | L28 | Ganti Merk ke Merk lain yang berdriver sama (mis. dua Merk Mikrotik) saat Tipe sudah terisi | Kredensial bawaan mengikuti Merk baru; Tipe dikosongkan; bundel aktif tetap dipakai | |
 | L29 | Terbitkan bundel baru tanpa profil Merk yang sedang dipilih di komputer (profilnya dihapus), sinkronkan, lalu buka form inject | Pilihan Merk tak lagi cocok; inject tidak jalan sampai Merk dipilih lagi; tidak ada inject diam-diam dengan Merk lama | |
-| L30 | (Ditambahkan 2026-12-04, folder berkas router.) Pada Tipe berfirmware yang skripnya merujuk berkas router di folder (mis. `/temp/MIKROTIK/customblock-ac.npk`), susun berkas itu di router jump pada jalur yang sama di `/temp/MIKROTIK/`, terbitkan, sinkronkan, lalu inject | Rujukan dicocokkan ke jalur lengkap dan inject berjalan memakai berkas di folder; bila berkas di router belum disusun, inject gagal dan tidak ada tanda sukses palsu | |
+| L30 | (Ditambahkan 2026-12-04, folder berkas router.) Pada Tipe berfirmware yang skripnya merujuk berkas router di folder (mis. `/temp/MIKROTIK/customblock-ac.npk`), terbitkan, sinkronkan komputer, buka info Router lalu Terapkan, dan inject. Ulangi sesudah menghapus berkas itu dari `/temp` lewat Winbox | Dialog menyebut berkas yang akan dikirim dan dihapus beserta kemajuannya; sesudahnya router "sinkron" dan inject memakai berkas di folder. Berkas yang dihapus membuat router "belum sinkron" dan inject tertahan sampai Terapkan lagi | |
 | L31 | (Ditambahkan 2026-12-04.) Sebelum berkas router pertama kali dipindah ke folder pada pemakaian nyata: pada satu perangkat Ubiquiti, jalankan skrip uji yang menyalin berkas dari dalam folder dengan `scp` (`/temp/<folder>/<berkas>`) | Salinan berhasil dan isinya sama dengan berkas sumber; galat jalur tampil bila berkasnya tidak ada | |
 | L32 | (Ditambahkan 2026-12-04.) Sebelum berkas router pertama kali dipindah ke folder pada pemakaian nyata: pada satu perangkat Mikrotik, jalankan `/tool fetch src-path` ke berkas di dalam folder `/temp` | Unduhan berhasil dan berkas di router sama dengan sumbernya; bila jalur salah, RouterOS menolak dan tidak ada berkas kosong yang tersisa | |
-| L33 | (Ditambahkan 2026-12-05.) Pada satu perangkat, rename berkas router (mis. `system.cfg` menjadi nama baru di folder) lewat pratinjau Pindah/Ganti nama, lalu Terbitkan (centang "Sudah saya siapkan di router" setelah berkas di router disusun ulang), sinkronkan, dan inject Tipe yang skripnya merujuknya | Pratinjau menampilkan "lama → baru" dan skrip yang berubah beserta barisnya; setiap skrip yang merujuk jalur lama mendapat satu revisi baru; Terbitkan menampilkan berkas router yang berubah; inject memakai jalur baru dan berhasil; bila berkas di router belum disusun ulang, inject gagal dan tidak ada tanda sukses palsu | |
+| L33 | (Ditambahkan 2026-12-05.) Pada satu perangkat, rename berkas router (mis. `system.cfg` menjadi nama baru di folder) lewat pratinjau Pindah/Ganti nama, lalu Terbitkan, sinkronkan, Terapkan ke router, dan inject Tipe yang skripnya merujuknya | Pratinjau menampilkan "lama → baru" dan skrip yang berubah beserta barisnya; setiap skrip yang merujuk jalur lama mendapat satu revisi baru; Terbitkan menampilkan berkas router yang berubah; inject memakai jalur baru dan berhasil; berkas berjalur lama terhapus dari `/temp`; sebelum Terapkan, inject tertahan | |
 | L34 | Terbitkan bundel dengan beberapa berkas router besar, sinkronkan di komputer tanpa folder `countrylock`, perhatikan dialog; ulangi dengan "Jalankan di background" lalu buka chip header; saat berkas besar diunduh, putuskan jaringan tanpa menutup aplikasi (cabut kabel) | Dialog menampilkan persen total menurut ukuran beserta jumlah berkas dan ukuran terunduh, serta paling banyak tiga baris berkas yang sedang diunduh, masing-masing berpersentase dan bergerak; rincian chip sama; setelah sekitar 10 detik tanpa data baris itu menulis "menunggu server…"; sesudah paling lama sekitar 60 detik sinkron gagal dengan pesan jaringan | |
 | L35 | Catat ukuran folder `Cache` di `<userData>`, sinkronkan bundel dari keadaan tanpa folder `countrylock`, catat lagi; lalu hapus `countrylock` dan sinkronkan ulang | Folder `Cache` tidak bertambah sebesar bundel; sinkron ulang benar-benar mengunduh dari server (lamanya sebanding dengan unduhan pertama, bukan beberapa detik) | |
 
@@ -319,7 +326,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji 
 | N1 | Buka halaman Country Lock dengan router uji yang terhubung dan bundel aktif | Kartu Router menampilkan versi, board, identitas, dan penanda "belum ada" (belum pernah disinkron) | Lolos |
 | N2 | Ubah sandi router di pengaturan menjadi salah, lalu "Periksa lagi" | Pesan "Kredensial router ditolak"; tidak ada sandi yang tampil | Lolos |
 | N3 | Cabut kabel Ethernet komputer, lalu "Periksa lagi" | Kartu menunggu jaringan ("Menunggu jaringan komputer") tanpa mencoba menghubungi router | Lolos |
-| N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | Lolos |
+| N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik (lebih cepat bila adapter QC siap) | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | Lolos |
 | N5 | Pindahkan router ke IP lain (bukan `router.ip` bundel), lalu periksa | Kartu menyatakan "Perangkat MikroTik terdengar di <alamat> (<identitas>), tetapi tidak ada yang beralamat <router.ip>." (`found-elsewhere`), tanpa menyebutnya router kita | Lolos |
 | N6 | Pada kabel langsung, router yang dimatikan menurunkan tautan Ethernet komputer, sehingga yang tampil kartu Jaringan "kabel tidak tersambung" dan kartu Router menunggu (sama dengan N3; ini perilaku yang benar). Untuk menguji `not-found`: biarkan kabel tersambung, di router jalankan `/ip neighbor discovery-settings set discover-interface-list=none` (catat nilai semula dengan `print` dulu) dan matikan `www`, lalu periksa. Kembalikan nilai semula sesudahnya | Kartu menyatakan `not-found` dan menyebut kabel, daya, Windows Firewall, dan UDP 5678 | Lolos |
 | N7 | Jalankan build kemas. Periksa pertama kali pencarian MNDP | Dialog Windows Firewall muncul; setelah diizinkan (Private), MNDP tetap terdengar dan router ditemukan | Lolos |
@@ -366,9 +373,9 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P2 | Simpan susunan panel (preset), lalu ganti akun dua kali bergantian | Setiap akun memulihkan susunannya sendiri, termasuk keadaan panel web (`showWeb`); susunan akun lain tidak berubah | |
 | P3 | Sembunyikan panel web dari tata letak, lalu tampilkan lagi, di halaman perangkat yang sama | Panel muncul lagi TANPA memuat ulang halaman perangkat (sesi dan keadaan halaman tetap). Ini uji kritis (Review Focus 7) | |
 | P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
-| P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Data perangkat di panel bawah | Tab Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
+| P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Hasil inject di panel bawah | Kolom Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
 | P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
-| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu perangkat terbaca lagi (U10) | |
+| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu SN yang sama terbaca bernegara Indonesia; skrip yang selesai tidak dihitung gagal | |
 | P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
 | P9 | Status bar | Label "Data Item" tampil dan mengikuti pilihan yang sedang aktif | |
 | P10 | Buka penampil pada perangkat dengan halaman yang memuat teks sertifikat | Penampil tidak menampilkan teks sertifikat (hanya halaman perangkat dan keterangan galat yang sudah ada) | |
@@ -385,7 +392,7 @@ Jangan menandai hasil sebelum diuji di router nyata (gerbang spek §6 sebelum fi
 | Q2 | Ambil respons `/rest/interface/bridge/host` dari router nyata saat komputer tersambung, dan catat bentuk JSON persisnya (field `local`, `external`, `on-interface`, `mac-address`) | Bentuk jawaban sesuai asumsi deteksi port komputer G3 (spike §5.11); catat di spek fase-6 §5.11/[Builder] bila berbeda dari yang diasumsikan | |
 | Q3 | Setelah rotasi ke interface baru, periksa tabel ARP router | `clearArp` berhasil menghapus entri ARP lama lewat REST (pola sama dengan task 2), tanpa entri tersisa yang membuat perangkat lama masih terlihat "online" di interface sebelumnya | |
 | Q4 | Inject tunggal sukses di perangkat Ubiquiti NYATA, Mode Tunggal, dengan >= 2 kandidat interface | Rotasi otomatis (G6) berjalan ke kandidat berikutnya; baris Interface menampilkan port baru sebagai aktif; perangkat berikutnya dapat diinject tanpa colok-cabut kabel | |
-| Q5 | Router baru yang belum pernah dilihat aplikasi | Checklist kandidat menyajikan semua interface ethernet selain port komputer, dan pilihan tersimpan terkunci ke `routerKey` (serial number routerboard, `sn:<serial>`; cadangan `ib:<identity>::<board>` hanya untuk router tanpa serial) router itu, bukan ke komputer | |
+| Q5 | Router baru yang belum pernah dilihat aplikasi | Checklist kandidat menyajikan semua interface ethernet tanpa konfigurasi sendiri selain port komputer, dan pilihan tersimpan terkunci ke `routerKey` (serial number routerboard, `sn:<serial>`; cadangan `ib:<identity>::<board>` hanya untuk router tanpa serial) router itu, bukan ke komputer | |
 | Q6 | Mulai inject (tunggal atau Multi), lalu selama inject berjalan coba memutar interface lewat ◀/▶/dropdown | Permintaan rotasi DITOLAK `busy` (lihat `canWriteRouter()`) -- bukan diam-diam menunggu antre, dan bukan menulis router di tengah transaksi inject | |
 
 ## R. Serial pair pada Country Lock (2026-12-13; spek `2026-12-13-tipe-serupa-serial-pair-aturan-stiker-design.md` bagian 3)
@@ -437,19 +444,91 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | No | Langkah | Hasil yang diharapkan | Lulus |
 |---|---|---|---|
 | U1 | Inject satu perangkat sampai selesai | Toast "Proses inject" bisa ditutup dan diganti hasilnya; tab Hasil inject memuat log SSH selama berjalan; tab Log hanya peristiwa ringkas dan menyebut negara bila terbaca ulang | |
-| U2 | Cabut perangkat, buka tab Hasil inject, Log, dan Data perangkat | Data tetap ada dengan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya | |
+| U2 | Cabut perangkat, buka tab Hasil inject dan Log | Data tetap ada dengan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya | |
 | U3 | Pindah ke interface lain yang berisi perangkat berbeda, lalu kembali | Tiap interface menampilkan datanya sendiri; serial perangkat lama tidak terbawa ke interface baru | |
+| U3a | Inject berhasil di ether1, pindahkan perangkat yang sama ke ether2; lalu tutup dan buka aplikasi | Tab Hasil inject tetap menampilkan hasil dan log SSH-nya; Data perangkat menulis interface ether2 | |
+| U3b | Tarik panel kontrol sesempit mungkin; lihat halaman di jendela maksimal dan 1280×720 | Field tetap rapi (lebar minimal 300px); tidak ada scrollbar di luar ruang kerja | |
+| U3c | Buka tab Log sesudah inject gagal dan berhasil, di tema terang dan gelap | Baris berwarna menurut jenis dan tetap terbaca | |
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
-| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; form ubah langsung terbuka dan menutup sendiri; hapus meminta konfirmasi | |
+| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; hanya dialog "Ubah baris" yang terbuka (tanpa dialog Catat di belakangnya) dan menutup sendiri; hapus meminta konfirmasi | |
 | U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
 | U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
 | U9 | Batch Multi beberapa perangkat, salah satunya gagal | Satu toast batch dengan jumlah, satu toast untuk yang gagal; pilih baris untuk melihat log SSH-nya | |
-| U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil awalnya gagal dan "Perlu dicek ulang", lalu menjadi berhasil dengan negara yang baru; penanda di draft hilang; interface maju bila ada kandidat lain | |
-| U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap gagal; berubah hanya saat perangkat pertama terbaca lagi | |
-| U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft menjadi berhasil; port router tidak dipindah | |
+| U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil berhasil berstatus "Perlu dicek ulang", lalu terverifikasi saat negara terbaca Indonesia; penanda di draft hilang; interface tidak maju selama belum terverifikasi | |
+| U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap "Perlu dicek ulang"; berubah hanya saat perangkat pertama terbaca lagi | |
+| U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft terverifikasi; port router tidak dipindah | |
 | U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon logo QC dengan bilah jendela biru bertiga titik di atasnya; PWA berikon logo QC yang sama tanpa bilah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
+
+## V. Mode router, pemeriksaan sebelum inject, dan setup dari pabrik (fase 6; 2026-12-26; diuji sebagian lewat aplikasi di RB850Gx2, RouterOS 7.22.2, 2026-12-26)
+
+V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| V1 | Pindah dari Tunggal ke Multi saat router masih dalam keadaan Tunggal | Layar langsung Multi dan mode diterapkan sendiri tanpa dialog port; Mulai tertahan sampai selesai | LOLOS 2026-12-26 (1,2 detik) |
+| V2 | Lihat port sesudah V1 | Semua port selain port komputer masuk bridge Multi, DHCP Server "All" aktif, peringatan "interface belum konsisten" tidak muncul | LOLOS 2026-12-26 |
+| V3 | Kembali ke Tunggal, centang dua kandidat, colok perangkat di kandidat kedua saja | Hanya port berperangkat itu tersisa di bridge (keduanya kosong: port aktif sebelumnya atau kandidat teratas); DHCP Server Mikrotik aktif bila bundel mengaturnya | (sebelumnya LOLOS 2026-12-26 dengan pilihan satu port; uji ulang) |
+| V4 | Pindah ke Tunggal, lalu tekan Batal pada dialog port | Layar tetap Tunggal, peringatan "Terapkan mode" menetap, inject tertahan | LOLOS 2026-12-26 |
+| V5 | Cabut kabel router di tengah Terapkan mode, lalu pasang lagi | Peringatan menyebut perubahan terputus; Terapkan ulang berhasil | LOLOS 2026-12-26 dengan koneksi REST diputus di router sesudah dua port masuk; cabut kabel belum dicoba |
+| V6 | Ubah port lewat Winbox sesudah mode diterapkan, lalu tekan Inject | Inject ditahan dengan alasannya; perangkat tidak tersentuh | LOLOS 2026-12-26 (port diubah lewat REST, bukan Winbox; terdeteksi sesudah "Periksa lagi") |
+| V7 | Mode Tunggal, dua perangkat beralamat sama di dua port | Inject ditahan dengan pesan mencabut perangkat lain | |
+| V8 | Batch Multi untuk Mikrotik wireless-only yang boleh paralel | Beberapa perangkat di-inject bersamaan dan hasilnya benar | |
+| V9 | Matikan router sesudah sempat terbaca | Kartu menampilkan "Terputus sejak" beserta tanggal dan jam | LOLOS 2026-12-26 |
+| V10 | Router pabrik, kabel di ether5, buka "Siapkan router baru…", isi sandi label | Nomor seri, board, versi, dan device-mode sama dengan label dan router | LOLOS 2026-12-26 dengan sandi label tiruan; sandi salah ditolak |
+| V11 | Router ber-device-mode selain advanced: minta dari dialog setup, cabut daya, pasang lagi setelah 3-5 detik | Dialog mengenali advanced sendiri, dan tombol Siapkan router muncul | LOLOS 2026-12-26 (mode `home`) |
+| V12 | Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; berkas, konfigurasi, dan penanda terkirim | LOLOS 2026-12-26 (setup 55 detik, Terapkan 10-13 detik) |
+| V13 | Ulangi V12, cabut kabel di tengah jalan, pasang lagi, lalu Siapkan router lagi | Dilanjutkan sampai selesai tanpa reset | LOLOS 2026-12-26 dengan aplikasi dimatikan di tengah jalan; cabut kabel belum dicoba |
+| V14 | Buka setup dengan router yang sudah dipakai (bukan pabrik) di 192.168.88.1 | Ditolak dan tidak ada yang berubah | LOLOS 2026-12-26 dengan router terpakai di alamat bundel; varian di `192.168.88.1` belum dicoba |
+| V15 | Router terpakai ber-device-mode home: tekan "Minta device-mode advanced" di kartu Router, tutup dan buka lagi kartunya, cabut daya, pasang lagi | Panduan cabut daya tetap tampil; kartu menjadi normal sendiri sesudah router menyala | LOLOS 2026-12-26 |
+
+## W. Setup router tanpa konfigurasi (2026-12-26; spek `2026-12-26-country-lock-router-kosong-design.md`)
+
+**Uji lewat aplikasi terpasang belum dilakukan.** Yang sudah diuji di router nyata hanya pembacaan dan script lewat kedua jalur (spek §3), bukan lewat aplikasi terpasang dengan Windows Firewall-nya. Cadangkan konfigurasi router dulu; reset dengan `no-defaults=yes`.
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| W1 | Router kosong, IPv6 aktif, kabel di port mana pun: buka setup, isi sandi, Periksa | Jalur "IPv6", port komputer benar; Windows Firewall tidak menghalangi penemuan | 2026-12-27: lulus lewat aplikasi terkemas (win-unpacked), Firewall diizinkan |
+| W2 | Lanjutkan W1: Siapkan router, lalu Terapkan konfigurasi | Router terbaca di alamat bundel dengan sandi bundel; semua port ethernet di bridge | 2026-12-27: Siapkan router lulus lewat aplikasi terkemas (sandi bundel staging kosong, jadi ganti sandi hanya terbukti lewat skrip); Terapkan konfigurasi belum |
+| W3 | Router kosong dengan `disable-ipv6=yes`: Periksa, lalu Siapkan | Jalur "MAC-Telnet"; hasil sama dengan W2; Windows Firewall tidak menghalangi | 2026-12-27: Periksa dan Siapkan lulus lewat aplikasi terkemas (RB850Gx2 7.22.2), Firewall sudah diizinkan; sandi bundel kosong, jadi ganti sandi belum terbukti |
+| W4 | Router tanpa IP tetapi sudah punya konfigurasi lain (mis. satu aturan NAT) | Ditolak "sudah punya konfigurasi"; tidak ada yang berubah | |
+| W5 | Putuskan sambungan sesudah bridge atau alamat dibuat, lalu Siapkan lagi | Dilanjutkan sampai selesai tanpa reset | |
+| W6 | Lakukan W1 sambil kartu Router sedang mencari router | Router kosong tetap ditemukan | |
+| W7 | Router kosong dengan dua kabel ke jaringan komputer (dua port mengumumkan IPv6 berbeda, mis. lewat switch) | Ditolak "lebih dari satu router kosong"; sandi tidak dikirim. Cabut kabel lain, lalu berhasil | |
+
+## X. Request akses dari desktop (2026-12-26; BELUM diuji)
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| X1 | Login dengan akun Google yang tidak terdaftar | Tampil tawaran kirim permintaan akses untuk email itu |
+| X2 | Kirim, lalu setujui di web, lalu login lagi di desktop | Masuk berhasil |
+
+## Y. Router cepat, port di luar bridge, hasil inject, kredensial (2026-12-28; BELUM diuji di perangkat nyata)
+
+| No | Langkah | Hasil yang diharapkan | Status |
+|---|---|---|---|
+| Y1 | Colok perangkat di Mode Tunggal | Info tampil segera sesudah menjawab ping | |
+| Y2 | Buka aplikasi, jangan tekan "Terapkan", tekan panah interface | Rotasi jalan di semua port bawaan | |
+| Y3 | Cabut alamat router dari jangkauan IPv4 (router tetap di kabel) | Kartu Router menemukan router jauh lebih cepat dari 65 detik | |
+| Y4 | Beri satu port alamat IP, buka dialog kandidat dan dialog mode | Port itu tidak ditawarkan; alasannya tampil | |
+| Y5 | Colok komputer ke port tanpa IP di luar bridge, tekan "Masukkan port ke bridge komputer…" | Konfirmasi menyebut port dan bridge; sesudahnya router terjangkau | |
+| Y6 | Ulangi Y5 dengan port anggota bridge lain | Peringatan menyebut bridge asal dan tujuan; port dipindahkan | |
+| Y7 | Inject perangkat yang memulai ulang sesudah skrip | Hasil "perlu dicek ulang", bukan gagal; hilang saat terbaca negara Indonesia | |
+| Y8 | Colok perangkat bersandi label | Dialog kredensial terbuka sendiri; sandi salah ditahan di dialog | |
+| Y9 | Tutup aplikasi, buka lagi, colok perangkat Y8 | Terbaca tanpa mengetik ulang | |
+| Y10 | Tekan tombol "Kredensial" di panel kontrol | Dialog atau daftar kredensial muncul | |
+| Y11 | Pindahkan perangkat Y8 ke interface lain, buka ulang aplikasi | Terbaca tanpa mengetik (cocok MAC) | |
+| Y12 | Multi: perangkat bersandi label yang sudah pernah berhasil | Terbaca dan di-inject dengan sandi itu | |
+| Y13 | Hapus kredensial dari daftar, buka ulang aplikasi | Sandi itu tidak dipakai lagi | |
+| Y14 | Masukkan satu port ke bridge lain, lalu terapkan mode Multi | Dialog konfirmasi menyebut bridge asal; Batal = tidak ada yang dipindah dan inject Multi tetap bisa jalan | |
+| Y15 | Bridge bernama berspasi: rotasi dan terapkan mode | Berjalan tanpa ditolak | |
+| Y16 | Multi: inject sampai perangkat reboot dan terbaca lagi | Kolom ping dan negara terisi; badge biru berputar saat inject, lalu "Selesai" hanya sesudah negara Indonesia terbaca | |
+| Y17 | Buka daftar kredensial sesudah perangkat berhasil masuk | Badge SN dan MAC muncul pada kredensial yang dipakai | |
+| Y18 | "Hapus semua" lalu buka ulang aplikasi | Sandi yang tadi tampil tidak dipakai lagi | |
+| Y19 | Multi: dua perangkat bersandi di luar daftar | Satu dialog saja; Batal tidak memunculkan dialog kedua; tombol kunci pada baris membukanya lagi | |
+| Y20 | Multi: isi sandi salah lalu benar di dialog | Salah: dialog tetap, tidak masuk daftar. Benar: masuk daftar, perangkat terbaca, perangkat lain yang sama sandinya ikut terbaca | |
+| Y21 | Multi berjalan: minimize, tunggu, buka lagi (juga sesudah UI dimuat ulang) | Merk, Tipe, Firmware, BU, dan Lokasi batch tetap terisi | |
 
 ## Pengisian hasil
 
@@ -457,3 +536,14 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 - Versi aplikasi (`desktop/package.json`) dan commit: 
 - Perangkat yang dipakai (model, firmware): 
 - Ringkasan temuan dan keputusan lanjut: 
+
+## Z. QC App Beta (2026-12-29; BELUM diuji)
+
+| No | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| Z0 | Copot versi ber-appId lama (`id.my.rhd.qc-app`), pasang versi baru | Satu entri di daftar aplikasi; aplikasi jalan | |
+| Z1 | Pasang beta di komputer yang sudah punya versi rilis | Dua aplikasi, dua shortcut, ikon berbeda; keduanya bisa jalan bersamaan | |
+| Z2 | Buka beta, pilih Lanjut | Judul "QC App Beta · Staging", terhubung ke staging | |
+| Z3 | Buka ulang, "Ganti ke production" | Aplikasi terbuka ulang, judul PRODUCTION; login dan draft staging tidak terbawa | |
+| Z4 | Tekan menu Country Lock di web saat keduanya terpasang | Web production membuka versi rilis; web staging membuka beta | |
+| Z5 | Merge perubahan desktop ke `dev` sesudah beta terpasang | Beta menawarkan pembaruan, juga saat memakai server production | |

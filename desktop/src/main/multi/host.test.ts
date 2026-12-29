@@ -84,6 +84,7 @@ function setup(patch: Partial<MultiHostDeps> = {}) {
     isSingleInjecting: () => singleInjecting,
     isParallelTipe: () => true,
     excludeIp: () => '',
+    preflight: async () => null,
     openExternal,
     onIdle,
     ...patch,
@@ -177,6 +178,7 @@ describe('multiStart', () => {
       isSingleInjecting: () => false,
       isParallelTipe: () => true,
       excludeIp: () => '',
+      preflight: async () => null,
       openExternal: async () => undefined,
     });
     fake.state.leases = LEASES;
@@ -357,6 +359,7 @@ describe('isInjecting setelah stop', () => {
       isSingleInjecting: () => false,
       isParallelTipe: () => true,
       excludeIp: () => '',
+      preflight: async () => null,
       openExternal: async () => undefined,
     });
     fake.state.leases = LEASES;
@@ -797,5 +800,44 @@ describe('sasaran penampil web (webTarget, isDeviceInjecting, onStarted)', () =>
     await a.host.handle('multiStart', [startCfg()]);
     expect(onStarted).toHaveBeenCalledOnce();
     a.host.dispose();
+  });
+});
+
+describe('router dan cara inject batch', () => {
+  test('pemeriksaan router gagal: perangkat ditandai gagal tanpa menyentuh port inject', async () => {
+    const preflight = vi.fn(async () => 'Router belum dalam mode Multi');
+    const { host, fake } = setup({ preflight });
+    fake.state.leases = LEASES;
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(3000);
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(0);
+    const snap = (await host.handle('multiSnapshot', [])) as MultiSnapshot;
+    expect(snap.devices[0]).toMatchObject({
+      status: 'failed',
+      message: 'Router belum dalam mode Multi',
+    });
+    expect(preflight).toHaveBeenCalledWith(expect.any(String), '192.168.88.10');
+    expect(fake.calls.inject).toHaveLength(0);
+    host.dispose();
+  });
+
+  test('Merk Mikrotik hanya untuk Tipe yang boleh paralel', async () => {
+    const bundle = createBundleSession({ store, isBusy: () => false }).ensure();
+    const profile = bundle.settings.profiles.find((entry) => entry.driver === 'mikrotik');
+    const firmware = bundle.firmwares.find((entry) => entry.brandId === profile?.brandId);
+    const cfg = startCfg({ brandId: profile?.brandId, firmwareCode: firmware?.code });
+    const single = setup({ isParallelTipe: () => false });
+    await expect(single.host.handle('multiStart', [cfg])).rejects.toThrow('mode Tunggal');
+    single.host.dispose();
+
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    await host.handle('multiStart', [cfg]);
+    await fake.advance(3000);
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(0);
+    expect(fake.calls.inject[0]?.brand).toBe('mikrotik');
+    host.dispose();
   });
 });

@@ -55,8 +55,6 @@ const COMPONENT_EXCEPTIONS: Record<string, string> = {
     'Riwayat/linimasa Serial dalam tab View: kartu kejadian, bukan daftar CRUD.',
   'modules/serial/components/timeline-section.tsx':
     'Bagian linimasa dalam View Serial (dropdown jenis riwayat): bagian halaman, bukan halaman.',
-  'modules/qrcode/components/logo-library-field.tsx':
-    'Pustaka logo di halaman Default QR: field pilih/unggah gambar (`FilePicker`, `FileDropZone`), bukan daftar CRUD.',
 };
 
 function walk(dir: string, found: string[] = []): string[] {

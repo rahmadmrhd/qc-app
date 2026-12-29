@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "QC App desktop (Electron): Country Lock dan penampil UI web",
+  "description": "QC App Desktop",
   "author": "QC",
   "main": "dist/main/index.js",
   "scripts": {
@@ -11,7 +11,9 @@
     "pack": "bun run build && electron-builder --dir --x64 --config electron-builder.yml",
     "pack:all": "bun run build && electron-builder --dir --win --x64 --arm64 --config electron-builder.yml",
     "dist": "bun run scripts/build.ts --require-ui-key --require-release-key --require-catalog-token && electron-builder --publish never --config electron-builder.yml",
+    "dist:beta": "bun run scripts/build.ts --require-ui-key --require-release-key --require-catalog-token --beta && electron-builder --publish never --config electron-builder.beta.yml",
     "verify-pack": "bun run scripts/verify-pack.ts",
+    "installer:x64": "electron-builder --prepackaged dist-app/win-unpacked --win nsis --x64 --publish never --config electron-builder.yml",
     "spike": "bun run scripts/build.ts --spike && node dist/spike/hardware-spike.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p scripts/tsconfig.json"

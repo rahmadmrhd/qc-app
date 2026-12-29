@@ -67,7 +67,7 @@ export function PostelsTable({
     },
     {
       id: 'items',
-      header: 'Jumlah item',
+      header: 'Jumlah tipe',
       align: 'right',
       cell: (postel) => postel.itemCount,
     },

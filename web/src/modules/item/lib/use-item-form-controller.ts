@@ -101,7 +101,7 @@ export function useItemFormController({
           ? toSaveItemInput(values, item.id, item.updatedAt, { qcForm: qcLinks.canEditQcForm })
           : toSaveItemInput(values, undefined, undefined, { qcForm: qcLinks.canEditQcForm }),
       );
-      toast.success('Item disimpan');
+      toast.success('Tipe disimpan');
       await onSaved(saved);
     } catch (error) {
       const picked = pickFieldErrors(error, ITEM_FIELD_KEYS);

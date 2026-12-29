@@ -367,6 +367,14 @@ describe('closeFor', () => {
     expect(host.status().state).toBe('idle');
     expect(focusMain).not.toHaveBeenCalled();
   });
+
+  test("alasan 'quit' tidak mengirim status: penerimanya sudah hancur", async () => {
+    const { host, emitted } = setup();
+    await host.open(SINGLE);
+    emitted.length = 0;
+    host.closeFor('quit');
+    expect(emitted).toEqual([]);
+  });
 });
 
 describe('sesi tak dipakai bersama (S1)', () => {

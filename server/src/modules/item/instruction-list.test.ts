@@ -11,7 +11,12 @@ import {
   seedStickerType,
 } from '@server-test/sticker-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import type { ItemDto, ItemPageDto, ItemStickerMarkDto } from '@shared/contract';
+import type {
+  ItemDto,
+  ItemPageDto,
+  ItemStickerMarkDto,
+  ItemStickerNeedInput,
+} from '@shared/contract';
 
 // Filter instruksi stiker pada daftar item (3b-2, Task 5): "belum ada instruksi", "memakai/belum memakai" stiker atau
 // jenis, batas BU, kombinasi, kursor, dan KESEPAKATAN dengan hasil terjemahan `items.get` (satu definisi pencocokan).
@@ -33,22 +38,29 @@ const typeMark = (typeId: string) => mark({ kind: 'type', typeId });
 /** Item uji menurut nama tipe: id dikembalikan server; `ids[model]`. */
 const ids: Record<string, string> = {};
 
+const bodyOf = (model: string, businessUnitIds: string[]) => ({
+  brandId: brandIdOf('Sony'),
+  businessUnitIds,
+  model,
+  isCountryLock: false,
+  aliases: [],
+  stickerPhotos: [],
+  accessories: [],
+  attachments: [],
+  detail: '',
+});
+
 async function createItem(
   model: string,
   businessUnitIds: string[],
   marks: ItemStickerMarkDto[] | null,
+  needs?: ItemStickerNeedInput[],
 ): Promise<void> {
   const response = await rest.post('/items', {
     body: {
-      brandId: brandIdOf('Sony'),
-      businessUnitIds,
-      model,
-      isCountryLock: false,
-      aliases: [],
+      ...bodyOf(model, businessUnitIds),
       stickerPhotos: marks === null ? [] : [{ guideId: 'g1', caption: '', buId: null, marks }],
-      accessories: [],
-      attachments: [],
-      detail: '',
+      ...(needs === undefined ? {} : { stickerNeeds: needs }),
     },
   });
   expect(response.status).toBe(201);
@@ -435,6 +447,21 @@ describe('aturan group (Manual Book): tes kesepakatan items.get dan filter dafta
     }
   });
 
+  test('stiker tanpa foto ke jenis group: detail dan filter daftar sepakat', async () => {
+    await createItem('G6', ['bu-a'], null, [
+      { target: { kind: 'type', typeId: 't-grp' }, note: '' },
+    ]);
+    expect((await itemOf(ids.G6 as string)).stickerNeeds?.[0]?.unresolved).toBe(true);
+    expect(names(await list('?stickerId=q1-v2'))).not.toContain('G6');
+    await setDesign('G6', 'q1');
+    expect((await itemOf(ids.G6 as string)).stickerNeeds?.[0]?.resolved.map((r) => r.id)).toEqual([
+      'q1-v2',
+    ]);
+    expect(names(await list('?stickerId=q1-v2'))).toContain('G6');
+    expect(names(await list('?stickerId=q1-v2&stickerMode=missing'))).not.toContain('G6');
+    expect(names(await list('?stickerId=q1-v1&stickerMode=missing'))).toContain('G6');
+  });
+
   test('versi baru menggantikan hasil: filter dan detail berpindah ke stiker terbaru yang aktif', async () => {
     await seedSticker(env, { id: 'q1-v3', typeId: 't-grp' });
     await seedManualBookVersion(env, { stickerId: 'q1-v3', designId: 'q1', version: 3 });
@@ -672,5 +699,75 @@ describe('sasaran terhapus (soft delete): hasInstructions, instruction=none, dan
     expect(await liveResolved('PP')).toEqual([]);
     expect(await list('?stickerId=s-pp')).toEqual([]);
     expect(names(await list('?stickerId=s-pp&stickerMode=missing'))).toContain('PP');
+  });
+});
+
+describe('stiker tanpa foto: ikut "punya instruksi" dan filter daftar', () => {
+  const typeNeed = (typeId: string): ItemStickerNeedInput => ({
+    target: { kind: 'type', typeId },
+    note: '',
+  });
+  const stickerNeed = (stickerId: string): ItemStickerNeedInput => ({
+    target: { kind: 'sticker', stickerId },
+    note: 'di bawah unit',
+  });
+  const itemOf = async (model: string): Promise<ItemDto> =>
+    (await (await rest.get(`/items/${ids[model]}`)).json()) as ItemDto;
+  const flagOf = async (model: string): Promise<boolean | undefined> =>
+    ((await (await rest.get('/items?limit=50')).json()) as ItemPageDto).items.find(
+      (item) => item.id === ids[model],
+    )?.hasInstructions;
+  const save = (model: string, businessUnitIds: string[], extra: Record<string, unknown>) =>
+    rest.put(`/items/${ids[model]}`, { body: { ...bodyOf(model, businessUnitIds), ...extra } });
+
+  test('tanpa foto pun dihitung; hasil items.get dan filter daftar sepakat (BU item ikut)', async () => {
+    await createItem('TanpaFoto', ['bu-a'], null, [typeNeed('t-bu'), stickerNeed('s-n')]);
+    const detail = await itemOf('TanpaFoto');
+    expect(detail.hasInstructions).toBe(true);
+    expect(detail.stickerNeeds?.map((need) => need.resolved.map((r) => r.id))).toEqual([
+      ['s-a'],
+      ['s-n'],
+    ]);
+    expect(detail.stickerNeeds?.[1]?.note).toBe('di bawah unit');
+    expect(await flagOf('TanpaFoto')).toBe(true);
+    expect(names(await list('?instruction=none'))).toEqual(['Empat', 'Lima']);
+    for (const query of ['stickerId=s-a', 'stickerId=s-n', 'typeId=t-bu', 'typeId=t-none']) {
+      expect(names(await list(`?${query}`))).toContain('TanpaFoto');
+      expect(names(await list(`?${query}&stickerMode=missing`))).not.toContain('TanpaFoto');
+    }
+    expect(names(await list('?stickerId=s-b'))).not.toContain('TanpaFoto');
+  });
+
+  test('tak dikirim = tetap; [] = dikosongkan', async () => {
+    await createItem('Simpan', ['bu-a'], null, [stickerNeed('s-a')]);
+    expect((await save('Simpan', ['bu-a'], { detail: 'ubah' })).status).toBe(200);
+    expect((await itemOf('Simpan')).stickerNeeds).toHaveLength(1);
+    expect((await save('Simpan', ['bu-a'], { stickerNeeds: [] })).status).toBe(200);
+    expect((await itemOf('Simpan')).stickerNeeds).toEqual([]);
+    expect(await flagOf('Simpan')).toBe(false);
+  });
+
+  test('sasaran ganda atau nonaktif BARU ditolak pada field stickerNeeds', async () => {
+    await createItem('Tolak', ['bu-a'], null, []);
+    for (const needs of [[stickerNeed('s-a'), stickerNeed('s-a')], [stickerNeed('s-off')]]) {
+      const response = await save('Tolak', ['bu-a'], { stickerNeeds: needs });
+      expect(response.status).toBe(422);
+      expect(JSON.stringify(await response.json())).toContain('stickerNeeds');
+    }
+    expect((await itemOf('Tolak')).stickerNeeds).toEqual([]);
+  });
+
+  test('sasaran tersimpan yang kemudian dihapus: tetap dapat disimpan, tetapi tak dihitung', async () => {
+    await createItem('Hapus', ['bu-a'], null, [stickerNeed('s-a')]);
+    await env.DB.prepare('UPDATE stickers SET deleted_at = ? WHERE id = ?')
+      .bind('2026-11-09T00:00:00.000Z', 's-a')
+      .run();
+    expect((await save('Hapus', ['bu-a'], { stickerNeeds: [stickerNeed('s-a')] })).status).toBe(
+      200,
+    );
+    const detail = await itemOf('Hapus');
+    expect(detail.stickerNeeds?.[0]?.targetDeleted).toBe(true);
+    expect(await flagOf('Hapus')).toBe(false);
+    expect(names(await list('?instruction=none'))).toContain('Hapus');
   });
 });

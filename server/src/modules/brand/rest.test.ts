@@ -38,8 +38,8 @@ const json = async (response: Response) => (await response.json()) as Record<str
 beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-10-09T00:00:00.000Z'));
-  await seedRole(env, { id: 'r-lihat', name: 'Lihat Item', permissions: { item: 'view' } });
-  await seedRole(env, { id: 'r-edit', name: 'Edit Item', permissions: { item: 'edit' } });
+  await seedRole(env, { id: 'r-lihat', name: 'Lihat Tipe', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-edit', name: 'Edit Tipe', permissions: { item: 'edit' } });
   await seedUser(env, { id: 'u-lihat', email: 'lihat@gmail.com', roleIds: ['r-lihat'] });
   await seedUser(env, { id: 'u-edit', email: 'edit@gmail.com', roleIds: ['r-edit'] });
   await seedUser(env, { id: 'u-polos', email: 'polos@gmail.com' });

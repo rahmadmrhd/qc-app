@@ -179,7 +179,9 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     generation += 1;
     lastRect = null;
     destroyView(reason);
-    publish({ state: 'idle', host: null, visible: false, error: null });
+    // Saat keluar, jendela penerima sudah hancur: status diperbarui tanpa dikirim.
+    if (reason === 'quit') status = IDLE;
+    else publish({ state: 'idle', host: null, visible: false, error: null });
     return { ...status };
   }
 

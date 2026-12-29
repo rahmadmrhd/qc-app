@@ -309,7 +309,7 @@ describe('serials.applyStickersBatch: atomik dan galat menyebut serialnya', () =
     ]);
     expect(out.ok).toBe(false);
     expect(out.error?.code).toBe('VALIDATION');
-    expect(out.error?.message).toBe('AB02: Stiker tidak berlaku bagi item ini');
+    expect(out.error?.message).toBe('AB02: Stiker tidak berlaku bagi tipe ini');
     expect(out.error?.fields).toBeUndefined();
     expect(await stickerQty('sn1', 's1')).toBe(1);
     expect(await stock('s1', 'loc-sby')).toBe(10);

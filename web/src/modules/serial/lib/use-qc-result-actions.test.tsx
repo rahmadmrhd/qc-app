@@ -9,7 +9,7 @@ import { testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { toast } from 'sonner';
 import {
@@ -168,7 +168,7 @@ test('printPdfBlob fallback membuka tab baru bila contentWindow.print gagal lalu
   vi.useFakeTimers();
   const createUrl = vi.fn(() => 'blob:qc-fallback');
   const revokeUrl = vi.fn();
-  const open = vi.fn();
+  const open = vi.fn(() => ({}));
   vi.stubGlobal(
     'URL',
     Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }),
@@ -188,7 +188,7 @@ test('printPdfBlob fallback membuka tab baru bila contentWindow.print gagal lalu
     configurable: true,
   });
   frame.dispatchEvent(new Event('load'));
-  expect(open).toHaveBeenCalledWith('blob:qc-fallback', '_blank', 'noopener');
+  expect(open).toHaveBeenCalledWith('blob:qc-fallback', '_blank');
   expect(document.body.querySelector('iframe')).toBeNull();
   expect(revokeUrl).not.toHaveBeenCalled();
 
@@ -363,4 +363,21 @@ test('mergeQcActions menjaga maksimal 3 aksi utama dan menyisakan Buat ulang/Cab
     'qc-download',
     'restore',
   ]);
+});
+
+test('printPdfBlob: tab baru diblokir = PDF diunduh', () => {
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:qc-blocked', revokeObjectURL: vi.fn() }),
+  );
+  vi.stubGlobal(
+    'open',
+    vi.fn(() => null),
+  );
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  printPdfBlob(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
+  document.body.querySelector('iframe')?.dispatchEvent(new Event('error'));
+  expect(click).toHaveBeenCalledTimes(1);
+  expect(toast.info).toHaveBeenCalledTimes(1);
+  click.mockRestore();
 });

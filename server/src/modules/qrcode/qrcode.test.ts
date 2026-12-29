@@ -384,20 +384,9 @@ describe('link, logo, dan berkas', () => {
     expect(changed.error.code).toBe('VALIDATION');
   });
 
-  test('logo: berkas tak dikenal ditolak; logo yang sama boleh dirujuk banyak konfigurasi', async () => {
-    expect((await save({ logoFileId: 'tidak-ada' })).error.code).toBe('VALIDATION');
-    // pengunggah = penyimpan pustaka (unggahan belum terpasang hanya dapat dipasang pengunggahnya)
-    const up = await call('qrmanage@gmail.com', 'files.upload', PNG1);
-    expect(up.ok).toBe(true);
-    const logo = up.data.id as string;
-    expect((await save({ title: 'A', logoFileId: logo })).error.code).toBe('VALIDATION');
-    await addToLibrary(logo);
-    expect((await save({ title: 'A', logoFileId: logo })).ok).toBe(true);
-    expect((await save({ title: 'B', logoFileId: logo })).ok).toBe(true);
-    const row = await env.DB.prepare('SELECT owner_type, owner_id FROM files WHERE id = ?')
-      .bind(logo)
-      .first();
-    expect(row).toEqual({ owner_type: 'qrlogo', owner_id: 'shared' });
+  test('logo kiriman klien diabaikan, juga berkas tak dikenal (logo hanya dari Business Unit)', async () => {
+    const made = await save({ logoFileId: 'tidak-ada' });
+    expect(made.data.logoFileId).toBe('');
   });
 
   test('jalur QR memasang berkas seperti jalur item: pending milik user lain dan berkas item dijawab VALIDATION identik dengan id tak dikenal', async () => {
@@ -446,22 +435,6 @@ describe('link, logo, dan berkas', () => {
     if (!out.ok) throw new Error('unggah gagal');
     return out.data.id as string;
   };
-
-  test('mengganti logo ke logo lain TERSIMPAN dan tercatat di audit', async () => {
-    const a = await uploadAs('qrmanage@gmail.com');
-    const b = await uploadAs('qrmanage@gmail.com');
-    await addToLibrary(a, b);
-    const made = await save({ logoFileId: a });
-    env.clock.advance(60_000);
-    const swapped = await save({ id: made.data.id, logoFileId: b });
-    expect(swapped.data.logoFileId).toBe(b);
-    expect(swapped.data.updatedAt).not.toBe(made.data.updatedAt);
-    expect(await audits()).toEqual([
-      'qrcode.logo_library_update',
-      'qrcode.create',
-      'qrcode.update',
-    ]);
-  });
 
   test('files.get untuk pengguna qrcode tanpa izin item: hanya logo (qrlogo) dan unggahannya sendiri yang belum terpasang', async () => {
     const logo = await uploadAs('qrmanage@gmail.com');

@@ -15,7 +15,7 @@ import {
   SETTINGS_PATH,
   validateClPath,
 } from './countrylock-bundle';
-import { compareVersions } from './desktop-release';
+import { compareVersions, coreVersion } from './desktop-release';
 
 /** Satu-satunya skema manifest yang dibaca desktop (Fase 1b: profil per Merk); selain ini = `unsupported-schema`. */
 export const SUPPORTED_MANIFEST_SCHEMA = 2;
@@ -166,7 +166,8 @@ export function parseClManifest(source: string): ManifestParseResult {
 }
 
 /** Aplikasi (`appVersion`) lebih lama dari `minApp`; versi yang tak berbentuk `X.Y.Z` dianggap belum cukup baru. */
-export function manifestNeedsNewerApp(minApp: string, appVersion: string): boolean {
+export function manifestNeedsNewerApp(minApp: string, installed: string): boolean {
+  const appVersion = coreVersion(installed);
   if (!VERSION.test(minApp) || !VERSION.test(appVersion)) return true;
   return compareVersions(appVersion, minApp) < 0;
 }

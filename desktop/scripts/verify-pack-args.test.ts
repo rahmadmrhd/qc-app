@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { removeTempDirSync } from '../test-support/safe-rm';
-import { baselineManifestProblem, canRun, parseArch, unpackedDirName } from './verify-pack-args';
+import {
+  baselineManifestProblem,
+  canRun,
+  exeBrandingProblem,
+  parseArch,
+  unpackedDirName,
+} from './verify-pack-args';
 
 describe('parseArch', () => {
   test('tanpa argumen = x64 (perilaku lama)', () => {
@@ -69,5 +75,24 @@ describe('baselineManifestProblem (UI dasar harus membawa ui-manifest.json yang 
     expect(baselineManifestProblem(join(dir, 'ui-baseline'))).not.toBeNull();
     writeFileSync(join(dir, 'ui-baseline', 'ui-manifest.json'), '{"uiVersion":"x"}');
     expect(baselineManifestProblem(join(dir, 'ui-baseline'))).not.toBeNull();
+  });
+});
+
+describe('nama dan ikon exe', () => {
+  const image = Buffer.from('GAMBAR-IKON');
+  const header = Buffer.alloc(22);
+  header.writeUInt16LE(1, 4);
+  header.writeUInt32LE(image.length, 14);
+  header.writeUInt32LE(22, 18);
+  const ico = Buffer.concat([header, image]);
+  const name = Buffer.from('QC App (Desktop)', 'utf16le');
+
+  test('sah bila nama dan semua gambar ikon ada', () => {
+    expect(exeBrandingProblem(Buffer.concat([name, image]), ico, 'QC App (Desktop)')).toBeNull();
+  });
+
+  test('menolak nama tanpa (Desktop) atau ikon lain', () => {
+    expect(exeBrandingProblem(image, ico, 'QC App (Desktop)')).toContain('nama');
+    expect(exeBrandingProblem(name, ico, 'QC App (Desktop)')).toContain('ikon');
   });
 });

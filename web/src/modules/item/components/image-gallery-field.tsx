@@ -5,13 +5,15 @@ import { useEffect, useRef, useState } from 'react';
 import {
   type AttachmentItem,
   AttachmentView,
+  attachmentViewerItems,
   FileDialog,
   FileDropZone,
-  PreviewDialog,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Button } from '@/components/ui/button';
 import { itemFileSource } from '@/modules/files/file-source';
+import { fileViewerSource } from '@/modules/files/file-viewer-source';
 import { ImageThumb } from './image-thumb';
 
 export interface ImageGalleryFieldProps {
@@ -54,7 +56,7 @@ export function ImageGalleryField({
     onChange(next);
   };
   const [dialog, setDialog] = useState<DialogState>(CLOSED);
-  const [preview, setPreview] = useState<AttachmentItem | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [full, setFull] = useState(false);
 
   const uploads = useBackgroundUploads({
@@ -107,14 +109,8 @@ export function ImageGalleryField({
       id,
       name: alt,
       mime: 'image/*',
-      renderImage: (variant) => (
-        <ImageThumb
-          id={id}
-          alt={alt}
-          className={variant === 'thumb' ? 'size-full' : 'max-h-[70dvh] max-w-full'}
-          size={variant === 'thumb' ? 'thumb' : undefined}
-        />
-      ),
+      renderImage: () => <ImageThumb id={id} alt={alt} className="size-full" size="thumb" />,
+      view: fileViewerSource(id),
     };
   }
 
@@ -131,9 +127,9 @@ export function ImageGalleryField({
                     type="button"
                     aria-label={`Perbesar gambar ${index + 1}`}
                     className="block aspect-square w-full cursor-zoom-in overflow-hidden rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                    onClick={() => setPreview(previewOf(id, index))}
+                    onClick={() => setPreview(id)}
                   >
-                    {previewOf(id, index).renderImage?.('thumb')}
+                    {previewOf(id, index).renderImage?.()}
                   </button>
                   <div className="flex items-center justify-between gap-1">
                     <Button
@@ -231,7 +227,11 @@ export function ImageGalleryField({
           onConfirm={(result) => own.add(result.files)}
         />
       ) : null}
-      <PreviewDialog item={preview} onClose={() => setPreview(null)} />
+      <ImageViewer
+        items={attachmentViewerItems(value.map(previewOf))}
+        activeKey={preview}
+        onActiveKeyChange={setPreview}
+      />
     </>
   );
 }

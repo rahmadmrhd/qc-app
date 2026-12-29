@@ -52,7 +52,8 @@ export interface UseRouterRotation {
     port: string,
     routerKey: string,
   ): Promise<RotationResult>;
-  setCandidates(selected: string[]): void;
+  /** `false` = gagal disimpan di proses utama; tidak pernah menolak. */
+  setCandidates(selected: string[]): Promise<boolean>;
   switching: boolean;
 }
 
@@ -164,6 +165,8 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
           if (aliveRef.current) setMovedTo(result.active);
           if (aliveRef.current)
             setStatus((prev) => (prev ? { ...prev, activePort: result.active } : prev));
+          // Port dapat berpindah bridge: daftar port dibaca ulang.
+          loadInterfaces();
         } else {
           toast.error(`Interface belum pindah ke ${target}`, {
             description:
@@ -175,12 +178,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
           // lama dan baru sama-sama aktif, lihat `switchTo` layanan task 4) yang tidak bisa ditebak dari hasil
           // `{ok:false}` saja. Baca ulang `status()` dari router, bukan membiarkan state lama (yang sudah basi)
           // tetap tampil seolah tak terjadi apa-apa.
-          bridge.routerRotation
-            .status(brandId)
-            .then((next) => {
-              if (aliveRef.current) setStatus(next);
-            })
-            .catch(() => undefined);
+          reload();
         }
         return result;
       } finally {
@@ -188,7 +186,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
         if (aliveRef.current) setSwitching(false);
       }
     },
-    [bridge, supported, brandId],
+    [bridge, supported, brandId, reload, loadInterfaces],
   );
 
   const moveTo = useCallback(
@@ -220,13 +218,16 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
   );
 
   const setCandidates = useCallback(
-    (selected: string[]) => {
+    async (selected: string[]) => {
       setCandidatesState(selected);
       // I-2 (review akhir): `.catch` menangkap REJECT dari panggilan fire-and-forget ini -- tanpa ini, IPC yang
       // reject jadi unhandled promise rejection (bukan exception sinkron, karena fungsi `setCandidates` ini
       // sendiri sync dan tak pernah `await`, tapi promise-nya tetap mengotori proses/konsol bila tak ditangani).
-      if (supported && brandId)
-        bridge.routerRotation.setCandidates(brandId, selected).catch(() => undefined);
+      if (!supported || !brandId) return true;
+      return bridge.routerRotation.setCandidates(brandId, selected).then(
+        () => true,
+        () => false,
+      );
     },
     [bridge, supported, brandId],
   );

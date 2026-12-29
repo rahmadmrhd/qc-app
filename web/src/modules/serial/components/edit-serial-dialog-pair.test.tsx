@@ -78,7 +78,7 @@ test('unit lama bernomor satu dari item pair: SN 2 tampil dan dapat diisi lewat 
   renderDialog(unit());
   const dialog = await screen.findByRole('dialog');
   const second = await within(dialog).findByLabelText('SN 2 Serial');
-  expect(within(dialog).getByText('Item ini berpasangan: serial ke-2 belum diisi.')).toBeVisible();
+  expect(within(dialog).getByText('Tipe ini berpasangan: serial ke-2 belum diisi.')).toBeVisible();
   // Belum ada perubahan: Simpan nonaktif.
   expect(within(dialog).getByRole('button', { name: 'Simpan' })).toBeDisabled();
   await userEvent.type(second, ' bbb222 ');

@@ -244,7 +244,7 @@ export function VerificationSummary({
     >
       <div className="min-w-0 space-y-4">
         {notice}
-        <section aria-label="Informasi item" className="space-y-1 rounded-lg border p-3 text-sm">
+        <section aria-label="Informasi tipe" className="space-y-1 rounded-lg border p-3 text-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="font-medium">{itemLabel}</p>
             {info ? (

@@ -6,7 +6,6 @@ const BASE: StampPreviewInput = {
   itemLabel: 'Cisco C9200',
   buLabel: 'BU1',
   locationLabel: 'Surabaya',
-  actorName: 'Budi',
   actorTeam: 'QC',
 };
 
@@ -15,7 +14,7 @@ test('empat baris persis spek cap', () => {
     'SN: ABC123',
     'Cisco C9200',
     'BU1 · Surabaya',
-    'Disimpan saat Simpan · Budi (QC)',
+    'Disimpan saat Simpan (QC)',
   ]);
 });
 

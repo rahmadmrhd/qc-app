@@ -34,6 +34,25 @@ body {
   margin: 0;
 }
 
+@theme {
+  --animate-download: download 1.4s ease-in-out infinite;
+  @keyframes download {
+    0% {
+      transform: translateY(-100%);
+      opacity: 0;
+    }
+    40%,
+    60% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(100%);
+      opacity: 0;
+    }
+  }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", sans-serif;

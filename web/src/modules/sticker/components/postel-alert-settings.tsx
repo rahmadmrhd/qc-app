@@ -141,7 +141,7 @@ function Body({
       <h2 className="text-base font-semibold">Peringatan masa berlaku Postel</h2>
       <p className="text-sm text-muted-foreground">
         Email ringkasan harian berisi nomor Postel Aktif yang mendekati atau melewati tanggal habis
-        (hanya nama Postel, tanpa nama atau jumlah item). Penerimanya terpisah dari penerima
+        (hanya nama Postel, tanpa nama atau jumlah tipe). Penerimanya terpisah dari penerima
         ringkasan stok menipis dan habis.
       </p>
       {settings.smtpConfigured ? null : (

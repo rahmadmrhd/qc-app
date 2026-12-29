@@ -77,11 +77,11 @@ beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-11-10T00:00:00.000Z'));
   rest = restClient(env);
-  await seedRole(env, { id: 'r-item-view', name: 'Lihat Item', permissions: { item: 'view' } });
-  await seedRole(env, { id: 'r-item-edit', name: 'Edit Item', permissions: { item: 'edit' } });
+  await seedRole(env, { id: 'r-item-view', name: 'Lihat Tipe', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'r-item-edit', name: 'Edit Tipe', permissions: { item: 'edit' } });
   await seedRole(env, {
     id: 'r-item-manage',
-    name: 'Kelola Item',
+    name: 'Kelola Tipe',
     permissions: { item: 'manage' },
   });
   await seedRole(env, { id: 'r-stk-view', name: 'Lihat Stiker', permissions: { sticker: 'view' } });
@@ -371,7 +371,7 @@ describe('GET /sticker-guides: bentuk DTO', () => {
 
   test('gambar bukan pemilik stickerguide atau berkas pending_delete tidak tampil', async () => {
     await seedGuide({ id: 'g1', name: 'Sah' });
-    await seedGuide({ id: 'g2', name: 'Berkas Item', ownerType: 'item' });
+    await seedGuide({ id: 'g2', name: 'Berkas Tipe', ownerType: 'item' });
     await seedGuide({ id: 'g3', name: 'Dihapus' });
     await env.DB.prepare("UPDATE files SET status = 'pending_delete' WHERE id = 'g3'").run();
     expect(names(await list())).toEqual(['Sah']);
@@ -1188,13 +1188,13 @@ describe('pemakaian nyata pustaka (3b-2)', () => {
   test('balapan: hapus gambar bersamaan dengan items.save yang memakainya; tidak ada penempatan yatim atau 500', async () => {
     for (let round = 0; round < 4; round++) {
       const guide = await uploadAs('ie@gmail.com', `Balapan ${round}`);
-      const created = await rest.post('/items', { body: itemBody(`Item ${round}`, []) });
+      const created = await rest.post('/items', { body: itemBody(`Tipe ${round}`, []) });
       expect(created.status).toBe(201);
       const item = (await created.json()) as { id: string };
       const photos = [{ guideId: guide.id, caption: '', buId: null, marks: [] }];
       const [deleted, saved] = await Promise.all([
         remove(guide.id),
-        rest.put(`/items/${item.id}`, { body: itemBody(`Item ${round}`, photos) }),
+        rest.put(`/items/${item.id}`, { body: itemBody(`Tipe ${round}`, photos) }),
       ]);
       const pair = `${deleted.status}/${saved.status}`;
       // salah satu menang: (hapus 200, simpan 422) atau (hapus 409, simpan 200)

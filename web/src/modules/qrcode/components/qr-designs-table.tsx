@@ -53,12 +53,12 @@ function ItemsCell({
   canOpenDeletedItem: boolean;
 }) {
   const total = design.items.length + design.hiddenItemCount;
-  if (total === 0) return <span className="text-sm text-muted-foreground">Belum ada item</span>;
+  if (total === 0) return <span className="text-sm text-muted-foreground">Belum ada tipe</span>;
   const shown = design.items.slice(0, ITEMS_SHOWN);
   const rest = design.items.length - shown.length;
   return (
     <div className="space-y-0.5 text-sm">
-      <div>{total} item</div>
+      <div>{total} tipe</div>
       <ul className="space-y-0.5 text-xs">
         {shown.map((item) => {
           const label = `${item.brand} ${item.model}`;
@@ -176,7 +176,7 @@ export function QrDesignsTable({
     },
     {
       id: 'items',
-      header: 'Item',
+      header: 'Tipe',
       cell: (design) => (
         <ItemsCell
           design={design}

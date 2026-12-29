@@ -59,7 +59,7 @@ test('hanya Item yang menahan scan; BU, Lokasi, dan Tanggal uji adalah filter', 
   const empty = { buId: '', locationId: '', testDate: '', hideRecorded: true };
   expect(missingDefaults('i', empty)).toEqual([]);
   expect(missingDefaults('', empty)).toEqual(['item']);
-  expect(missingMessage(['item'])).toBe('Pilih Item dulu');
+  expect(missingMessage(['item'])).toBe('Pilih Tipe dulu');
   expect(missingMessage([])).toBe('');
 });
 

@@ -1,15 +1,15 @@
 import type { Env } from '@server/core/env';
 import { liveWhere } from '@server/core/soft-delete';
 import { automaticStickersOf, groupStickersOf } from '@server/modules/sticker/automatic';
-import { loadItemInstructions } from '@server/modules/sticker/instruction-repo';
-import { buildInstructionViews } from '@server/modules/sticker/instruction-service';
+import { loadItemInstructions, loadItemNeeds } from '@server/modules/sticker/instruction-repo';
+import { buildItemInstructions } from '@server/modules/sticker/instruction-service';
 import { loadMatchItems } from '@server/modules/sticker/match-items';
 import type { ApplicableStickerDto } from '@shared/contract';
 import { SERIAL_LIMITS } from '@shared/serials';
 
 /**
- * Stiker yang berlaku bagi `itemId` pada BU `buId`: gabungan stiker hasil terjemahan semua penanda instruksi item
- * (`resolved`), memakai SATU definisi yang sama dengan tampilan detail item (`buildInstructionViews` ->
+ * Stiker yang berlaku bagi `itemId` pada BU `buId`: gabungan stiker hasil terjemahan semua penanda foto DAN stiker
+ * tanpa foto item (`resolved`), memakai SATU definisi yang sama dengan tampilan detail item (`buildItemInstructions` ->
  * `stickersForType`) dengan BU item = BU serial. Stiker nonaktif dibuang; tanpa duplikat; urut nama lalu id.
  */
 export async function applicableStickersOf(
@@ -18,14 +18,13 @@ export async function applicableStickersOf(
   buId: string,
 ): Promise<ApplicableStickerDto[]> {
   const photos = (await loadItemInstructions(env.DB, [itemId])).get(itemId) ?? [];
-  const views = await buildInstructionViews(env, itemId, [buId], photos);
+  const needs = (await loadItemNeeds(env.DB, [itemId])).get(itemId) ?? [];
+  const views = await buildItemInstructions(env, itemId, [buId], photos, needs);
   const resolved = new Map<string, { id: string; name: string; alias: string }>();
-  for (const photo of views) {
-    for (const mark of photo.marks) {
-      for (const sticker of mark.resolved) {
-        if (sticker.inactive || resolved.has(sticker.id)) continue;
-        resolved.set(sticker.id, { id: sticker.id, name: sticker.name, alias: sticker.alias });
-      }
+  for (const target of [...views.photos.flatMap((photo) => photo.marks), ...views.needs]) {
+    for (const sticker of target.resolved) {
+      if (sticker.inactive || resolved.has(sticker.id)) continue;
+      resolved.set(sticker.id, { id: sticker.id, name: sticker.name, alias: sticker.alias });
     }
   }
   // Stiker terbawa otomatis (jenis `bu` dengan `applies_to_all_items`) untuk BU serial; tanpa penanda pun berlaku.

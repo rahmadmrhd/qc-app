@@ -380,7 +380,7 @@ export async function actSerialReportBatch(
         if (proofMin > (item.proofPhotoIds?.length ?? 0)) {
           throw validationError(
             'rows',
-            `Unit ${row.serial}: Item ini wajib foto bukti minimal ${proofMin}`,
+            `Unit ${row.serial}: Tipe ini wajib foto bukti minimal ${proofMin}`,
           );
         }
         const planned = qcResultStmts(env, {

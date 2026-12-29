@@ -60,13 +60,6 @@ export function profileOf(
   return bundle?.settings.profiles.find((profile) => profile.brandId === brandId) ?? null;
 }
 
-/** Driver yang punya minimal satu profil di bundel (urut: Mikrotik lalu Ubiquiti). */
-export function driversOf(bundle: Pick<BundleDto, 'settings'> | null): Brand[] {
-  return (['mikrotik', 'ubiquiti'] as const).filter((driver) =>
-    (bundle?.settings.profiles ?? []).some((profile) => profile.driver === driver),
-  );
-}
-
 /**
  * Firmware yang dapat dipakai (punya skrip) untuk profil Merk `brandId` bercara inject `driver`, tanpa kode ganda.
  * Kosong bila Merk belum dipilih atau tak punya profil dengan driver itu.

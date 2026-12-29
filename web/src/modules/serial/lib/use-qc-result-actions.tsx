@@ -40,7 +40,8 @@ const later = (run: () => void, ms: number) => window.setTimeout(run, ms);
 
 /**
  * Mencetak PDF lewat iframe tersembunyi (`contentWindow.print()`), tanpa membuka tab. Bila peramban tak memberi
- * jendela cetak (iframe tak memuat atau `print` gagal), PDF dibuka di tab baru. URL objek dibebaskan setelah selesai
+ * jendela cetak (iframe tak memuat atau `print` gagal), PDF dibuka di tab baru; tab yang diblokir (cetak massal: klik
+ * pengguna sudah lama lewat) diganti unduhan. URL objek dibebaskan setelah selesai
  * cetak (`afterprint`) atau, sebagai cadangan, setelah jeda panjang.
  */
 export function printPdfBlob(blob: Blob): void {
@@ -63,7 +64,18 @@ export function printPdfBlob(blob: Blob): void {
   const openInTab = () => {
     if (released) return;
     frame.remove();
-    window.open(url, '_blank', 'noopener');
+    // Tanpa 'noopener': dengan opsi itu `window.open` selalu mengembalikan null, jadi pemblokiran tak terdeteksi.
+    const tab = window.open(url, '_blank');
+    if (tab) tab.opener = null;
+    else {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'hasil-qc.pdf';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      toast.info('Peramban ini tidak dapat mencetak langsung. PDF diunduh sebagai gantinya.');
+    }
     // Tab baru memuat berkasnya sendiri; URL dibebaskan setelah jeda yang cukup lama.
     timers.push(later(release, 60_000));
   };

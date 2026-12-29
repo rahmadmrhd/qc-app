@@ -20,10 +20,25 @@ const ITEM_OPTIONS = [
   { id: 'i4', brand: 'Lama', model: 'L1', businessUnitIds: ['bu1'], manualBookName: 'Manual Lama' },
 ];
 
+const LOGO_BUS = [
+  { id: 'bu1', code: 'SPC', name: 'Spectrum', status: 'active', logoFileId: 'logo-spc' },
+  { id: 'bu2', code: 'NXT', name: 'Nexus', status: 'active' },
+];
+
+/** `businessUnits.options` menjawab `units`; `files.get` sebuah PNG; selebihnya pilihan item. */
+function mockApi(units: readonly object[] = []) {
+  apiMock.mockImplementation(async (id: string) => {
+    if (id === 'auth.me') return { permissions: {} };
+    if (id === 'businessUnits.options') return units;
+    if (id === 'files.get') return { id: 'x', mime: 'image/png', bytes: new Uint8Array() };
+    return { items: ITEM_OPTIONS, nextCursor: null };
+  });
+}
+
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   apiMock.mockReset();
-  apiMock.mockResolvedValue({ items: ITEM_OPTIONS, nextCursor: null });
+  mockApi();
 });
 
 const FORM_ID = 'qr-design-form';
@@ -85,9 +100,11 @@ async function openTab(name: string) {
 test('pratinjau 3×3 tampil di form; tombol Pratinjau lembar membuka dialog (bukan pratinjau lembar di form)', async () => {
   renderForm();
   expect(screen.getByLabelText('Pratinjau label 3 × 3 cm')).toBeInTheDocument();
-  expect(screen.queryByLabelText('Gambar lembar 10 × 14')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Pratinjau lembar 10 × 14' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Pratinjau lembar' }));
-  expect(await screen.findByLabelText('Gambar lembar 10 × 14')).toBeInTheDocument();
+  expect(
+    await screen.findByRole('dialog', { name: 'Pratinjau lembar 10 × 14' }),
+  ).toBeInTheDocument();
 });
 
 test('mengubah teks memperbarui pratinjau (peringatan overflow muncul untuk title sangat panjang)', async () => {
@@ -269,11 +286,11 @@ const BUS = [
   { id: 'bu3', code: 'OLD', name: 'Lama', status: 'inactive' as const },
 ];
 
-test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama wajib; title boleh kosong; logo awal dari pustaka', async () => {
+test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama wajib; title boleh kosong; logo mengikuti BU', async () => {
+  mockApi(LOGO_BUS);
   const { onSubmit } = renderForm({
     mode: 'defaults',
     canExport: true,
-    logoLibrary: ['x'],
     businessUnits: BUS,
     defaultValues: toPresetFormValues(),
   });
@@ -281,8 +298,7 @@ test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama 
   expect(screen.queryByRole('button', { name: 'Simpan dan ekspor' })).toBeNull();
   expect(screen.queryByRole('tab', { name: /^Detail/ })).toBeNull();
   await openTab('Logo dan bingkai');
-  expect(screen.getByText('Logo awal')).toBeInTheDocument();
-  expect(screen.getByRole('radio', { name: 'Logo 1' })).toBeInTheDocument();
+  expect(screen.getByText(/QR dibuat tanpa logo/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan default' }));
   expect(await screen.findByText('Pilih Business Unit')).toBeInTheDocument();
   expect(screen.getByText('Pilih bagian label untuk nama Manual Book')).toBeInTheDocument();
@@ -292,13 +308,13 @@ test('mode default: tanpa sumber link dan ekspor; nama, BU, dan penempatan nama 
   await pickLink(screen, 'Business Unit', 'SPC - Spectrum');
   await pickSelect(screen, 'Penempatan nama Manual Book', 'Subtitle');
   await openTab('Logo dan bingkai');
-  await userEvent.click(screen.getByRole('radio', { name: 'Logo 1' }));
+  expect(await screen.findByText('SPC - Spectrum', { selector: 'p span' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan default' }));
   expect(onSubmit).toHaveBeenCalledTimes(1);
   expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
     name: 'Standar',
     title: '',
-    logoFileId: 'x',
+    logoFileId: 'logo-spc',
     buId: 'bu1',
     namePlacement: 'subtitle',
   });
@@ -360,12 +376,12 @@ const NEXUS = presetOf('p2', 'Standar Nexus', { buId: 'bu2', namePlacement: 'foo
 
 test('QR baru: isian tersembunyi sampai item dipilih; satu BU menarik preset otomatis, nama dibuat dari tipe item', async () => {
   renderForm({ presets: [SPECTRUM, NEXUS], defaultValues: toQrFormDefaults() });
-  expect(screen.getByRole('combobox', { name: 'Item' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Tipe' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Title')).toBeNull();
   expect(screen.queryByText('Bingkai QR')).toBeNull();
   expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
-  await pickLink(screen, 'Item', 'PBE M5-400');
-  await pickLink(screen, 'Item', 'PBE M5-200');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-200');
   expect(screen.getByText(/Standar Spectrum/)).toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: 'Pilih konfigurasi default' })).toBeNull();
   expect(screen.getByLabelText('Nama Manual Book')).toHaveValue('M5-400/200');
@@ -376,24 +392,24 @@ test('QR baru: isian tersembunyi sampai item dipilih; satu BU menarik preset oto
 
 test('QR baru: satu tab Detail (item dan sumber link) sebelum Isi label', async () => {
   renderForm({ presets: [SPECTRUM], defaultValues: URL_DEFAULTS });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
   expect(tabs).toEqual(['Detail', 'Isi label', 'Logo dan bingkai', 'Ukuran']);
   // Item dan Sumber link satu tab: keduanya tampil bersama tanpa berpindah tab.
-  expect(screen.getByRole('combobox', { name: 'Item' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Tipe' })).toBeInTheDocument();
   expect(screen.getByText('Sumber link')).toBeInTheDocument();
 });
 
 test('bagian yang ditampung nama terkunci (disabled) dan selalu sama dengan nama; nama yang sudah diedit tidak ditimpa', async () => {
   const { onSubmit } = renderForm({ presets: [SPECTRUM], defaultValues: URL_DEFAULTS });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.getByLabelText('Subtitle')).toBeDisabled();
   expect(screen.getByLabelText('Subtitle')).toHaveValue('M5-400');
   const name = screen.getByLabelText('Nama Manual Book');
   await userEvent.clear(name);
   await userEvent.type(name, 'Nama Saya');
   expect(screen.getByLabelText('Subtitle')).toHaveValue('Nama Saya');
-  await pickLink(screen, 'Item', 'PBE M5-200');
+  await pickLink(screen, 'Tipe', 'PBE M5-200');
   expect(name).toHaveValue('Nama Saya');
   expect(screen.getByLabelText('Subtitle')).toHaveValue('Nama Saya');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
@@ -407,8 +423,8 @@ test('bagian yang ditampung nama terkunci (disabled) dan selalu sama dengan nama
 
 test('item lintas BU: pengguna memilih satu preset dari BU item; isian tersembunyi sampai dipilih', async () => {
   renderForm({ presets: [SPECTRUM, NEXUS, presetOf('p3', 'Lain', { buId: 'bu9' })] });
-  await pickLink(screen, 'Item', 'PBE M5-400');
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   expect(screen.getByRole('combobox', { name: 'Pilih konfigurasi default' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Title')).toBeNull();
   expect(await linkOptionNames(screen, 'Pilih konfigurasi default')).toEqual([
@@ -426,7 +442,7 @@ test('BU item tanpa preset: boleh memilih preset mana pun atau "Tanpa preset" (n
     presets: [presetOf('p3', 'Lain', { buId: 'bu9' })],
     defaultValues: URL_DEFAULTS,
   });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.queryByLabelText('Title')).toBeNull();
   await pickLink(screen, 'Pilih konfigurasi default', /Tanpa preset/);
   expect(screen.getByLabelText('Nama Manual Book')).toHaveValue('M5-400');
@@ -440,14 +456,14 @@ test('BU item tanpa preset: boleh memilih preset mana pun atau "Tanpa preset" (n
 
 test('QR baru tanpa konfigurasi default sama sekali: tetap dapat dibuat setelah memilih item', async () => {
   renderForm({ presets: [], defaultValues: toQrFormDefaults() });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.getByText(/nilai bawaan aplikasi/)).toBeInTheDocument();
   expect(screen.getByLabelText('Title')).toBeInTheDocument();
 });
 
 test('item milik Manual Book lain tidak dapat dipilih', async () => {
   renderForm({ presets: [SPECTRUM] });
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   const row = await screen.findByRole('option', { name: /Lama L1/ });
   expect(row).toHaveAttribute('aria-disabled', 'true');
   expect(row).toHaveTextContent('Manual Lama');
@@ -455,7 +471,7 @@ test('item milik Manual Book lain tidak dapat dipilih', async () => {
 
 test('banner penyimpangan muncul saat gaya diubah dari preset dan tidak memblokir simpan', async () => {
   renderForm({ presets: [SPECTRUM], defaultValues: toQrFormDefaults() });
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(screen.queryByRole('status')).toBeNull();
   await openTab('Isi label');
   await userEvent.click(screen.getByRole('button', { name: 'Miring Title' }));
@@ -489,7 +505,7 @@ test('ubah: item tergabung tampil, nama tidak dibuat ulang, bagian terkunci meng
     },
   });
   expect(screen.getByRole('button', { name: 'Hapus PBE M5-400' })).toBeInTheDocument();
-  expect(screen.getByText(/2 item lain tergabung/)).toBeInTheDocument();
+  expect(screen.getByText(/2 tipe lain tergabung/)).toBeInTheDocument();
   expect(screen.getByLabelText('Nama Manual Book')).toHaveValue('Nama Tersimpan');
   expect(screen.getByLabelText('Subtitle')).toBeDisabled();
   expect(screen.getByLabelText('Subtitle')).toHaveValue('Nama Tersimpan');
@@ -517,7 +533,7 @@ test('ubah tanpa item tak terlihat: menghapus semua item ditolak', async () => {
   await openTab('Isi label');
   await userEvent.type(screen.getByLabelText('Title'), 'x');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
-  expect(await screen.findByText('Pilih minimal satu item')).toBeInTheDocument();
+  expect(await screen.findByText('Pilih minimal satu tipe')).toBeInTheDocument();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
@@ -592,7 +608,7 @@ test('peringatan perubahan label: muncul hanya pada konfigurasi yang pernah diek
   const edit = { ...EDIT, namePlacement: '' as const, presetId: '', exportedHash };
   const first = renderForm({ edit, defaultValues: base });
   // hanya item berubah: tanpa dialog
-  await pickLink(screen, 'Item', 'PBE M5-200');
+  await pickLink(screen, 'Tipe', 'PBE M5-200');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(first.onSubmit).toHaveBeenCalledTimes(1);
@@ -640,11 +656,46 @@ test('peringatan untuk konfigurasi yang diekspor sebelum 4a (tanpa versi): tidak
   expect(dialog).not.toHaveTextContent(/usang/i);
 });
 
-test('mode QR: logo dipilih dari pustaka (tanpa unggah)', async () => {
-  renderForm({ logoLibrary: ['x'] });
+test('ubah: logo mengikuti BU konfigurasi default asal, tanpa pilihan logo', async () => {
+  mockApi(LOGO_BUS);
+  const { onSubmit } = renderForm({
+    updatePresets: [presetOf('p1', 'Standar', { buId: 'bu1' })],
+    edit: {
+      items: [{ id: 'i1', brand: 'PBE', model: 'M5-400' }],
+      hiddenItemCount: 0,
+      namePlacement: '',
+      presetId: 'p1',
+      exportedHash: null,
+      legacy: false,
+      stickerVersion: 0,
+    },
+    defaultValues: {
+      ...URL_DEFAULTS,
+      name: 'Panduan',
+      presetId: 'p1',
+      itemIds: ['i1'],
+      title: 'Panduan',
+      logoFileId: 'logo-lama',
+    },
+  });
   await openTab('Logo dan bingkai');
-  expect(screen.getByRole('radio', { name: 'Logo 1' })).toBeInTheDocument();
-  expect(screen.queryByLabelText(/Unggah logo/i)).toBeNull();
+  expect(await screen.findByText('SPC - Spectrum', { selector: 'p span' })).toBeInTheDocument();
+  expect(screen.queryByRole('radio', { name: /^Logo/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  expect(onSubmit.mock.calls[0]?.[0].logoFileId).toBe('logo-spc');
+});
+
+test('BU tanpa logo: logo tersimpan dipertahankan dan ada ajakan mengisi logo', async () => {
+  mockApi(LOGO_BUS);
+  renderForm({
+    mode: 'defaults',
+    businessUnits: BUS,
+    defaultValues: { ...toPresetFormValues(), buId: 'bu2', logoFileId: 'logo-lama' },
+  });
+  await openTab('Logo dan bingkai');
+  expect(await screen.findByText(/belum punya logo/)).toHaveTextContent(
+    'Logo tersimpan tetap dipakai.',
+  );
 });
 
 test('ubah/duplikat: "Perbarui sesuai konfigurasi default" menyalin ulang bagian terpilih; gaya, ukuran, bingkai selalu ikut', async () => {

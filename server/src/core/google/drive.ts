@@ -213,6 +213,16 @@ export function createDriveApi(
     return false;
   }
 
+  /** Folder rilis desktop hanya DIBACA server: installer ditulis CI (`publish-desktop-release.ts`), bukan aplikasi. */
+  const readOnly = settings.DESKTOP_RELEASES_FOLDER_ID;
+
+  function assertNotReadOnly(folderIds: string[]): void {
+    if (readOnly !== '' && folderIds.includes(readOnly)) {
+      console.error('Klien Google menolak operasi: folder rilis desktop hanya-baca');
+      throw denied();
+    }
+  }
+
   async function assertAllowedFolder(folderId: string): Promise<void> {
     if (!(await isAllowedFolder(folderId))) {
       console.error('Klien Google menolak operasi: folder di luar daftar yang diizinkan');
@@ -222,6 +232,7 @@ export function createDriveApi(
 
   /** Berkas yang diubah/dibuang harus berinduk salah satu folder yang diizinkan. */
   async function assertManaged(meta: Meta): Promise<void> {
+    assertNotReadOnly(meta.parents ?? []);
     for (const parent of (meta.parents ?? []).slice(0, 5)) {
       if (await isAllowedFolder(parent)) return;
     }
@@ -415,6 +426,7 @@ export function createDriveApi(
       checkName(name);
       checkMime(mime);
       checkBase64(base64);
+      assertNotReadOnly([folderId]);
       await assertAllowedFolder(folderId);
       const meta = await upload({
         op: 'createFile',
@@ -431,6 +443,7 @@ export function createDriveApi(
     async uploadFile(folderId, name, mime, source, options = {}): Promise<DriveUploadResult> {
       checkName(name);
       checkMime(mime);
+      assertNotReadOnly([folderId]);
       await assertAllowedFolder(folderId);
       const meta = await upload({
         op: 'uploadFile',
@@ -548,6 +561,7 @@ export function createDriveApi(
         throw appError('NOT_FOUND', 'Berkas tidak ditemukan');
       }
       checkName(name);
+      assertNotReadOnly([folderId]);
       await assertAllowedFolder(folderId);
       const response = await http.request({
         op: 'copyFile',

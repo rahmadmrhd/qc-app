@@ -85,10 +85,10 @@ export function postelFormSchema(hiddenCount: number) {
   return z.object({
     items: z
       .array(z.object({ id: z.string(), brand: z.string(), model: z.string() }))
-      .refine((items) => hiddenCount > 0 || items.length > 0, 'Pilih minimal satu item')
+      .refine((items) => hiddenCount > 0 || items.length > 0, 'Pilih minimal satu tipe')
       .refine(
         (items) => items.length <= POSTEL_LIMITS.itemsMax,
-        `Pilih maksimal ${POSTEL_LIMITS.itemsMax} item`,
+        `Pilih maksimal ${POSTEL_LIMITS.itemsMax} tipe`,
       ),
     numbers: z.array(rowSchema).superRefine(checkNumbers),
     note: z

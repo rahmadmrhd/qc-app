@@ -41,7 +41,9 @@ dan manifest yang ditetapkan di sini), kode-tanda-tangan Authenticode (pertanyaa
 | A. Server memproksi aset GitHub Release memakai token baca | tanpa penyimpanan baru; tetapi token baca repo privat (PAT berkedaluwarsa, atau GitHub App) hidup di server, dan server yang disusupi membuka seluruh kode sumber | ditolak: hak akses berlebihan |
 | B. CI mengunggah installer ke server lewat endpoint HTTP, disimpan di volume VPS | tanpa token repo; tetapi butuh endpoint tulis berbadan ~100 MB (batas badan global server hari ini ~10 MB, jadi memperbesar permukaan serangan memori), volume dan retensi baru | ditolak: permukaan tulis baru |
 | A2. Server membaca GitHub Releases publik tanpa token (ditambahkan revisi 2, saat repositori publik) | sederhana, tanpa Drive; tetapi berhenti bekerja begitu repositori kembali privat (butuh token, yaitu pilihan A) dan menjadikan GitHub dependensi pengguna | ditolak: melanggar kendala 3.1 |
-| **C. CI mengunggah ke folder Google Drive khusus; server membaca lewat klien Drive yang sudah ada** | memakai kode teruji (`uploadFile` resumable, `downloadFile` stream, penjaga folder), kuota dan peringatan kuota sudah ada, server hanya butuh hak baca satu folder; CI memegang kunci service account penerbit terpisah (tulis hanya di folder itu) | **dipilih** |
+| **C. CI mengunggah ke folder Google Drive khusus; server membaca lewat klien Drive yang sudah ada** | memakai kode teruji (`uploadFile` resumable, `downloadFile` stream, penjaga folder), kuota dan peringatan kuota sudah ada, server hanya butuh hak baca satu folder; CI memegang login OAuth pemilik Drive (scope `drive.file`) | **dipilih** |
+
+Diubah 2026-12-29 (keputusan pemilik): penerbit bukan lagi service account, melainkan login OAuth pemilik Drive, karena service account tanpa kuota tak dapat mengunggah (`2026-12-29-desktop-beta-design.md`).
 
 Dalam semua pilihan, aset yang sama juga dilampirkan ke GitHub Release privat sebagai arsip pemilik.
 
@@ -102,7 +104,17 @@ menolak berjalan tanpanya. Server tidak memegang kunci apa pun dan hanya menerus
 - `app-updater.ts`: dimulai hanya bila `app.isPackaged`, bukan mode `--smoke`/`--smoke-ui`, dan `serverUrl` valid (aturan `settings.ts`);
   cek saat start (tertunda) dan tiap 6 jam; **pembaruan tidak pernah dipasang saat inject Country Lock berjalan** (dijaga seperti
   `ui reload`); `autoDownload=false`.
-- Pengalaman pengguna: dialog bawaan OS (tanpa kanal jembatan baru, jadi tidak menaikkan `BRIDGE_VERSION`) berisi versi dan ringkasan
+- Cek manual (keputusan pemilik 2026-12-29, agar pengguna tak perlu menunggu cek berkala): dialog "Tentang aplikasi" di desktop
+  berjembatan >= v27 memuat tombol "Periksa pembaruan" (kanal `app.check`, tidak mengunduh). Bila ada versi baru, dialog di dalam
+  aplikasi menampilkan versi dan catatan rilis dengan pilihan "Nanti" / "Unduh dan pasang"; yang terakhir memakai `app.update`
+  (unduh, pasang, mulai ulang) dan ditahan selama ada isian belum tersimpan; dialog Tentang terkunci selama mengunduh, dan versi
+  yang dikonfirmasi dikirim ke proses utama dan pemasangan dibatalkan bila rilisnya sudah berganti. Cek yang gagal (jaringan, server
+  selain 404, jawaban atau tanda tangan tak sah, rilis tanpa berkas untuk arsitektur ini) dilaporkan "Gagal memeriksa
+  pembaruan"; selain itu pesannya netral "Tidak ada pembaruan yang ditemukan" (404 seragam juga dipakai saat folder rilis tak
+  terbaca). Unduhan yang belum selesai sesudah 30 menit dibatalkan (batas total: server tak mengirim `content-length`, jadi kemajuan tak terukur; berlaku juga bagi unduhan dari cek berkala, sehingga koneksi di bawah sekitar 0,6 Mbps tak dapat memperbarui otomatis), dan kunci dialog lepas bila aplikasi tak mulai ulang dalam 15 detik. Sesi Mode Multi yang berjalan, termasuk
+  menunggu perangkat, dihitung sibuk (tak ada cek, pemasangan, atau mulai ulang). Footer halaman login desktop memuat versi server
+  dan versi desktop. Deskripsi installer "QC App Desktop" (beta "QC App Desktop Beta").
+- Pengalaman pengguna (cek berkala): dialog bawaan OS (tanpa kanal jembatan) berisi versi dan ringkasan
   changelog dengan pilihan "Perbarui sekarang" / "Nanti"; "Nanti" menunda hingga cek berikutnya; pembaruan terunduh dipasang
   saat keluar bila belum dipilih. Pembaruan tidak memaksa; versi UI/jembatan yang tak cocok tetap ditangani gerbang `minBridge` yang ada.
 - Pembaruan berjalan tanpa login (Country Lock tak butuh login); tanpa Bearer dan tanpa cookie.

@@ -69,7 +69,7 @@ export function buildCommands(a: WorkbenchCommandActions): WorkbenchCommand[] {
     },
     { id: 'preset-ringkas', label: 'Susunan: Ringkas', run: () => a.applyPreset('Ringkas') },
     { id: 'sync-bundle', label: 'Sinkron bundel', run: a.syncBundle },
-    { id: 'sync-catalog', label: 'Sinkron Data Item', run: a.syncCatalog },
+    { id: 'sync-catalog', label: 'Sinkron Data Tipe', run: a.syncCatalog },
     { id: 'recheck-network', label: 'Cek ulang jaringan', run: a.recheckNetwork },
   );
   if (a.rotationAvailable) {

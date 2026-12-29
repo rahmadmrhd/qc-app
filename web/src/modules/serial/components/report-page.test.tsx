@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { pickLink } from '@/test/link-field';
 import { ReportPage } from './report-page';
 
@@ -194,6 +195,7 @@ beforeEach(() => {
 test('header hanya berisi Business Unit dan Tanggal (tanpa Lokasi); BU terkunci sesudah unit ditambahkan', async () => {
   foundMatches = [EXISTING_GOOD];
   renderPage();
+  expect(hasUnsavedChanges()).toBe(false);
   const header = screen
     .getByText('Tanggal laporan')
     .closest('[data-tour="report-header"]') as HTMLElement;
@@ -202,6 +204,7 @@ test('header hanya berisi Business Unit dan Tanggal (tanpa Lokasi); BU terkunci 
 
   await userEvent.type(screen.getByLabelText('Serial Number'), 'abc123{Enter}');
   expect(await screen.findByText('ABC123')).toBeInTheDocument();
+  expect(hasUnsavedChanges()).toBe(true);
   expect(
     screen.getByText('BU terkunci setelah Serial Number ditambahkan ke daftar.'),
   ).toBeInTheDocument();
@@ -216,7 +219,7 @@ test('campuran unit terdaftar + unit baru (pilih Item & Lokasi per baris) + cata
   expect(await screen.findByText('NEW-001')).toBeInTheDocument();
 
   // Unit baru memilih Item dan Lokasi di barisnya.
-  await pickLink(screen, 'Item baris 2', 'Cisco C9200');
+  await pickLink(screen, 'Tipe baris 2', 'Cisco C9200');
   await pickLink(screen, 'Lokasi baris 2', 'Surabaya (SBY)');
 
   // Catatan global editor disallow gambar inline (`maxImages=0`) & memblokir submit saat ada mention tak dikenal.
@@ -275,7 +278,7 @@ test('Item berpasangan: field SN 2 muncul, wajib diisi, dan terkirim sebagai ser
   renderPage();
   await userEvent.type(screen.getByLabelText('Serial Number'), 'PAIR-1{Enter}');
   expect(await screen.findByText('PAIR-1')).toBeInTheDocument();
-  await pickLink(screen, 'Item baris 1', 'Radio Pair');
+  await pickLink(screen, 'Tipe baris 1', 'Radio Pair');
   await pickLink(screen, 'Lokasi baris 1', 'Jakarta (JKT)');
   const sn2 = await screen.findByLabelText(/SN 2/);
   await userEvent.type(sn2, 'pair-2{Enter}');

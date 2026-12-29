@@ -15,6 +15,7 @@ import {
   NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
+  ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
@@ -72,7 +73,17 @@ const bridge: QcBridge = {
   },
   routerSync: {
     readDiff: () => invoke(BRIDGE_CHANNELS.routerSyncReadDiff),
-    backupAndApply: (steps) => invoke(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps),
+    backupAndApply: (steps, files) =>
+      files === undefined
+        ? invoke(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)
+        : invoke(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps, files),
+    onFileProgress: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(ROUTER_FILES_PROGRESS_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(ROUTER_FILES_PROGRESS_EVENT, listener);
+      };
+    },
     onProgress: (cb) => {
       // Satu muatan `{ done, remaining }` lewat IPC, dibongkar jadi dua argumen di sini; objek `event` Electron
       // tidak bocor ke renderer.
@@ -96,6 +107,18 @@ const bridge: QcBridge = {
       invoke(BRIDGE_CHANNELS.routerRotationMoveTo, fromBrandId, toBrandId, port, routerKey),
     status: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationStatus, brandId),
   },
+  routerMode: {
+    status: (brandId, mode) => invoke(BRIDGE_CHANNELS.routerModeStatus, brandId, mode),
+    apply: (brandId, mode, ports) => invoke(BRIDGE_CHANNELS.routerModeApply, brandId, mode, ports),
+  },
+  routerSetup: {
+    inspect: (password) => invoke(BRIDGE_CHANNELS.routerSetupInspect, password),
+    enableAdvanced: (password, serial) =>
+      invoke(BRIDGE_CHANNELS.routerSetupEnableAdvanced, password, serial),
+    run: (password, serial) => invoke(BRIDGE_CHANNELS.routerSetupRun, password, serial),
+    deviceMode: () => invoke(BRIDGE_CHANNELS.routerSetupDeviceMode),
+    requestAdvanced: () => invoke(BRIDGE_CHANNELS.routerSetupRequestAdvanced),
+  },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
     reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),
@@ -117,12 +140,17 @@ const bridge: QcBridge = {
     readInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadInfo, req),
     readRouterInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadRouterInfo, req),
   },
+  routerPort: {
+    inspect: () => invoke(BRIDGE_CHANNELS.routerPortInspect),
+    add: (request) => invoke(BRIDGE_CHANNELS.routerPortAdd, request),
+  },
   credentials: {
     add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
     status: () => invoke(BRIDGE_CHANNELS.credentialStatus),
     list: () => invoke(BRIDGE_CHANNELS.credentialList),
     update: (id, cred) => invoke(BRIDGE_CHANNELS.credentialUpdate, { id, ...cred }),
     remove: (id) => invoke(BRIDGE_CHANNELS.credentialRemove, id),
+    tryDevice: (req) => invoke(BRIDGE_CHANNELS.credentialTry, req),
     onChange: (cb) => {
       // Hanya `CredentialStatusDto` (jumlah, tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
@@ -148,6 +176,7 @@ const bridge: QcBridge = {
     status: () => invoke(BRIDGE_CHANNELS.authStatus),
     login: () => invoke(BRIDGE_CHANNELS.authLogin),
     logout: () => invoke(BRIDGE_CHANNELS.authLogout),
+    requestAccess: () => invoke(BRIDGE_CHANNELS.authRequestAccess),
     onChange: (cb) => {
       // Hanya `AuthStatus` (tanpa token) yang diteruskan; objek `event` Electron tidak bocor.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
@@ -170,7 +199,9 @@ const bridge: QcBridge = {
   },
   app: {
     version: () => invoke(BRIDGE_CHANNELS.appVersion),
-    update: () => invoke(BRIDGE_CHANNELS.appUpdate),
+    update: (expectedVersion) =>
+      invoke(BRIDGE_CHANNELS.appUpdate, ...(expectedVersion ? [expectedVersion] : [])),
+    check: () => invoke(BRIDGE_CHANNELS.appCheck),
     openDownloads: () => invoke(BRIDGE_CHANNELS.appOpenDownloads),
   },
   catalog: {

@@ -1,6 +1,6 @@
 import type { RouterStatus } from '@countrylock/bridge-contract';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createFakeBridge, createFakeRouterStatus } from './fake-bridge';
 import { supportsRouter, useRouter } from './use-router';
 
@@ -92,5 +92,69 @@ describe('useRouter', () => {
     // `check()` yang dikembalikan hook ini adalah SATU-SATUNYA jalur yang dipakai tombol "Periksa lagi"
     // (`router-card.tsx`) -- harus menyertakan `manual: true` supaya proses utama melewati backoff.
     expect(bridge.routerCheckManual.at(-1)).toBe(true);
+  });
+});
+
+test('lostAt: terisi saat router yang tadinya terbaca hilang, dilepas saat kembali', async () => {
+  const bridge = createFakeBridge();
+  const { result } = renderHook(() => useRouter(bridge));
+  await waitFor(() => expect(result.current.status?.verdict.kind).toBe('ok'));
+  expect(result.current.lostAt).toBeNull();
+  act(() => bridge.emitRouter({ verdict: { kind: 'checking', message: '' } }));
+  expect(result.current.lostAt).toBeNull();
+  act(() => bridge.emitRouter({ verdict: { kind: 'not-found', message: 'x' } }));
+  const since = result.current.lostAt;
+  expect(since).toEqual(expect.any(Number));
+  act(() => bridge.emitRouter({ verdict: { kind: 'unavailable', message: 'x' } }));
+  expect(result.current.lostAt).toBe(since);
+  act(() => bridge.emitRouter({ verdict: { kind: 'ok', message: '' } }));
+  expect(result.current.lostAt).toBeNull();
+});
+
+describe('useRouter: meminta device-mode advanced', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const start = async (setup: Partial<ReturnType<typeof createFakeBridge>['routerSetup']>) => {
+    vi.useFakeTimers();
+    const bridge = createFakeBridge({ routerSetup: setup });
+    const { result } = renderHook(() => useRouter(bridge));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(async () => result.current.advanced?.request());
+    return { bridge, result };
+  };
+
+  test('menunggu selama router mati, lalu memeriksa ulang sendiri', async () => {
+    const deviceMode = vi.fn(async () => 'ready' as const).mockResolvedValueOnce(null as never);
+    const { bridge, result } = await start({ deviceMode });
+    expect(result.current.advanced?.phase).toBe('waiting');
+    const before = bridge.routerCalls.check;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(result.current.advanced?.phase).toBe('waiting');
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(result.current.advanced?.phase).toBe('idle');
+    expect(bridge.routerCalls.check).toBe(before + 1);
+  });
+
+  test('lewat 5 menit = boleh meminta lagi; masih tertunda = tetap menunggu; ditolak = alasan', async () => {
+    const late = await start({
+      requestAdvanced: async () => ({ ok: false, reason: 'device-mode-pending' }),
+    });
+    expect(late.result.current.advanced).toMatchObject({ phase: 'waiting', error: null });
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 5000));
+    expect(late.result.current.advanced?.phase).toBe('idle');
+    const spent = await start({
+      requestAdvanced: async () => ({ ok: false, reason: 'device-mode-attempts' }),
+    });
+    expect(spent.result.current.advanced).toMatchObject({
+      phase: 'idle',
+      error: 'device-mode-attempts',
+    });
+    const ready = await start({
+      requestAdvanced: async () => ({ ok: false, reason: 'device-mode-ready' }),
+    });
+    expect(ready.result.current.advanced).toMatchObject({
+      phase: 'idle',
+      error: 'device-mode-ready',
+    });
   });
 });

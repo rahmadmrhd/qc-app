@@ -23,7 +23,7 @@ function plainSource(over: Partial<FileSource> = {}): FileSource {
   };
 }
 
-function libraryItem(id: string, name = `Item ${id}`): LibraryItem {
+function libraryItem(id: string, name = `Tipe ${id}`): LibraryItem {
   return {
     id,
     name,
@@ -312,16 +312,16 @@ test('Shift+klik di pustaka memilih rentang dan berhenti di batas maxFiles denga
   });
   setup({ source, maxFiles: 3 });
   await userEvent.click(screen.getByRole('tab', { name: /Pustaka/ }));
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Item 1' }));
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Tipe 1' }));
   const user = userEvent.setup();
   await user.keyboard('{Shift>}');
-  await user.click(screen.getByRole('checkbox', { name: 'Pilih Item 6' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Pilih Tipe 6' }));
   await user.keyboard('{/Shift}');
   for (const id of ['1', '2', '3']) {
-    expect(screen.getByRole('checkbox', { name: `Pilih Item ${id}` })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Pilih Tipe ${id}` })).toBeChecked();
   }
   for (const id of ['4', '5', '6']) {
-    expect(screen.getByRole('checkbox', { name: `Pilih Item ${id}` })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Pilih Tipe ${id}` })).not.toBeChecked();
   }
   expect(toastError).toHaveBeenCalledWith('Maksimal 3 berkas');
   expect(screen.getByRole('button', { name: 'Lampirkan (3)' })).toBeInTheDocument();
@@ -336,16 +336,16 @@ test('rentang mundur yang terpotong maxFiles mempertahankan item terdekat dari j
   });
   setup({ source, maxFiles: 3 });
   await userEvent.click(screen.getByRole('tab', { name: /Pustaka/ }));
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Item 6' }));
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Tipe 6' }));
   const user = userEvent.setup();
   await user.keyboard('{Shift>}');
-  await user.click(screen.getByRole('checkbox', { name: 'Pilih Item 1' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Pilih Tipe 1' }));
   await user.keyboard('{/Shift}');
   for (const id of ['6', '5', '4']) {
-    expect(screen.getByRole('checkbox', { name: `Pilih Item ${id}` })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Pilih Tipe ${id}` })).toBeChecked();
   }
   for (const id of ['1', '2', '3']) {
-    expect(screen.getByRole('checkbox', { name: `Pilih Item ${id}` })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Pilih Tipe ${id}` })).not.toBeChecked();
   }
   expect(toastError).toHaveBeenCalledWith('Maksimal 3 berkas');
 });
@@ -359,20 +359,20 @@ test('rentang terpotong maxFiles: jangkar baru = id terakhir yang terpilih', asy
   });
   setup({ source, maxFiles: 3 });
   await userEvent.click(screen.getByRole('tab', { name: /Pustaka/ }));
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Item 1' }));
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih Tipe 1' }));
   const user = userEvent.setup();
   await user.keyboard('{Shift>}');
-  await user.click(screen.getByRole('checkbox', { name: 'Pilih Item 6' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Pilih Tipe 6' }));
   expect(toastError).toHaveBeenCalledTimes(1);
   // Jangkar sekarang 3: rentang 3..2 sudah terpilih semua (tanpa toast); dari jangkar 6 ia akan terpotong lagi.
-  await user.click(screen.getByRole('checkbox', { name: 'Pilih Item 2' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Pilih Tipe 2' }));
   await user.keyboard('{/Shift}');
   expect(toastError).toHaveBeenCalledTimes(1);
   for (const id of ['1', '2', '3']) {
-    expect(screen.getByRole('checkbox', { name: `Pilih Item ${id}` })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Pilih Tipe ${id}` })).toBeChecked();
   }
   for (const id of ['4', '5', '6']) {
-    expect(screen.getByRole('checkbox', { name: `Pilih Item ${id}` })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Pilih Tipe ${id}` })).not.toBeChecked();
   }
 });
 
@@ -385,15 +385,15 @@ test('klik item yang ditolak kapasitas penuh tidak memindahkan jangkar', async (
   setup({ source, maxFiles: 3 });
   await userEvent.click(screen.getByRole('tab', { name: /Pustaka/ }));
   for (const id of ['1', '2', '3']) {
-    await userEvent.click(await screen.findByRole('checkbox', { name: `Pilih Item ${id}` }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: `Pilih Tipe ${id}` }));
   }
   // Kapasitas penuh: item 7 ditolak, jangkar tetap 3.
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih Item 7' }));
-  expect(screen.getByRole('checkbox', { name: 'Pilih Item 7' })).not.toBeChecked();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih Tipe 7' }));
+  expect(screen.getByRole('checkbox', { name: 'Pilih Tipe 7' })).not.toBeChecked();
   toastError.mockClear();
   const user = userEvent.setup();
   await user.keyboard('{Shift>}');
-  await user.click(screen.getByRole('checkbox', { name: 'Pilih Item 2' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Pilih Tipe 2' }));
   await user.keyboard('{/Shift}');
   // Dari jangkar 3 rentang 3..2 sudah terpilih semua; dari jangkar 7 ia akan terpotong dan memunculkan toast.
   expect(toastError).not.toHaveBeenCalled();

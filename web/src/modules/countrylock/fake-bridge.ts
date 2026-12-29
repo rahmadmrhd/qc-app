@@ -34,6 +34,9 @@ export type FakeOverrides = {
   router?: Partial<QcBridge['router']>;
   routerSync?: Partial<QcBridge['routerSync']>;
   routerRotation?: Partial<QcBridge['routerRotation']>;
+  routerMode?: Partial<QcBridge['routerMode']>;
+  routerSetup?: Partial<QcBridge['routerSetup']>;
+  routerPort?: Partial<QcBridge['routerPort']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -401,7 +404,13 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const defaultRun = async (req: InjectRequest): Promise<InjectResult> => {
     emit({ id: req.id, stage: 'connecting', message: 'Menghubungkan ke perangkat' });
     emit({ id: req.id, stage: 'running', message: 'Skrip berjalan' });
-    return { ok: true, stage: 'completed', message: 'Inject selesai' };
+    return {
+      ok: true,
+      stage: 'completed',
+      message: 'Inject selesai',
+      // Bacaan sesudah skrip (mode tunggal): negara Indonesia = terverifikasi.
+      info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+    };
   };
   const run = overrides.inject?.run ?? defaultRun;
 
@@ -490,6 +499,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         diff: FAKE_ROUTER_DIFF,
         actual: FAKE_ROUTER_INVENTORY,
         blockedBySelfConnection: [],
+        files: { send: [], remove: [], clean: true },
       }),
       backupAndApply: async () => ({
         completed: [],
@@ -501,6 +511,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         backupPath: 'router-backups/fake-router/fake.json',
       }),
       onProgress: () => () => undefined,
+      onFileProgress: () => () => undefined,
       ...overrides.routerSync,
     },
     // Bawaan: router sudah di target yang diminta (tanpa drift, tanpa jurnal) -- cukup bagi pratinjau web untuk
@@ -518,6 +529,20 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         journal: null,
       }),
       ...overrides.routerRotation,
+    },
+    // Bawaan: router tak terbaca = tanpa peringatan mode dan tanpa penahan.
+    routerMode: {
+      status: async () => null,
+      apply: async () => ({ ok: true as const }),
+      ...overrides.routerMode,
+    },
+    routerSetup: {
+      inspect: async () => ({ ok: false as const, reason: 'unreachable' as const }),
+      enableAdvanced: async () => ({ ok: true as const }),
+      run: async () => ({ ok: true as const }),
+      deviceMode: async () => null,
+      requestAdvanced: async () => ({ ok: true as const }),
+      ...overrides.routerSetup,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.
@@ -583,6 +608,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       }),
       login: async () => undefined,
       logout: async () => undefined,
+      requestAccess: async () => 'sent' as const,
       onChange: () => () => undefined,
       ...overrides.auth,
     },
@@ -611,6 +637,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         message: 'Pembaruan otomatis tidak aktif di instalasi ini',
       }),
       openDownloads: async () => undefined,
+      check: async () => ({
+        status: 'unavailable' as const,
+        message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+      }),
       ...overrides.app,
     },
     pending: {
@@ -675,6 +705,17 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       ...overrides.multi,
     },
+    routerPort: {
+      inspect: async () => ({
+        ok: true as const,
+        serial: 'SN-R',
+        port: 'ether3',
+        toBridge: 'bridge',
+        fromBridge: null,
+      }),
+      add: async () => ({ ok: true as const }),
+      ...overrides.routerPort,
+    },
     credentials: {
       add: async (cred) => {
         credentialAdds.push({ ...cred });
@@ -683,6 +724,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       status: async () => ({ count: credentialCount }),
       list: async () => credentialEntries.map((e) => ({ ...e })),
+      tryDevice: async () => ({
+        ok: true as const,
+        info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+      }),
       update: async (id, cred) => {
         const at = credentialEntries.findIndex((e) => e.id === id);
         if (at < 0) return false;

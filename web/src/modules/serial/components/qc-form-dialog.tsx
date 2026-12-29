@@ -507,7 +507,7 @@ export function QcFormContent(
             {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Periksa informasi item dan serial, tambahkan foto bukti, lalu simpan.
+            Periksa informasi tipe dan serial, tambahkan foto bukti, lalu simpan.
           </DialogDescription>
         </>
       ) : (

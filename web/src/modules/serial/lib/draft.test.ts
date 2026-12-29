@@ -6,9 +6,12 @@ import {
   applyResults,
   type Defaults,
   fromQcsnRows,
+  isDuplicateNew,
   isProofRejection,
   missingDefaults,
+  modeProblem,
   proofIdsOf,
+  RECORDED_ROW_MESSAGE,
   removeRows,
   type StagingRow,
   toBatches,
@@ -123,7 +126,7 @@ test('applyResults: created dibuang, lainnya ditandai, urutan terjaga', () => {
   const results: SerialRowResult[] = [
     { clientId: id(0), result: 'created', message: '' },
     { clientId: id(1), result: 'duplicate', message: 'Serial sudah terdaftar' },
-    { clientId: id(2), result: 'invalid', message: 'Item tidak ditemukan' },
+    { clientId: id(2), result: 'invalid', message: 'Tipe tidak ditemukan' },
   ];
   const next = applyResults(rows, results);
   expect(next.map((row) => row.serial)).toEqual(['A2', 'A3', 'A4']);
@@ -344,7 +347,7 @@ test('applyResults: foto kedaluwarsa atau tak dikenal membuang foto baris (baris
       result: 'invalid',
       message: 'Ada foto yang tidak dikenal atau sudah dipakai',
     },
-    { clientId: id(2), result: 'invalid', message: 'Item tidak ditemukan' },
+    { clientId: id(2), result: 'invalid', message: 'Tipe tidak ditemukan' },
   ]);
   expect(next).toHaveLength(3);
   expect(next[0]).toMatchObject({
@@ -363,7 +366,7 @@ test('missingDefaults: daftar label field Default yang kosong menurut urutan for
   expect(missingDefaults({ itemId: '', buId: '', locationId: '', testDate: '' })).toEqual([
     'Lokasi',
     'Tanggal uji',
-    'Item',
+    'Tipe',
     'Business Unit',
   ]);
   expect(missingDefaults({ ...full, locationId: '' })).toEqual(['Lokasi']);
@@ -402,7 +405,7 @@ test('applyBulk: ganti item memperbarui proofMin baris terpilih saja', () => {
 });
 
 test('isProofRejection tidak mengenali pesan wajib foto (foto baris tidak boleh dikosongkan)', () => {
-  expect(isProofRejection('Item ini wajib foto bukti minimal 2')).toBe(false);
+  expect(isProofRejection('Tipe ini wajib foto bukti minimal 2')).toBe(false);
   expect(isProofRejection('Foto sudah kedaluwarsa, unggah ulang')).toBe(true);
 });
 
@@ -415,4 +418,34 @@ test('applyBulk: mengganti BU saja juga mengosongkan pilihan stiker ke null (sti
   const next = applyBulk(rows, ids, { buId: 'b2', buLabel: 'BU2' });
   expect(next[0]).toMatchObject({ buId: 'b2', buLabel: 'BU2', stickers: null });
   expect(next[1]).toBe(rows[1]);
+});
+
+test('modeProblem: hanya baris Country Lock Catat Baru yang tercatat dan belum pernah dikirim', () => {
+  const [fresh] = seed(['SN1']) as [StagingRow];
+  const recorded: StagingRow = {
+    ...fresh,
+    source: 'countrylock',
+    existing: { id: 'sn-1' } as StagingRow['existing'],
+  };
+  expect(modeProblem(fresh)).toBeNull();
+  expect(modeProblem(recorded)).toBe(RECORDED_ROW_MESSAGE);
+  expect(modeProblem({ ...recorded, mode: 'recheck' })).toBeNull();
+  // Sudah terkirim tanpa jawaban: kiriman ulang harus sampai ke server (replay `clientId`).
+  expect(modeProblem({ ...recorded, attempted: true })).toBeNull();
+  // Baris manual tidak ditahan: dilewati saat Simpan sebagai duplikat.
+  expect(modeProblem({ ...recorded, source: 'manual' })).toBeNull();
+  expect(isDuplicateNew({ ...recorded, source: 'manual' })).toBe(true);
+  expect(isDuplicateNew(recorded)).toBe(false);
+});
+
+test('mode baris diambil dari mode saat serial ditambahkan', () => {
+  expect(seed(['SN1'])[0]?.mode).toBe('new');
+  const [row] = addSerials(
+    [],
+    'SN2',
+    { ...defaults, mode: 'recheck' },
+    () => 'id-mode-0001',
+    () => '2026-11-12T10:00:00.000Z',
+  ).rows;
+  expect(row?.mode).toBe('recheck');
 });

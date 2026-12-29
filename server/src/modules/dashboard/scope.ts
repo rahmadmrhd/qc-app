@@ -1,6 +1,7 @@
 import { appError } from '@server/core/errors';
 import { FILTER_LIST_MAX } from '@server/core/validate';
 import type { UserContext } from '@server/modules/access/context';
+import { arrivalBuIds } from '@server/modules/arrival/access';
 import { readableBuIds } from '@server/modules/serial/access';
 import { isLocatedModule } from '@shared/assignments';
 import { BU_MODULES, buIdsWithLevel } from '@shared/business-units';
@@ -38,6 +39,8 @@ export interface ResolvedScope {
   today: string;
   /** BU Serial/Laporan yang boleh dibaca dan lolos filter. */
   buIds: string[];
+  /** BU Barang Masuk (`arrival >= view`), lolos filter. Terpisah dari `buIds` agar hak satu modul tak membuka yang lain. */
+  arrivalBuIds: string[];
   /** Lokasi Serah Terima: `handover >= view` ATAU `qc >= edit`, lolos filter. */
   handoverLocationIds: string[];
   /** Lokasi stok stiker: `stickerstock >= view`, lolos filter. */
@@ -76,6 +79,8 @@ export interface ResolveScopeOptions {
    * `validatePublicQuery` sebelum sampai sini.
    */
   trustedLists?: boolean;
+  /** Filter BU khusus Barang Masuk (himpunan beku tautan); tak diberikan = `filter.buIds`. */
+  arrivalBuFilter?: readonly string[];
 }
 
 export function resolveScope(
@@ -109,6 +114,7 @@ export function resolveScope(
     prevToIso: previous.toIso,
     today: wibDateIso(nowMs),
     buIds: intersect(readableBuIds(user), filter.buIds),
+    arrivalBuIds: intersect(arrivalBuIds(user, 'view'), options.arrivalBuFilter ?? filter.buIds),
     handoverLocationIds: intersect(handover, filter.locationIds),
     stockLocationIds: intersect(stock, filter.locationIds),
     serialLocationIds: filter.locationIds === undefined ? null : [...new Set(filter.locationIds)],

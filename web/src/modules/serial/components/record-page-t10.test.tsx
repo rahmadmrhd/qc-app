@@ -1,6 +1,6 @@
 import type { MeDto, SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -132,11 +132,16 @@ afterEach(() => {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RecordPage />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 function renderControlled(initialRows: StagingRow[]) {
@@ -145,11 +150,16 @@ function renderControlled(initialRows: StagingRow[]) {
     const [rows, setRows] = useState(initialRows);
     return <RecordPage draft={{ rows, replace: setRows }} />;
   }
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <Host />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 async function clickSave(pattern: RegExp) {
@@ -203,12 +213,10 @@ const existingBerform = (): SerialExistingDto => ({
 
 test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog versi terbaru dengan nilai awal terbawa, penanda "dari cek terakhir", Alert isian gugur, dan verdict bawaan Lolos', async () => {
   found = [existingBerform()];
-  renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
-  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
-  await userEvent.paste('OLD001');
-  await userEvent.keyboard('{Enter}');
+  // Baris Cek ulang yang Item-nya sama dengan catatan (Item baris kini mengikuti isian, bukan catatan).
+  renderControlled([
+    makeRow('OLD001', { itemId: 'i7', itemLabel: 'Zyra Berform', mode: 'recheck', stickers: null }),
+  ]);
 
   // Setelah lookup: baris menjadi Cek ulang pada Zyra Berform, ditandai "Form belum diisi", Simpan ditahan.
   expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
@@ -253,7 +261,7 @@ test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog
 test('A2: scan langsung serial lama pada Default Tipe berform membuka QcFormDialog membawa nilai cek terakhir', async () => {
   found = [existingBerform()];
   renderPage();
-  await pickLink(screen, 'Item', 'Zyra Berform');
+  await pickLink(screen, 'Tipe', 'Zyra Berform');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('OLD001');
@@ -388,7 +396,7 @@ test('C2: impor .qcsn lama tanpa qcForm pada Tipe berform ditandai "Form belum d
 
 test('C3: Ubah massal ke Tipe berform menandai "Form belum diisi", menahan Simpan, dan membuka baris memanggil QcFormDialog', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
+  await pickLink(screen, 'Tipe', 'Cisco Polos');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
   await userEvent.paste('BLK001');
@@ -397,7 +405,7 @@ test('C3: Ubah massal ke Tipe berform menandai "Form belum diisi", menahan Simpa
   await userEvent.click(await screen.findByLabelText('Pilih baris BLK001'));
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
   const bulk = await screen.findByRole('dialog', { name: 'Ubah 1 baris' });
-  await pickLink(within(bulk), 'Item (ubah massal)', 'Zyra Berform');
+  await pickLink(within(bulk), 'Tipe (ubah massal)', 'Zyra Berform');
   await userEvent.click(within(bulk).getByRole('button', { name: 'Terapkan ke 1 baris' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
@@ -429,7 +437,7 @@ test('StagingCards menampilkan badge "Form berubah, isi ulang" dan "Form belum d
 test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari definisi lookupMany', async () => {
   const hiddenForm: SerialItemQcFormDto = {
     formId: 'f-hidden',
-    name: 'Form Item Tersembunyi',
+    name: 'Form Tipe Tersembunyi',
     versionId: 'vh-4',
     version: 4,
     fields: [
@@ -450,7 +458,7 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
       serial: 'HID001',
       id: 'sn-hid',
       itemId: 'i-hidden',
-      itemLabel: 'Item Nonaktif Lama',
+      itemLabel: 'Tipe Nonaktif Lama',
       buId: 'b1',
       buCode: 'BU1',
       buName: 'Business Unit 1',
@@ -470,12 +478,15 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
     },
   ];
 
-  renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
-  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
-  await userEvent.paste('HID001');
-  await userEvent.keyboard('{Enter}');
+  // Baris Cek ulang yang Item-nya sama dengan catatan (Item baris kini mengikuti isian, bukan catatan).
+  renderControlled([
+    makeRow('HID001', {
+      itemId: 'i-hidden',
+      itemLabel: 'Tipe Nonaktif Lama',
+      mode: 'recheck',
+      stickers: null,
+    }),
+  ]);
 
   expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
   expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();
@@ -484,7 +495,7 @@ test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari defini
   // Membuka baris memakai definisi cadangan dari lookupMany beserta nilai awal cek terakhir.
   await userEvent.click(screen.getByRole('button', { name: 'Detail HID001' }));
   const dialog = await screen.findByRole('dialog');
-  expect(dialog).toHaveTextContent('Form Item Tersembunyi v4');
+  expect(dialog).toHaveTextContent('Form Tipe Tersembunyi v4');
   expect(within(dialog).getByLabelText(/Pemeriksaan khusus/)).toHaveValue('nilai lama');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Lolos' }));
@@ -510,12 +521,10 @@ test('O5: definisi form dari serials.itemOptions tetap menang atas cadangan dari
     version: 1,
   };
   found = [{ ...existingBerform(), qcForm: olderLookupForm }];
-  renderPage();
-  await pickLink(screen, 'Item', 'Cisco Polos');
-  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
-  await userEvent.paste('OLD001');
-  await userEvent.keyboard('{Enter}');
+  // Baris Cek ulang yang Item-nya sama dengan catatan (Item baris kini mengikuti isian, bukan catatan).
+  renderControlled([
+    makeRow('OLD001', { itemId: 'i7', itemLabel: 'Zyra Berform', mode: 'recheck', stickers: null }),
+  ]);
 
   expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
   expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();

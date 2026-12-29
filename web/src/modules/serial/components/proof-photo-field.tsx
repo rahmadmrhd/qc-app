@@ -45,12 +45,10 @@ function ProofThumb({
   photo,
   index,
   suffix,
-  variant,
 }: {
   photo: ProofPhotoRef;
   index: number;
   suffix: string;
-  variant: 'thumb' | 'large';
 }) {
   const [broken, setBroken] = useState(false);
   // Selalu diturunkan dari id: `thumbUrl` hasil bacaan draf tak dipercaya (draf dapat diubah di perangkat).
@@ -61,19 +59,13 @@ function ProofThumb({
       </p>
     );
   }
-  return variant === 'thumb' ? (
+  return (
     <img
       src={proofThumbUrl(photo.id, 'thumb')}
       alt={`Foto bukti ${index + 1}${suffix}`}
       className="size-full object-cover"
       loading="lazy"
       onError={() => setBroken(true)}
-    />
-  ) : (
-    <img
-      src={proofThumbUrl(photo.id)}
-      alt={`Pratinjau besar foto ${index + 1}`}
-      className="max-h-[70dvh] max-w-full object-contain"
     />
   );
 }
@@ -88,9 +80,8 @@ export function proofAttachmentItems(
     name: `foto ${index + 1}`,
     mime: photo.mime,
     size: photo.size,
-    renderImage: (variant) => (
-      <ProofThumb photo={photo} index={index} suffix={suffix} variant={variant} />
-    ),
+    renderImage: () => <ProofThumb photo={photo} index={index} suffix={suffix} />,
+    view: { src: proofThumbUrl(photo.id) },
   }));
 }
 

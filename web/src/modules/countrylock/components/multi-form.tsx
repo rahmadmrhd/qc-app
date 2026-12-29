@@ -26,13 +26,13 @@ import {
   parseConcurrency,
   saveMultiPrefs,
 } from '../lib/multi-prefs';
-import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
+import { resolveTypeApplication } from '../lib/type-firmware';
 import { useInjectTarget } from '../use-inject-target';
 import type { UseMulti } from '../use-multi';
-import { MULTI_BRAND, type UseMultiBrand } from '../use-multi-brand';
+import { multiTipeOptions, type UseMultiBrand } from '../use-multi-brand';
 
 /**
- * Form konfigurasi batch Multi: Merk (yang bercara inject Ubiquiti; satu-satunya terpilih sendiri saat form pertama
+ * Form konfigurasi batch Multi: Merk (Ubiquiti, atau Mikrotik yang punya Tipe paralel; satu-satunya terpilih sendiri saat form pertama
  * dibuka, dan Merk yang hilang dari bundel dikosongkan, lihat `useMultiBrand`), Tipe, Firmware, Business Unit, dan
  * Lokasi dipilih sekali per batch (satu Tipe per batch, keputusan pemilik 2026-11-19) dan terkunci selama Multi berjalan; Concurrent boleh diubah kapan saja. IP komputer yang
  * dikecualikan dari pemindaian diisi proses utama dari bundel. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
@@ -48,7 +48,7 @@ export function MultiForm({
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
   merk: UseMultiBrand;
-  /** Bundel sedang diunduh atau jaringan komputer belum sesuai: batch baru tak dapat dimulai (Hentikan tetap bisa). */
+  /** Bundel sedang diunduh, jaringan komputer, atau mode router belum sesuai: batch baru tak dapat dimulai (Hentikan tetap bisa). */
   startHeld: boolean;
 }) {
   const running = multi.snapshot?.running === true;
@@ -70,10 +70,10 @@ export function MultiForm({
     setTipeId(null);
     setManualFirmware('');
   }
-  const items = useMemo(() => tipeOptionsFor(catalog?.items ?? [], brand), [catalog, brand]);
+  const items = useMemo(() => multiTipeOptions(catalog?.items ?? [], brand), [catalog, brand]);
   const tipe = items.find((item) => item.id === tipeId) ?? null;
   const application = tipe ? resolveTypeApplication(tipe, bundle, brandId) : null;
-  const firmwareOptions = firmwaresOf(bundle, MULTI_BRAND, brandId);
+  const firmwareOptions = brand === null ? [] : firmwaresOf(bundle, brand.driver, brandId);
   const firmwareLocked = application?.ok === true;
   // Pilihan manual yang tak lagi ada (bundel berganti) dianggap belum dipilih.
   const manualAvailable = firmwareOptions.some((firmware) => firmware.code === manualFirmware);
@@ -83,6 +83,18 @@ export function MultiForm({
       ? manualFirmware
       : '';
   const target = useInjectTarget(catalog, tipeId);
+
+  // Tampilan dipasang ulang di tengah batch (muat ulang UI, panel dibangun lagi): isian dipulihkan dari proses utama.
+  const batch = running ? multi.snapshot?.batch : undefined;
+  const batchKey = batch ? JSON.stringify(batch) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dipulihkan hanya saat isi batch atau Merk berubah.
+  useEffect(() => {
+    if (!batch || (batch.brandId !== undefined && batch.brandId !== brandId)) return;
+    setTipeId(batch.itemId);
+    setManualFirmware(batch.firmwareCode);
+    target.setBu(batch.buId);
+    target.setLocation(batch.locationId);
+  }, [batchKey, brandId]);
 
   const concurrency = parseConcurrency(concurrencyText);
   const autoInject = running ? multi.snapshot?.autoInject === true : localAuto;
@@ -247,7 +259,7 @@ export function MultiForm({
       ) : null}
       {oneByOne ? (
         <p role="status" className="text-sm text-warning-text">
-          Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Tipe, jadi perangkat diproses satu
           per satu.
         </p>
       ) : null}

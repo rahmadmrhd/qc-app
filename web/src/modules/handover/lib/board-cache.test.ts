@@ -170,3 +170,16 @@ test('removeHandoverFromBoards: membuang task dari kolom hidup (total turun, kur
   removeHandoverFromBoards(client, 'tak-ada');
   expect(client.getQueryData<Column>(live)?.pages[0]?.total).toBe(4);
 });
+
+test('kolom tersaring tanggal: hanya task yang dibuat pada rentang hari WIB itu; tak disimpan ke perangkat', () => {
+  const client = new QueryClient();
+  const ranged = boardColumnKey(['l1'], 'new', undefined, false, { from: '2026-10-16' });
+  expect(parseBoardQueryKey(ranged)).toBeNull();
+  client.setQueryData(ranged, boardColumnData([], { total: 0 }));
+  const at = (id: string, createdAt: string) =>
+    ({ id, locationId: 'l1', status: 'new', createdAt, updatedAt: createdAt }) as HandoverDto;
+  upsertHandoverInBoards(client, at('lama', '2026-10-15T16:59:00.000Z'));
+  upsertHandoverInBoards(client, at('baru', '2026-10-15T17:00:00.000Z'));
+  const page = client.getQueryData<ReturnType<typeof boardColumnData>>(ranged)?.pages[0];
+  expect(page?.items.map((item) => item.id)).toEqual(['baru']);
+});

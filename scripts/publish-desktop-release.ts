@@ -5,7 +5,7 @@
  *   tarik:    bun run scripts/publish-desktop-release.ts --version X.Y.Z --folder-id <idDrive> --withdraw
  *
  * Rahasia hanya lewat lingkungan/berkas, tak pernah argumen atau log:
- *   GOOGLE_SA_KEY_FILE            berkas kunci service account PENERBIT (hanya berhak menulis folder rilis)
+ *   GOOGLE_SA_KEY_FILE            publisher.json (login OAuth pemilik Drive, scope drive.file; scripts/google-publisher-login.ts)
  *   RELEASE_SIGNING_KEY_FILE      berkas kunci privat Ed25519 penandatangan rilis (*.release-signing-key.pem)
  *   DESKTOP_RELEASE_PUBLIC_KEY_PEM kunci publik yang tertanam di aplikasi (pasangan diperiksa sebelum menandatangani)
  * Kode keluar: 0 berhasil, 1 gagal, 2 salah pakai.
@@ -29,7 +29,7 @@ export type PublishArgs =
   | { mode: 'publish'; version: string; folderId: string; dir: string; changelogFile: string }
   | { mode: 'withdraw'; version: string; folderId: string };
 
-const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-\d{6}-\d{2})?$/;
 
 /** Mengurai argumen; bentuk yang salah (argumen asing, nilai hilang, versi/id tak sah) = `null`. */
 export function parsePublishArgs(argv: string[]): PublishArgs | null {
@@ -81,7 +81,8 @@ async function main(): Promise<number> {
     QR_FOLDER_ID: '',
     QR_DOC_FOLDER_ID: '',
     BACKUP_FOLDER_ID: '',
-    DESKTOP_RELEASES_FOLDER_ID: args.folderId,
+    // Kosong: di server folder ini hanya-baca; penerbit menulisnya lewat ALLOWED_FOLDER_IDS.
+    DESKTOP_RELEASES_FOLDER_ID: '',
     ALLOWED_FOLDER_IDS: [args.folderId],
   });
   if (args.mode === 'withdraw') {

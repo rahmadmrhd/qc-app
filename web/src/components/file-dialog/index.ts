@@ -3,6 +3,7 @@ export {
   type AttachmentItem,
   AttachmentView,
   type AttachmentViewProps,
+  attachmentViewerItems,
   libraryItemToAttachment,
 } from './attachment-view';
 export { FileDialog, type FileDialogProps, type FileDialogResult } from './file-dialog';
@@ -15,7 +16,6 @@ export {
   type FilePickerProps,
 } from './file-picker';
 export { LibraryTab } from './library-tab';
-export { PreviewDialog } from './preview-dialog';
 export { RejectedList } from './rejected-list';
 export type {
   FileLibrarySource,

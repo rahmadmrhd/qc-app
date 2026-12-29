@@ -152,7 +152,7 @@ describe('Tipe katalog -> form inject', () => {
     setup();
     await pickBrand();
     await pickTipe('Tanpa Firmware');
-    expect(await screen.findByText(/Firmware belum diisi di Data Item/)).toBeInTheDocument();
+    expect(await screen.findByText(/Firmware belum diisi di Data Tipe/)).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeEnabled();
     await pickSelect(screen, 'Firmware', 'WA 7.x');
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('WA 7.x');

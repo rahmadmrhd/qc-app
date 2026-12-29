@@ -132,7 +132,7 @@ test('desktop: bar aksi massal di ATAS tabel dengan urutan Batalkan pilihan, jum
   const order = Array.from(bar.querySelectorAll('button, [role=status]')).map(
     (node) => node.textContent,
   );
-  expect(order).toEqual(['Batalkan pilihan', '1 dipilih', 'Aktifkan', 'Hapus']);
+  expect(order).toEqual(['Batalkan pilihan', '1 dipilih', 'Hapus', 'Aktifkan']);
   expect(bar.className).not.toContain('fixed');
   // Di dalam ListPage, HeadroomBar sudah sticky dan pinned sehingga BulkBar tidak menempel sendiri.
   expect(bar.className).not.toContain('sticky');

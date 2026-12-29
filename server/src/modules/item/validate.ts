@@ -5,6 +5,7 @@ import {
   type GetItemInput,
   type ItemAccessoryDto,
   type ItemStickerMarkDto,
+  type ItemStickerNeedInput,
   type ItemStickerPhotoInput,
   type ListItemsPageInput,
   PHOTO_ROTATIONS,
@@ -139,6 +140,46 @@ function readPhotoMarks(
     marks.push({ x: entry.x, y: entry.y, target, note });
   }
   return marks;
+}
+
+/**
+ * Stiker yang dibutuhkan tanpa foto. Tidak dikirim = `undefined` (tidak diubah); `[]` = kosongkan. Sasaran tak boleh
+ * ganda; keberadaannya diperiksa `assertInstructionRefs`.
+ */
+function readStickerNeeds(
+  value: unknown,
+  reader: ObjectReader,
+): ItemStickerNeedInput[] | undefined {
+  if (value === undefined) return undefined;
+  const fail = (message: string): ItemStickerNeedInput[] => {
+    reader.fail('stickerNeeds', message);
+    return [];
+  };
+  if (!Array.isArray(value)) return fail('Harus berupa daftar stiker');
+  if (value.length > INSTRUCTION_LIMITS.needs) {
+    return fail(`Maksimal ${INSTRUCTION_LIMITS.needs} stiker tanpa foto`);
+  }
+  const seen = new Set<string>();
+  const needs: ItemStickerNeedInput[] = [];
+  for (const [index, entry] of value.entries()) {
+    const label = `Stiker tanpa foto ${index + 1}`;
+    if (!isItemRecord(entry)) return fail(`${label}: tidak valid`);
+    const target = readMarkTarget(entry.target);
+    if (target === 'both') return fail(`${label}: pilih stiker atau jenis, bukan keduanya`);
+    if (target === null) return fail(`${label}: pilih jenis atau stiker`);
+    const key = JSON.stringify(target);
+    if (seen.has(key)) return fail(`${label}: sasaran sudah ada di daftar`);
+    seen.add(key);
+    if (entry.note !== undefined && typeof entry.note !== 'string') {
+      return fail(`${label}: catatan harus berupa teks`);
+    }
+    const note = typeof entry.note === 'string' ? entry.note.trim() : '';
+    if (note.length > INSTRUCTION_LIMITS.markNote) {
+      return fail(`${label}: catatan maksimal ${INSTRUCTION_LIMITS.markNote} karakter`);
+    }
+    needs.push({ target, note });
+  }
+  return needs;
 }
 
 /**
@@ -498,6 +539,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
   const lists = firstErrorReader(reader);
   const aliases = readItemAliases(reader.raw('aliases'), lists);
   const stickerPhotos = readStickerPhotos(reader.raw('stickerPhotos'), lists);
+  const stickerNeeds = readStickerNeeds(reader.raw('stickerNeeds'), lists);
   const accessories = readItemAccessories(reader.raw('accessories'), lists);
   const attachments = readItemAttachments(reader.raw('attachments'), lists);
   const detail = readItemDetail(reader.raw('detail'), lists);
@@ -519,6 +561,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
     ...(serialCount !== undefined ? { serialCount } : {}),
     aliases,
     stickerPhotos,
+    ...(stickerNeeds !== undefined ? { stickerNeeds } : {}),
     accessories,
     attachments,
     detail,

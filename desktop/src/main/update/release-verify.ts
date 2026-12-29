@@ -21,10 +21,10 @@ export interface EvaluateInput {
 
 export type Evaluation =
   | { kind: 'available'; manifest: DesktopReleaseManifest; file: ReleaseFile }
-  | { kind: 'none'; reason: string };
+  | { kind: 'none'; reason: string; failed: boolean };
 
 export function evaluateRelease(input: EvaluateInput): Evaluation {
-  const none = (reason: string): Evaluation => ({ kind: 'none', reason });
+  const none = (reason: string, failed = true): Evaluation => ({ kind: 'none', reason, failed });
   // Tanda tangan diperiksa PERTAMA dan atas teks mentah: tak ada yang diurai dari data tak tepercaya sebelum lolos.
   if (!verifyUiManifest(input.manifestJson, input.signature, input.publicKeyPem)) {
     return none('tanda tangan rilis tidak sah');
@@ -32,7 +32,7 @@ export function evaluateRelease(input: EvaluateInput): Evaluation {
   const manifest = parseReleaseManifest(input.manifestJson);
   if (!manifest) return none('manifest rilis tidak dikenal');
   if (compareVersions(manifest.version, input.installedVersion) <= 0) {
-    return none('tidak ada versi yang lebih baru');
+    return none('tidak ada versi yang lebih baru', false);
   }
   const file = manifest.files.find((entry) => entry.arch === input.arch);
   if (!file) return none('rilis tidak memuat berkas untuk arsitektur ini');

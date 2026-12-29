@@ -304,6 +304,7 @@ export function parseReportScope(raw: string): ReportScope | null {
   const value = parseJson(raw);
   if (!isRecord(value)) return null;
   if (!isStringArray(value.buIds) || !isStringArray(value.locationIds)) return null;
+  if (value.arrivalBuIds !== undefined && !isStringArray(value.arrivalBuIds)) return null;
   if (typeof value.locationFiltered !== 'boolean') return null;
   if (!isStringArray(value.offers) || !value.offers.every((key) => OFFER_KEY_SET.has(key))) {
     return null;
@@ -312,6 +313,7 @@ export function parseReportScope(raw: string): ReportScope | null {
   if (widgets === null) return null;
   return {
     buIds: value.buIds,
+    ...(value.arrivalBuIds === undefined ? {} : { arrivalBuIds: value.arrivalBuIds }),
     locationIds: value.locationIds,
     locationFiltered: value.locationFiltered,
     widgets,

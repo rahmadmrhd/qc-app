@@ -21,7 +21,7 @@ import { useMe } from '@/modules/auth/use-me';
 import { brandNameOf, ROLE_LABELS } from '../lib/labels';
 import { bundleQueryOptions, bundlesQueryOptions, useReactivateBundle } from '../queries';
 import { bundleOrigin } from './bundles-page';
-import { RouterChecklistSection, routerRefsOf, useRouterChecklist } from './router-checklist';
+import { RouterChanges, routerRefsOf } from './router-changes';
 
 const FORM_ID = 'cl-reactivate-form';
 
@@ -46,8 +46,7 @@ function ReactivateDialog({
   const reactivate = useReactivateBundle();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const router = useRouterChecklist(open, routerRefsOf(bundle.files));
-  const canSubmit = note.trim() !== '' && router.allows;
+  const canSubmit = note.trim() !== '';
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
@@ -84,7 +83,7 @@ function ReactivateDialog({
       submitLabel="Jadikan versi aktif"
     >
       <form id={FORM_ID} onSubmit={submit} className="space-y-4">
-        <RouterChecklistSection state={router} />
+        <RouterChanges open={open} next={routerRefsOf(bundle.files)} />
         <div className="space-y-1.5">
           <Label htmlFor="cl-reactivate-note" required>
             Catatan

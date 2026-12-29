@@ -3,7 +3,10 @@ import type { Env } from '@server/core/env';
 import { manualBookDesignIdsOf, postelStickerIdsOf } from '@server/modules/item/repo';
 import { formatBuLabel } from '@shared/business-units';
 import type {
+  ItemStickerMarkDto,
   ItemStickerMarkView,
+  ItemStickerNeedInput,
+  ItemStickerNeedView,
   ItemStickerPhotoDto,
   ResolvedStickerDto,
 } from '@shared/contract';
@@ -90,9 +93,28 @@ export async function buildInstructionViews(
   itemBuIds: readonly string[],
   photos: readonly StoredPhoto[],
 ): Promise<ItemStickerPhotoDto[]> {
-  if (photos.length === 0) return [];
-  const context = await loadInstructionContext(env, [{ itemId, photos }]);
-  return resolveInstructionViews(context, itemId, itemBuIds, photos);
+  return (await buildItemInstructions(env, itemId, itemBuIds, photos, [])).photos;
+}
+
+/** Instruksi satu item: foto berpenanda dan stiker tanpa foto, diterjemahkan menurut BU item. */
+export interface ItemInstructionViews {
+  photos: ItemStickerPhotoDto[];
+  needs: ItemStickerNeedView[];
+}
+
+export async function buildItemInstructions(
+  env: Env,
+  itemId: string,
+  itemBuIds: readonly string[],
+  photos: readonly StoredPhoto[],
+  needs: readonly ItemStickerNeedInput[],
+): Promise<ItemInstructionViews> {
+  if (photos.length === 0 && needs.length === 0) return { photos: [], needs: [] };
+  const context = await loadInstructionContext(env, [{ itemId, photos, needs }]);
+  return {
+    photos: resolveInstructionViews(context, itemId, itemBuIds, photos),
+    needs: resolveNeedViews(context, itemId, itemBuIds, needs),
+  };
 }
 
 /**
@@ -119,20 +141,26 @@ export interface InstructionContext {
 
 export async function loadInstructionContext(
   env: Env,
-  inputs: readonly { itemId: string; photos: readonly StoredPhoto[] }[],
+  inputs: readonly {
+    itemId: string;
+    photos: readonly StoredPhoto[];
+    needs?: readonly ItemStickerNeedInput[];
+  }[],
 ): Promise<InstructionContext> {
   const stickerIds = new Set<string>();
   const typeIds = new Set<string>();
   const guideIds = new Set<string>();
   let hasPhotoBus = false;
+  const addTarget = (target: ItemStickerMarkDto['target']) => {
+    if (target.kind === 'sticker') stickerIds.add(target.stickerId);
+    else typeIds.add(target.typeId);
+  };
   for (const input of inputs) {
+    for (const need of input.needs ?? []) addTarget(need.target);
     for (const photo of input.photos) {
       guideIds.add(photo.guideId);
       if ((photo.buIds?.length ?? 0) > 0 || photo.buId !== null) hasPhotoBus = true;
-      for (const mark of photo.marks) {
-        if (mark.target.kind === 'sticker') stickerIds.add(mark.target.stickerId);
-        else typeIds.add(mark.target.typeId);
-      }
+      for (const mark of photo.marks) addTarget(mark.target);
     }
   }
   const reads: DbStatement[] = [];
@@ -242,15 +270,9 @@ export async function loadInstructionContext(
   };
 }
 
-/** Murni: menerjemahkan foto tersimpan satu item dari data bersama `loadInstructionContext`. */
-export function resolveInstructionViews(
-  context: InstructionContext,
-  itemId: string,
-  itemBuIds: readonly string[],
-  photos: readonly StoredPhoto[],
-): ItemStickerPhotoDto[] {
-  if (photos.length === 0) return [];
-  const { guides, stickers, stickersByType, types, buIdsOfSticker, buCode } = context;
+/** Penerjemah satu sasaran (penanda atau stiker tanpa foto) untuk satu item. */
+function targetResolver(context: InstructionContext, itemId: string, itemBuIds: readonly string[]) {
+  const { stickers, stickersByType, types, buIdsOfSticker, buCode } = context;
   const itemBus = new Set(itemBuIds);
   const designId = context.designOf.get(itemId) ?? '';
   const latestSticker = designId === '' ? undefined : context.latestByDesign.get(designId);
@@ -277,54 +299,68 @@ export function resolveInstructionViews(
     ...(row.deleted_at === '' ? {} : { deleted: true as const }),
   });
 
+  return (
+    target: ItemStickerMarkDto['target'],
+  ): Pick<ItemStickerMarkView, 'targetName' | 'resolved' | 'unresolved' | 'targetDeleted'> => {
+    if (target.kind === 'sticker') {
+      const row = stickers.get(target.stickerId);
+      return {
+        targetName: row ? row.alias || row.name : '',
+        resolved: row ? [resolve(row)] : [],
+        unresolved: row === undefined,
+        ...(row !== undefined && row.deleted_at !== '' ? { targetDeleted: true as const } : {}),
+      };
+    }
+    const type = types.get(target.typeId);
+    if (!type) return { targetName: '', resolved: [], unresolved: true };
+    // Jenis terhapus: namanya tetap tampil sebagai rujukan, tetapi tak menghasilkan stiker apa pun.
+    if (type.deleted_at !== '') {
+      return {
+        targetName: type.name,
+        resolved: [],
+        unresolved: true,
+        targetDeleted: true as const,
+      };
+    }
+    const candidates: MatchSticker[] = (stickersByType.get(type.id) ?? []).map((row) => ({
+      id: row.id,
+      typeId: row.type_id,
+      status: toMatchStatus(row.status.trim()),
+      buIds: [...(buIdsOfSticker.get(row.id) ?? [])],
+    }));
+    const matched = stickersForType(
+      {
+        id: type.id,
+        rule: toMatchRule(type.rule),
+        itemFilter: parseItemFilter(type.item_filter),
+      },
+      candidates,
+      itemBuIds,
+      groupStickerIdsOf(type),
+      context.matchItems.get(itemId),
+    );
+    const resolved = matched.flatMap((match) => {
+      const row = stickers.get(match.id);
+      return row ? [resolve(row)] : [];
+    });
+    return { targetName: type.name, resolved, unresolved: resolved.length === 0 };
+  };
+}
+
+/** Murni: menerjemahkan foto tersimpan satu item dari data bersama `loadInstructionContext`. */
+export function resolveInstructionViews(
+  context: InstructionContext,
+  itemId: string,
+  itemBuIds: readonly string[],
+  photos: readonly StoredPhoto[],
+): ItemStickerPhotoDto[] {
+  const { guides } = context;
+  const resolveTarget = targetResolver(context, itemId, itemBuIds);
   return photos.map((photo): ItemStickerPhotoDto => {
     const guide = guides.get(photo.guideId);
-    const marks = photo.marks.map((mark): ItemStickerMarkView => {
-      if (mark.target.kind === 'sticker') {
-        const row = stickers.get(mark.target.stickerId);
-        return {
-          ...mark,
-          targetName: row ? row.alias || row.name : '',
-          resolved: row ? [resolve(row)] : [],
-          unresolved: row === undefined,
-          ...(row !== undefined && row.deleted_at !== '' ? { targetDeleted: true as const } : {}),
-        };
-      }
-      const type = types.get(mark.target.typeId);
-      if (!type) return { ...mark, targetName: '', resolved: [], unresolved: true };
-      // Jenis terhapus: namanya tetap tampil sebagai rujukan, tetapi tak menghasilkan stiker apa pun.
-      if (type.deleted_at !== '') {
-        return {
-          ...mark,
-          targetName: type.name,
-          resolved: [],
-          unresolved: true,
-          targetDeleted: true as const,
-        };
-      }
-      const candidates: MatchSticker[] = (stickersByType.get(type.id) ?? []).map((row) => ({
-        id: row.id,
-        typeId: row.type_id,
-        status: toMatchStatus(row.status.trim()),
-        buIds: [...(buIdsOfSticker.get(row.id) ?? [])],
-      }));
-      const matched = stickersForType(
-        {
-          id: type.id,
-          rule: toMatchRule(type.rule),
-          itemFilter: parseItemFilter(type.item_filter),
-        },
-        candidates,
-        itemBuIds,
-        groupStickerIdsOf(type),
-        context.matchItems.get(itemId),
-      );
-      const resolved = matched.flatMap((match) => {
-        const row = stickers.get(match.id);
-        return row ? [resolve(row)] : [];
-      });
-      return { ...mark, targetName: type.name, resolved, unresolved: resolved.length === 0 };
-    });
+    const marks = photo.marks.map(
+      (mark): ItemStickerMarkView => ({ ...mark, ...resolveTarget(mark.target) }),
+    );
     const buIds = photo.buIds ?? (photo.buId ? [photo.buId] : []);
     return {
       guideId: photo.guideId,
@@ -339,4 +375,14 @@ export function resolveInstructionViews(
       marks,
     };
   });
+}
+
+export function resolveNeedViews(
+  context: InstructionContext,
+  itemId: string,
+  itemBuIds: readonly string[],
+  needs: readonly ItemStickerNeedInput[],
+): ItemStickerNeedView[] {
+  const resolveTarget = targetResolver(context, itemId, itemBuIds);
+  return needs.map((need) => ({ ...need, ...resolveTarget(need.target) }));
 }

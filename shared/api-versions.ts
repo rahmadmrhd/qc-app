@@ -1,5 +1,5 @@
 import type { ApiVerb } from './api';
-import { compareVersions } from './desktop-release';
+import { compareVersions, coreVersion } from './desktop-release';
 
 // Versi API per kelompok rute (spek 2026-11-20-versi-api-ui-dasar-paksa-update-design.md). Murni: tanpa API runtime
 // (`shared/` tak boleh memakai `URL`, `fetch`, dsb.), dipakai server (pemasangan jalur, ping) dan klien (pemilih id).
@@ -97,7 +97,11 @@ export const MIN_CLIENT: { readonly desktop: string } = { desktop: '0.0.0' };
  * mematikan seluruh versi kelompoknya. Efeknya: header `Deprecation: true` dan `deprecated` di potret kontrak, sehingga
  * rute boleh dihapus di rilis berikutnya (>= 24 jam). TIDAK memicu spanduk klien (klien yang sah sudah tak memakainya).
  */
-export const DEPRECATED_ROUTES: readonly string[] = ['stickerGuides.thumbnail'];
+export const DEPRECATED_ROUTES: readonly string[] = [
+  'stickerGuides.thumbnail',
+  // Pustaka logo QR diganti logo Business Unit (keputusan pemilik 2026-12-25).
+  'qrcodes.saveLogoLibrary',
+];
 
 /** Rute yang sudah dihapus dari `API_ROUTES` (dicatat agar potret kontrak tak menganggapnya hilang tanpa sengaja). */
 export interface RetiredRoute {
@@ -230,6 +234,7 @@ export function parseMinClient(value: unknown): MinClient | null {
 
 /** `true` hanya bila versi terpasang sah dan lebih rendah dari minimum; data tak lengkap tidak pernah menahan. */
 export function isBelowMinClient(installed: string, min: MinClient | null): boolean {
-  if (min === null || !SEMVER.test(installed)) return false;
-  return compareVersions(installed, min.desktop) < 0;
+  const core = coreVersion(installed);
+  if (min === null || !SEMVER.test(core)) return false;
+  return compareVersions(core, min.desktop) < 0;
 }

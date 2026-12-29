@@ -107,7 +107,7 @@ export function ControlPanel({ sections, footer, onHide }: ControlPanelProps) {
           <TooltipContent>Sembunyikan panel kontrol</TooltipContent>
         </Tooltip>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      <div data-scroll-top="" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         <ControlSection
           id="control-panel-target"
           title={sections.targetTitle}

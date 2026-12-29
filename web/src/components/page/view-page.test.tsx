@@ -12,7 +12,14 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { mockMatchMedia } from '@/test/match-media';
 import { clickMoreAction, hasNoMoreActions, moreActionNames } from '@/test/more-actions';
 import { PageContainer } from './page-container';
-import { DetailList, leadActionId, ViewMeta, ViewPage, ViewSection } from './view-page';
+import {
+  DetailList,
+  leadActionId,
+  type ViewAction,
+  ViewMeta,
+  ViewPage,
+  ViewSection,
+} from './view-page';
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'matchMedia');
@@ -121,11 +128,11 @@ test('ViewMeta menampilkan Dibuat bila DTO punya createdBy dan tautan tanpa angk
     <ViewMeta
       createdBy="ani@qc.local"
       createdAt="2026-11-01T03:00:00.000Z"
-      links={[{ label: 'Lihat Serial Number item ini', to: '/item' as never }]}
+      links={[{ label: 'Lihat Serial Number tipe ini', to: '/item' as never }]}
     />,
   );
   expect(screen.getByText(/oleh ani@qc.local/)).toBeInTheDocument();
-  const link = await screen.findByRole('link', { name: 'Lihat Serial Number item ini' });
+  const link = await screen.findByRole('link', { name: 'Lihat Serial Number tipe ini' });
   expect(link).toHaveAttribute('href', '/item');
   expect(within(link.closest('ul') as HTMLElement).queryByText(/\d/)).toBeNull();
 });
@@ -196,26 +203,49 @@ test('tanpa sisa aksi tidak ada tombol "Aksi lainnya"', () => {
   expect(hasNoMoreActions()).toBe(true);
 });
 
-test('actionItems di ponsel: aksi utama di bar bawah, sisanya di menu "Aksi lainnya"', async () => {
+const labelsOf = (wrapper: HTMLElement) =>
+  within(wrapper)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+const ORDER: ViewAction[] = [
+  { id: 'done', action: 'done', primary: true, onSelect: () => undefined },
+  { id: 'edit', action: 'edit', primary: true, onSelect: () => undefined },
+  { id: 'delete', action: 'delete', onSelect: () => undefined },
+];
+
+test.each([
+  ['desktop', 1280, true],
+  ['ponsel', 360, false],
+])(
+  '%s: urutan kiri ke kanan = Aksi lainnya, sekunder, lalu primary paling kanan',
+  (_, width, desktop) => {
+    window.innerWidth = width;
+    mockMatchMedia(desktop);
+    render(<ViewPage title="X" actionsTour="t" actionItems={ORDER} />);
+    const wrapper = document.querySelector('[data-tour="t"]') as HTMLElement;
+    expect(labelsOf(wrapper)).toEqual(['Aksi lainnya', 'Ubah', 'Mark done']);
+  },
+);
+
+test('actionItems di ponsel: bar bawah, sisanya di menu "Aksi lainnya"', async () => {
   window.innerWidth = 360;
   mockMatchMedia(false);
   const onEdit = vi.fn();
   const onDelete = vi.fn();
   render(<ViewPage title="X" actionItems={ITEMS(onEdit, onDelete)} />);
   const bar = screen.getByRole('region', { name: 'Aksi halaman' });
+  expect(bar.className).toContain('fixed');
+  expect(labelsOf(bar)).toEqual(['Aksi lainnya', 'Ubah']);
   await userEvent.click(within(bar).getByRole('button', { name: 'Ubah' }));
   expect(onEdit).toHaveBeenCalledTimes(1);
-  expect(bar.className).toContain('fixed');
-  // Aksi utama (Ubah) berwarna primary solid, bukan outline.
-  expect(within(bar).getByRole('button', { name: 'Ubah' }).className).toContain('bg-primary');
   expect(screen.getByRole('heading', { level: 1 }).closest('.sr-only')).not.toBeNull();
-  expect(within(bar).queryByRole('button', { name: 'Hapus' })).toBeNull();
   await userEvent.click(within(bar).getByRole('button', { name: 'Aksi lainnya' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Hapus' }));
   expect(onDelete).toHaveBeenCalledTimes(1);
 });
 
-test('ponsel: aksi utama yang nonaktif beralasan tetap mengisi bar bawah (flex-1) dan alasannya terlihat', () => {
+test('ponsel: aksi utama yang nonaktif beralasan tetap mengisi bar bawah dan alasannya terlihat', () => {
   mockMatchMedia(false);
   render(
     <ViewPage
@@ -232,9 +262,7 @@ test('ponsel: aksi utama yang nonaktif beralasan tetap mengisi bar bawah (flex-1
     />,
   );
   const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-  const button = within(bar).getByRole('button', { name: 'Nonaktifkan' });
-  expect(button).toBeDisabled();
-  expect(button.parentElement).toHaveClass('flex-1');
+  expect(within(bar).getByRole('button', { name: 'Nonaktifkan' })).toBeDisabled();
   expect(within(bar).getByText('Tidak dapat menonaktifkan akun Anda sendiri')).toBeVisible();
 });
 
@@ -296,25 +324,6 @@ test('ponsel: aksi bersubmenu menjadi grup datar di menu "Aksi lainnya" (tanpa m
   expect(screen.getByText('Unduh')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('menuitem', { name: 'PDF' }));
   expect(onPdf).toHaveBeenCalledTimes(1);
-});
-
-test('ponsel: beberapa aksi `primary` mengisi bar bawah bersama (Lapor rusak + Ubah), sisanya di menu', () => {
-  mockMatchMedia(false);
-  render(
-    <ViewPage
-      title="X"
-      actionItems={[
-        { id: 'report', action: 'reportDamage', primary: true, onSelect: vi.fn() },
-        { id: 'edit', action: 'edit', primary: true, onSelect: vi.fn() },
-        { id: 'delete', action: 'delete', onSelect: vi.fn() },
-      ]}
-    />,
-  );
-  const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-  const labels = within(bar)
-    .getAllByRole('button')
-    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
-  expect(labels).toEqual(['Lapor rusak', 'Ubah', 'Aksi lainnya']);
 });
 
 test('ponsel: dua aksi bersubmenu berurutan dipisah satu garis dan induk nonaktif menonaktifkan butirnya', async () => {
@@ -396,17 +405,6 @@ test('actionsTour: data-tour pada pembungkus aksi bar judul (desktop)', () => {
   expect(within(wrapper).getByRole('button', { name: 'Aksi lainnya' })).toBeInTheDocument();
 });
 
-test('actionsTour: data-tour juga ada di bar bawah ponsel dan membungkus tombol utama dan menu', () => {
-  window.innerWidth = 360;
-  mockMatchMedia(false);
-  render(<ViewPage title="X" actionsTour="serial-actions" actionItems={ITEMS(vi.fn(), vi.fn())} />);
-  const bar = screen.getByRole('region', { name: 'Aksi halaman' });
-  const wrapper = bar.querySelector('[data-tour="serial-actions"]') as HTMLElement;
-  expect(wrapper).not.toBeNull();
-  expect(within(wrapper).getByRole('button', { name: 'Ubah' })).toBeInTheDocument();
-  expect(within(wrapper).getByRole('button', { name: 'Aksi lainnya' })).toBeInTheDocument();
-});
-
 test('tanpa actionsTour tak ada atribut data-tour pada pembungkus aksi', () => {
   mockMatchMedia(true);
   render(<ViewPage title="X" actionItems={ITEMS(vi.fn(), vi.fn())} />);
@@ -416,7 +414,7 @@ test('tanpa actionsTour tak ada atribut data-tour pada pembungkus aksi', () => {
 test('R15: kerangka bleed ke tepi main (wide:), isi dan bar dipusatkan dengan PageContent, panel samping di tepi kanan', () => {
   mockMatchMedia(true);
   const { container } = render(
-    <ViewPage title="Item" aside={<p>samping</p>} actionItems={ITEMS(vi.fn(), vi.fn())}>
+    <ViewPage title="Tipe" aside={<p>samping</p>} actionItems={ITEMS(vi.fn(), vi.fn())}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -445,7 +443,7 @@ test('R15: bar tab mengisi lebar kolom kiri, tab pertama sejajar dengan isi terp
   mockMatchMedia(true);
   render(
     <ViewPage
-      title="Item"
+      title="Tipe"
       aside={<p>samping</p>}
       tabs={[
         { id: 'detail', label: 'Detail', content: <p>isi detail</p> },
@@ -468,7 +466,7 @@ test('R15: lebar bergantung pageWidth: konten View memakai batas rute (narrow = 
   mockMatchMedia(true);
   render(
     <PageContainer width="narrow">
-      <ViewPage title="Item">
+      <ViewPage title="Tipe">
         <p>isi sempit</p>
       </ViewPage>
     </PageContainer>,
@@ -488,7 +486,7 @@ test('tinggi minimum badan dikurangi tinggi spanduk aplikasi (--banner-h), bukan
     .mockReturnValue({ height: 36 } as DOMRect);
   try {
     const { container } = render(
-      <ViewPage title="Item" aside={<p>samping</p>}>
+      <ViewPage title="Tipe" aside={<p>samping</p>}>
         <p>isi</p>
       </ViewPage>,
     );
@@ -504,7 +502,7 @@ test('tinggi minimum badan dikurangi tinggi spanduk aplikasi (--banner-h), bukan
 test('tanpa spanduk --banner-h = 0px', () => {
   mockMatchMedia(true);
   const { container } = render(
-    <ViewPage title="Item" aside={<p>samping</p>}>
+    <ViewPage title="Tipe" aside={<p>samping</p>}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -515,7 +513,7 @@ test('tanpa spanduk --banner-h = 0px', () => {
 test('banner tampil di atas isi, di dalam kolom kiri', () => {
   mockMatchMedia(true);
   render(
-    <ViewPage title="Item" banner={<div>Dihapus</div>} aside={<p>samping</p>}>
+    <ViewPage title="Tipe" banner={<div>Dihapus</div>} aside={<p>samping</p>}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -529,7 +527,7 @@ test('K9: bar judul selebar penuh dan ber-border, daftar tab setinggi 40 px, pan
   mockMatchMedia(true);
   const { container } = render(
     <ViewPage
-      title="Item"
+      title="Tipe"
       aside={<p>samping</p>}
       tabs={[
         { id: 'a', label: 'A', content: <p>isi a</p> },
@@ -540,7 +538,7 @@ test('K9: bar judul selebar penuh dan ber-border, daftar tab setinggi 40 px, pan
   const frame = container.querySelector('[data-headroom-frame]') as HTMLElement;
   expect(frame.className).toContain('min-[1921px]:[--aside-w:24rem]');
   const bar = screen
-    .getByRole('heading', { level: 1, name: 'Item' })
+    .getByRole('heading', { level: 1, name: 'Tipe' })
     .closest('.sticky') as HTMLElement;
   expect(bar.className).toContain('border-b');
   expect(bar.className).not.toContain('wide:border-b');
@@ -554,7 +552,7 @@ test('ponsel: aside pindah ke bottom sheet dengan tombol pemicu di header halama
   window.innerWidth = 360;
   mockMatchMedia(false);
   const { container, rerender } = render(
-    <ViewPage title="Item" aside={<p>info samping</p>}>
+    <ViewPage title="Tipe" aside={<p>info samping</p>}>
       <p>isi</p>
     </ViewPage>,
   );
@@ -573,7 +571,7 @@ test('ponsel: aside pindah ke bottom sheet dengan tombol pemicu di header halama
 
   // Tanpa aside: tombol Info halaman tidak tampil.
   rerender(
-    <ViewPage title="Item">
+    <ViewPage title="Tipe">
       <p>isi</p>
     </ViewPage>,
   );
@@ -587,13 +585,14 @@ test('leadActionId: satu aksi prioritas; aksi solid yang aktif mengalahkan Ubah,
   const stock = { id: 'stock', action: 'stock', primary: true, onSelect, submenu: [edit] } as const;
   const off = { id: 'off', action: 'deactivate', primary: true, onSelect } as const;
   expect(leadActionId([off, edit])).toBe('edit');
-  expect(leadActionId([done, edit])).toBeUndefined();
+  expect(leadActionId([done, edit])).toBe('done');
+  expect(leadActionId([edit, done])).toBe('done');
   expect(leadActionId([{ ...done, disabled: true }, edit])).toBe('edit');
   expect(leadActionId([stock, edit])).toBe('edit');
   expect(leadActionId([stock])).toBe('stock');
-  // Aksi solid di posisi ketiga tersembunyi di menu ponsel, jadi tak mengalahkan Ubah.
-  expect(leadActionId([off, edit, { ...done, id: 'done-3' }])).toBe('edit');
-  expect(leadActionId([off])).toBeUndefined();
+  expect(leadActionId([off, edit, { ...done, id: 'done-3' }])).toBe('done-3');
+  expect(leadActionId([off])).toBe('off');
+  expect(leadActionId([])).toBeUndefined();
 });
 
 test.each([375, 1280])(

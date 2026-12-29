@@ -411,3 +411,12 @@ test('titik penanda terpusat independen dari label, label tepi kanan membalik ke
   expect(l1.className).toContain('left-3.5');
   expect(l2.className).toContain('right-3.5');
 });
+
+test('stiker tanpa foto tampil di daftarnya dan dihitung sebagai instruksi', () => {
+  const { x: _x, y: _y, ...need } = mark({ note: 'di bawah unit' });
+  renderView([], { needs: [need] });
+  const list = screen.getByRole('list', { name: 'Stiker tanpa foto' });
+  expect(within(list).getByText('Stiker Postel')).toBeInTheDocument();
+  expect(within(list).getByText('di bawah unit')).toBeInTheDocument();
+  expect(screen.queryByText('Belum ada instruksi stiker')).not.toBeInTheDocument();
+});

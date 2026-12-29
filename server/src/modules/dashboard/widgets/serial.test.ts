@@ -281,8 +281,8 @@ describe('sn.trend, sn.byItem, sn.byBu', () => {
     await seed(env, { id: 's4', createdAt: IN_RANGE, buId: 'bu-z' });
     const data = (await run('sn.byBu')) as PartsData;
     expect(data.slices).toEqual([
-      { key: 'bu-y', label: 'BU Y', value: 2 },
-      { key: 'bu-x', label: 'BU X', value: 1 },
+      { key: 'bu-y', label: 'Y - BU Y', value: 2 },
+      { key: 'bu-x', label: 'X - BU X', value: 1 },
     ]);
   });
 });

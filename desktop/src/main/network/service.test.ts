@@ -903,3 +903,34 @@ describe('pembacaan ulang gagal setelah apply', () => {
     expect(r.status.verdict.kind).toBe('ok');
   });
 });
+
+describe('adapter', () => {
+  test('adapter terpilih yang tersambung; alamat bundel didahulukan', async () => {
+    const h = setup();
+    expect(h.svc.adapter()).toBeNull();
+    h.queue(snap(eth([addr('169.254.1.2'), addr('10.3.1.50')])));
+    await h.svc.check();
+    expect(h.svc.adapter()).toEqual({ mac: 'AA-BB-CC-00-00-01', index: 12, ip: '10.3.1.50' });
+  });
+
+  test('tanpa alamat bundel yang siap = alamat preferred pertama', async () => {
+    const h = setup();
+    h.queue(snap(eth([addr('10.3.1.50', { state: 'tentative' }), addr('169.254.1.2')])));
+    await h.svc.check();
+    expect(h.svc.adapter()?.ip).toBe('169.254.1.2');
+  });
+
+  test('putus, tanpa IPv4, atau perlu memilih = null', async () => {
+    const second = eth([addr('10.9.0.2')], { mac: 'AA-BB-CC-00-00-02', index: 13 });
+    for (const snapshot of [
+      snap(eth([addr('10.3.1.50')], { status: 'disconnected' })),
+      snap(eth()),
+      snap(eth([addr('10.9.0.1')]), second),
+    ]) {
+      const h = setup();
+      h.queue(snapshot);
+      await h.svc.check();
+      expect(h.svc.adapter()).toBeNull();
+    }
+  });
+});

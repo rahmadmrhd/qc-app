@@ -70,7 +70,7 @@ export function WhatsappPastePanel({ remaining, onAdd }: WhatsappPastePanelProps
         </div>
         <p className="text-sm text-muted-foreground">
           Tempel beberapa orderan sekaligus. Setiap pesan WhatsApp memulai task baru; baris tanpa
-          jumlah yang langsung diikuti baris item (contoh “PT Maju,” atau “Orderan Online :”)
+          jumlah yang langsung diikuti baris tipe (contoh “PT Maju,” atau “Orderan Online :”)
           menjadi judul dan usulan customer. Hasilnya langsung ditambahkan sebagai kartu di bawah;
           periksa dan sunting di sana sebelum disimpan.
         </p>

@@ -21,7 +21,13 @@ import {
   type QcResultView,
   shownPhotos,
 } from './repo';
-import { ensureQcFormsFolder, photoForPdf, QC_PDF_MIME, readProofFileBytes } from './store';
+import {
+  ensureQcFormsFolder,
+  loadBuLogoForPdf,
+  photoForPdf,
+  QC_PDF_MIME,
+  readProofFileBytes,
+} from './store';
 
 /**
  * Job `serial_qc_pdf` (satu per permintaan pembuatan PDF hasil Form QC; `input` = `{ resultId }`; dibuat sistem), tiga
@@ -208,9 +214,10 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
       label: `Foto ${photos.length + 1}`,
     });
   }
+  const logo = await loadBuLogoForPdf(env, view.buId);
   const pdf = await renderQcPdf({
+    ...(logo ? { logo } : {}),
     formName: view.formName,
-    version: view.version,
     fields: view.fields,
     answers: view.record.answers,
     verdict: view.record.verdict,
@@ -221,7 +228,6 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
     ...(view.buMove ? { buMove: view.buMove } : {}),
     locationLabel: view.locationLabel,
     testDate: view.testDate,
-    actor: view.actorName,
     publicUrl: `${origin}/hasil-qc/${view.record.publicToken}`,
     photos,
     ...(unavailablePhotoCount > 0 ? { unavailablePhotoCount } : {}),

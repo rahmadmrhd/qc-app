@@ -7,6 +7,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 const galleryUploadMock = vi.hoisted(() => vi.fn());
 vi.mock('@/modules/files/file-source', () => ({
+  logoFileSource: { key: 'logo-files', mimeTypes: ['image/png'], upload: vi.fn() },
   itemFileSource: {
     key: 'item-files',
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
@@ -174,7 +175,7 @@ test('mengirim brandId, businessUnitIds, dan nilai lengkap lainnya', async () =>
   const { onSubmit } = renderForm();
   await pickBrand('Mikrotik');
   await userEvent.type(screen.getByLabelText('Tipe'), 'ES 24 250W');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   await userEvent.type(screen.getByLabelText('Nama lain'), 'ES24{enter}AirSwitch');
   await userEvent.click(screen.getByRole('button', { name: 'Tambah kelengkapan' }));
   await userEvent.type(screen.getByLabelText('Nama kelengkapan 1'), 'Kabel daya');
@@ -199,6 +200,7 @@ test('mengirim brandId, businessUnitIds, dan nilai lengkap lainnya', async () =>
       serialCount: 1,
       aliasesText: 'ES24\nAirSwitch',
       stickerPhotos: [],
+      stickerNeeds: [],
       accessories: [{ name: 'Kabel daya', qty: 1 }],
       attachments: [],
       detail: '## Spesifikasi',
@@ -534,15 +536,15 @@ test('galat per field dari server tampil di bawah field terkait dan galat umum s
     fieldErrors: {
       brandId: 'Merk tidak ditemukan',
       businessUnitIds: 'BU tidak dikenal',
-      model: 'Merk dan tipe sama dengan nama lain item lain',
-      aliases: 'Nama lain "ES24" sudah dipakai item lain',
+      model: 'Merk dan tipe sama dengan nama lain tipe lain',
+      aliases: 'Nama lain "ES24" sudah dipakai tipe lain',
     },
     submitError: 'Terjadi kesalahan',
   });
   expect(screen.getByText('Merk tidak ditemukan')).toBeInTheDocument();
   expect(screen.getByText('BU tidak dikenal')).toBeInTheDocument();
-  expect(screen.getByText('Merk dan tipe sama dengan nama lain item lain')).toBeInTheDocument();
-  expect(screen.getByText('Nama lain "ES24" sudah dipakai item lain')).toBeInTheDocument();
+  expect(screen.getByText('Merk dan tipe sama dengan nama lain tipe lain')).toBeInTheDocument();
+  expect(screen.getByText('Nama lain "ES24" sudah dipakai tipe lain')).toBeInTheDocument();
   expect(screen.getAllByRole('alert').map((node) => node.textContent)).toContain(
     'Terjadi kesalahan',
   );
@@ -563,7 +565,7 @@ test('mode ubah memuat nilai awal', async () => {
   });
   expect(screen.getByRole('combobox', { name: 'Merk' })).toHaveValue('Ubiquiti');
   expect(screen.getByRole('button', { name: 'Hapus RTL - Retail' })).toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: 'Country lock (wajib)' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Country lock' })).toBeChecked();
   expect(screen.getByLabelText('Nama lain')).toHaveValue('AirFiber');
   expect(screen.getByText('2/10')).toBeInTheDocument();
   await openTab('Gambar');
@@ -576,14 +578,14 @@ test('galat server pada sebuah field hilang begitu user mengoreksi field itu; fi
   renderForm({
     defaultValues: { ...toItemFormDefaults(), brandId: 'b1', model: 'ES 24' },
     fieldErrors: {
-      model: 'Merk dan tipe sama dengan nama lain item lain',
+      model: 'Merk dan tipe sama dengan nama lain tipe lain',
       brandId: 'Merk tidak ditemukan',
       aliases: 'Nama lain bentrok',
     },
   });
-  expect(screen.getByText('Merk dan tipe sama dengan nama lain item lain')).toBeInTheDocument();
+  expect(screen.getByText('Merk dan tipe sama dengan nama lain tipe lain')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Tipe'), ' V2');
-  expect(screen.queryByText('Merk dan tipe sama dengan nama lain item lain')).toBeNull();
+  expect(screen.queryByText('Merk dan tipe sama dengan nama lain tipe lain')).toBeNull();
   expect(screen.getByText('Nama lain bentrok')).toBeInTheDocument();
   await pickBrand('Mikrotik');
   expect(screen.queryByText('Merk tidak ditemukan')).toBeNull();
@@ -669,7 +671,7 @@ test('firmware: kolom hanya muncul saat Country lock dicentang; pilihan menurut 
   expect(screen.queryByRole('combobox', { name: 'Firmware' })).not.toBeInTheDocument();
   await pickBrand('Ubiquiti');
   await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   const names = await linkOptionNames(screen, 'Firmware');
   expect(names).toContain('AF-5XHD');
   expect(names).toContain('WA Firmware');
@@ -760,7 +762,7 @@ test('boleh inject paralel: centang hanya muncul saat Country lock; ikut terkiri
   expect(screen.queryByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeInTheDocument();
   await pickBrand('Ubiquiti');
   await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   const parallel = screen.getByRole('checkbox', { name: 'Boleh inject paralel' });
   expect(parallel).not.toBeChecked();
   await userEvent.click(parallel);
@@ -771,7 +773,7 @@ test('boleh inject paralel: centang hanya muncul saat Country lock; ikut terkiri
     ),
   );
   // Lepas Country lock: centang hilang dan nilainya direset ke mati.
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   expect(screen.queryByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   await waitFor(() =>
@@ -780,7 +782,7 @@ test('boleh inject paralel: centang hanya muncul saat Country lock; ikut terkiri
     ),
   );
   // Dicentang lagi: tidak kembali otomatis menyala.
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   expect(screen.getByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeChecked();
 });
 
@@ -788,14 +790,14 @@ test('firmware dikosongkan saat Country lock dimatikan atau Merk diganti (kode f
   const { onSubmit } = renderForm();
   await pickBrand('Ubiquiti');
   await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   await pickSelect(screen, 'Firmware', 'AF-5XHD');
   // Ganti ke Mikrotik: kode Ubiquiti tak berlaku, kolom kosong lagi.
   await pickBrand('Mikrotik');
   expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('');
   // Pilih kode Mikrotik, lalu matikan Country lock: kolom hilang dan tak terkirim.
   await pickSelect(screen, 'Firmware', '5GHz');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   expect(screen.queryByRole('combobox', { name: 'Firmware' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   await waitFor(() =>
@@ -809,7 +811,7 @@ test('ganti merk tanpa memilih firmware lagi: kode lama TIDAK ikut terkirim', as
   const { onSubmit } = renderForm();
   await pickBrand('Ubiquiti');
   await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   await pickSelect(screen, 'Firmware', 'AF-5XHD');
   await pickBrand('Mikrotik');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
@@ -824,7 +826,7 @@ test('firmware: tanpa pilihan dari server field nonaktif; firmware merk lain tak
   firmwareByBrand.current = {};
   renderForm();
   await pickBrand('Ubiquiti');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock' }));
   expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeDisabled();
 });
 

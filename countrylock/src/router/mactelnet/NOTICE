@@ -1,0 +1,16 @@
+srp.ts di folder ini adalah terjemahan TypeScript (dimodifikasi) dari sisi klien EC-SRP5 pada:
+
+  MarginResearch/mikrotik_authentication
+  https://github.com/MarginResearch/mikrotik_authentication
+  commit 4798720dd91a3cbbe2d70df8edb84476205e3c85
+  Lisensi: Apache License, Version 2.0 (salinan: LICENSE-APACHE di folder ini)
+
+Berkas asal: src/elliptic_curves.py, src/mactelnet.py (gen_confirmation_code).
+
+Selain folder ini: desktop/test-support/fake-mactelnet.ts menerjemahkan sisi server EC-SRP5 dari
+src/winbox_server.py (dimodifikasi: paritas validator diambil dari i*G), dan
+desktop/src/main/router/mactelnet-client.ts mengikuti urutan sesi src/mactelnet.py.
+vectors.json dihasilkan dengan menjalankan kode rujukan tersebut.
+
+Perubahan: ditulis ulang dalam TypeScript dengan aritmetika BigInt (tanpa pustaka ecdsa), akar kuadrat
+khusus p = 5 (mod 8), dan penolakan masukan yang panjang atau titiknya tidak sah.

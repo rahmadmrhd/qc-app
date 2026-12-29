@@ -81,11 +81,11 @@ test('BU dapat diubah sendiri (tanpa item) ke BU mana pun dan hanya membawa BU',
 
 test('item dipilih lalu BU dikosongkan: Terapkan tertahan dan petunjuk BU muncul', async () => {
   renderDialog();
-  await pickLink(screen, 'Item (ubah massal)', 'Cisco C9200');
+  await pickLink(screen, 'Tipe (ubah massal)', 'Cisco C9200');
   await userEvent.click(
     screen.getByRole('button', { name: 'Kosongkan Business Unit (ubah massal)' }),
   );
-  expect(screen.getByText('Pilih Business Unit untuk item ini.')).toBeInTheDocument();
+  expect(screen.getByText('Pilih Business Unit untuk tipe ini.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Terapkan ke 3 baris' })).toBeDisabled();
 });
 
@@ -113,7 +113,7 @@ test('P6: dialog Ubah massal layar penuh di ponsel; lebar desktop tetap', () => 
 
 test('ganti ke item bernomor satu saat ada baris ber-SN 2: konfirmasi; Batal tidak menerapkan, Kosongkan menerapkan', async () => {
   const { onApply } = renderDialog({ serial2Count: 2 });
-  await pickLink(screen, 'Item (ubah massal)', 'Cisco C9200');
+  await pickLink(screen, 'Tipe (ubah massal)', 'Cisco C9200');
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 3 baris' }));
   const confirm = await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 2 baris?' });
   await userEvent.click(within(confirm).getByRole('button', { name: 'Batal' }));
@@ -128,7 +128,7 @@ test('ganti ke item bernomor satu saat ada baris ber-SN 2: konfirmasi; Batal tid
 
 test('tanpa baris ber-SN 2, ganti item langsung diterapkan', async () => {
   const { onApply } = renderDialog({ serial2Count: 0 });
-  await pickLink(screen, 'Item (ubah massal)', 'Cisco C9200');
+  await pickLink(screen, 'Tipe (ubah massal)', 'Cisco C9200');
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 3 baris' }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(onApply).toHaveBeenCalledOnce();

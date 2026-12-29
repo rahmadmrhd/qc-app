@@ -184,31 +184,52 @@ export interface ArrivalSerialRecord extends ArrivalRowRecord {
   bu_code: string | null;
 }
 
+export interface ArrivalSerialFilter {
+  buIds: readonly string[];
+  itemIds?: readonly string[];
+  entryId?: string;
+  queryLower?: string;
+  queryNormalizedLower?: string;
+}
+
+/**
+ * Syarat bersama daftar serial dan grupnya (agar hitungan grup sama dengan isinya). Syarat entry `active` dan hidup
+ * ditulis di literal tiap kueri (penjaga soft delete).
+ */
+function arrivalSerialWhere(filter: ArrivalSerialFilter): { sql: string; binds: unknown[] } {
+  const where: string[] = [`e.bu_id IN (${placeholders(filter.buIds.length)})`];
+  const binds: unknown[] = [...filter.buIds];
+  if (filter.itemIds !== undefined && filter.itemIds.length > 0) {
+    where.push(`r.item_id IN (${placeholders(filter.itemIds.length)})`);
+    binds.push(...filter.itemIds);
+  }
+  if (filter.entryId !== undefined) {
+    where.push('r.entry_id = ?');
+    binds.push(filter.entryId);
+  }
+  const q = filter.queryLower ?? '';
+  if (q !== '') {
+    where.push(
+      '(LOCATE(?, LOWER(r.serial)) > 0 OR LOCATE(?, LOWER(r.serial)) > 0 OR LOCATE(?, LOWER(r.carton_id)) > 0)',
+    );
+    binds.push(q, filter.queryNormalizedLower ?? q, q);
+  }
+  return { sql: where.join(' AND '), binds };
+}
+
 /**
  * Daftar baris serial lintas entry `active` hidup pada BU tertentu, berhalaman OFFSET (kursor = jumlah baris
- * terlewati). Urutan mengikuti `groupBy` agar klien dapat mengelompokkan per Kode BM/Tipe tanpa mengurut ulang.
+ * terlewati). Urutan mengikuti `groupBy`.
  */
 export async function listArrivalSerialRecords(
   db: Preparer,
-  options: {
-    buIds: readonly string[];
+  options: ArrivalSerialFilter & {
     groupBy: 'entry-item' | 'item-entry';
-    queryLower?: string;
-    queryNormalizedLower?: string;
     offset: number;
     limit: number;
   },
 ): Promise<ArrivalSerialRecord[]> {
-  const where: string[] = [`e.bu_id IN (${placeholders(options.buIds.length)})`];
-  const binds: unknown[] = [...options.buIds];
-  const q = options.queryLower ?? '';
-  if (q !== '') {
-    const normalized = options.queryNormalizedLower ?? q;
-    where.push(
-      '(LOCATE(?, LOWER(r.serial)) > 0 OR LOCATE(?, LOWER(r.serial)) > 0 OR LOCATE(?, LOWER(r.carton_id)) > 0)',
-    );
-    binds.push(q, normalized, q);
-  }
+  const where = arrivalSerialWhere(options);
   const entryOrder = 'e.arrived_on DESC, e.number DESC, e.id ASC';
   const itemOrder = 'COALESCE(i.model, r.sku) ASC, r.item_id ASC';
   const order =
@@ -217,9 +238,37 @@ export async function listArrivalSerialRecords(
       : `${entryOrder}, ${itemOrder}, r.seq ASC`;
   const res = await db
     .prepare(
-      `SELECT r.id, r.serial, r.sku, r.item_id, i.model AS item_name, r.carton_id, r.seq, e.id AS entry_id, e.number AS entry_number, e.arrived_on, bu.code AS bu_code FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN items i ON i.id = r.item_id LEFT JOIN business_units bu ON bu.id = e.bu_id WHERE e.status = 'active' AND ${liveWhere('e')} AND ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      `SELECT r.id, r.serial, r.sku, r.item_id, i.model AS item_name, r.carton_id, r.seq, e.id AS entry_id, e.number AS entry_number, e.arrived_on, bu.code AS bu_code FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN items i ON i.id = r.item_id LEFT JOIN business_units bu ON bu.id = e.bu_id WHERE e.status = 'active' AND ${liveWhere('e')} AND ${where.sql} ORDER BY ${order} LIMIT ? OFFSET ?`,
     )
-    .bind(...binds, options.limit + 1, options.offset)
+    .bind(...where.binds, options.limit + 1, options.offset)
     .all<ArrivalSerialRecord>();
+  return res.results;
+}
+
+export interface ArrivalSerialGroupRecord {
+  group_id: string;
+  entry_number: string | null;
+  arrived_on: string | null;
+  item_name: string | null;
+  row_count: number | string;
+}
+
+/** Grup serial (per entry atau per tipe) beserta jumlah sebenarnya, berhalaman OFFSET. */
+export async function listArrivalSerialGroupRecords(
+  db: Preparer,
+  options: ArrivalSerialFilter & { by: 'entry' | 'item'; offset: number; limit: number },
+): Promise<ArrivalSerialGroupRecord[]> {
+  const where = arrivalSerialWhere(options);
+  const statement =
+    options.by === 'entry'
+      ? db.prepare(
+          `SELECT e.id AS group_id, e.number AS entry_number, e.arrived_on, NULL AS item_name, COUNT(*) AS row_count FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id WHERE e.status = 'active' AND ${liveWhere('e')} AND ${where.sql} GROUP BY e.id, e.number, e.arrived_on ORDER BY e.arrived_on DESC, e.number DESC, e.id ASC LIMIT ? OFFSET ?`,
+        )
+      : db.prepare(
+          `SELECT r.item_id AS group_id, NULL AS entry_number, NULL AS arrived_on, COALESCE(i.model, MIN(r.sku)) AS item_name, COUNT(*) AS row_count FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN items i ON i.id = r.item_id WHERE e.status = 'active' AND ${liveWhere('e')} AND ${where.sql} GROUP BY r.item_id, i.model ORDER BY item_name ASC, r.item_id ASC LIMIT ? OFFSET ?`,
+        );
+  const res = await statement
+    .bind(...where.binds, options.limit + 1, options.offset)
+    .all<ArrivalSerialGroupRecord>();
   return res.results;
 }

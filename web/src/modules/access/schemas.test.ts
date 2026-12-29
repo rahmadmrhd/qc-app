@@ -175,15 +175,22 @@ test('skema user menolak buAssignments yang hilang', () => {
 });
 
 test('skema BU: kode huruf besar, maks. 10, hanya huruf/angka/tanda hubung', () => {
-  expect(businessUnitFormSchema.parse({ code: ' rtl-01 ', name: ' Retail ' })).toEqual({
+  const logoFileId = '';
+  expect(businessUnitFormSchema.parse({ code: ' rtl-01 ', name: ' Retail ', logoFileId })).toEqual({
     code: 'RTL-01',
     name: 'Retail',
+    logoFileId,
   });
-  expect(businessUnitFormSchema.safeParse({ code: 'ABCDEFGHIJK', name: 'X' }).success).toBe(false);
-  expect(businessUnitFormSchema.safeParse({ code: 'AB CD', name: 'X' }).success).toBe(false);
-  expect(toBusinessUnitFormDefaults()).toEqual({ code: '', name: '' });
-  expect(toBusinessUnitFormDefaults({ code: 'RTL', name: 'Retail' })).toEqual({
+  expect(
+    businessUnitFormSchema.safeParse({ code: 'ABCDEFGHIJK', name: 'X', logoFileId }).success,
+  ).toBe(false);
+  expect(businessUnitFormSchema.safeParse({ code: 'AB CD', name: 'X', logoFileId }).success).toBe(
+    false,
+  );
+  expect(toBusinessUnitFormDefaults()).toEqual({ code: '', name: '', logoFileId });
+  expect(toBusinessUnitFormDefaults({ code: 'RTL', name: 'Retail', logoFileId: 'x1' })).toEqual({
     code: 'RTL',
     name: 'Retail',
+    logoFileId: 'x1',
   });
 });

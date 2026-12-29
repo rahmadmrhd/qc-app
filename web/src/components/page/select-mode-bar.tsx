@@ -1,19 +1,28 @@
 import { Ellipsis } from 'lucide-react';
-import { Children, Fragment, isValidElement, type ReactNode, useEffect, useRef } from 'react';
+import {
+  Children,
+  cloneElement,
+  Fragment,
+  isValidElement,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from 'react';
 import { StickyActionBar } from '@/components/page/sticky-action-bar';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 /** Meratakan anak (termasuk Fragment) menjadi daftar elemen. */
-export function flattenActions(children: ReactNode): ReactNode[] {
+export function flattenActions(children: ReactNode, prefix = ''): ReactNode[] {
   const out: ReactNode[] = [];
   for (const child of Children.toArray(children)) {
-    if (isValidElement(child) && child.type === Fragment) {
-      out.push(...flattenActions((child.props as { children?: ReactNode }).children));
-    } else {
-      out.push(child);
-    }
+    if (!isValidElement(child)) out.push(child);
+    else if (child.type === Fragment) {
+      const inner = (child.props as { children?: ReactNode }).children;
+      out.push(...flattenActions(inner, `${prefix}${child.key}`));
+      // Kunci diawali kunci Fragment induk agar tetap unik setelah diratakan.
+    } else out.push(prefix ? cloneElement(child, { key: `${prefix}${child.key}` }) : child);
   }
   return out;
 }
@@ -83,8 +92,8 @@ export function SelectModeSummary({
 
 /**
  * Bar mode pilih ponsel, SATU baris di tepi bawah layar: [kotak centang tri-state][N dipilih][jarak][aksi]. Aksi hanya
- * tampil bila ada butir terpilih. Sampai dua aksi tampil langsung; lebih dari dua = aksi pertama langsung dan sisanya
- * di menu "Aksi lainnya".
+ * tampil bila ada butir terpilih. Anak pertama = aksi utama, tampil paling kanan. Sampai dua aksi tampil langsung; lebih
+ * dari dua = menu "Aksi lainnya" di kiri aksi utama.
  */
 export function SelectModeBar({
   count,
@@ -105,8 +114,9 @@ export function SelectModeBar({
 }) {
   const items = flattenActions(children);
   const overflow = items.length > 2;
-  const direct = overflow ? items.slice(0, 1) : items;
-  const rest = overflow ? items.slice(1) : [];
+  // Anak pertama = aksi utama: ditaruh paling kanan (laci: paling bawah).
+  const direct = (overflow ? items.slice(0, 1) : items).slice().reverse();
+  const rest = overflow ? items.slice(1).reverse() : [];
   return (
     <StickyActionBar label="Aksi massal" busy={busy}>
       <SelectModeSummary
@@ -122,7 +132,6 @@ export function SelectModeBar({
           disabled={busy}
           className="m-0 ml-auto flex min-w-0 items-center gap-2 border-0 p-0"
         >
-          {direct}
           {rest.length > 0 ? (
             <Popover>
               <PopoverTrigger asChild>
@@ -150,6 +159,7 @@ export function SelectModeBar({
               </PopoverContent>
             </Popover>
           ) : null}
+          {direct}
         </fieldset>
       ) : null}
     </StickyActionBar>

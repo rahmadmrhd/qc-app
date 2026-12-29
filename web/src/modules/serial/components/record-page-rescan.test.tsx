@@ -12,7 +12,13 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+  toast: {
+    success: toastSuccess,
+    warning: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
 }));
 
 // Pencarian serial memakai jeda (debounce): di bawah beban tes paralel waktu tunggu bawaan 1 dtk terlalu sempit.
@@ -30,7 +36,7 @@ function existing(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     serial: 'OLD001',
     id: 'sn-old',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     buName: 'Business Unit 2',
@@ -148,15 +154,20 @@ afterEach(() => {
 
 function renderPage(props: { onAllSaved?: (created: number) => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RecordPage {...props} />
     </QueryClientProvider>,
   );
+  // Serial yang sudah tercatat hanya diizinkan di mode Cek Ulang; selain itu bawaan Catat Baru.
+  if (found.length > 0) {
+    fireEvent.click(screen.getByRole('radio', { name: /^Cek Ulang/ }));
+  }
+  return view;
 }
 
 async function pickDefaults() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await expectLinkValue(screen, 'Business Unit', 'BU1 - Business Unit 1');
 }
@@ -243,7 +254,7 @@ function seedRecheckRow(rowBuId: string, serialBuId: string): StagingRow {
   const state: StagingExisting = {
     id: 'sn-old',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: serialBuId,
     buCode: serialBuId.toUpperCase(),
     buName: `Business Unit ${serialBuId.slice(1)}`,
@@ -257,11 +268,12 @@ function seedRecheckRow(rowBuId: string, serialBuId: string): StagingRow {
   };
   return makeRow('OLD001', {
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: rowBuId,
     buLabel: `BU${rowBuId.slice(1)} - Business Unit ${rowBuId.slice(1)}`,
     stickers: [{ stickerId: 's1', name: 'Stiker A', qty: 2 }],
     existing: state,
+    mode: 'recheck',
   });
 }
 

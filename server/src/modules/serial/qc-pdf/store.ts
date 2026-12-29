@@ -1,8 +1,10 @@
 import type { Env } from '@server/core/env';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
+import { liveWhere } from '@server/core/soft-delete';
 import { readPlaced } from '@server/modules/files/placement';
 import { type FileRecord, findActiveFile } from '@server/modules/files/repo';
 import { ensureNamedFolder } from '@server/modules/files/service';
+import { isImageMime } from '@shared/files';
 
 /**
  * Penyimpanan PDF hasil Form QC (Drive, atau disk lokal bila `FILES_STORAGE_DEFAULT=local`); folder Drive: subfolder `qc-forms` di bawah `GOOGLE_ROOT_FOLDER_ID` (subfolder langsung dari
@@ -62,6 +64,72 @@ export async function readProofFileBytes(
   const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
   const bytes = await readPlaced(env, record, folderId);
   return bytes ? { mime: record.mime, bytes } : null;
+}
+
+/** Sisi terpanjang logo BU di kop PDF (piksel). */
+const PDF_LOGO_MAX_SIDE = 800;
+/** Luas logo yang boleh di-decode (sekitar 64 MB RGBA); lebih besar = PDF tanpa logo, bukan proses yang kehabisan memori. */
+const PDF_LOGO_MAX_PIXELS = 16_000_000;
+
+/** Baris berkas logo BU (BU hidup, berkas gambar aktif); `null` bila BU tanpa logo. */
+export async function findBuLogo(env: Env, buId: string): Promise<FileRecord | null> {
+  const row = await env.DB.prepare(
+    `SELECT logo_file_id FROM business_units WHERE id = ? AND ${liveWhere()}`,
+  )
+    .bind(buId)
+    .first<{ logo_file_id: string }>();
+  const fileId = row?.logo_file_id.trim() ?? '';
+  if (fileId === '') return null;
+  const record = await findActiveFile(env, fileId);
+  return record && isImageMime(record.mime) ? record : null;
+}
+
+/**
+ * Hasil olah logo menurut id berkas (isi berkas tak berubah; ganti logo = id baru), agar rute publik tak membaca dan
+ * meng-encode ulang tiap permintaan. Janji disimpan supaya permintaan serentak berbagi satu olahan; gagal tak disimpan.
+ */
+const LOGO_CACHE_MAX = 16;
+const logoCache = new Map<string, Promise<Uint8Array | null>>();
+
+/**
+ * Logo BU untuk kop PDF, selalu PNG (transparansi utuh). `null` bila BU tanpa logo, berkasnya hilang, atau tak terbaca:
+ * PDF tetap jadi tanpa logo. Gangguan penyimpanan dilempar supaya langkah job diulang.
+ */
+export async function loadBuLogoForPdf(
+  env: Env,
+  buId: string,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' } | null> {
+  const record = await findBuLogo(env, buId);
+  if (!record) return null;
+  let cached = logoCache.get(record.id);
+  if (!cached) {
+    cached = renderBuLogo(env, record);
+    const oldest = logoCache.size >= LOGO_CACHE_MAX ? logoCache.keys().next().value : undefined;
+    if (oldest !== undefined) logoCache.delete(oldest);
+    logoCache.set(record.id, cached);
+    const forget = () => logoCache.delete(record.id);
+    cached.then((value) => value ?? forget(), forget);
+  }
+  const bytes = await cached;
+  return bytes ? { bytes, mime: 'image/png' } : null;
+}
+
+async function renderBuLogo(env: Env, record: FileRecord): Promise<Uint8Array | null> {
+  const folderId = record.storage === 'local' ? '' : await folderIdOf(env, SETTING_DRIVE_FOLDER_ID);
+  const bytes = await readPlaced(env, record, folderId);
+  if (!bytes) return null;
+  try {
+    const meta = await new Bun.Image(bytes).metadata();
+    if (meta.width * meta.height > PDF_LOGO_MAX_PIXELS) return null;
+    const scale = Math.min(1, PDF_LOGO_MAX_SIDE / Math.max(meta.width, meta.height));
+    const image = new Bun.Image(bytes).resize(
+      Math.max(1, Math.round(meta.width * scale)),
+      Math.max(1, Math.round(meta.height * scale)),
+    );
+    return await image.png().bytes();
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -48,10 +48,13 @@ beforeEach(() => {
 
 function renderDialog(
   row: StagingRow = makeRow('AAA111'),
-  commitSerial: (serial: string) => string | null = () => null,
+  checkSerial: (serial: string) => string | null = () => null,
   qcDefinition?: SerialItemQcFormDto,
 ) {
-  const onApply = vi.fn<(result: RowEditResult) => void>();
+  // Bawaan: induk menerima hasilnya (memanggil `accept`).
+  const onApply = vi.fn<(result: RowEditResult, accept: () => boolean) => void>((_, accept) => {
+    accept();
+  });
   const onClose = vi.fn();
   render(
     <QueryClientProvider
@@ -62,10 +65,10 @@ function renderDialog(
           <RowEditDialog
             proof={proof}
             row={row}
-            commitSerial={commitSerial}
+            checkSerial={checkSerial}
             onClose={onClose}
             onApply={onApply}
-            actorName="Budi"
+            showStamp
             qcDefinition={qcDefinition}
           />
         )}
@@ -99,7 +102,7 @@ test('memuat semua kolom baris dalam satu form dan tidak langsung memfokus input
   expect(within(dialog).getByLabelText('Serial baris')).not.toHaveFocus();
   expect(dialog).toHaveFocus();
   expect(within(dialog).getByLabelText('Serial baris')).toHaveValue('AAA111');
-  expect(within(dialog).getByRole('combobox', { name: 'Item baris' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('combobox', { name: 'Tipe baris' })).toBeInTheDocument();
   expect(within(dialog).getByRole('combobox', { name: 'Lokasi baris' })).toBeInTheDocument();
   expect(within(dialog).getByLabelText('Tanggal uji baris')).toHaveValue('2026-11-12');
   expect(within(dialog).getByRole('checkbox', { name: 'Sample' })).toBeChecked();
@@ -148,7 +151,7 @@ test('serial duplikat ditolak: pesan tampil dan tidak diterapkan', async () => {
   expect(onApply).not.toHaveBeenCalled();
 });
 
-test('serial tidak diubah tidak memanggil commitSerial', async () => {
+test('serial tidak diubah tidak memanggil checkSerial', async () => {
   const commit = vi.fn(() => 'harusnya tidak dipanggil');
   const { onApply } = renderDialog(makeRow('AAA111'), commit);
   const { apply } = await ready();
@@ -162,7 +165,7 @@ test('mengganti item mengosongkan pilihan stiker lama lalu memakai bawaan item b
     makeRow('AAA111', { stickers: [{ stickerId: 's1', name: 'Stiker A', qty: 3 }] }),
   );
   const { dialog, apply } = await ready();
-  await pickLink(within(dialog), 'Item baris', 'Aruba 2930');
+  await pickLink(within(dialog), 'Tipe baris', 'Aruba 2930');
   await within(dialog).findByRole('checkbox', { name: 'Stiker C' });
   await waitFor(() => expect(apply).toBeEnabled());
   await userEvent.click(apply);
@@ -188,6 +191,17 @@ test('membuang foto lama baru menghapusnya di server saat Terapkan; Batal tidak 
   await userEvent.click(apply);
   expect(removedIds()).toEqual(['p1']);
   expect(onApply.mock.calls[0]?.[0].proofPhotos.map((photo) => photo.id)).toEqual(['p2']);
+});
+
+test('Terapkan ditolak induk (gerbang): foto yang dibuang tidak dihapus di server, juga setelah Batal', async () => {
+  const { onApply } = renderDialog(makeRow('AAA111', { proofPhotos: [proofRef('p1')] }));
+  onApply.mockImplementation(() => {});
+  const { dialog, apply } = await ready();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Buang foto 1, AAA111' }));
+  await userEvent.click(apply);
+  expect(onApply).toHaveBeenCalledOnce();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  expect(removedIds()).toEqual([]);
 });
 
 test('Batal setelah membuang foto lama tidak menghapus apa pun di server', async () => {
@@ -235,7 +249,7 @@ test('StrictMode: foto yang ditambahkan lalu dibatalkan dibuang di server', asyn
             <RowEditDialog
               proof={proof}
               row={makeRow('AAA111')}
-              commitSerial={() => null}
+              checkSerial={() => null}
               onClose={onClose}
               onApply={vi.fn()}
             />
@@ -263,7 +277,7 @@ test('StrictMode: foto yang ditambahkan lalu diterapkan tidak dibuang', async ()
             <RowEditDialog
               proof={proof}
               row={makeRow('AAA111')}
-              commitSerial={() => null}
+              checkSerial={() => null}
               onClose={vi.fn()}
               onApply={onApply}
             />
@@ -311,7 +325,10 @@ test('baris hasil inject Country Lock: field serial terkunci dan serial tetap sa
     within(dialog).getByText('Serial dari perangkat, tidak dapat diubah.'),
   ).toBeInTheDocument();
   await userEvent.click(apply);
-  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ serial: 'AAA111' }));
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ serial: 'AAA111' }),
+    expect.any(Function),
+  );
 });
 
 test('baris manual: field serial tetap dapat diubah', async () => {
@@ -417,10 +434,10 @@ function renderLive(initial: StagingRow) {
             <RowEditDialog
               proof={proof}
               row={row}
-              commitSerial={() => null}
+              checkSerial={() => null}
               onClose={vi.fn()}
               onApply={onApply}
-              actorName="Budi"
+              showStamp
             />
           );
         }}
@@ -541,7 +558,10 @@ test('unit berpasangan: field Serial ke-2 tampil dan diterapkan; kedua nomor sam
   await userEvent.type(second, 'bbb222');
   await userEvent.click(apply);
   expect(commit).toHaveBeenCalledWith('AAA111', 'BBB222');
-  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ serial2: 'BBB222' }));
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ serial2: 'BBB222' }),
+    expect.any(Function),
+  );
 });
 
 test('ganti item pair ke item bernomor satu dengan SN 2 terisi: konfirmasi; Batal menahan item, Kosongkan mengosongkan SN 2', async () => {
@@ -549,13 +569,13 @@ test('ganti item pair ke item bernomor satu dengan SN 2 terisi: konfirmasi; Bata
     makeRow('AAA111', { serialCount: 2, serial2: 'BBB222' } as Partial<StagingRow>),
   );
   const { dialog, apply } = await ready();
-  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  await pickLink(screen, 'Tipe baris', 'Aruba 2930');
   const confirm = await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' });
   await userEvent.click(within(confirm).getByRole('button', { name: 'Batal' }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect((within(dialog).getByLabelText('Serial ke-2') as HTMLInputElement).value).toBe('BBB222');
 
-  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  await pickLink(screen, 'Tipe baris', 'Aruba 2930');
   await userEvent.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Kosongkan' }),
   );
@@ -569,16 +589,16 @@ test('ganti item pair ke item bernomor satu dengan SN 2 terisi: konfirmasi; Bata
 test('tanpa SN 2 terisi, ganti ke item bernomor satu tidak meminta konfirmasi', async () => {
   renderDialog(makeRow('AAA111', { serialCount: 2, serial2: '' } as Partial<StagingRow>));
   await ready();
-  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  await pickLink(screen, 'Tipe baris', 'Aruba 2930');
   expect(screen.queryByRole('alertdialog')).toBeNull();
 });
 
 test('mengosongkan pilihan Item pada baris pair ber-SN 2 tidak meminta konfirmasi; memilih item bernomor satu sesudahnya tetap meminta', async () => {
   renderDialog(makeRow('AAA111', { serialCount: 2, serial2: 'BBB222' } as Partial<StagingRow>));
   await ready();
-  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Item baris' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Tipe baris' }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  await pickLink(screen, 'Tipe baris', 'Aruba 2930');
   expect(
     await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' }),
   ).toBeInTheDocument();
@@ -652,6 +672,7 @@ test('O12: baris berform menahan Terapkan selama definisi form pending lalu akti
   await userEvent.click(apply);
   expect(onApply).toHaveBeenCalledWith(
     expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+    expect.any(Function),
   );
 });
 
@@ -694,6 +715,7 @@ test('O12: baris berform atau qcFormRequired menahan Terapkan saat definisi gaga
   await userEvent.click(apply);
   expect(onApply).toHaveBeenCalledWith(
     expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+    expect.any(Function),
   );
 });
 
@@ -701,7 +723,10 @@ test('O12: baris berform yang form-nya sudah nonaktif/dilepas di server (tanpa n
   const { onApply } = renderDialog(makeRow('AAA111', { qcForm: TEST_QC_FORM }));
   const { apply } = await ready();
   await userEvent.click(apply);
-  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ qcForm: TEST_QC_FORM }));
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ qcForm: TEST_QC_FORM }),
+    expect.any(Function),
+  );
 });
 
 test('O12: bila qcDefinition sudah tersedia (mis. dari cache/lookupMany), Terapkan langsung aktif tanpa menunggu itemOptions', async () => {
@@ -720,6 +745,7 @@ test('O12: bila qcDefinition sudah tersedia (mis. dari cache/lookupMany), Terapk
   await userEvent.click(apply);
   expect(onApply).toHaveBeenCalledWith(
     expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+    expect.any(Function),
   );
 });
 
@@ -733,14 +759,15 @@ test('O5: baris cek ulang pada item nonaktif/di luar BU memakai definisi existin
   const { onApply } = renderDialog(
     makeRow('HID001', {
       itemId: 'i-hidden',
-      itemLabel: 'Item Nonaktif',
+      itemLabel: 'Tipe Nonaktif',
+      mode: 'recheck',
       stickers: [],
       qcForm: TEST_QC_FORM,
       qcFormRequired: true,
       existing: {
         id: 'sn-hid',
         itemId: 'i-hidden',
-        itemLabel: 'Item Nonaktif',
+        itemLabel: 'Tipe Nonaktif',
         buId: 'b1',
         buCode: 'BU1',
         buName: 'Business Unit 1',
@@ -757,5 +784,6 @@ test('O5: baris cek ulang pada item nonaktif/di luar BU memakai definisi existin
   await userEvent.click(apply);
   expect(onApply).toHaveBeenCalledWith(
     expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+    expect.any(Function),
   );
 });

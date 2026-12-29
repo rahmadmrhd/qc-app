@@ -1,19 +1,21 @@
 // Layanan router jump (fase 5a, hanya-baca): satu-satunya pemilik `RouterStatus`. Satu pemeriksaan pada satu waktu:
 // probe REST, dan bila router tak terjangkau, dengar MNDP lalu nilai hasilnya. Yang MEMBATALKAN pemeriksaan berjalan
 // hanya perubahan masukan (bundel aktif berganti atau jaringan komputer berubah); pemicu lain (berkala, halaman, tombol)
-// diabaikan saat sibuk, kalau tidak siklus 60 detik memotong jendela MNDP 65 detik. Sandi dibaca dari bundel tiap
+// diabaikan saat sibuk, kalau tidak siklus 60 detik memotong jendela MNDP pasif 65 detik. Sandi dibaca dari bundel tiap
 // pemeriksaan, hanya diteruskan ke `probe`, dan tidak disimpan, dicatat, atau dimasukkan ke status.
 
 import { blocksInjectForSync } from '@countrylock/inject-plan';
 import { isIpv4 } from '@countrylock/multi/lease';
 import {
+  type BundleRouterFile,
   judgeRouter,
   type MarkerState,
   type MndpSearch,
-  markerState,
+  planRouterFiles,
   type RotationOutcome,
   type RouterProbe,
   type RouterStatus,
+  routerSyncState,
 } from '@countrylock/router';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import { type readBridgePortBridges, resolveActiveMode, type writeMarker } from './apply-client';
@@ -72,6 +74,8 @@ export interface RouterServiceDeps {
     username: string;
     password: string;
     routerHash: string;
+    /** Berkas router di bundel; ikut menentukan status sinkron. */
+    files: BundleRouterFile[];
     number?: number;
   } | null;
   /** true bila verdict jaringan ok atau unavailable yang dipintas. */
@@ -82,7 +86,7 @@ export interface RouterServiceDeps {
   now: () => number;
   /** Selang pemeriksaan berkala sejak pemeriksaan sebelumnya SELESAI; bawaan 60 detik. */
   periodMs?: number;
-  /** Lama jendela dengar MNDP; bawaan 65 detik (router menyiarkan tiap 30 detik). */
+  /** Lama jendela dengar MNDP pasif; bawaan 65 detik (router menyiarkan tiap 30 detik). Dengan penemuan lewat adapter jendelanya jauh lebih pendek. */
   searchSeconds?: number;
 }
 
@@ -265,6 +269,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       searching: fresh && searching,
       routerIp: bundle?.routerIp ?? '',
       bundleRouterHash: bundle?.routerHash ?? '',
+      bundleRouterFiles: bundle?.files ?? [],
       probe: fresh ? probe : null,
       search: fresh ? search : null,
     });
@@ -278,7 +283,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     ) {
       const { facts } = probe;
       const marker: MarkerState =
-        verdict.marker ?? markerState(facts.marker, bundle?.routerHash ?? '');
+        verdict.marker ??
+        routerSyncState(facts, {
+          routerHash: bundle?.routerHash ?? '',
+          files: bundle?.files ?? [],
+        });
       router = {
         version: facts.version,
         board: facts.board,
@@ -575,15 +584,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         // tulis ulang penanda di sini OTOMATIS dan DIAM-DIAM (tanpa dialog, tanpa cadangan) -- ini hanya
         // menyamakan METADATA KONFIGURASI dengan kenyataan yang SUDAH diverifikasi lewat `RouterDiff.clean`,
         // bukan mengubah konfigurasi fungsional apa pun di router.
-        //
-        // CELAH YANG BELUM DITUTUP (didokumentasikan, BUKAN dikerjakan dalam putaran ini): `RouterDiff.clean`
-        // hanya memverifikasi KONFIGURASI (bridge/address/pool/dhcp/nat) -- TIDAK memverifikasi isi berkas
-        // `/temp` router sungguh SAMA dengan bundel (aplikasi belum punya mekanisme verifikasi berkas lewat
-        // REST/SFTP). Celah ini SUDAH ADA sebelum perbaikan ini: jalur manual
-        // (`routerSyncBackupAndApply`/`ipc.ts`) juga tak pernah membandingkan berkas, hanya menulis penanda
-        // SETELAH SFTP melapor sukses tanpa verifikasi ulang byte-demi-byte. Lihat laporan putaran ini untuk
-        // rincian.
-        const marker = markerState(result.facts.marker, bundle.routerHash);
+        const marker = routerSyncState(result.facts, bundle);
         // Penting #2 (putaran 3): simpan hasil `backoffAllows` (objek, lihat dokumentasi `rotationGate` di atas
         // -- prinsip SAMA di sini, SELALU periksa `.allowed` secara eksplisit, JANGAN memakai objeknya langsung
         // di kondisi `if`).
@@ -602,12 +603,15 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
           noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
           if (silentGate.usedBypass) noteAttempt(silentBypassUsed, bundle.routerIp);
         };
-        if (blocksInjectForSync(marker) && silentGate.allowed) {
+        // Penanda hanya jujur bila berkas `/temp` juga cocok; mengirim berkas butuh persetujuan operator (dialog).
+        const filesClean =
+          result.facts.files !== null && planRouterFiles(bundle.files, result.facts.files).clean;
+        if (blocksInjectForSync(marker) && filesClean && silentGate.allowed) {
           try {
             const options = deps.routerSyncOptionsOf(bundle);
             if (options !== null) {
               const synced = await deps.readAndDiff({ ...options, signal: own.signal });
-              if (!synced.ok || !synced.diff.clean) {
+              if (!synced.ok || !synced.diff.clean || !synced.files.clean) {
                 noteSilentAttempt();
               } else {
                 // Bundel aktif BISA berganti (atau layanan berhenti) selama `readAndDiff` di atas berjalan
@@ -759,7 +763,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         searching = true;
         emit();
         try {
-          found = await deps.listen({ seconds: searchSeconds, signal: own.signal });
+          found = await deps.listen({
+            seconds: searchSeconds,
+            routerIp: bundle.routerIp,
+            signal: own.signal,
+          });
         } catch {
           found = { listening: false, devices: [] };
         }

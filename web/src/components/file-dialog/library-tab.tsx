@@ -61,7 +61,7 @@ export interface LibraryTabProps {
   onSelectRange?(items: readonly LibraryItem[], on: boolean): string | undefined;
   /** false = tak ada ruang untuk memilih lagi, jadi klik biasa pada gambar belum terpilih tak menjadi jangkar. */
   canSelectMore?(): boolean;
-  onPreview(item: LibraryItem): void;
+  onPreview(item: LibraryItem, items: readonly LibraryItem[]): void;
   accept: readonly string[];
   onFiles(files: File[], rejected: { name: string; reason: string }[]): void;
   /** Bawaan true; false = tampilan halaman (tanpa pilihan; klik kartu membuka pratinjau). */
@@ -211,7 +211,7 @@ export function LibraryTab({
       if (error instanceof ApiError && error.code === 'CONFLICT') {
         // Dipakai item lain (mis. baru dipasang setelah daftar dimuat): jelaskan dan segarkan jumlah pemakaiannya.
         toast.error(
-          `${errorText(error)}. Lepaskan gambar dari item yang memakainya lebih dulu, lalu coba lagi.`,
+          `${errorText(error)}. Lepaskan gambar dari tipe yang memakainya lebih dulu, lalu coba lagi.`,
         );
         void queryClient.invalidateQueries({ queryKey: [source.key] });
       } else {
@@ -336,7 +336,7 @@ export function LibraryTab({
                   aria-label={selectable ? undefined : `Pratinjau ${item.name}`}
                   onClick={() => {
                     if (!selectable) {
-                      onPreview(item);
+                      onPreview(item, items);
                       return;
                     }
                     // Klik gambar juga menjadi jangkar rentang, sama seperti klik kotak centang.
@@ -384,7 +384,7 @@ export function LibraryTab({
                     size="icon-sm"
                     className="absolute top-1.5 right-1.5"
                     aria-label={`Pratinjau ${item.name}`}
-                    onClick={() => onPreview(item)}
+                    onClick={() => onPreview(item, items)}
                   >
                     <Eye />
                   </Button>
@@ -392,7 +392,7 @@ export function LibraryTab({
               </div>
               {inUse ? (
                 <p className="px-2 pt-1.5 text-xs text-muted-foreground">
-                  Dipakai {item.usageCount} item
+                  Dipakai {item.usageCount} tipe
                 </p>
               ) : null}
               <div className="flex items-center gap-1 p-2 text-sm">
@@ -406,7 +406,7 @@ export function LibraryTab({
                 {item.canRemove ? (
                   <span
                     title={
-                      inUse ? `Dipakai ${item.usageCount} item, tidak dapat dihapus` : undefined
+                      inUse ? `Dipakai ${item.usageCount} tipe, tidak dapat dihapus` : undefined
                     }
                     className="shrink-0"
                   >

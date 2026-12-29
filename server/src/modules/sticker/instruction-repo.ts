@@ -1,6 +1,12 @@
 import type { Db, DbStatement, Preparer } from '@server/core/db';
+import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
-import type { ItemStickerMarkDto, ItemStickerPhotoInput, PhotoRotation } from '@shared/contract';
+import type {
+  ItemStickerMarkDto,
+  ItemStickerNeedInput,
+  ItemStickerPhotoInput,
+  PhotoRotation,
+} from '@shared/contract';
 import { isEmptyItemFilter, parseItemFilter } from '@shared/item-match';
 import { type RestrictedType, typeItemFilterSql } from './item-filter-sql';
 
@@ -56,6 +62,74 @@ interface MarkRow {
 
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => '?').join(', ');
+}
+
+/** Nilai kolom `sticker_id`, `type_id` dari sasaran penanda atau stiker tanpa foto. */
+function targetColumns(target: ItemStickerMarkDto['target']): [string, string] {
+  return target.kind === 'sticker' ? [target.stickerId, ''] : ['', target.typeId];
+}
+
+function targetOfRow(row: { sticker_id: string; type_id: string }): ItemStickerMarkDto['target'] {
+  return row.sticker_id !== ''
+    ? { kind: 'sticker', stickerId: row.sticker_id }
+    : { kind: 'type', typeId: row.type_id };
+}
+
+/**
+ * Sasaran instruksi sebuah item = penanda pada foto DAN stiker tanpa foto. Semua turunan ("punya instruksi", filter
+ * daftar) membaca gabungan ini agar keduanya tak pernah bercabang.
+ */
+const TARGETS_SQL =
+  '(SELECT item_id, sticker_id, type_id FROM item_sticker_marks UNION ALL SELECT item_id, sticker_id, type_id FROM item_sticker_needs)';
+
+/** Ganti SELURUH stiker tanpa foto satu item, di dalam `batch()` penyimpanan item. `fresh` seperti di bawah. */
+export function replaceItemNeedStmts(
+  db: Preparer,
+  itemId: string,
+  needs: readonly ItemStickerNeedInput[],
+  fresh: boolean,
+): DbStatement[] {
+  const statements: DbStatement[] = fresh
+    ? []
+    : [db.prepare('DELETE FROM item_sticker_needs WHERE item_id = ?').bind(itemId)];
+  if (needs.length === 0) return statements;
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO item_sticker_needs (id, item_id, sticker_id, type_id, note, seq) VALUES ${needs.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`,
+      )
+      .bind(
+        ...needs.flatMap((need, index) => [
+          newId(),
+          itemId,
+          ...targetColumns(need.target),
+          need.note,
+          index,
+        ]),
+      ),
+  );
+  return statements;
+}
+
+/** Stiker tanpa foto beberapa item, berurutan. Item tanpa entri tidak ada di peta. */
+export async function loadItemNeeds(
+  db: Db,
+  itemIds: readonly string[],
+): Promise<Map<string, ItemStickerNeedInput[]>> {
+  const result = new Map<string, ItemStickerNeedInput[]>();
+  if (itemIds.length === 0) return result;
+  const rows = await db
+    .prepare(
+      `SELECT item_id, sticker_id, type_id, note FROM item_sticker_needs WHERE item_id IN (${placeholders(itemIds.length)}) ORDER BY item_id, seq`,
+    )
+    .bind(...itemIds)
+    .all<{ item_id: string; sticker_id: string; type_id: string; note: string }>();
+  for (const row of rows.results) {
+    const list = result.get(row.item_id) ?? [];
+    list.push({ target: targetOfRow(row), note: row.note });
+    result.set(row.item_id, list);
+  }
+  return result;
 }
 
 /**
@@ -114,8 +188,7 @@ export function replaceItemInstructionStmts(
             index,
             mark.x,
             mark.y,
-            mark.target.kind === 'sticker' ? mark.target.stickerId : '',
-            mark.target.kind === 'type' ? mark.target.typeId : '',
+            ...targetColumns(mark.target),
             mark.note,
           ]),
         ),
@@ -152,10 +225,7 @@ export async function loadItemInstructions(
     list.push({
       x: Number(row.x),
       y: Number(row.y),
-      target:
-        row.sticker_id !== ''
-          ? { kind: 'sticker', stickerId: row.sticker_id }
-          : { kind: 'type', typeId: row.type_id },
+      target: targetOfRow(row),
       note: row.note,
     });
     marks.set(key, list);
@@ -187,14 +257,14 @@ function liveMarkSql(alias: string): string {
 }
 
 /**
- * Item yang punya instruksi: minimal satu penanda dengan sasaran hidup (foto tanpa penanda dan penanda ke stiker/jenis
- * terhapus tidak dihitung).
+ * Item yang punya instruksi: minimal satu penanda atau stiker tanpa foto dengan sasaran hidup (foto tanpa penanda dan
+ * sasaran ke stiker/jenis terhapus tidak dihitung).
  */
 export async function hasInstructionsOf(db: Db, itemIds: readonly string[]): Promise<Set<string>> {
   if (itemIds.length === 0) return new Set();
   const rows = await db
     .prepare(
-      `SELECT DISTINCT m.item_id FROM item_sticker_marks m WHERE m.item_id IN (${placeholders(itemIds.length)}) AND ${liveMarkSql('m')}`,
+      `SELECT DISTINCT m.item_id FROM ${TARGETS_SQL} m WHERE m.item_id IN (${placeholders(itemIds.length)}) AND ${liveMarkSql('m')}`,
     )
     .bind(...itemIds)
     .all<{ item_id: string }>();
@@ -238,6 +308,7 @@ export interface InstructionFilter {
  * (`postels.sticker_id`, satu per catatan); jenis `group` tanpa jenis sistem tak pernah cocok; selain itu hanya yang tertaut
  * ke minimal satu BU item (`item_business_units`); status jenis tak berpengaruh.
  *
+ * - Di bawah ini "penanda" mencakup juga stiker tanpa foto (`TARGETS_SQL`).
  * - `instruction: 'none'`: item tanpa satu pun penanda bersasaran hidup (foto tanpa penanda dan penanda ke stiker/jenis
  *   terhapus tidak dihitung; sama dengan `hasInstructionsOf`).
  * - `stickerId`: "memakai" = penanda langsung ke stiker itu (apa pun statusnya/BU-nya), atau penanda jenis yang
@@ -263,7 +334,7 @@ export function instructionFilterSql(
   const binds: unknown[] = [];
   if (filter.instruction === 'none') {
     clauses.push(
-      `NOT EXISTS (SELECT 1 FROM item_sticker_marks m0 WHERE m0.item_id = i.id AND ${liveMarkSql('m0')})`,
+      `NOT EXISTS (SELECT 1 FROM ${TARGETS_SQL} m0 WHERE m0.item_id = i.id AND ${liveMarkSql('m0')})`,
     );
   }
   const negate = filter.stickerMode === 'missing' ? 'NOT ' : '';
@@ -271,14 +342,14 @@ export function instructionFilterSql(
   const restrictedSql = typeItemFilterSql(restricted, 't.id', 'i');
   if (filter.stickerId !== undefined) {
     clauses.push(
-      `${negate}EXISTS (SELECT 1 FROM item_sticker_marks m WHERE m.item_id = i.id AND ${liveMarkSql('m')} AND (m.sticker_id = ? OR (m.type_id <> '' AND EXISTS (SELECT 1 FROM stickers s JOIN sticker_types t ON t.id = s.type_id WHERE s.id = ? AND s.type_id = m.type_id AND s.status = 'active' AND s.deleted_at = '' AND t.deleted_at = '' AND ${restrictedSql.sql} AND (t.rule = 'none' OR (t.rule = 'group' AND ((t.system_kind = 'manual_book' AND s.id = (SELECT mv.sticker_id FROM manual_book_versions mv JOIN qr_designs dd ON dd.id = mv.design_id AND ${liveWhere('dd')} WHERE mv.design_id = i.manual_book_design_id ORDER BY mv.version DESC LIMIT 1)) OR (t.system_kind = 'postel' AND s.id = (SELECT pp.sticker_id FROM postels pp WHERE pp.id = i.postel_id AND ${liveWhere('pp')})))) OR (t.rule NOT IN ('none', 'group') AND EXISTS (SELECT 1 FROM sticker_business_units sb JOIN item_business_units ib ON ib.bu_id = sb.bu_id WHERE sb.sticker_id = s.id AND ib.item_id = i.id)))))))`,
+      `${negate}EXISTS (SELECT 1 FROM ${TARGETS_SQL} m WHERE m.item_id = i.id AND ${liveMarkSql('m')} AND (m.sticker_id = ? OR (m.type_id <> '' AND EXISTS (SELECT 1 FROM stickers s JOIN sticker_types t ON t.id = s.type_id WHERE s.id = ? AND s.type_id = m.type_id AND s.status = 'active' AND s.deleted_at = '' AND t.deleted_at = '' AND ${restrictedSql.sql} AND (t.rule = 'none' OR (t.rule = 'group' AND ((t.system_kind = 'manual_book' AND s.id = (SELECT mv.sticker_id FROM manual_book_versions mv JOIN qr_designs dd ON dd.id = mv.design_id AND ${liveWhere('dd')} WHERE mv.design_id = i.manual_book_design_id ORDER BY mv.version DESC LIMIT 1)) OR (t.system_kind = 'postel' AND s.id = (SELECT pp.sticker_id FROM postels pp WHERE pp.id = i.postel_id AND ${liveWhere('pp')})))) OR (t.rule NOT IN ('none', 'group') AND EXISTS (SELECT 1 FROM sticker_business_units sb JOIN item_business_units ib ON ib.bu_id = sb.bu_id WHERE sb.sticker_id = s.id AND ib.item_id = i.id)))))))`,
     );
     binds.push(filter.stickerId, filter.stickerId, ...restrictedSql.binds);
   } else if (filter.typeIds !== undefined || filter.typeId !== undefined) {
     const typeIds = filter.typeIds ?? [filter.typeId as string];
     const marks = typeIds.map(() => '?').join(', ');
     clauses.push(
-      `${negate}EXISTS (SELECT 1 FROM item_sticker_marks m WHERE m.item_id = i.id AND ${liveMarkSql('m')} AND (m.type_id IN (${marks}) OR (m.sticker_id <> '' AND EXISTS (SELECT 1 FROM stickers s2 WHERE s2.id = m.sticker_id AND s2.type_id IN (${marks}) AND s2.deleted_at = ''))))`,
+      `${negate}EXISTS (SELECT 1 FROM ${TARGETS_SQL} m WHERE m.item_id = i.id AND ${liveMarkSql('m')} AND (m.type_id IN (${marks}) OR (m.sticker_id <> '' AND EXISTS (SELECT 1 FROM stickers s2 WHERE s2.id = m.sticker_id AND s2.type_id IN (${marks}) AND s2.deleted_at = ''))))`,
     );
     binds.push(...typeIds, ...typeIds);
   }

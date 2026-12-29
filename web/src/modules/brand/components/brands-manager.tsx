@@ -102,7 +102,7 @@ export function BrandsManager({
     },
     {
       id: 'items',
-      header: 'Item',
+      header: 'Tipe',
       align: 'right',
       className: 'tabular-nums',
       cell: (brand) =>

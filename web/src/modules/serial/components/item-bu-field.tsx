@@ -5,6 +5,8 @@ import { proofMinimumOf } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { LinkField, type LinkOption } from '@/components/link-field';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { businessUnitLinkAccess, itemLinkAccess, serialItemCreateAccess } from '@/lib/link-access';
 import { meQueryOptions } from '@/modules/auth/queries';
 import { useItemCreate } from '@/modules/item/components/item-create-host';
@@ -47,6 +49,10 @@ export interface ItemBuFieldProps {
   disabled?: boolean;
   /** Item dan BU sama-sama wajib: bintang pada label dan `aria-required`. */
   required?: boolean;
+  /** Menimpa daftar BU (baris Cek ulang: hanya BU yang boleh dipakai cek ulang unit itu). */
+  buOverride?: readonly BuChoice[] | undefined;
+  /** BU terkunci pada nilai sekarang (cek ulang Tidak lolos tidak boleh pindah BU). */
+  buReadOnly?: boolean;
 }
 
 /**
@@ -84,6 +90,8 @@ export function ItemBuField({
   buError,
   disabled,
   required,
+  buOverride,
+  buReadOnly,
 }: ItemBuFieldProps) {
   const [term, setTerm] = useState('');
   const [buTerm, setBuTerm] = useState('');
@@ -115,7 +123,7 @@ export function ItemBuField({
     ? buData.businessUnits.map((bu) => ({ id: bu.id, code: bu.code, name: bu.name }))
     : null;
   const itemBus = value.itemId === '' ? [] : (known.get(value.itemId)?.buOptions ?? []);
-  const buChoices = allBus ?? itemBus;
+  const buChoices = buOverride ?? allBus ?? itemBus;
   const buKey = normalizeKey(buTerm);
   const buLinkOptions: LinkOption[] = buChoices
     .map((bu) => ({ id: bu.id, label: formatBuLabel(bu) }))
@@ -171,7 +179,7 @@ export function ItemBuField({
           id={`${idPrefix}-item`}
           label={label}
           required={required}
-          placeholder="Cari merk atau tipe item…"
+          placeholder="Cari merk atau tipe…"
           value={value.itemId === '' ? null : value.itemId}
           labelOf={(id) => (id === value.itemId ? value.itemLabel : (known.get(id)?.label ?? id))}
           options={options}
@@ -195,29 +203,39 @@ export function ItemBuField({
         />
       </div>
       <div className="space-y-1.5">
-        <LinkField
-          id={`${idPrefix}-bu`}
-          label={buFieldLabel}
-          required={required}
-          placeholder="Pilih Business Unit…"
-          value={value.buId === '' ? null : value.buId}
-          labelOf={(id) =>
-            id === value.buId
-              ? value.buLabel
-              : formatBuLabel(buChoices.find((bu) => bu.id === id) ?? {}) || id
-          }
-          options={buLinkOptions}
-          loading={allBus === null && buPending}
-          onSearchChange={setBuTerm}
-          searchDebounceMs={0}
-          onChange={(id) => {
-            const bu = buChoices.find((option) => option.id === id);
-            onChange({ ...value, buId: bu?.id ?? '', buLabel: bu ? formatBuLabel(bu) : '' });
-          }}
-          openHref={openBuHref}
-          error={buError}
-          disabled={disabled ?? false}
-        />
+        {buReadOnly ? (
+          <>
+            <Label htmlFor={`${idPrefix}-bu`}>{buFieldLabel}</Label>
+            <Input id={`${idPrefix}-bu`} value={value.buLabel} readOnly />
+            <p className="text-xs text-muted-foreground">
+              Pindah BU hanya berlaku untuk hasil Lolos; hasil Tidak lolos tetap di BU saat ini.
+            </p>
+          </>
+        ) : (
+          <LinkField
+            id={`${idPrefix}-bu`}
+            label={buFieldLabel}
+            required={required}
+            placeholder="Pilih Business Unit…"
+            value={value.buId === '' ? null : value.buId}
+            labelOf={(id) =>
+              id === value.buId
+                ? value.buLabel
+                : formatBuLabel(buChoices.find((bu) => bu.id === id) ?? {}) || id
+            }
+            options={buLinkOptions}
+            loading={allBus === null && buPending}
+            onSearchChange={setBuTerm}
+            searchDebounceMs={0}
+            onChange={(id) => {
+              const bu = buChoices.find((option) => option.id === id);
+              onChange({ ...value, buId: bu?.id ?? '', buLabel: bu ? formatBuLabel(bu) : '' });
+            }}
+            openHref={openBuHref}
+            error={buError}
+            disabled={disabled ?? false}
+          />
+        )}
       </div>
     </>
   );

@@ -226,12 +226,11 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <div className="truncate px-2 py-1 text-lg font-semibold group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:text-center">
-          QC
-          {/* " App" memudar (rentang overlay) atau tersembunyi (mode ikon); satu elemen, tak ada teks yang bertukar. */}
-          <span className="transition-opacity duration-200 ease-linear group-data-[collapsible=icon]:hidden sidebar-overlay:group-data-[state=collapsed]:opacity-0">
-            {' '}
-            App
+        <div className="flex items-center gap-2 overflow-hidden text-lg font-semibold">
+          <img src="/favicon.svg" alt="" className="size-8 shrink-0" />
+          {/* Logo tetap di rel; nama memudar (rentang overlay) atau tersembunyi (mode ikon). */}
+          <span className="whitespace-nowrap transition-opacity duration-200 ease-linear group-data-[collapsible=icon]:hidden sidebar-overlay:group-data-[state=collapsed]:opacity-0">
+            QC App
           </span>
         </div>
       </SidebarHeader>

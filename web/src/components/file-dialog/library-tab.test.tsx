@@ -289,7 +289,7 @@ test('item yang masih dipakai tidak dapat dihapus; tanpa izin tidak ada ikon', a
   await screen.findByText('Gambar a');
   const used = screen.getByRole('button', { name: 'Hapus Gambar a (masih dipakai)' });
   expect(used).toBeDisabled();
-  expect(used.closest('[title="Dipakai 2 item, tidak dapat dihapus"]')).not.toBeNull();
+  expect(used.closest('[title="Dipakai 2 tipe, tidak dapat dihapus"]')).not.toBeNull();
   expect(screen.queryByRole('button', { name: /Hapus Gambar b/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Ubah nama Gambar b' })).not.toBeInTheDocument();
 });
@@ -349,7 +349,7 @@ test('ikon pratinjau memanggil onPreview', async () => {
   const { onPreview, onToggle } = renderTab(source);
   await screen.findByText('Gambar a');
   await user.click(screen.getByRole('button', { name: 'Pratinjau Gambar a' }));
-  expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
+  expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), expect.any(Array));
   expect(onToggle).not.toHaveBeenCalled();
 });
 
@@ -393,8 +393,8 @@ test('kartu menampilkan "Dipakai n item" hanya untuk gambar terpakai', async () 
   ]);
   renderTab(source);
   await screen.findByText('Gambar a');
-  expect(screen.getAllByText(/^Dipakai \d+ item$/).map((node) => node.textContent)).toEqual([
-    'Dipakai 3 item',
+  expect(screen.getAllByText(/^Dipakai \d+ tipe$/).map((node) => node.textContent)).toEqual([
+    'Dipakai 3 tipe',
   ]);
 });
 
@@ -413,7 +413,7 @@ test('hapus ditolak server karena masih dipakai: pesan ramah, gambar tetap, daft
   );
   await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
   expect(String(toastError.mock.calls[0]?.[0])).toContain('Gambar masih dipakai');
-  expect(String(toastError.mock.calls[0]?.[0])).toContain('item');
+  expect(String(toastError.mock.calls[0]?.[0])).toContain('tipe');
   expect(screen.getByText('Gambar a')).toBeInTheDocument();
   await waitFor(() => expect(list(source).mock.calls.length).toBeGreaterThan(calls));
 });

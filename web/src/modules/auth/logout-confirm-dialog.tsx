@@ -13,10 +13,10 @@ import { useAllOutboxCount } from '@/modules/handover/lib/use-outbox-summary';
 import { useWarehouseSubmitting } from '@/modules/serialwh/lib/active-submission';
 
 /**
- * Peringatan sebelum keluar bila masih ada perubahan (centang) yang belum terkirim: keluar membuang antrean di
- * perangkat. Selalu terbuka saat dirender; induk yang menentukan kapan dirender. Angka dibaca hidup dari antrean
+ * Konfirmasi setiap kali keluar (keputusan pemilik 2026-12-25). Bila masih ada perubahan (centang) yang belum terkirim,
+ * isinya menjadi peringatan: keluar membuang antrean di perangkat. Selalu terbuka saat dirender; induk yang menentukan kapan dirender. Angka dibaca hidup dari antrean
  * (penguras dapat mengirim, atau centang baru masuk, selagi dialog terbuka). Menutup lewat Batal, Esc, atau klik di
- * luar = `onCancel`; hanya "Tetap keluar" = `onConfirm`.
+ * luar = `onCancel`; hanya tombol merah ("Keluar", atau "Tetap keluar" bila ada yang hilang) = `onConfirm`.
  */
 export function LogoutConfirmDialog({
   onConfirm,
@@ -44,20 +44,20 @@ export function LogoutConfirmDialog({
               ? 'Pengeluaran Keluar Gudang masih dikirim. Kalau Anda keluar sekarang, pengiriman berhenti dan draf pilihan serial dibuang; bagian yang sudah terkirim baru dibatalkan otomatis setelah 7 hari. Tunggu sampai selesai dulu, atau tetap keluar.'
               : count > 0
                 ? `${count} perubahan belum terkirim akan hilang kalau Anda keluar. Tunggu sampai terkirim dulu, atau tetap keluar.`
-                : 'Semua perubahan sudah terkirim. Aman untuk keluar.'}
+                : 'Semua perubahan sudah terkirim. Anda perlu masuk lagi untuk memakai aplikasi.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Batal</AlertDialogCancel>
           <AlertDialogAction
-            variant="soft"
+            variant="solid"
             color="destructive"
             onClick={() => {
               confirmed.current = true;
               onConfirm();
             }}
           >
-            Tetap keluar
+            {submitting || count > 0 ? 'Tetap keluar' : 'Keluar'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

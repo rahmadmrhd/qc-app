@@ -19,7 +19,7 @@ export type ModuleKey = (typeof MODULES)[number];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   access: 'Pengaturan Akses',
-  item: 'Data Item',
+  item: 'Data Tipe',
   qrcode: 'QR Code Label',
   handover: 'Serah Terima QC–WH',
   qc: 'Pengerjaan QC',
@@ -82,10 +82,10 @@ export const MODULE_LEVEL_HINTS: Partial<Record<ModuleKey, Partial<Record<Level,
       'Melihat, serta menambah, mengubah, menonaktifkan, menghapus, dan memulihkan user, role, lokasi, dan BU.',
   },
   item: {
-    view: 'Melihat katalog item dan daftar customer.',
-    edit: 'Melihat serta menambah dan mengubah item.',
+    view: 'Melihat katalog tipe dan daftar customer.',
+    edit: 'Melihat serta menambah dan mengubah tipe.',
     manage:
-      'Semua akses Ubah, ditambah menonaktifkan, menghapus, dan memulihkan item dan merk serta mengelola customer.',
+      'Semua akses Ubah, ditambah menonaktifkan, menghapus, dan memulihkan tipe dan merk serta mengelola customer.',
   },
   qrcode: {
     view: 'Melihat konfigurasi label QR dan mengunduh hasil ekspor.',

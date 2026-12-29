@@ -72,6 +72,11 @@ export function publicQcFileUrl(token: string, fileId: string): string {
   return `${PUBLIC_QC_BASE}/${encodeURIComponent(token)}/files/${encodeURIComponent(fileId)}`;
 }
 
+/** URL logo BU hasil itu (hanya bila `hasLogo`). */
+export function publicQcLogoUrl(token: string): string {
+  return `${PUBLIC_QC_BASE}/${encodeURIComponent(token)}/logo`;
+}
+
 /** URL unduhan PDF hasil Form QC lewat rute bertoken. */
 export function publicQcPdfUrl(token: string): string {
   return `${PUBLIC_QC_BASE}/${encodeURIComponent(token)}/pdf`;

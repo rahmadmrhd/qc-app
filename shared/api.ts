@@ -74,6 +74,9 @@ export interface ApiDownload {
 
 export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'auth.me': { verb: 'GET', path: '/me' },
+  'access.requests.list': { verb: 'GET', path: '/access-requests' },
+  'access.requests.approve': { verb: 'POST', path: '/access-requests/{id}/approve' },
+  'access.requests.reject': { verb: 'POST', path: '/access-requests/{id}/reject' },
   'access.users.list': { verb: 'GET', path: '/users', query: { status: 'string' } },
   'access.users.get': { verb: 'GET', path: '/users/{id}', etag: 'updatedAt' },
   'access.users.save': {
@@ -329,6 +332,8 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       customerId: 'string',
       customerIds: 'list',
       deleted: 'boolean',
+      from: 'string',
+      to: 'string',
     },
   },
   'handovers.get': {
@@ -505,6 +510,17 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serials.serviceLocations': { verb: 'GET', path: '/serials/service-locations' },
   'serials.lookup': { verb: 'GET', path: '/serials/lookup', query: { serial: 'string' } },
   'serials.lookupMany': { verb: 'POST', path: '/serials/lookup-many', status: 200 },
+  'serials.fetchSheet': {
+    verb: 'POST',
+    path: '/serials/import-sheet',
+    binary: 'response',
+    download: {
+      bytesField: 'bytes',
+      mimeField: 'mime',
+      filenameField: 'filename',
+      cache: 'revalidate',
+    },
+  },
   'serials.reportNew': { verb: 'POST', path: '/serials/report', status: 200 },
   'serials.saveBatch': { verb: 'POST', path: '/serials/batch', status: 200 },
   'serials.list': {
@@ -574,6 +590,11 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     query: { status: 'string', query: 'string', cursor: 'string', limit: 'number' },
   },
   'qcForms.get': { verb: 'GET', path: '/qc-forms/{id}', etag: 'updatedAt' },
+  'qcForms.versions': {
+    verb: 'GET',
+    path: '/qc-forms/{id}/versions',
+    query: { before: 'number' },
+  },
   'qcForms.save': {
     verb: 'PUT',
     path: '/qc-forms/{id}',
@@ -811,6 +832,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       q: 'string',
       brandIds: 'list',
       buIds: 'list',
+      itemIds: 'list',
       status: 'string',
       cursor: 'string',
       limit: 'number',
@@ -821,7 +843,33 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'arrivals.serials': {
     verb: 'GET',
     path: '/arrivals/serials',
-    query: { q: 'string', groupBy: 'string', buIds: 'list', cursor: 'string', limit: 'number' },
+    query: {
+      q: 'string',
+      groupBy: 'string',
+      buIds: 'list',
+      itemIds: 'list',
+      entryId: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.serialGroups': {
+    verb: 'GET',
+    path: '/arrivals/serial-groups',
+    query: {
+      q: 'string',
+      groupBy: 'string',
+      buIds: 'list',
+      itemIds: 'list',
+      parentId: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.typeOptions': {
+    verb: 'GET',
+    path: '/arrivals/type-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
   },
   'arrivals.itemOptions': {
     verb: 'GET',
@@ -895,6 +943,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.remove': { verb: 'DELETE', path: '/serial-proofs/{id}' },
   'serialProofs.retry': { verb: 'POST', path: '/serial-proofs/{id}/retry', status: 200 },
   'serialProofs.replace': { verb: 'POST', path: '/serial-proofs/{photoId}/replace', status: 200 },
+  'serialProofs.restamp': { verb: 'POST', path: '/serials/{id}/proofs/restamp', status: 200 },
   // Hasil Form QC (PDF, tautan publik): tanpa rute statis yang bertabrakan dengan `/serial-qc-results/{id}`. `pdf` TANPA `etag`
   // dan `cache: 'revalidate'` (`private, no-cache`): berkas diganti saat "Buat ulang PDF", jadi tak boleh `immutable`.
   'serialQcResults.get': { verb: 'GET', path: '/serial-qc-results/{id}' },

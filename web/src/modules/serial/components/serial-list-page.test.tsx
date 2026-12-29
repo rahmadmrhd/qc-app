@@ -378,8 +378,8 @@ test('filter status, lokasi, item, dan rentang tanggal menjadi parameter pencari
   await pickLink(screen, 'Filter lokasi', 'Jakarta (JKT)');
   await closeFilterChip();
   await waitFor(() => expect(lastListInput()).toMatchObject({ locationIds: ['l1'] }));
-  await openChip('Item');
-  await pickLink(screen, 'Filter item', 'Cisco C9200');
+  await openChip('Tipe');
+  await pickLink(screen, 'Filter tipe', 'Cisco C9200');
   await closeFilterChip();
   await waitFor(() => expect(lastListInput()).toMatchObject({ itemIds: ['i1'] }));
   await openChip('Tanggal uji');
@@ -521,8 +521,8 @@ test('filter item berfungsi bagi pembaca (serial: view): item dimuat dari serial
   };
   await renderPage();
   await screen.findByText('ABC123');
-  await openChip('Item');
-  const names = await linkOptionNames(screen, 'Filter item');
+  await openChip('Tipe');
+  const names = await linkOptionNames(screen, 'Filter tipe');
   expect(names).toEqual(['Cisco C9200']);
   expect(apiMock.mock.calls.some((call) => call[0] === 'serials.itemOptions')).toBe(true);
 });
@@ -852,6 +852,26 @@ test('canManage dari server menentukan Hapus (serial yang pernah di BU lain tak 
   await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serials.removeBatch', { ids: ['s1'] }));
 });
 
+test('badge PDF per keadaan; pembaca pun dapat memilih baris ber-PDF lalu Cetak/Unduh massal', async () => {
+  const rows = [
+    row({ qcPdf: { id: 'r1', state: 'ready', available: true } }),
+    row({ id: 's2', serial: 'XYZ789', qcPdf: { id: 'r2', state: 'pending', available: false } }),
+    row({ id: 's3', serial: 'QRS456', qcPdf: { id: 'r3', state: 'failed', available: false } }),
+  ];
+  apiMock.mockImplementation(async (id: string) =>
+    id === 'serials.list' ? { items: rows, nextCursor: null } : { items: [], nextCursor: null },
+  );
+  await renderPage();
+  expect(await screen.findByText('PDF siap')).toBeInTheDocument();
+  expect(screen.getByText('PDF diproses')).toBeInTheDocument();
+  expect(screen.getByText('PDF gagal')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('checkbox', { name: /ABC123/ }));
+  expect(screen.queryByRole('checkbox', { name: /XYZ789/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Cetak PDF' }));
+  await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serialQcResults.pdf', { id: 'r1' }));
+});
+
 test('tidak ada ubah massal: bar aksi memuat Tempel stiker dan Hapus saja', async () => {
   me = manageMe();
   await renderPage();
@@ -901,9 +921,15 @@ test('250 serial terpilih: Hapus dikirim 100/100/50 dan berhenti di tahap yang g
   });
   await renderPage();
   await screen.findByText('MASSAL000');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
-  const dialog = await screen.findByRole('alertdialog');
+  // 250 baris: `*ByRole` di seluruh DOM terlalu mahal di jsdom (tes melewati batas waktunya), jadi cari sempit.
+  await userEvent.click(screen.getByLabelText('Pilih semua'));
+  const bar = document.querySelector('[data-slot="bulk-bar"]') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: 'Hapus' }));
+  const dialog = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('serials.removeBatch')).toHaveLength(2));
   const sizes = callsOf('serials.removeBatch').map(
@@ -1186,7 +1212,7 @@ test('lebih dari 10 kombinasi Item dan BU: Tempel stiker nonaktif dengan alasan'
   await screen.findByText('GRUP00');
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   expect(screen.getByRole('button', { name: 'Tempel stiker' })).toBeDisabled();
-  expect(screen.getByText(/paling banyak 10 kombinasi Item dan BU/)).toBeInTheDocument();
+  expect(screen.getByText(/paling banyak 10 kombinasi Tipe dan BU/)).toBeInTheDocument();
   // Sepuluh kelompok masih boleh.
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih GRUP10' }));
   expect(screen.getByRole('button', { name: 'Tempel stiker' })).toBeEnabled();
@@ -1368,7 +1394,7 @@ test('ponsel: bar aksi massal satu baris memuat Tempel stiker; lebih dari 10 kom
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   const bar = screen.getByRole('region', { name: 'Aksi massal' });
   expect(within(bar).getByRole('button', { name: 'Tempel stiker' })).toBeDisabled();
-  expect(within(bar).getByText(/paling banyak 10 kombinasi Item dan BU/)).toBeInTheDocument();
+  expect(within(bar).getByText(/paling banyak 10 kombinasi Tipe dan BU/)).toBeInTheDocument();
   // Sepuluh kelompok: aktif.
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih GRUP10' }));
   expect(within(bar).getByRole('button', { name: 'Tempel stiker' })).toBeEnabled();

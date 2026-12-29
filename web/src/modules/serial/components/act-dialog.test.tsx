@@ -570,7 +570,7 @@ test('Tempel stiker: stiker nonaktif tidak bisa dicentang; galat stickerIds serv
     if (id === 'serials.act') {
       return Promise.reject(
         new ApiError('VALIDATION', 'Data tidak valid', '-', {
-          stickerIds: 'Stiker tidak berlaku bagi item ini',
+          stickerIds: 'Stiker tidak berlaku bagi tipe ini',
         }),
       );
     }
@@ -590,7 +590,7 @@ test('Tempel stiker: stiker nonaktif tidak bisa dicentang; galat stickerIds serv
   expect(await screen.findByRole('checkbox', { name: 'Stiker A' })).toBeDisabled();
   await userEvent.click(screen.getByRole('checkbox', { name: 'Stiker C' }));
   await userEvent.click(screen.getByRole('button', { name: 'Tempel stiker' }));
-  expect(await screen.findByText('Stiker tidak berlaku bagi item ini')).toBeInTheDocument();
+  expect(await screen.findByText('Stiker tidak berlaku bagi tipe ini')).toBeInTheDocument();
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -606,7 +606,7 @@ test('Tempel stiker: "Memuat stiker…" selama daftar dimuat, lalu daftar centan
   });
   renderDialog({ ...SERIAL, stickers: [] }, 'stickers');
   expect(await screen.findByText('Memuat stiker…')).toBeInTheDocument();
-  expect(screen.queryByText('Tidak ada stiker yang berlaku bagi item ini.')).toBeNull();
+  expect(screen.queryByText('Tidak ada stiker yang berlaku bagi tipe ini.')).toBeNull();
   release({ stickers: [{ id: 'st1', name: 'Stiker A', alias: '', typeName: 'J', defaultQty: 1 }] });
   expect(await screen.findByRole('checkbox', { name: 'Stiker A' })).toBeInTheDocument();
   expect(screen.queryByText('Memuat stiker…')).toBeNull();
@@ -631,7 +631,7 @@ test('Tempel stiker: tanpa stiker yang berlaku, ada keterangan dan tombol kirim 
   );
   renderDialog({ ...SERIAL, stickers: [] }, 'stickers');
   expect(
-    await screen.findByText('Tidak ada stiker yang berlaku bagi item ini.'),
+    await screen.findByText('Tidak ada stiker yang berlaku bagi tipe ini.'),
   ).toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.getByRole('button', { name: 'Tempel stiker' })).toBeDisabled();
@@ -980,7 +980,7 @@ test('Cek ulang: pratinjau cap di kamera foto memuat serial, item, BU, lokasi ce
   expect(note).toHaveTextContent('SN: ABC123');
   expect(note).toHaveTextContent('Cisco C9200');
   expect(note).toHaveTextContent('BU1 · Jakarta');
-  expect(note).toHaveTextContent('Disimpan saat Simpan · A (QC)');
+  expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
 

@@ -76,14 +76,14 @@ describe('RotationCandidatesDialog', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  test('interface milik bridge LAIN dinonaktifkan berlabel "Dipakai bridge lain"', () => {
-    const interfaces: RouterInterface[] = [
-      iface({ name: 'ether2', bridge: 'BridgeAll' }),
-      iface({ name: 'ether1', bridge: 'UBNTSingle' }),
-    ];
+  test('anggota bridge lain boleh dicentang dengan peringatan; port berkonfigurasi nonaktif beserta alasannya', () => {
     render(
       <RotationCandidatesDialog
-        interfaces={interfaces}
+        interfaces={[
+          iface({ name: 'ether2', bridge: 'BridgeAll' }),
+          iface({ name: 'ether1', bridge: 'UBNTSingle' }),
+          iface({ name: 'ether3', blocked: 'Punya alamat IP' }),
+        ]}
         computerPort="ether5"
         bridgeName="BridgeAll"
         savedCandidates={null}
@@ -91,19 +91,22 @@ describe('RotationCandidatesDialog', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText('ether1')).toBeDisabled();
-    expect(screen.getByText('Dipakai bridge lain')).toBeInTheDocument();
+    expect(screen.getByLabelText('ether1')).not.toBeDisabled();
+    expect(screen.getByText(/Anggota UBNTSingle, dipindahkan ke BridgeAll/)).toBeInTheDocument();
     expect(screen.getByLabelText('ether2')).not.toBeDisabled();
+    expect(screen.getByLabelText('ether3')).toBeDisabled();
+    expect(screen.getByLabelText('ether3')).not.toBeChecked();
+    expect(screen.getByText('Punya alamat IP')).toBeInTheDocument();
   });
 
-  test('router baru (savedCandidates=null): interface milik bridge LAIN TIDAK tercentang sebagai usulan awal dan TIDAK ikut tersimpan (I-1, review akhir: checkbox-nya disabled jadi operator tak bisa melepasnya sendiri, tapi usulan awal yang keliru mencentangnya ikut masuk onSave begitu saja)', async () => {
+  test('router baru (savedCandidates=null): interface milik bridge LAIN tidak tercentang sebagai usulan awal dan tidak ikut tersimpan', async () => {
     const onSave = vi.fn();
     const user = userEvent.setup();
     render(
       <RotationCandidatesDialog
         interfaces={[
           iface({ name: 'ether2', bridge: 'BridgeAll' }),
-          iface({ name: 'ether1', bridge: 'UBNTSingle' }), // dipakai bridge lain
+          iface({ name: 'ether1', bridge: 'UBNTSingle' }), // anggota bridge lain
         ]}
         computerPort="ether5"
         bridgeName="BridgeAll"

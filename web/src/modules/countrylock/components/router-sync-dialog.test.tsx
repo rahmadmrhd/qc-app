@@ -196,7 +196,7 @@ describe('RouterSyncDialog: Tinjau', () => {
     expect(button).toBeEnabled();
     await userEvent.click(button);
     expect(backupAndApply).toHaveBeenCalledTimes(1);
-    expect(backupAndApply).toHaveBeenCalledWith(REAL_PLAN.steps);
+    expect(backupAndApply).toHaveBeenCalledWith(REAL_PLAN.steps, undefined);
   });
 
   test('tombol Terapkan satu-satunya cara lanjut: tidak ada aksi lain yang memulai penerapan', async () => {
@@ -808,5 +808,70 @@ describe('RouterSyncDialog: jembatan lama', () => {
     );
     expect(await screen.findByText(/[Pp]erbarui aplikasi desktop/)).toBeInTheDocument();
     expect(readDiff).not.toHaveBeenCalled();
+  });
+});
+
+describe('RouterSyncDialog: berkas /temp (jembatan v22)', () => {
+  const FILES = {
+    send: [{ path: 'fw/a.bin', sha256: 'a'.repeat(64), size: 2048, replaces: 10 }],
+    remove: ['lama.bin'],
+    clean: false,
+  };
+  const CLEAN: RouterDiff = {
+    bridges: [],
+    addresses: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    nat: [],
+    orphanPools: [],
+    clean: true,
+  };
+  const read = async () => ({
+    ok: true as const,
+    diff: CLEAN,
+    actual: ACTUAL,
+    blockedBySelfConnection: [],
+    files: FILES,
+  });
+
+  test('hanya berkas yang berbeda tetap dapat diterapkan dan rencananya dikirim apa adanya', async () => {
+    const backupAndApply = vi.fn(async () => ({
+      completed: [],
+      failedAt: null,
+      remaining: [],
+      files: { ok: true as const, sent: 1, removed: 1 },
+      backupPath: 'x.json',
+    }));
+    const bridge = createFakeBridge({ routerSync: { readDiff: read, backupAndApply } });
+    render(<RouterSyncDialog open onOpenChange={() => undefined} bridge={bridge} />);
+    expect(await screen.findByRole('region', { name: 'Berkas akan dikirim' })).toHaveTextContent(
+      'menimpa yang ada di router',
+    );
+    expect(screen.getByRole('region', { name: 'Berkas akan dihapus' })).toHaveTextContent(
+      'lama.bin',
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Terapkan \(2 berkas/ }));
+    expect(await screen.findByText(/berkas dikirim/)).toBeInTheDocument();
+    expect(backupAndApply).toHaveBeenCalledWith([], FILES);
+    expect(screen.queryByRole('button', { name: 'Coba lagi' })).not.toBeInTheDocument();
+  });
+
+  test('kiriman gagal: alasan tampil dan dapat dicoba lagi', async () => {
+    const bridge = createFakeBridge({
+      routerSync: {
+        readDiff: read,
+        backupAndApply: async () => ({
+          completed: [],
+          failedAt: null,
+          remaining: [],
+          files: { ok: false, sent: 0, removed: 0, reason: 'no-space', path: null },
+          backupPath: 'x.json',
+        }),
+      },
+    });
+    render(<RouterSyncDialog open onOpenChange={() => undefined} bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Terapkan \(2 berkas/ }));
+    expect(await screen.findByText('Ruang penyimpanan router tidak cukup.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument();
   });
 });

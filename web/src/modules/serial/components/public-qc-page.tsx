@@ -2,14 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ActionButton } from '@/components/action-button';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { api } from '@/lib/api';
 import { isAuthenticated } from '@/modules/auth/session';
 import { saveFileDownload } from '@/modules/qrcode/lib/download';
@@ -19,6 +13,7 @@ import {
   fetchPublicQcResult,
   PublicQcError,
   publicQcFileUrl,
+  publicQcLogoUrl,
 } from '../lib/public-api';
 import { printPdfBlob } from '../lib/use-qc-result-actions';
 import { QcAnswerTable, QcVerdictBadge } from './qc-result-section';
@@ -45,7 +40,10 @@ function useHeadMeta(name: string, content: string): void {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-svh bg-muted/40 p-4">
-      <main className="mx-auto max-w-3xl space-y-5 py-4">{children}</main>
+      <main className="mx-auto max-w-3xl space-y-5 py-4">
+        <img src="/favicon.svg" alt="QC App" className="size-10" />
+        {children}
+      </main>
     </div>
   );
 }
@@ -57,7 +55,7 @@ function PhotoGallery({
   token: string;
   photos: readonly { id: string; label: string }[];
 }) {
-  const [open, setOpen] = useState<{ id: string; label: string } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <section aria-label="Foto bukti" className="rounded-xl border bg-card p-4">
       <h2 className="mb-2 text-sm font-semibold">Foto bukti</h2>
@@ -67,7 +65,7 @@ function PhotoGallery({
             <button
               type="button"
               aria-label={`Buka foto ${photo.label} ukuran penuh`}
-              onClick={() => setOpen(photo)}
+              onClick={() => setOpen(photo.id)}
               className="relative block aspect-[4/3] w-full overflow-hidden rounded-lg border bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <img
@@ -84,24 +82,17 @@ function PhotoGallery({
           </li>
         ))}
       </ul>
-      {open ? (
-        <Dialog open onOpenChange={(next) => !next && setOpen(null)}>
-          <DialogContent className="max-w-4xl">
-            <DialogHeader>
-              <DialogTitle>{open.label}</DialogTitle>
-              <DialogDescription>Foto bukti hasil inspeksi QC</DialogDescription>
-            </DialogHeader>
-            <div className="flex justify-center">
-              <img
-                src={publicQcFileUrl(token, open.id)}
-                alt={open.label}
-                referrerPolicy="no-referrer"
-                className="max-h-[75dvh] max-w-full rounded object-contain"
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      <ImageViewer
+        items={photos.map((photo) => ({
+          key: photo.id,
+          title: photo.label,
+          src: publicQcFileUrl(token, photo.id),
+          referrerPolicy: 'no-referrer' as const,
+        }))}
+        activeKey={open}
+        onActiveKeyChange={setOpen}
+        description="Foto bukti hasil inspeksi QC"
+      />
     </section>
   );
 }
@@ -230,6 +221,14 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
   return (
     <Shell>
       <header className="space-y-2">
+        {data.hasLogo ? (
+          <img
+            src={publicQcLogoUrl(token)}
+            alt={`Logo ${data.buLabel}`}
+            referrerPolicy="no-referrer"
+            className="h-12 max-w-48 rounded-md border bg-white object-contain p-1"
+          />
+        ) : null}
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <ShieldCheck className="size-3.5" aria-hidden /> Hasil inspeksi QC resmi
         </p>
@@ -263,20 +262,20 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
             </div>
           ) : null}
         </div>
-        <p className="text-sm text-muted-foreground">
-          {data.itemLabel} · diperiksa {formatDay(data.testDate)} oleh {data.actorName}
+        <p className="text-sm">
+          {data.itemLabel} · diperiksa {formatDay(data.testDate)}
         </p>
         {buDisplay || data.locationLabel ? (
-          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {buDisplay ? (
               <div className="flex items-center gap-1">
-                <dt className="font-medium text-foreground">BU:</dt>
+                <dt className="text-muted-foreground">BU:</dt>
                 <dd>{buDisplay}</dd>
               </div>
             ) : null}
             {data.locationLabel ? (
               <div className="flex items-center gap-1">
-                <dt className="font-medium text-foreground">Lokasi:</dt>
+                <dt className="text-muted-foreground">Lokasi:</dt>
                 <dd>{data.locationLabel}</dd>
               </div>
             ) : null}
@@ -290,10 +289,7 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
       </header>
 
       <section aria-label="Hasil form QC" className="rounded-xl border bg-card p-4">
-        <h2 className="mb-2 text-sm font-semibold">
-          {data.formName}{' '}
-          <span className="font-normal text-muted-foreground">· versi {data.version}</span>
-        </h2>
+        <h2 className="mb-2 text-sm font-semibold">{data.formName}</h2>
         {data.verdict === 'fail' && data.failNote !== undefined && data.failNote.trim() !== '' ? (
           <div
             role="note"
@@ -318,9 +314,6 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
           </Button>
         </div>
       )}
-      <p className="text-center text-xs text-muted-foreground">
-        Data terbatas. Tautan ini tidak memuat stok, alamat surel, atau catatan internal.
-      </p>
     </Shell>
   );
 }

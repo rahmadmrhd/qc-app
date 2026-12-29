@@ -66,7 +66,6 @@ function renderForm(props: Partial<QrDesignFormProps> = {}) {
         formId="qr-design-form"
         presets={[SPECTRUM]}
         canCreatePreset
-        logoLibrary={[]}
         defaultValues={{
           ...toQrFormDefaults(),
           linkSource: 'url',
@@ -85,14 +84,14 @@ async function openPresetOptions() {
 
 test('BU item belum punya preset: pemilih preset memuat baris "Tambah preset"', async () => {
   renderForm();
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   await openPresetOptions();
   expect(await screen.findByRole('option', { name: /Tambah preset/ })).toBeInTheDocument();
 });
 
 test('tanpa hak membuat preset: tidak ada baris "Tambah preset"', async () => {
   renderForm({ canCreatePreset: false });
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   await openPresetOptions();
   await screen.findByRole('option', { name: /Tanpa preset/ });
   expect(screen.queryByRole('option', { name: /Tambah preset/ })).toBeNull();
@@ -101,8 +100,8 @@ test('tanpa hak membuat preset: tidak ada baris "Tambah preset"', async () => {
 test('item lintas BU yang semua BU-nya sudah punya preset: tanpa baris "Tambah preset"', async () => {
   const nexus = { ...SPECTRUM, id: 'p2', name: 'Standar Nexus', buId: 'bu2' };
   renderForm({ presets: [SPECTRUM, nexus] });
-  await pickLink(screen, 'Item', 'PBE M5-400');
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   await openPresetOptions();
   await screen.findByRole('option', { name: /Standar Spectrum/ });
   expect(screen.queryByRole('option', { name: /Tambah preset/ })).toBeNull();
@@ -110,7 +109,7 @@ test('item lintas BU yang semua BU-nya sudah punya preset: tanpa baris "Tambah p
 
 test('dialog Tambah preset dirender di luar form QR, hanya menawarkan BU item tanpa preset, lalu menyimpan', async () => {
   renderForm();
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   await openPresetOptions();
   await userEvent.click(await screen.findByRole('option', { name: /Tambah preset/ }));
   await screen.findByText('Tambah konfigurasi default');
@@ -139,7 +138,7 @@ test('dialog Tambah preset dirender di luar form QR, hanya menawarkan BU item ta
 
 test('belum ada preset sama sekali: tetap ada pemilih dengan baris "Tambah preset" bila berhak', async () => {
   renderForm({ presets: [] });
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   await openPresetOptions();
   expect(await screen.findByRole('option', { name: /Tambah preset/ })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: /Tanpa preset/ })).toBeInTheDocument();
@@ -147,7 +146,7 @@ test('belum ada preset sama sekali: tetap ada pemilih dengan baris "Tambah prese
 
 test('belum ada preset dan tanpa hak membuat: hanya keterangan nilai bawaan, tanpa pemilih', async () => {
   renderForm({ presets: [], canCreatePreset: false });
-  await pickLink(screen, 'Item', 'Nexus N1');
+  await pickLink(screen, 'Tipe', 'Nexus N1');
   expect(
     await screen.findByText(/Belum ada konfigurasi default; QR dibuat dengan nilai bawaan/),
   ).toBeInTheDocument();
@@ -162,14 +161,13 @@ test('presets dimuat ulang di latar (larik baru) tidak menimpa isian yang sudah 
         formId="qr-design-form"
         presets={presets}
         canCreatePreset
-        logoLibrary={[]}
         defaultValues={{ ...toQrFormDefaults(), linkSource: 'url', link: 'https://contoh.com' }}
         onSubmit={vi.fn()}
       />
     </QueryClientProvider>
   );
   const view = render(ui([SPECTRUM]));
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   await userEvent.click(screen.getByRole('tab', { name: 'Isi label' }));
   const size = await screen.findByLabelText('Ukuran Title (pt)');
   await userEvent.clear(size);

@@ -8,7 +8,7 @@ function oneRow(): StagingRow {
     'S1',
     {
       itemId: 'i1',
-      itemLabel: 'Item',
+      itemLabel: 'Tipe',
       buId: 'b1',
       buLabel: 'BU1',
       testDate: '2026-11-12',
@@ -32,7 +32,7 @@ test('penanda Cek ulang (existing) tersimpan dan dipulihkan; draf lama tanpa fie
   const existing = {
     id: 'sn1',
     itemId: 'i9',
-    itemLabel: 'Item Catatan',
+    itemLabel: 'Tipe Catatan',
     buId: 'b2',
     buCode: 'BU2',
     status: 'good' as const,

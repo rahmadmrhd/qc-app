@@ -192,7 +192,7 @@ export async function prepareReportUnits(
         if (proofMin > (unit.proofPhotoIds?.length ?? 0)) {
           throw validationError(
             'units',
-            `Baris #${i + 1} (${serialRow.serial}): Item ini wajib foto bukti minimal ${proofMin}`,
+            `Baris #${i + 1} (${serialRow.serial}): Tipe ini wajib foto bukti minimal ${proofMin}`,
           );
         }
         const qc = await resolveQcResult(env, existingItemId, unit.qcForm);
@@ -431,7 +431,7 @@ export async function prepareReportUnits(
       if (proofMin > (unit.proofPhotoIds?.length ?? 0)) {
         throw validationError(
           'units',
-          `Baris #${i + 1} (${unit.serial}): Item ini wajib foto bukti minimal ${proofMin}`,
+          `Baris #${i + 1} (${unit.serial}): Tipe ini wajib foto bukti minimal ${proofMin}`,
         );
       }
       const qc = await resolveQcResult(env, unit.itemId, unit.qcForm);

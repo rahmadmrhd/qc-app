@@ -180,7 +180,7 @@ function QrDesignDetailPage() {
           onOpenChange={setConfirmDelete}
           count={1}
           subject="konfigurasi"
-          {...(usedItems > 0 ? { usage: `Memuat ${usedItems} item` } : {})}
+          {...(usedItems > 0 ? { usage: `Memuat ${usedItems} tipe` } : {})}
           onConfirm={remove}
           busy={removeDesigns.isPending}
         />

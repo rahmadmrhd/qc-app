@@ -82,10 +82,10 @@ beforeEach(async () => {
   rest = restClient(env);
   await seedBusinessUnit(env, { id: 'bu-p', code: 'P' });
   await seedBrand(env, 'Sony');
-  await seedRole(env, { id: 'r-item-edit', name: 'Edit Item', permissions: { item: 'edit' } });
+  await seedRole(env, { id: 'r-item-edit', name: 'Edit Tipe', permissions: { item: 'edit' } });
   await seedRole(env, {
     id: 'r-item-manage',
-    name: 'Kelola Item',
+    name: 'Kelola Tipe',
     permissions: { item: 'manage' },
   });
   await seedUser(env, { id: 'u-ie', email: 'ie@gmail.com', roleIds: ['r-item-edit'] });
@@ -254,7 +254,7 @@ describe('POST /sticker-guides/batch/delete (REST)', () => {
   test('200 {ids}; item:view/tanpa sesi ditolak 403/401; batch kosong atau ganda 422', async () => {
     await seedGuide('g1');
     await seedGuide('g2');
-    await seedRole(env, { id: 'r-item-view', name: 'Lihat Item', permissions: { item: 'view' } });
+    await seedRole(env, { id: 'r-item-view', name: 'Lihat Tipe', permissions: { item: 'view' } });
     await seedUser(env, { id: 'u-iv', email: 'iv@gmail.com', roleIds: ['r-item-view'] });
     expect((await post({ ids: ['g1'] }, 'iv@gmail.com')).status).toBe(403);
     expect(

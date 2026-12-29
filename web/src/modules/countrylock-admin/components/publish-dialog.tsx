@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
 import { clKeys, draftQueryOptions, usePublishBundle } from '../queries';
-import { RouterChecklistSection, routerRefsOf, useRouterChecklist } from './router-checklist';
+import { RouterChanges, routerRefsOf } from './router-changes';
 
 const FORM_ID = 'cl-publish-form';
 const NOTE_MAX = 200;
@@ -88,8 +88,7 @@ export interface PublishDialogProps {
 /**
  * Dialog Terbitkan: menghitung ulang draf saat dibuka (berkas hidup, firmware, temuan validasi, hash kandidat). Temuan
  * `error` memblokir tombol, `warning` hanya ditampilkan; catatan wajib; draf yang sama dengan bundel terbit terakhir tidak
- * dapat diterbitkan lagi. Perubahan berkas router harus dicentang sudah disiapkan (hanya penjaga di web; spek 2026-12-04
- * §6.1). Server tetap penjaga: draf yang berubah di tengah jalan menjawab konflik dan dialog menampilkannya.
+ * dapat diterbitkan lagi. Perubahan berkas router hanya ditampilkan (spek 2026-12-04 §6.1). Server tetap penjaga: draf yang berubah di tengah jalan menjawab konflik dan dialog menampilkannya.
  */
 export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialogProps) {
   const client = useQueryClient();
@@ -113,10 +112,6 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
   const outside = data?.issues.filter((issue) => issue.code === NOT_IN_BUNDLE_CODE) ?? [];
   const outsidePaths = new Set(outside.map((issue) => issue.path));
   const included = data?.files.filter((file) => !outsidePaths.has(file.path));
-  const router = useRouterChecklist(
-    open,
-    included === undefined ? undefined : routerRefsOf(included),
-  );
   const errors = data?.issues.filter((issue) => issue.severity === 'error') ?? [];
   const addressChanges = data?.issues.filter((issue) => issue.code === 'ADDRESS_CHANGED') ?? [];
   const warnings =
@@ -142,8 +137,7 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
     !draft.isFetching &&
     blockedReason === null &&
     note.trim() !== '' &&
-    (!needsAcknowledge || understood) &&
-    router.allows;
+    (!needsAcknowledge || understood);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -223,7 +217,10 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
             ) : null}
             <IssueList issues={warnings} color="warning" />
             <OutsideBundle issues={outside} />
-            <RouterChecklistSection state={router} />
+            <RouterChanges
+              open={open}
+              next={included === undefined ? undefined : routerRefsOf(included)}
+            />
             {data.changed ? null : (
               <Alert color="info">
                 <AlertDescription>

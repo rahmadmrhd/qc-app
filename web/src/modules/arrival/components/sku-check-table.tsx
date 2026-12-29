@@ -509,7 +509,7 @@ export function SkuCheckTable({
           </div>
           {!canEditEntryBu ? (
             <p className="text-xs text-muted-foreground">
-              Butuh izin ubah Item pada BU ini untuk membuat tipe baru.
+              Butuh izin ubah Tipe pada BU ini untuk membuat tipe baru.
             </p>
           ) : null}
         </div>
@@ -792,7 +792,7 @@ export function SkuCheckTable({
                   </div>
                   <Alert color="warning">
                     <AlertDescription>
-                      Nama berubah di seluruh aplikasi: daftar Item, catatan Serah Terima, stiker,
+                      Nama berubah di seluruh aplikasi: daftar Tipe, catatan Serah Terima, stiker,
                       dan serial yang memakai tipe ini.
                     </AlertDescription>
                   </Alert>

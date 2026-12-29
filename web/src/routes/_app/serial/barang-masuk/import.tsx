@@ -1,11 +1,10 @@
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
-import { Check } from 'lucide-react';
 import { type FormEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
+import { ImportStepper } from '@/components/import/import-stepper';
 import { FormPage } from '@/components/page/form-page';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { leaveBlocker } from '@/lib/leave-blocker';
-import { cn } from '@/lib/utils';
 import { businessUnitOptionsQueryOptions } from '@/modules/access/queries';
 import { ImportColumnsStep } from '@/modules/arrival/components/import-columns-step';
 import { ImportEntryStep } from '@/modules/arrival/components/import-entry-step';
@@ -15,11 +14,12 @@ import {
   guessColumns,
   mappingProblem,
 } from '@/modules/arrival/lib/column-guess';
+import { fetchSheetFile, sheetErrorText } from '@/modules/arrival/lib/fetch-sheet';
 import {
   applyHeaderMode,
   looksHeaderless,
   type ParsedSheet,
-  readSheet,
+  readSheetWithNames,
 } from '@/modules/arrival/lib/read-sheet';
 import { requirePermission } from '@/modules/auth/permissions';
 import { brandsQueryOptions } from '@/modules/brand/queries';
@@ -39,51 +39,14 @@ const STEP1_FORM_ID = 'arrival-import-columns-form';
 const LEAVE_MESSAGE =
   'Impor Barang Masuk belum disimpan. Bila Anda keluar sekarang, progres dan isian yang sudah dibuat akan hilang. Tetap keluar?';
 
-function ImportStepper({ step }: { step: 1 | 2 }) {
-  return (
-    <ol className="flex flex-wrap gap-2 text-xs sm:text-sm" aria-label="Langkah impor">
-      <li
-        className={cn(
-          'flex items-center gap-2 rounded-full border px-3 py-1',
-          step === 1 ? 'border-foreground text-foreground' : 'border-border text-muted-foreground',
-        )}
-      >
-        <span
-          className={cn(
-            'grid size-5 place-items-center rounded-full text-xs font-medium',
-            step === 1
-              ? 'bg-primary text-primary-foreground'
-              : 'bg-success text-success-foreground',
-          )}
-        >
-          {step === 2 ? <Check className="size-3" aria-hidden /> : '1'}
-        </span>
-        File dan kolom
-      </li>
-      <li
-        className={cn(
-          'flex items-center gap-2 rounded-full border px-3 py-1',
-          step === 2 ? 'border-foreground text-foreground' : 'border-border text-muted-foreground',
-        )}
-      >
-        <span
-          className={cn(
-            'grid size-5 place-items-center rounded-full text-xs font-medium',
-            step === 2 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-          )}
-        >
-          2
-        </span>
-        Data entry dan tipe
-      </li>
-    </ol>
-  );
-}
+const STEPS = ['File dan kolom', 'Data entry dan tipe'];
 
 function ImportArrivalPage() {
   const stack = useStackNavigation();
   const [step, setStep] = useState<1 | 2>(1);
   const [fileName, setFileName] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [tabNames, setTabNames] = useState<string[]>([]);
   const [rawSheet, setRawSheet] = useState<ParsedSheet | null>(null);
   const [hasHeader, setHasHeader] = useState(true);
   const [roles, setRoles] = useState<ColumnRole[]>([]);
@@ -116,18 +79,21 @@ function ImportArrivalPage() {
     return extractArrivalRows(sheet, roles).rows.length > 0;
   }, [sheet, reading, roles]);
 
-  async function handleFilePick(file: File) {
+  async function load(source: () => Promise<File>, tab?: string) {
     setReading(true);
     setReadError(null);
     try {
-      const parsed = await readSheet(file);
-      setFileName(file.name);
+      const next = await source();
+      const { sheet: parsed, sheetNames } = await readSheetWithNames(next, tab);
+      setFile(next);
+      setTabNames(sheetNames);
+      setFileName(next.name);
       const withHeader = !looksHeaderless(parsed);
       setRawSheet(parsed);
       setHasHeader(withHeader);
       setRoles(withHeader ? guessColumns(parsed.header) : parsed.header.map(() => 'ignore'));
     } catch (error) {
-      setReadError(error instanceof Error ? error.message : 'File tidak bisa dibaca.');
+      setReadError(sheetErrorText(error));
     } finally {
       setReading(false);
     }
@@ -155,7 +121,7 @@ function ImportArrivalPage() {
         fileName={fileName}
         sheet={sheet}
         roles={roles}
-        stepper={<ImportStepper step={2} />}
+        stepper={<ImportStepper labels={STEPS} step={2} />}
         onBack={() => setStep(1)}
         onCancel={cancelToList}
         onGuardChange={handleStep2Guard}
@@ -172,14 +138,19 @@ function ImportArrivalPage() {
       submitDisabled={!canNext}
     >
       <form id={STEP1_FORM_ID} onSubmit={handleStep1Submit} className="space-y-4">
-        <ImportStepper step={1} />
+        <ImportStepper labels={STEPS} step={1} />
         <ImportColumnsStep
           fileName={fileName}
           sheet={sheet}
           roles={roles}
           reading={reading}
           readError={readError}
-          onFilePick={(file) => void handleFilePick(file)}
+          onFilePick={(picked) => void load(async () => picked)}
+          onLink={(url) => void load(() => fetchSheetFile(url))}
+          tabNames={tabNames}
+          onTabChange={(tab) => {
+            if (file) void load(async () => file, tab);
+          }}
           hasHeader={hasHeader}
           onHasHeaderChange={handleHasHeaderChange}
           onRolesChange={setRoles}

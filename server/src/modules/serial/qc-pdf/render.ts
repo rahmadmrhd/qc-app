@@ -9,7 +9,15 @@ import {
   type QcFormField,
   qcNoteKey,
 } from '@shared/qc-form';
-import { PDFDocument, type PDFFont, type PDFPage, type RGB, rgb, StandardFonts } from 'pdf-lib';
+import {
+  PDFDocument,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+  type RGB,
+  rgb,
+  StandardFonts,
+} from 'pdf-lib';
 import { encode } from 'uqr';
 
 /** Penghasil PDF murni (tanpa DB/jaringan) untuk hasil form QC Serial Number. Font Helvetica bawaan (WinAnsi). */
@@ -21,8 +29,9 @@ export interface QcPdfPhoto {
 }
 
 export interface QcPdfInput {
+  /** Logo BU untuk kop; tanpa logo = kop berisi judul saja. */
+  logo?: { bytes: Uint8Array; mime: 'image/jpeg' | 'image/png' };
   formName: string;
-  version: number;
   fields: readonly QcFormField[];
   answers: QcAnswers;
   verdict: 'pass' | 'fail';
@@ -36,7 +45,6 @@ export interface QcPdfInput {
   locationLabel: string;
   /** YYYY-MM-DD */
   testDate: string;
-  actor: string;
   publicUrl: string;
   photos: QcPdfPhoto[];
   /** Jumlah foto bukti yang gagal diproses atau berkasnya hilang dari penyimpanan (dicatat di lampiran). */
@@ -51,6 +59,8 @@ const FOOTER_Y = 22;
 const BOTTOM = 48;
 const QR_SIZE = 84;
 const QR_QUIET = 4;
+const LOGO_MAX_W = 130;
+const LOGO_MAX_H = 48;
 const LEFT_W = CONTENT_W - QR_SIZE - 14;
 
 const BLACK = rgb(0.1, 0.1, 0.1);
@@ -162,30 +172,25 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return lines;
 }
 
-/** Judul maks. `maxLines` baris: bila terlalu panjang, nama dipotong dengan "..." agar "versi N" selalu tampil. */
+/** Judul maks. `maxLines` baris; yang lebih panjang dipotong dengan "...". */
 function fitTitleLines(
   formName: string,
-  version: number,
   font: PDFFont,
   size: number,
   maxWidth: number,
   maxLines = 3,
 ): string[] {
-  const suffix = ` · versi ${version}`;
-  const fullLines = wrap(`${formName}${suffix}`, font, size, maxWidth);
+  const fullLines = wrap(formName, font, size, maxWidth);
   if (fullLines.length <= maxLines) return fullLines;
   let lo = 0;
   let hi = formName.length;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    const prefix = formName.slice(0, mid).trimEnd();
-    const candidate = prefix === '' ? `...${suffix}` : `${prefix}...${suffix}`;
+    const candidate = `${formName.slice(0, mid).trimEnd()}...`;
     if (wrap(candidate, font, size, maxWidth).length <= maxLines) lo = mid;
     else hi = mid - 1;
   }
-  const prefix = formName.slice(0, lo).trimEnd();
-  const fitted = prefix === '' ? `...${suffix}` : `${prefix}...${suffix}`;
-  return wrap(fitted, font, size, maxWidth).slice(0, maxLines);
+  return wrap(`${formName.slice(0, lo).trimEnd()}...`, font, size, maxWidth).slice(0, maxLines);
 }
 
 function answerText(field: QcFormField, answers: QcAnswers): string {
@@ -200,6 +205,7 @@ function answerText(field: QcFormField, answers: QcAnswers): string {
   if (typeof v !== 'string' || v.trim() === '') return '-';
   if (field.type === 'number' && field.unit) return `${v} ${field.unit}`;
   if (field.type === 'passfail') return passfailDisplay(field, v);
+  if (field.type === 'textarea') return markdownToPlain(v).text.trim() || '-';
   return v;
 }
 
@@ -212,8 +218,19 @@ function noteText(field: QcFormField, answers: QcAnswers): string {
   return typeof v === 'string' ? markdownToPlain(v).text.trim() : '';
 }
 
-function drawQr(page: PDFPage, text: string, x: number, yTop: number, size: number): void {
-  const matrix = encode(text, { border: 0 }).data;
+/** Luas maksimum logo beserta alas putihnya, sebagai bagian luas modul QR; `ecc: 'H'` memulihkan sampai 30%. */
+const QR_LOGO_AREA = 0.15;
+const QR_LOGO_PAD = 2;
+
+function drawQr(
+  page: PDFPage,
+  text: string,
+  x: number,
+  yTop: number,
+  size: number,
+  logo: PDFImage | null,
+): void {
+  const matrix = encode(text, { border: 0, ecc: 'H' }).data;
   const n = matrix.length;
   const cell = size / (n + 2 * QR_QUIET);
   page.drawRectangle({ x, y: yTop - size, width: size, height: size, color: rgb(1, 1, 1) });
@@ -230,6 +247,22 @@ function drawQr(page: PDFPage, text: string, x: number, yTop: number, size: numb
       });
     }
   }
+  if (!logo) return;
+  // Alas = logo + bantalan; luasnya (w + 2p)(h + 2p) tak melebihi bujur sangkar bersisi `side`.
+  const side = Math.sqrt(QR_LOGO_AREA) * n * cell;
+  const fit = (side - 2 * QR_LOGO_PAD) / Math.max(logo.width, logo.height);
+  const w = logo.width * fit;
+  const h = logo.height * fit;
+  const cx = x + size / 2;
+  const cy = yTop - size / 2;
+  page.drawRectangle({
+    x: cx - w / 2 - QR_LOGO_PAD,
+    y: cy - h / 2 - QR_LOGO_PAD,
+    width: w + 2 * QR_LOGO_PAD,
+    height: h + 2 * QR_LOGO_PAD,
+    color: rgb(1, 1, 1),
+  });
+  page.drawImage(logo, { x: cx - w / 2, y: cy - h / 2, width: w, height: h });
 }
 
 export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
@@ -251,21 +284,54 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     if (y - h < BOTTOM) newPage();
   };
 
-  // Header
+  // Kop: logo BU di kiri, judul form di sebelahnya, lalu garis selebar halaman. Logo yang tak terbaca dilewati.
   const cleanFormName = clean(input.formName).replace(/\n/g, ' ').trim();
-  drawQr(page, clean(input.publicUrl).replace(/\n/g, ''), PAGE_W - MARGIN - QR_SIZE, y, QR_SIZE);
-  const titleLines = fitTitleLines(cleanFormName, input.version, bold, 16, LEFT_W, 3);
-  for (const l of titleLines) {
-    y -= 18;
-    text(l, MARGIN, y, 16, bold);
+  let logo: Awaited<ReturnType<typeof doc.embedPng>> | null = null;
+  if (input.logo) {
+    try {
+      logo =
+        input.logo.mime === 'image/png'
+          ? await doc.embedPng(input.logo.bytes)
+          : await doc.embedJpg(input.logo.bytes);
+    } catch {
+      logo = null;
+    }
   }
-  y -= 8;
+  const logoScale = logo ? Math.min(LOGO_MAX_W / logo.width, LOGO_MAX_H / logo.height) : 0;
+  const logoW = logo ? logo.width * logoScale : 0;
+  const logoH = logo ? logo.height * logoScale : 0;
+  const titleX = MARGIN + (logo ? logoW + 16 : 0);
+  const titleLines = fitTitleLines(cleanFormName, bold, 16, PAGE_W - MARGIN - titleX);
+  const headH = Math.max(logoH, titleLines.length * 19);
+  if (logo) {
+    page.drawImage(logo, {
+      x: MARGIN,
+      y: y - (headH + logoH) / 2,
+      width: logoW,
+      height: logoH,
+    });
+  }
+  let titleY = y - (headH - titleLines.length * 19) / 2;
+  for (const l of titleLines) {
+    titleY -= 19;
+    text(l, titleX, titleY + 5, 16, bold);
+  }
+  y -= headH + 10;
   page.drawLine({
     start: { x: MARGIN, y },
-    end: { x: MARGIN + LEFT_W, y },
-    thickness: 1,
-    color: LINE,
+    end: { x: PAGE_W - MARGIN, y },
+    thickness: 1.2,
+    color: BLACK,
   });
+  const qrTop = y - 12;
+  drawQr(
+    page,
+    clean(input.publicUrl).replace(/\n/g, ''),
+    PAGE_W - MARGIN - QR_SIZE,
+    qrTop,
+    QR_SIZE,
+    logo,
+  );
 
   // Verdict box (`failNote` tidak dipotong diam-diam; mengalir ke halaman berikutnya bila panjang)
   const pass = input.verdict === 'pass';
@@ -346,12 +412,11 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     ['BU', clean(buText)],
     ['Lokasi', clean(input.locationLabel)],
     ['Tanggal uji', clean(input.testDate)],
-    ['Diperiksa oleh', clean(input.actor)],
   ];
   for (const [k, v] of summary) {
     const lines = wrap(v, bold, 10, LEFT_W - 110);
     ensure(14);
-    text(k, MARGIN, y - 10, 10, font, GREY);
+    text(k, MARGIN, y - 10, 10, font);
     for (const l of lines) {
       ensure(14);
       text(l, MARGIN + 110, y - 10, 10, bold);
@@ -359,7 +424,7 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     }
   }
   if (doc.getPageCount() === 1) {
-    y = Math.min(y, PAGE_H - MARGIN - QR_SIZE - 6);
+    y = Math.min(y, qrTop - QR_SIZE - 6);
   }
   y -= 10;
 
@@ -418,7 +483,7 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
       y -= LH;
       const l = label[i];
       const a = answer[i];
-      if (l !== undefined) text(l, MARGIN, y, 9.5, font, GREY);
+      if (l !== undefined) text(l, MARGIN, y, 9.5, font);
       if (a !== undefined) text(a, ANSWER_X, y, 9.5, answerFont, resultColor);
     }
     y -= 4;
@@ -437,7 +502,8 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     const CELL_W = (CONTENT_W - GAP) / 2;
     const IMG_H = 220;
     const CELL_H = IMG_H + 36;
-    newPage();
+    // Langsung di bawah isian; pindah halaman hanya bila judul + baris foto pertama tidak muat.
+    ensure(14 + 32 + (unavailableCount > 0 ? 18 : 0) + CELL_H);
     text('Lampiran foto', MARGIN, y - 14, 14, bold);
     y -= 32;
     if (unavailableCount > 0) {

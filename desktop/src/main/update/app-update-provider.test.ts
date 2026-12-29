@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { publicKeyPemOf, signUiManifest } from '@countrylock/ui-manifest';
 import { type DesktopReleaseManifest, installerName } from '@shared/desktop-release';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createUpdateProviderOptions, QcUpdateProvider } from './app-update-provider';
 
 const SHA = `${'A'.repeat(86)}==`;
@@ -111,6 +111,25 @@ describe('QcUpdateProvider', () => {
       expect(logs.length).toBeGreaterThan(0);
       expect(logs.join(' ')).not.toMatch(/github|rahmad|qc-app/i);
     }
+  });
+
+  it('onChecked membedakan "gagal diperiksa" dari "memang tak ada pembaruan"', async () => {
+    const run = async (respond: () => Response | Promise<Response>) => {
+      const { options } = setup(respond);
+      const onChecked = vi.fn();
+      const provider = new options.updateProvider(
+        { ...options, onChecked },
+        {} as never,
+        { isUseMultipleRangeRequest: false, platform: 'win32', executor: {} } as never,
+      );
+      await provider.getLatestVersion();
+      return onChecked.mock.calls.at(-1)?.[0];
+    };
+    expect(await run(() => Promise.reject(new Error('jaringan putus')))).toBe(true);
+    expect(await run(() => new Response('', { status: 500 }))).toBe(true);
+    expect(await run(() => ok({ manifest: manifest(), signature: 'x'.repeat(86) }))).toBe(true);
+    expect(await run(() => new Response('', { status: 404 }))).toBe(false);
+    expect(await run(() => ok(signed(manifest('1.0.0'))))).toBe(false);
   });
 
   it('manifest valid tetapi tidak lebih baru = versi terpasang', async () => {

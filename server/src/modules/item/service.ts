@@ -34,11 +34,16 @@ import {
   hasInstructionsOf,
   instructionFilterSql,
   loadItemInstructions,
+  loadItemNeeds,
   loadRestrictedTypes,
   replaceItemInstructionStmts,
+  replaceItemNeedStmts,
   type StoredPhoto,
 } from '@server/modules/sticker/instruction-repo';
-import { buildInstructionViews } from '@server/modules/sticker/instruction-service';
+import {
+  buildItemInstructions,
+  type ItemInstructionViews,
+} from '@server/modules/sticker/instruction-service';
 import type {
   BatchResult,
   IdBatchInput,
@@ -56,7 +61,8 @@ import type {
   ItemPageDto,
   ItemPostelDto,
   ItemStatus,
-  ItemStickerPhotoDto,
+  ItemStickerMarkDto,
+  ItemStickerNeedInput,
   ItemSummaryDto,
   ListItemsPageInput,
   SaveItemInput,
@@ -116,6 +122,8 @@ export type ItemView = ItemRecord & {
   brandDeleted?: boolean;
   businessUnits: BusinessUnitRefDto[];
   instructions: StoredPhoto[];
+  /** Stiker yang dibutuhkan tanpa foto. */
+  needs: ItemStickerNeedInput[];
   /** Nama form QC tertaut (`qcFormId` terisi) dan penanda form terhapus; tak dimuat = ''/hidup. */
   qcFormName?: string;
   qcFormDeleted?: boolean;
@@ -124,9 +132,9 @@ export type ItemView = ItemRecord & {
 /** Nama + status hapus form QC tertaut; `null` = tanpa form (atau baris form tak ada). */
 type QcFormRef = { name: string; deleted: boolean } | null;
 
-/** Ada minimal satu penanda instruksi stiker (foto tanpa penanda tidak dihitung). */
-function hasMarks(instructions: readonly StoredPhoto[]): boolean {
-  return instructions.some((photo) => photo.marks.length > 0);
+/** Ada minimal satu penanda atau stiker tanpa foto (foto tanpa penanda tidak dihitung). */
+function hasMarks(item: Pick<ItemView, 'instructions' | 'needs'>): boolean {
+  return item.needs.length > 0 || item.instructions.some((photo) => photo.marks.length > 0);
 }
 
 /**
@@ -152,7 +160,7 @@ function toItemSummaryDto(
     status: item.status,
     aliases: [...item.aliases],
     imageCount: item.attachments.length,
-    hasInstructions: hasMarks(item.instructions),
+    hasInstructions: hasMarks(item),
     hasManualBook: manualBook !== null,
     hasPostel,
     businessUnits: item.businessUnits.map((bu) => ({ ...bu })),
@@ -166,7 +174,7 @@ function toItemSummaryDto(
 
 export function toItemDto(
   item: ItemView,
-  stickerPhotos: ItemStickerPhotoDto[],
+  instructions: ItemInstructionViews,
   manualBook: ItemManualBookDto | null,
   postel: ItemPostelState,
 ): ItemDto {
@@ -174,7 +182,8 @@ export function toItemDto(
     ...toItemSummaryDto(item, manualBook, postel.has),
     manualBook: manualBook ? { ...manualBook } : null,
     postel: postel.detail ? { ...postel.detail } : null,
-    stickerPhotos,
+    stickerPhotos: instructions.photos,
+    stickerNeeds: instructions.needs,
     accessories: item.accessories.map((accessory) => ({ ...accessory })),
     attachments: [...item.attachments],
     detail: item.detail,
@@ -216,7 +225,7 @@ export function itemSnapshot(item: ItemView, detailHash?: string): Record<string
     status: item.status,
     aliases: [...item.aliases],
     // Skalar teks (bukan objek) agar terbaca di UI Log Audit.
-    stickerPhotos: `${item.instructions.length} foto, ${item.instructions.reduce((total, photo) => total + photo.marks.length, 0)} penanda`,
+    stickerPhotos: `${item.instructions.length} foto, ${item.instructions.reduce((total, photo) => total + photo.marks.length, 0)} penanda${item.needs.length > 0 ? `, ${item.needs.length} stiker tanpa foto` : ''}`,
     accessories: item.accessories.map((accessory) => `${accessory.name} ×${accessory.qty}`),
     attachments: [...item.attachments],
     detailLength: item.detail.length,
@@ -246,10 +255,11 @@ function qcFormView(ref: QcFormRef): { qcFormName?: string; qcFormDeleted?: bool
 }
 
 async function viewOf(env: Env, item: ItemRecord): Promise<ItemView> {
-  const [brand, businessUnits, instructions, qcForm] = await Promise.all([
+  const [brand, businessUnits, instructions, needs, qcForm] = await Promise.all([
     brandInfoOf(env, item.brandId),
     itemBusinessUnitsOf(env.DB, [item.id]),
     loadItemInstructions(env.DB, [item.id]),
+    loadItemNeeds(env.DB, [item.id]),
     qcFormRefOf(env.DB, item.qcFormId),
   ]);
   return {
@@ -258,6 +268,7 @@ async function viewOf(env: Env, item: ItemRecord): Promise<ItemView> {
     brandDeleted: brand.deleted,
     businessUnits: businessUnits.get(item.id) ?? [],
     instructions: instructions.get(item.id) ?? [],
+    needs: needs.get(item.id) ?? [],
     ...qcFormView(qcForm),
   };
 }
@@ -281,18 +292,20 @@ async function postelStateOf(
   return { has, detail };
 }
 
-/** Tampilan instruksi (`stickerPhotos`) sebuah item dari foto tersimpan, diterjemahkan menurut BU item. */
+/** Tampilan instruksi (foto dan stiker tanpa foto) sebuah item, diterjemahkan menurut BU item. */
 async function instructionViewsOf(
   env: Env,
   itemId: string,
   businessUnits: readonly BusinessUnitRefDto[],
   instructions: readonly StoredPhoto[],
-): Promise<ItemStickerPhotoDto[]> {
-  return buildInstructionViews(
+  needs: readonly ItemStickerNeedInput[],
+): Promise<ItemInstructionViews> {
+  return buildItemInstructions(
     env,
     itemId,
     businessUnits.map((bu) => bu.id),
     instructions,
+    needs,
   );
 }
 
@@ -341,7 +354,7 @@ export async function listItemPage(
   const limit = input.limit ?? ITEM_PAGE_DEFAULT_LIMIT;
   const deletedOnly = input.status === 'deleted';
   if (deletedOnly && buIdsWithLevel(user.businessUnits, 'item', 'manage').length === 0) {
-    throw appError('FORBIDDEN', 'Anda tidak berhak melihat item terhapus');
+    throw appError('FORBIDDEN', 'Anda tidak berhak melihat tipe terhapus');
   }
   const visible = visibleBuIds(user);
   if (!deletedOnly && visible.length === 0) return { items: [], nextCursor: null };
@@ -478,14 +491,14 @@ function assertItemRecordReadable(
 ): void {
   assertItemVisible(user, buIds);
   if (found.deletedAt !== '' && !canActOnItem(user, buIds, 'manage')) {
-    throw appError('NOT_FOUND', 'Item tidak ditemukan');
+    throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   }
 }
 
 /** Gerbang baca ringan (tanpa membangun DTO) untuk `activity.list`: aturan yang sama dengan `items.get`. */
 export async function assertItemReadable(env: Env, id: string, user: UserContext): Promise<void> {
   const found = await findItemAny(env, id);
-  if (!found) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (!found) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   const buIds = ((await itemBusinessUnitsOf(env.DB, [id])).get(id) ?? []).map((bu) => bu.id);
   assertItemRecordReadable(user, found, buIds);
 }
@@ -500,7 +513,7 @@ export async function getItemDto(
   user: UserContext,
 ): Promise<ItemDto> {
   const found = await findItemAny(env, input.id);
-  if (!found) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (!found) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   const view = await viewOf(env, found);
   assertItemRecordReadable(
     user,
@@ -509,7 +522,7 @@ export async function getItemDto(
   );
   const dto = toItemDto(
     view,
-    await instructionViewsOf(env, view.id, view.businessUnits, view.instructions),
+    await instructionViewsOf(env, view.id, view.businessUnits, view.instructions, view.needs),
     (await loadItemManualBooks(env.DB, [view.id])).get(view.id) ?? null,
     await postelStateOf(env, user, view.id),
   );
@@ -589,26 +602,26 @@ function nameOwnersFrom(result: { results: unknown[] } | undefined): NameOwners 
 /** Merk+tipe dan nama lain harus unik terhadap item lain (kunci ternormalisasi). */
 function assertItemNamesFree(input: SaveItemInput, key: string, owners: NameOwners): void {
   if (owners.byItemKey.get(key)) {
-    throw appError('CONFLICT', 'Merk dan tipe sudah dipakai item lain', {
-      model: 'Merk dan tipe sudah dipakai item lain',
+    throw appError('CONFLICT', 'Merk dan tipe sudah dipakai tipe lain', {
+      model: 'Merk dan tipe sudah dipakai tipe lain',
     });
   }
   const holderRow = owners.byAliasKey.get(key);
   if (holderRow) {
-    throw appError('CONFLICT', 'Merk dan tipe sama dengan nama lain item lain', {
-      model: 'Merk dan tipe sama dengan nama lain item lain',
+    throw appError('CONFLICT', 'Merk dan tipe sama dengan nama lain tipe lain', {
+      model: 'Merk dan tipe sama dengan nama lain tipe lain',
     });
   }
   for (const [index, aliasKey] of nameKeysOf(input, key).aliasKeys.entries()) {
     const alias = input.aliases[index] as string;
     if (aliasKey === key) {
       throw appError('VALIDATION', 'Nama lain sama dengan merk dan tipe', {
-        aliases: 'Nama lain tidak boleh sama dengan merk dan tipe item ini',
+        aliases: 'Nama lain tidak boleh sama dengan merk dan tipe ini',
       });
     }
     const owner = owners.byItemKey.get(aliasKey) ?? owners.byAliasKey.get(aliasKey);
     if (owner) {
-      const message = `Nama lain "${alias}" sudah dipakai item lain`;
+      const message = `Nama lain "${alias}" sudah dipakai tipe lain`;
       throw appError('CONFLICT', message, { aliases: message });
     }
   }
@@ -655,7 +668,7 @@ async function assertItemFilesUsable(
     const message =
       kind === 'unknown'
         ? `${subject} tidak dikenal; unggah ulang`
-        : `${subject} sudah dipakai item lain`;
+        : `${subject} sudah dipakai tipe lain`;
     throw appError(kind === 'unknown' ? 'VALIDATION' : 'CONFLICT', message, { [field]: message });
   };
   for (const fileId of input.attachments) {
@@ -684,7 +697,7 @@ async function resolveItemFirmware(
 ): Promise<string> {
   if (!input.isCountryLock) {
     if (input.firmware !== undefined && input.firmware !== '') {
-      const message = 'Firmware hanya untuk item Country lock';
+      const message = 'Firmware hanya untuk tipe Country lock';
       throw appError('VALIDATION', message, { firmware: message });
     }
     return '';
@@ -815,26 +828,34 @@ function placeholders(count: number): string {
  */
 export async function assertInstructionRefs(env: Env, input: SaveItemInput): Promise<void> {
   const photos = input.stickerPhotos;
-  if (photos.length === 0) return;
+  const needs = input.stickerNeeds ?? [];
+  if (photos.length === 0 && needs.length === 0) return;
   const guideIds = photos.map((photo) => photo.guideId);
   const stickerIds = new Set<string>();
   const typeIds = new Set<string>();
   const photoBuIds = new Set<string>();
+  const targets = [...photos.flatMap((photo) => photo.marks), ...needs].map(
+    (entry) => entry.target,
+  );
+  for (const target of targets) {
+    if (target.kind === 'sticker') stickerIds.add(target.stickerId);
+    else typeIds.add(target.typeId);
+  }
   for (const photo of photos) {
     for (const buId of photo.buIds ?? (photo.buId ? [photo.buId] : [])) {
       photoBuIds.add(buId);
     }
-    for (const mark of photo.marks) {
-      if (mark.target.kind === 'sticker') stickerIds.add(mark.target.stickerId);
-      else typeIds.add(mark.target.typeId);
-    }
   }
-  const reads: DbStatement[] = [
-    env.DB.prepare(
-      `SELECT g.id FROM sticker_guide_images g JOIN files f ON f.id = g.id AND f.owner_type = 'stickerguide' AND f.status = 'active' WHERE g.id IN (${placeholders(guideIds.length)})`,
-    ).bind(...guideIds),
-  ];
-  const slots = { stickers: -1, types: -1, stored: -1, bus: -1 };
+  const reads: DbStatement[] = [];
+  const slots = { guides: -1, stickers: -1, types: -1, stored: -1, storedNeeds: -1, bus: -1 };
+  if (guideIds.length > 0) {
+    slots.guides = reads.length;
+    reads.push(
+      env.DB.prepare(
+        `SELECT g.id FROM sticker_guide_images g JOIN files f ON f.id = g.id AND f.owner_type = 'stickerguide' AND f.status = 'active' WHERE g.id IN (${placeholders(guideIds.length)})`,
+      ).bind(...guideIds),
+    );
+  }
   if (stickerIds.size > 0) {
     slots.stickers = reads.length;
     reads.push(
@@ -858,6 +879,12 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
         input.id,
       ),
     );
+    slots.storedNeeds = reads.length;
+    reads.push(
+      env.DB.prepare('SELECT sticker_id, type_id FROM item_sticker_needs WHERE item_id = ?').bind(
+        input.id,
+      ),
+    );
   }
   if (photoBuIds.size > 0) {
     slots.bus = reads.length;
@@ -870,7 +897,7 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
   const results = await env.DB.batch(reads);
   const rowsOf = <T>(slot: number): T[] =>
     slot < 0 ? [] : ((results[slot]?.results ?? []) as T[]);
-  const knownGuides = new Set(rowsOf<{ id: string }>(0).map((row) => row.id));
+  const knownGuides = new Set(rowsOf<{ id: string }>(slots.guides).map((row) => row.id));
   const knownBus = new Set(rowsOf<{ id: string }>(slots.bus).map((row) => row.id));
   const stickerRows = new Map(
     rowsOf<{ id: string; status: string; deleted_at: string; system_kind: string }>(
@@ -883,11 +910,42 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
       row,
     ]),
   );
-  const stored = rowsOf<{ sticker_id: string; type_id: string }>(slots.stored);
+  const stored = [slots.stored, slots.storedNeeds].flatMap((slot) =>
+    rowsOf<{ sticker_id: string; type_id: string }>(slot),
+  );
   const storedStickers = new Set(stored.map((row) => row.sticker_id).filter((id) => id !== ''));
   const storedTypes = new Set(stored.map((row) => row.type_id).filter((id) => id !== ''));
-  const fail = (message: string): never => {
-    throw appError('VALIDATION', message, { stickerPhotos: message });
+  const fail = (message: string, field = 'stickerPhotos'): never => {
+    throw appError('VALIDATION', message, { [field]: message });
+  };
+  const checkTarget = (target: ItemStickerMarkDto['target'], label: string, field: string) => {
+    if (target.kind === 'sticker') {
+      const sticker = stickerRows.get(target.stickerId);
+      if (sticker === undefined) fail(`${label}: stiker tidak ditemukan`, field);
+      // Stiker jenis sistem (Manual Book, Postel) dipilih lewat jenisnya, tak pernah sebagai sasaran langsung.
+      if ((sticker?.system_kind ?? '').trim() !== '') {
+        fail(`${label}: Stiker jenis sistem dipilih lewat jenisnya`, field);
+      }
+      // Rujukan tersimpan yang tidak berubah tetap sah walau stikernya kini terhapus atau nonaktif (T1); sasaran BARU
+      // harus stiker hidup dan aktif.
+      const known = storedStickers.has(target.stickerId);
+      if (sticker !== undefined && sticker.deleted_at !== '' && !known) {
+        fail(`${label}: stiker sudah dihapus; pilih stiker yang aktif`, field);
+      }
+      if (sticker?.status !== 'active' && !known) {
+        fail(`${label}: stiker dinonaktifkan; pilih stiker yang aktif`, field);
+      }
+    } else {
+      const type = typeRows.get(target.typeId);
+      if (type === undefined) fail(`${label}: jenis tidak ditemukan`, field);
+      const known = storedTypes.has(target.typeId);
+      if (type !== undefined && type.deleted_at !== '' && !known) {
+        fail(`${label}: jenis sudah dihapus; pilih jenis yang aktif`, field);
+      }
+      if (type?.status !== 'active' && !known) {
+        fail(`${label}: jenis dinonaktifkan; pilih jenis yang aktif`, field);
+      }
+    }
   };
   photos.forEach((photo, photoIndex) => {
     const photoLabel = `Foto ${photoIndex + 1}`;
@@ -896,35 +954,11 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
       if (!knownBus.has(buId)) fail(`${photoLabel}: label BU tidak ditemukan`);
     }
     photo.marks.forEach((mark, markIndex) => {
-      const label = `${photoLabel}, penanda ${markIndex + 1}`;
-      if (mark.target.kind === 'sticker') {
-        const sticker = stickerRows.get(mark.target.stickerId);
-        if (sticker === undefined) fail(`${label}: stiker tidak ditemukan`);
-        // Stiker jenis sistem (Manual Book, Postel) dipilih lewat jenisnya, tak pernah sebagai sasaran langsung.
-        if ((sticker?.system_kind ?? '').trim() !== '') {
-          fail(`${label}: Stiker jenis sistem dipilih lewat jenisnya`);
-        }
-        // Rujukan tersimpan yang tidak berubah tetap sah walau stikernya kini terhapus atau nonaktif (T1); sasaran BARU
-        // harus stiker hidup dan aktif.
-        const stored = storedStickers.has(mark.target.stickerId);
-        if (sticker !== undefined && sticker.deleted_at !== '' && !stored) {
-          fail(`${label}: stiker sudah dihapus; pilih stiker yang aktif`);
-        }
-        if (sticker?.status !== 'active' && !stored) {
-          fail(`${label}: stiker dinonaktifkan; pilih stiker yang aktif`);
-        }
-      } else {
-        const type = typeRows.get(mark.target.typeId);
-        if (type === undefined) fail(`${label}: jenis tidak ditemukan`);
-        const stored = storedTypes.has(mark.target.typeId);
-        if (type !== undefined && type.deleted_at !== '' && !stored) {
-          fail(`${label}: jenis sudah dihapus; pilih jenis yang aktif`);
-        }
-        if (type?.status !== 'active' && !stored) {
-          fail(`${label}: jenis dinonaktifkan; pilih jenis yang aktif`);
-        }
-      }
+      checkTarget(mark.target, `${photoLabel}, penanda ${markIndex + 1}`, 'stickerPhotos');
     });
+  });
+  needs.forEach((need, index) => {
+    checkTarget(need.target, `Stiker tanpa foto ${index + 1}`, 'stickerNeeds');
   });
 }
 
@@ -943,8 +977,8 @@ export interface WriteItemOptions {
  * lain; MariaDB tidak menyebut tabel, jadi duplikat PRIMARY mana pun di batch penulisan item dipetakan ke sini).
  */
 export const ITEM_CONFLICTS = {
-  items_key: { field: 'model', message: 'Merk dan tipe sudah dipakai item lain' },
-  PRIMARY: { field: 'aliases', message: 'Nama lain sudah dipakai item lain' },
+  items_key: { field: 'model', message: 'Merk dan tipe sudah dipakai tipe lain' },
+  PRIMARY: { field: 'aliases', message: 'Nama lain sudah dipakai tipe lain' },
 };
 
 /**
@@ -980,7 +1014,7 @@ const ER_NO_REFERENCED_ROW = 1452;
 /** Nama constraint FK foto instruksi -> pustaka gambar (migrasi 0007); FK lain tidak dilabeli salah. */
 const GUIDE_FK_NAME = 'item_sticker_photos_guide_fk';
 
-const STALE_MESSAGE = 'Item sudah diubah orang lain; muat ulang halaman lalu ulangi perubahan Anda';
+const STALE_MESSAGE = 'Tipe sudah diubah orang lain; muat ulang halaman lalu ulangi perubahan Anda';
 
 /** Hasil baca awal penulisan item (satu `batch()`): item, BU-nya, merk yang dipilih, semua BU, dan berkas. */
 interface WriteContext {
@@ -1067,11 +1101,11 @@ export async function planItemWrite(
   const { actor } = options;
   const context = await loadWriteContext(env, input, options.existing);
   const { existing, currentBuIds } = context;
-  if (input.id && !existing) throw appError('NOT_FOUND', 'Item tidak ditemukan');
+  if (input.id && !existing) throw appError('NOT_FOUND', 'Tipe tidak ditemukan');
   if (existing) {
     // NOT_FOUND bila tak beririsan BU terlihat, FORBIDDEN bila tak berhak ubah di SEMUA BU item.
     assertItemVisible(actor, currentBuIds ?? []);
-    assertCanActOnItem(actor, currentBuIds ?? [], 'edit', 'Anda tidak berhak mengubah item ini');
+    assertCanActOnItem(actor, currentBuIds ?? [], 'edit', 'Anda tidak berhak mengubah tipe ini');
     if (input.expectedUpdatedAt && input.expectedUpdatedAt !== existing.updatedAt) {
       throw staleError(STALE_MESSAGE);
     }
@@ -1151,12 +1185,14 @@ export async function planItemWrite(
       position,
     };
   });
-  const afterView = (record: ItemRecord): ItemView => ({
+  // `stickerNeeds` tak dikirim = daftar tersimpan dipertahankan (juga di snapshot audit).
+  const afterView = (record: ItemRecord, storedNeeds: ItemStickerNeedInput[] = []): ItemView => ({
     ...record,
     brand: brand.name,
     brandDeleted,
     businessUnits,
     instructions: afterInstructions,
+    needs: input.stickerNeeds ?? storedNeeds,
     ...qcFormView(qcForm),
   });
   // Penjaga merk (ganti nama merk yang menyela membatalkan batch, I1) selalu PERTAMA: merk selalu sudah ada.
@@ -1214,7 +1250,7 @@ export async function planItemWrite(
     // Hash Markdown O(panjang): dihitung sekali bila teksnya tidak berubah.
     const beforeSnapshot = itemSnapshot(before);
     const afterSnapshot = itemSnapshot(
-      afterView(merged),
+      afterView(merged, before.needs),
       existing.detail === merged.detail ? (beforeSnapshot.detailHash as string) : undefined,
     );
     statements.push(
@@ -1223,6 +1259,11 @@ export async function planItemWrite(
       // (412) dan bukan oleh duplikat PK foto.
       ...replaceItemInstructionStmts(env.DB, id, input.stickerPhotos, false),
       ...updateItemStmts(env.DB, merged, existing),
+      // Sesudah `UPDATE items`: kunci asing ke `items` memasang kunci baca pada baris induk, yang akan deadlock bila
+      // dua penyimpan memegangnya lebih dulu lalu sama-sama menaikkannya ke kunci tulis.
+      ...(input.stickerNeeds === undefined
+        ? []
+        : replaceItemNeedStmts(env.DB, id, input.stickerNeeds, false)),
       ...replaceItemBusinessUnitsStmts(env.DB, id, input.businessUnitIds, false),
       ...touchQcForms,
     );
@@ -1263,6 +1304,7 @@ export async function planItemWrite(
     ...attach,
     ...replaceItemInstructionStmts(env.DB, id, input.stickerPhotos, true),
     ...insertItemStmts(env.DB, created),
+    ...replaceItemNeedStmts(env.DB, id, input.stickerNeeds ?? [], true),
     ...replaceItemBusinessUnitsStmts(env.DB, id, input.businessUnitIds, true),
     ...touchQcForms,
   );
@@ -1339,6 +1381,7 @@ async function saveItemOnce(
   await batchItemWrite(env.DB, plan.statements);
   // Hasil dibaca ulang SETELAH batch (bukan disalin dari input): yang dikembalikan adalah yang tersimpan.
   const stored = (await loadItemInstructions(env.DB, [id])).get(id) ?? [];
+  const storedNeeds = (await loadItemNeeds(env.DB, [id])).get(id) ?? [];
   return toItemDto(
     {
       ...plan.record,
@@ -1346,9 +1389,10 @@ async function saveItemOnce(
       brandDeleted: plan.brandDeleted,
       businessUnits: plan.businessUnits,
       instructions: stored,
+      needs: storedNeeds,
       ...qcFormView(plan.qcForm),
     },
-    await instructionViewsOf(env, id, plan.businessUnits, stored),
+    await instructionViewsOf(env, id, plan.businessUnits, stored, storedNeeds),
     (await loadItemManualBooks(env.DB, [id])).get(id) ?? null,
     await postelStateOf(env, actor, id),
   );
@@ -1361,14 +1405,15 @@ export interface LoadedItem {
   found: ItemWithBrand;
   businessUnits: BusinessUnitRefDto[];
   instructions: StoredPhoto[];
-  views: ItemStickerPhotoDto[];
+  needs: ItemStickerNeedInput[];
+  views: ItemInstructionViews;
   manualBook: ItemManualBookDto | null;
   postel: ItemPostelState;
   qcForm: QcFormRef;
 }
 
 const ITEM_BATCH = { conflicts: ITEM_CONFLICTS, stale: STALE_MESSAGE };
-const ITEM_NOT_FOUND = 'Item tidak ditemukan';
+const ITEM_NOT_FOUND = 'Tipe tidak ditemukan';
 const EMPTY_POSTEL: ItemPostelState = { has: false, detail: null };
 
 /**
@@ -1402,12 +1447,14 @@ export async function loadItemForAction(
   }
   assertCanActOnItem(actor, itemBuIds, 'manage', message);
   const instructions = (await loadItemInstructions(env.DB, [item.id])).get(item.id) ?? [];
+  const needs = (await loadItemNeeds(env.DB, [item.id])).get(item.id) ?? [];
   if (detail === 'ref') {
     return {
       found,
       businessUnits,
       instructions,
-      views: [],
+      needs,
+      views: { photos: [], needs: [] },
       manualBook: null,
       postel: EMPTY_POSTEL,
       qcForm: null,
@@ -1417,7 +1464,8 @@ export async function loadItemForAction(
     found,
     businessUnits,
     instructions,
-    views: await instructionViewsOf(env, item.id, businessUnits, instructions),
+    needs,
+    views: await instructionViewsOf(env, item.id, businessUnits, instructions, needs),
     manualBook: (await loadItemManualBooks(env.DB, [item.id])).get(item.id) ?? null,
     postel: await postelStateOf(env, actor, item.id),
     qcForm: await qcFormRefOf(env.DB, item.qcFormId),
@@ -1431,6 +1479,7 @@ function viewOfLoaded(loaded: LoadedItem, record: ItemRecord = loaded.found.item
     brandDeleted: loaded.found.brandDeleted,
     businessUnits: loaded.businessUnits,
     instructions: loaded.instructions,
+    needs: loaded.needs,
     ...qcFormView(loaded.qcForm),
   };
 }
@@ -1483,7 +1532,7 @@ export function planItemRemove(
   const { item, brandKey } = loaded.found;
   if (item.deletedAt !== '') return { unchanged: { id: item.id } };
   if (item.status !== 'inactive') {
-    throw appError('CONFLICT', 'Nonaktifkan item dulu sebelum dihapus');
+    throw appError('CONFLICT', 'Nonaktifkan tipe dulu sebelum dihapus');
   }
   const now = nextItemUpdatedAt(env, item.updatedAt);
   return {
@@ -1510,7 +1559,7 @@ export function planItemRemove(
 }
 
 const RESTORE_COLLISION_MESSAGE =
-  'Item tidak dapat dipulihkan: merk dan tipe atau nama lainnya kini dipakai item lain';
+  'Tipe tidak dapat dipulihkan: merk dan tipe atau nama lainnya kini dipakai tipe lain';
 
 /**
  * Perencana pulihkan: kembali Nonaktif; belum terhapus = `unchanged`. Tabrakan merk+tipe atau nama lain dengan item
@@ -1572,9 +1621,9 @@ export async function planItemRestore(
   };
 }
 
-const STATUS_DENIED = 'Anda tidak berhak mengubah status item ini';
-const REMOVE_DENIED = 'Anda tidak berhak menghapus item ini';
-const RESTORE_DENIED = 'Anda tidak berhak memulihkan item ini';
+const STATUS_DENIED = 'Anda tidak berhak mengubah status tipe ini';
+const REMOVE_DENIED = 'Anda tidak berhak menghapus tipe ini';
+const RESTORE_DENIED = 'Anda tidak berhak memulihkan tipe ini';
 
 const statusPlanner =
   (env: Env, status: ItemStatus, actor: UserContext) =>

@@ -104,7 +104,6 @@ function EditQrDesignPage() {
             }
           : null
       }
-      logoLibrary={defaults.logoFileIds}
       updatePresets={defaults.presets}
       edit={toEditContext(loaded)}
       openItemHref={itemLinkAccess(me).openItemHref}

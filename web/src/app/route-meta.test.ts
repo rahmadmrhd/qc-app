@@ -4,8 +4,8 @@ import { bleedOf, buildCrumbs, type CrumbSpec, pageWidthOf } from './route-meta'
 
 const queryClient = new QueryClient();
 const trail = {
-  parent: { label: 'Item' },
-  item: { label: 'Daftar Item', to: '/item' },
+  parent: { label: 'Tipe' },
+  item: { label: 'Daftar Tipe', to: '/item' },
 };
 
 test('buildCrumbs: induk, butir menu, lalu crumb rute berurutan', () => {
@@ -19,8 +19,8 @@ test('buildCrumbs: induk, butir menu, lalu crumb rute berurutan', () => {
     queryClient,
   });
   expect(parts).toEqual([
-    { label: 'Item' },
-    { label: 'Daftar Item', to: '/item' },
+    { label: 'Tipe' },
+    { label: 'Daftar Tipe', to: '/item' },
     { label: 'Asus RT-AX55', to: '/item/$itemId', params: { itemId: '1' } },
     { label: 'Ubah' },
   ]);
@@ -35,7 +35,7 @@ test('crumb string menjadi label; fungsi yang mengembalikan undefined dilewati',
     ],
     queryClient,
   });
-  expect(parts.map((part) => part.label)).toEqual(['Item', 'Daftar Item', 'Tambah']);
+  expect(parts.map((part) => part.label)).toEqual(['Tipe', 'Daftar Tipe', 'Tambah']);
 });
 
 test('tanpa trail dan tanpa crumb = kosong; tanpa induk tidak ada label induk', () => {

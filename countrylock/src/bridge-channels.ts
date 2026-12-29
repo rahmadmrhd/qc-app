@@ -17,9 +17,13 @@
  * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v20: `bundle.apply` (tombol Terapkan
  * untuk bundel yang diunduh selama inject); jembatan lama mengganti bundel sendiri, `UI_MIN_BRIDGE_VERSION` tidak naik.
  * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
- * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik. v22: berkas router `/temp`. v23: `routerMode`
+ * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
+ * `UI_MIN_BRIDGE_VERSION` tidak naik. v24: `routerSetup` juga menyiapkan router tanpa konfigurasi (`inspect` membawa
+ * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
+ * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 21;
+export const BRIDGE_VERSION = 27;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -37,6 +41,7 @@ export const BRIDGE_CHANNELS = {
   authStatus: 'qc:auth:status',
   authLogin: 'qc:auth:login',
   authLogout: 'qc:auth:logout',
+  authRequestAccess: 'qc:auth:requestAccess',
   uiReload: 'qc:ui:reload',
   catalogGet: 'qc:catalog:get',
   catalogRefresh: 'qc:catalog:refresh',
@@ -76,6 +81,9 @@ export const BRIDGE_CHANNELS = {
   credentialList: 'qc:credentials:list',
   credentialUpdate: 'qc:credentials:update',
   credentialRemove: 'qc:credentials:remove',
+  credentialTry: 'qc:credentials:try',
+  routerPortInspect: 'qc:routerport:inspect',
+  routerPortAdd: 'qc:routerport:add',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -97,6 +105,7 @@ export const BRIDGE_CHANNELS = {
   // Pembaruan aplikasi dari layar penahan (jembatan v10, `APP_BRIDGE_VERSION`).
   appVersion: 'qc:app:version',
   appUpdate: 'qc:app:update',
+  appCheck: 'qc:app:check',
   appOpenDownloads: 'qc:app:openDownloads',
   // Rotasi interface Mode Tunggal (jembatan v19, `ROUTER_ROTATION_BRIDGE_VERSION`). Grup kanal "routerrotation"
   // (huruf kecil semua di STRING kanal, pola sama dengan "routersync" di atas -- hanya KUNCI properti yang
@@ -107,6 +116,13 @@ export const BRIDGE_CHANNELS = {
   routerRotationSwitchTo: 'qc:routerrotation:switchTo',
   routerRotationMoveTo: 'qc:routerrotation:moveTo',
   routerRotationStatus: 'qc:routerrotation:status',
+  routerModeStatus: 'qc:routermode:status',
+  routerModeApply: 'qc:routermode:apply',
+  routerSetupInspect: 'qc:routersetup:inspect',
+  routerSetupEnableAdvanced: 'qc:routersetup:enableAdvanced',
+  routerSetupRun: 'qc:routersetup:run',
+  routerSetupDeviceMode: 'qc:routersetup:deviceMode',
+  routerSetupRequestAdvanced: 'qc:routersetup:requestAdvanced',
 } as const satisfies Record<string, string>;
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */
@@ -138,6 +154,11 @@ export const MULTI_BRIDGE_VERSION = 9;
  * `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan (UI yang lebih baru tetap jalan di aplikasi lama, hanya tanpa layar itu).
  */
 export const APP_BRIDGE_VERSION = 10;
+/**
+ * Jembatan v25: `auth.requestAccess` dan `AuthStatus.accessRequest` (permintaan akses dari halaman login). Di jembatan
+ * lama tombolnya tidak muncul, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ */
+export const ACCESS_REQUEST_BRIDGE_VERSION = 25;
 /**
  * Jembatan paling rendah yang mengisi `AuthStatus.error` (login ditolak server: `LOGIN_FAILED` atau `NOT_WHITELISTED`,
  * 2026-11-24). UI yang lebih baru tetap jalan di jembatan lama dengan pesan login gagal yang umum (field `undefined`);
@@ -240,3 +261,17 @@ export const ROUTER_SYNC_BRIDGE_VERSION = 18;
 export const ROUTER_ROTATION_BRIDGE_VERSION = 19;
 /** Jembatan paling rendah yang punya `routerRotation.moveTo` (pindah port perangkat ke bridge Merk lain). */
 export const ROUTER_BRAND_MOVE_BRIDGE_VERSION = 21;
+/** Kemajuan kiriman berkas `/temp` (proses utama -> renderer); isinya `RouterFileSyncProgress`. */
+export const ROUTER_FILES_PROGRESS_EVENT = 'qc:routersync:files';
+/** Jembatan paling rendah yang mengirim berkas router (`routerSync.readDiff().files`, `onFileProgress`). */
+export const ROUTER_FILES_BRIDGE_VERSION = 22;
+/** Jembatan paling rendah yang punya `routerMode` dan `routerSetup`. */
+export const ROUTER_MODE_BRIDGE_VERSION = 23;
+/** Jembatan paling rendah yang menyiapkan router kosong. */
+export const ROUTER_BLANK_BRIDGE_VERSION = 24;
+/** v26: `credentials.tryDevice` (uji lalu ingat kredensial perangkat target). */
+export const CREDENTIAL_TRY_BRIDGE_VERSION = 26;
+/** v26: `routerPort.inspect|add` (masukkan port tanpa IP ke bridge komputer). */
+export const ROUTER_PORT_BRIDGE_VERSION = 26;
+/** v27: `app.check` (cek versi beserta catatan rilis, tanpa mengunduh). */
+export const UPDATE_CHECK_BRIDGE_VERSION = 27;

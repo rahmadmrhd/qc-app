@@ -28,6 +28,7 @@ const FACTS: RouterFacts = {
   serialNumber: 'AB1234567890',
   deviceMode: { fetch: 'true', flagged: 'false' },
   marker: { readable: true, source: null },
+  files: { record: null, listing: [] },
 };
 
 /**

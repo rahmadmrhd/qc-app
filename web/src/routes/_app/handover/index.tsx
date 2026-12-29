@@ -27,17 +27,19 @@ function HandoversPage() {
   const status = statusFromSearch(search);
   const { loc, deleted } = search;
   const customers = customersOfSearch(search);
+  const range = { from: search.from, to: search.to };
   return (
     <HandoverBoardPage
       status={status}
       locationId={loc}
       customerIds={customers}
       deleted={deleted === true}
+      range={range}
       // Filter (status, customer, tampilan) mengganti entri riwayat, tidak menambahnya.
       onCustomersChange={(next) =>
         void navigate({
           to: '/handover',
-          search: searchFromStatus(status, loc, next, deleted),
+          search: searchFromStatus(status, loc, next, deleted, range),
           replace: true,
         })
       }
@@ -50,6 +52,7 @@ function HandoversPage() {
             loc,
             patch.customers ?? customers,
             patch.deleted ?? deleted,
+            patch.range ?? range,
           ),
           replace: true,
         })
@@ -57,7 +60,7 @@ function HandoversPage() {
       onStatusChange={(next) =>
         void navigate({
           to: '/handover',
-          search: searchFromStatus(next, loc, customers, deleted),
+          search: searchFromStatus(next, loc, customers, deleted, range),
           replace: true,
         })
       }
@@ -65,14 +68,14 @@ function HandoversPage() {
         stack.push({
           to: '/handover/$handoverId',
           params: { handoverId },
-          search: searchFromStatus(status, loc, customers, deleted),
+          search: searchFromStatus(status, loc, customers, deleted, range),
         })
       }
       onEdit={(handoverId) =>
         stack.push({
           to: '/handover/$handoverId/edit',
           params: { handoverId },
-          search: searchFromStatus(status, loc, customers, deleted),
+          search: searchFromStatus(status, loc, customers, deleted, range),
         })
       }
       onCreate={() => stack.push({ to: '/handover/new' })}

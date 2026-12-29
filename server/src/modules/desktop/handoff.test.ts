@@ -21,7 +21,7 @@ beforeEach(async () => {
     name: 'Country Lock',
     permissions: { countrylock: 'view' },
   });
-  await seedRole(env, { id: 'role-item', name: 'Item', permissions: { item: 'view' } });
+  await seedRole(env, { id: 'role-item', name: 'Tipe', permissions: { item: 'view' } });
   await seedUser(env, { id: 'u-cl', email: CL, roleIds: ['role-cl'] });
   await seedUser(env, { id: 'u-plain', email: PLAIN, roleIds: ['role-item'] });
 });

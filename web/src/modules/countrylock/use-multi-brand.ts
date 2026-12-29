@@ -1,14 +1,35 @@
-// Merk mode Multi-Device. Keadaannya hidup di halaman, bukan di form: form dilepas saat bundel tak punya lagi Merk bercara
-// inject Ubiquiti, dan Merk yang sudah dikosongkan harus tetap kosong sesudah form itu kembali. Sama dengan mode tunggal,
+// Merk mode Multi-Device. Keadaannya hidup di halaman, bukan di form: form dilepas saat bundel tak punya lagi Merk yang
+// bisa dipakai di Multi, dan Merk yang sudah dikosongkan harus tetap kosong sesudah form itu kembali. Sama dengan mode tunggal,
 // Merk yang hilang tak pernah diganti Merk lain diam-diam (keputusan pemilik 2026-12-04).
 
 import type { BundleDto } from '@countrylock/bridge-contract';
-import type { DesktopCatalogDto } from '@shared/desktop-catalog';
-import { useCallback, useMemo, useState } from 'react';
+import type { CatalogItemDto } from '@shared/desktop-catalog';
+import { useCallback, useState } from 'react';
 import { type ProfileChoice, profileChoices } from './lib/bundle-profile';
+import { tipeOptionsFor } from './lib/type-firmware';
 
-/** Cara inject mode Multi: selalu Ubiquiti (aplikasi lama juga tidak mendukung Mikrotik di Multi). */
-export const MULTI_BRAND = 'ubiquiti' as const;
+/** Tipe yang boleh dipakai di Multi. Mikrotik hanya yang boleh paralel: yang lain beralamat pabrik sama semua. */
+export function multiTipeOptions(
+  items: readonly CatalogItemDto[],
+  choice: Pick<ProfileChoice, 'brandId' | 'driver'> | null,
+): CatalogItemDto[] {
+  const options = tipeOptionsFor(items, choice);
+  return choice?.driver === 'mikrotik'
+    ? options.filter((item) => item.parallelInject === true)
+    : options;
+}
+
+/** Merk untuk mode Multi: semua Ubiquiti, dan Mikrotik yang punya Tipe paralel (`mikrotik` = didukung aplikasi). */
+export function multiChoices(
+  bundle: BundleDto | null,
+  items: readonly CatalogItemDto[],
+  mikrotik: boolean,
+): ProfileChoice[] {
+  return profileChoices(bundle, items).filter(
+    (choice) =>
+      choice.driver === 'ubiquiti' || (mikrotik && multiTipeOptions(items, choice).length > 0),
+  );
+}
 
 interface Held {
   /** Merk yang sedang berlaku di form. */
@@ -20,7 +41,7 @@ interface Held {
 const UNUSED: Held = { brandId: null, used: false };
 
 export interface UseMultiBrand {
-  /** Merk yang punya profil bercara inject Ubiquiti di bundel. */
+  /** Merk yang bisa dipakai di Multi (`multiChoices`). */
   choices: ProfileChoice[];
   brand: ProfileChoice | null;
   pick(brandId: string): void;
@@ -30,17 +51,10 @@ export interface UseMultiBrand {
 
 export function useMultiBrand(
   bundle: BundleDto | null,
-  catalog: DesktopCatalogDto | null,
+  choices: ProfileChoice[],
   /** Form Multi sedang tampil. */
   open: boolean,
 ): UseMultiBrand {
-  const choices = useMemo(
-    () =>
-      profileChoices(bundle, catalog?.items ?? []).filter(
-        (choice) => choice.driver === MULTI_BRAND,
-      ),
-    [bundle, catalog],
-  );
   const [held, setHeld] = useState<Held>(UNUSED);
   const brand = choices.find((choice) => choice.brandId === held.brandId) ?? null;
   // Disesuaikan saat render agar form tak pernah melihat Merk basi. Tanpa bundel daftar Merk belum diketahui.

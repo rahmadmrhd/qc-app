@@ -25,3 +25,8 @@ export function needsProofSql(alias: string): string {
 export function needsQcFormSql(alias: string): string {
   return `(${alias}.wh_created = 1 AND ${liveWhere(alias)} AND EXISTS (SELECT 1 FROM items nq_i JOIN qc_forms nq_f ON nq_f.id = nq_i.qc_form_id WHERE ${liveWhere('nq_i')} AND ${liveWhere('nq_f')} AND nq_f.status = 'active' AND nq_i.id = ${alias}.item_id) AND NOT EXISTS (SELECT 1 FROM serial_qc_results nq_r WHERE ${liveWhere('nq_r')} AND nq_r.serial_id = ${alias}.id))`;
 }
+
+/** PDF hasil Form QC hidup terbaru sebagai `<id>|<pdf_state>|<0/1>` (1 = berkas terpasang); NULL bila belum ada hasil. */
+export function latestQcPdfSql(alias: string): string {
+  return `(SELECT CONCAT(lq_r.id, '|', lq_r.pdf_state, '|', lq_r.pdf_file_id <> '') FROM serial_qc_results lq_r WHERE ${liveWhere('lq_r')} AND lq_r.serial_id = ${alias}.id ORDER BY lq_r.created_at DESC, lq_r.id DESC LIMIT 1)`;
+}

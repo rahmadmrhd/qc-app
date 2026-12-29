@@ -36,7 +36,7 @@ async function ctxOf(email: string): Promise<UserContext> {
   return ctx;
 }
 
-const NOT_ACTIVE = 'Nonaktifkan item dulu sebelum dihapus';
+const NOT_ACTIVE = 'Nonaktifkan tipe dulu sebelum dihapus';
 
 const input = (over: Partial<SaveItemInput> = {}): SaveItemInput => ({
   brandId: brandIdOf('Sony'),
@@ -613,7 +613,7 @@ describe('perbaikan putaran fase 3 (server)', () => {
       'ditolak',
       'ref',
     );
-    expect(light.views).toEqual([]);
+    expect(light.views).toEqual({ photos: [], needs: [] });
     expect(light.manualBook).toBeNull();
     expect(light.postel).toEqual({ has: false, detail: null });
   });

@@ -61,6 +61,7 @@ import type {
   SerialEventType,
   SerialInject,
   SerialProofState,
+  SerialRecordMode,
   SerialReportEventType,
   SerialStatus,
   ServiceBatchStage,
@@ -195,6 +196,31 @@ export interface GetRoleInput {
   id: string;
 }
 
+export interface AccessRequestDto {
+  id: string;
+  email: string;
+  createdAt: string;
+  /** Akun untuk email itu saat ini. */
+  account: 'none' | 'active' | 'inactive' | 'deleted';
+  user?: UserDto;
+}
+
+/** `items` = paling lama dulu, dibatasi server; `total` = semua yang menunggu. */
+export interface AccessRequestListDto {
+  items: AccessRequestDto[];
+  total: number;
+}
+
+export interface ApproveAccessRequestInput {
+  id: string;
+  name: string;
+  assignments: Assignment[];
+  buAssignments: BuAssignment[];
+  sharedAccount?: boolean;
+  /** Versi akun yang sudah ada (wajib bila ada). */
+  expectedUpdatedAt?: string;
+}
+
 export interface SaveUserInput {
   id?: string;
   /**
@@ -323,6 +349,8 @@ export interface BusinessUnitRefDto {
 /** Ringkasan BU untuk pemilih (Merk, form item): tanpa hitungan dan metadata. */
 export interface BusinessUnitOptionDto extends BusinessUnitRefDto {
   status: BusinessUnitStatus;
+  /** Id berkas logo BU; '' atau tak ada = tanpa logo. */
+  logoFileId?: string;
   /**
    * True bila BU sudah dihapus (soft delete). BU terhapus tetap dikembalikan agar rujukan tersimpan dapat menampilkan
    * namanya, tetapi pemilih dan filter harus menyaringnya (tidak ditawarkan untuk pilihan baru).
@@ -331,6 +359,8 @@ export interface BusinessUnitOptionDto extends BusinessUnitRefDto {
 }
 
 export interface BusinessUnitDto extends BusinessUnitOptionDto {
+  /** Id berkas logo; '' = tanpa logo. */
+  logoFileId: string;
   /** Jumlah baris `item_business_units` (item yang bertaut ke BU ini). */
   itemCount: number;
   /** Jumlah user yang `bu_assignments`-nya memuat BU ini secara eksplisit atau "Semua BU". */
@@ -362,6 +392,8 @@ export interface SaveBusinessUnitInput {
   /** Huruf besar/angka/tanda hubung, maks. 10; tidak dapat diubah setelah dibuat. */
   code: string;
   name: string;
+  /** Id berkas gambar logo; tak dikirim = tak diubah, '' = hapus logo. */
+  logoFileId?: string;
 }
 
 export interface SetBusinessUnitStatusInput {
@@ -512,6 +544,13 @@ export interface ItemStickerMarkView extends ItemStickerMarkDto {
   targetDeleted?: true;
 }
 
+/** Stiker yang dibutuhkan item tanpa foto (tipe belum sempat difoto); sasaran sama dengan penanda foto. */
+export interface ItemStickerNeedInput {
+  target: ItemStickerMarkDto['target'];
+  note: string;
+}
+export type ItemStickerNeedView = Omit<ItemStickerMarkView, 'x' | 'y'>;
+
 export interface ItemStickerPhotoDto {
   guideId: string;
   guideName: string;
@@ -607,6 +646,27 @@ export interface QcFormListDto {
 
 export interface GetQcFormInput {
   id: string;
+}
+
+/** Satu versi isian Template Form QC (tak pernah berubah setelah terbit). */
+export interface QcFormVersionDto {
+  id: string;
+  version: number;
+  fields: QcFormField[];
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface ListQcFormVersionsInput {
+  id: string;
+  /** Hanya versi bernomor lebih kecil dari ini (halaman berikutnya). */
+  before?: number;
+}
+
+/** Terbaru di atas; `nextBefore` = nilai `before` halaman berikutnya, `null` bila habis. */
+export interface QcFormVersionListDto {
+  versions: QcFormVersionDto[];
+  nextBefore: number | null;
 }
 
 export interface SaveQcFormInput {
@@ -1094,6 +1154,8 @@ export interface ItemDto extends ItemSummaryDto {
   /** Diisi hanya bila pemanggil punya `sticker: view` dan item tertaut ke catatan Postel; selain itu null. */
   postel: ItemPostelDto | null;
   stickerPhotos: ItemStickerPhotoDto[];
+  /** Stiker yang dibutuhkan tanpa foto; tidak dikirim server lama. */
+  stickerNeeds?: ItemStickerNeedView[];
   accessories: ItemAccessoryDto[];
   /** Id berkas galeri (sheet `files`), urut. */
   attachments: string[];
@@ -1156,6 +1218,8 @@ export interface SaveItemInput {
   aliases: string[];
   /** Instruksi stiker; PUT utuh (daftar kosong = tanpa instruksi). */
   stickerPhotos: ItemStickerPhotoInput[];
+  /** Tidak dikirim = tidak diubah; dikirim = ganti semua. */
+  stickerNeeds?: ItemStickerNeedInput[];
   accessories: ItemAccessoryDto[];
   attachments: string[];
   detail: string;
@@ -2498,6 +2562,10 @@ export interface ImportClResult {
 
 export interface ApiContract {
   'auth.me': { input: null; output: MeDto };
+  /** Permintaan akses yang menunggu (spek 2026-12-26 §4). `user` (isi awal persetujuan) hanya bagi `access: manage`. */
+  'access.requests.list': { input: null; output: AccessRequestListDto };
+  'access.requests.approve': { input: ApproveAccessRequestInput; output: UserDto };
+  'access.requests.reject': { input: GetUserInput; output: { id: string } };
   'access.users.list': { input: ListUsersInput | null; output: UserDto[] };
   /** Pengguna terhapus hanya bagi `access: manage`; selain itu `NOT_FOUND`. */
   'access.users.get': { input: GetUserInput; output: UserDto };
@@ -2561,6 +2629,7 @@ export interface ApiContract {
   'stickerGuides.thumbnail': { input: GetStickerGuideThumbInput; output: FileContentDto };
   'stickerGuides.usages': { input: ListGuideUsagesInput; output: GuideUsageDto[] };
   'qcForms.itemOptions': { input: ListQcFormItemOptionsInput; output: QcFormItemOptionsPageDto };
+  'qcForms.versions': { input: ListQcFormVersionsInput; output: QcFormVersionListDto };
   'qcForms.list': { input: ListQcFormsInput | null; output: QcFormListDto };
   'qcForms.get': { input: GetQcFormInput; output: QcFormDto };
   'qcForms.save': { input: SaveQcFormInput; output: QcFormDto };
@@ -2698,6 +2767,7 @@ export interface ApiContract {
   'serials.serviceLocations': { input: null; output: SerialLocationOptionsDto };
   'serials.lookup': { input: SerialLookupInput; output: SerialLookupOutput };
   'serials.lookupMany': { input: SerialLookupManyInput; output: SerialLookupManyOutput };
+  'serials.fetchSheet': { input: FetchSheetInput; output: FetchSheetResult };
   'serials.reportNew': { input: SerialReportNewInput; output: SerialDto };
   'serials.saveBatch': { input: SaveSerialBatchInput; output: SaveSerialBatchOutput };
   'serials.get': { input: GetSerialInput; output: GetSerialOutput };
@@ -2794,6 +2864,14 @@ export interface ApiContract {
   'arrivals.checkSkus': { input: CheckArrivalSkusInput; output: ArrivalSkuCheckDto[] };
   'arrivals.checkSerials': { input: CheckArrivalSerialsInput; output: ArrivalSerialCheckDto[] };
   'arrivals.serials': { input: ListArrivalSerialsInput; output: ArrivalSerialsPageDto };
+  'arrivals.serialGroups': {
+    input: ListArrivalSerialGroupsInput;
+    output: ArrivalSerialGroupsPageDto;
+  };
+  'arrivals.typeOptions': {
+    input: ListArrivalTypeOptionsInput;
+    output: ArrivalTypeOptionsPageDto;
+  };
   'arrivals.itemOptions': { input: ListArrivalItemOptionsInput; output: ArrivalItemOptionsPageDto };
   'arrivals.importStart': { input: ImportArrivalStartInput; output: ImportArrivalStartOutput };
   'arrivals.importRows': { input: ImportArrivalRowsInput; output: ImportArrivalRowsOutput };
@@ -2806,6 +2884,7 @@ export interface ApiContract {
   'serialProofs.remove': { input: RemoveSerialProofInput; output: { id: string } };
   'serialProofs.retry': { input: RetrySerialProofInput; output: SerialProofPhotoDto };
   'serialProofs.replace': { input: ReplaceSerialProofInput; output: SerialProofPhotoDto };
+  'serialProofs.restamp': { input: RestampSerialProofsInput; output: RestampSerialProofsResult };
   'serialQcResults.get': { input: GetSerialQcResultInput; output: SerialQcResultDto };
   'serialQcResults.pdf': { input: GetSerialQcResultInput; output: SerialQcResultPdfDto };
   'serialQcResults.regenerate': { input: GetSerialQcResultInput; output: SerialQcResultDto };
@@ -2899,6 +2978,9 @@ export interface BoardPageInput {
   customerId?: string;
   /** Filter jamak OPSIONAL: bila dikirim bersama field tunggal di atas, yang jamak menang; daftar tak kosong, tanpa duplikat, maks. 20 nilai; hanya menyempit (hak baca pemanggil tetap berlaku). Pengganti `customerId`. */
   customerIds?: string[];
+  /** Hanya task yang DIBUAT pada rentang hari WIB ini (`YYYY-MM-DD`, inklusif; boleh salah satu saja). */
+  from?: string;
+  to?: string;
   /**
    * `true` = kolom berisi task TERHAPUS (dikelompokkan menurut status kolomnya), hanya dari lokasi tempat pemanggil
    * memegang `handover: manage`; selain itu `FORBIDDEN`. Bawaan: hanya task hidup.
@@ -3083,11 +3165,13 @@ export interface SerialProofPhotoDto {
   state: SerialProofState;
   mime: string;
   size: number;
+  /** Perubahan terakhir foto (ISO UTC); penanda agar gambar yang capnya diperbarui dimuat ulang. */
+  updatedAt?: string;
   width: number;
   height: number;
   /** Nama unduhan yang disarankan. */
   filename: string;
-  /** Alasan singkat bila `failed`; selain itu `null`. */
+  /** Alasan singkat bila `failed`, atau bila cap foto `done` gagal diperbarui (foto lama tetap berlaku); selain itu `null`. */
   error: string | null;
   /**
    * Pemanggil boleh Coba lagi/Buang foto ini: memegang `serial: edit` SAAT INI (izin rute) DAN (pelaku yang menyimpannya,
@@ -3103,6 +3187,8 @@ export interface SerialProofPhotoDto {
   failedAt: string | null;
   /** Batas buang otomatis foto `failed` (`failedAt` + `SERIAL_PROOF_LIMITS.failedRetentionDays` hari, ISO UTC); `null` bila belum `failed`. */
   expiresAt: string | null;
+  /** Versi sebelum cap diperbarui, terbaru lebih dulu (dibaca lewat `files.get`); tiada = belum pernah diperbarui. */
+  previous?: { fileId: string; replacedAt: string }[];
 }
 /** Unggah foto bukti (multipart; gambar sudah dikecilkan di browser). */
 export interface UploadSerialProofInput {
@@ -3132,6 +3218,14 @@ export interface RetrySerialProofInput {
 export interface ReplaceSerialProofInput {
   photoId: string;
   newPhotoId: string;
+}
+/** Perbarui cap semua foto bukti satu Serial Number (`id`) menurut datanya saat ini. */
+export interface RestampSerialProofsInput {
+  id: string;
+}
+export interface RestampSerialProofsResult {
+  /** Banyak foto yang masuk antrean; 0 = semuanya masih diproses dari permintaan sebelumnya. */
+  count: number;
 }
 export interface SerialSummaryDto {
   id: string;
@@ -3163,6 +3257,8 @@ export interface SerialSummaryDto {
   hasProofPhotos: boolean;
   /** Jumlah foto bukti QC entri serial ini yang `failed` (0 = tak ada; bahan badge "Foto bermasalah"). */
   proofProblemCount: number;
+  /** Jumlah foto bukti yang capnya masih diproses; aditif (server lama tak mengirim). */
+  proofPendingCount?: number;
   createdAt: string;
   /** Ada hanya pada serial terhapus (soft delete), hanya bagi pemegang hak Pulihkan; jejak penghapusan. */
   deleted?: SoftDeleteInfo;
@@ -3179,6 +3275,8 @@ export interface SerialSummaryDto {
   needsProof?: boolean;
   /** Hanya pada daftar: serial hidup dibuat dari Keluar Gudang, Item berform QC hidup aktif, dan belum punya hasil Form QC ("Butuh form QC"). */
   needsQcForm?: boolean;
+  /** PDF hasil Form QC TERBARU (hanya `serials.list`); tiada bila belum ada hasil. `available` = berkasnya dapat diunduh. */
+  qcPdf?: { id: string; state: 'pending' | 'ready' | 'failed'; available: boolean };
 }
 /** Laporan rusak (`serial_cases`): satu episode kegagalan. */
 export interface SerialCaseDto {
@@ -3300,6 +3398,11 @@ export type SerialRowResult = {
 };
 export interface SaveSerialBatchInput {
   rows: SerialRowInput[];
+  /**
+   * Mode Catat. `new`: serial yang sudah tercatat dijawab `duplicate` (kiriman ulang ber-`clientId` sama tetap sukses);
+   * `recheck` atau tidak dikirim: serial yang sudah ada menjadi cek ulang (perilaku klien lama).
+   */
+  mode?: SerialRecordMode;
 }
 export interface SaveSerialBatchOutput {
   results: SerialRowResult[];
@@ -3565,6 +3668,16 @@ export interface SerialLookupOutput {
    */
   elsewhere: { buCode: string } | null;
 }
+/** Impor draft Catat: spreadsheet publik ("siapa saja yang punya link") diambil server sebagai .xlsx. */
+export interface FetchSheetInput {
+  url: string;
+}
+export interface FetchSheetResult {
+  bytes: Uint8Array;
+  mime: string;
+  /** Judul spreadsheet dari Google (dipakai menebak bulan dan tahun). */
+  filename: string;
+}
 /** Draft Catat: serial yang sudah ada dicari sekaligus (maks. `SERIAL_LIMITS.batchRows`). */
 export interface SerialLookupManyInput {
   serials: string[];
@@ -3602,6 +3715,9 @@ export interface SerialExistingDto {
   openReportNumber?: string;
   unitLocationId?: string;
   unitLocationLabel?: string;
+  /** Tanggal uji dan Sample tersimpan (gerbang yang sama dengan `unitLocationId`); pembanding baris Cek ulang di Catat. */
+  testDate?: string;
+  sample?: boolean;
   lastEventAt?: string;
   lastActorName?: string;
   /**
@@ -3967,6 +4083,8 @@ export interface SerialItemOptionDto {
   id: string;
   /** "Merk Model". */
   label: string;
+  /** Tipe tanpa merk; dipakai mencocokkan kolom Tipe pada impor Excel. */
+  model?: string;
   buIds: string[];
   buOptions: { id: string; code: string; name?: string }[];
   /** Item wajib foto bukti pada Catat Serial (spek 2026-11-18); `proofMin` selalu 1 bila tidak wajib. */
@@ -4301,6 +4419,8 @@ export interface ListArrivalsInput {
   brandIds?: string[];
   buIds?: string[];
   status?: 'live' | 'deleted';
+  /** Filter Tipe: entry yang memuat salah satu item ini. */
+  itemIds?: string[];
   cursor?: string;
   limit?: number;
 }
@@ -4362,8 +4482,54 @@ export interface ListArrivalSerialsInput {
   q?: string;
   groupBy?: ArrivalSerialGroupBy;
   buIds?: string[];
+  /** Filter Tipe. */
+  itemIds?: string[];
+  /** Hanya serial satu entry (isi grup tampilan Per Serial). */
+  entryId?: string;
   cursor?: string;
   limit?: number;
+}
+
+export interface ListArrivalSerialGroupsInput {
+  q?: string;
+  groupBy?: ArrivalSerialGroupBy;
+  buIds?: string[];
+  itemIds?: string[];
+  /** Id grup tingkat 1 (entry atau item menurut `groupBy`); tiada = minta tingkat 1. */
+  parentId?: string;
+  cursor?: string;
+  /** 1-50, bawaan 50. */
+  limit?: number;
+}
+
+export interface ArrivalSerialGroupDto {
+  /** Id entry atau id item. */
+  id: string;
+  kind: 'entry' | 'item';
+  /** Nomor entry atau nama tipe. */
+  label: string;
+  /** Hanya grup entry. */
+  arrivedOn?: string;
+  /** Jumlah serial sebenarnya di grup menurut filter. */
+  count: number;
+}
+
+export interface ArrivalSerialGroupsPageDto {
+  items: ArrivalSerialGroupDto[];
+  nextCursor: string | null;
+}
+
+export interface ListArrivalTypeOptionsInput {
+  query?: string;
+  /** Maks. 20 id: meresolusi nama tipe terpilih. */
+  ids?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalTypeOptionsPageDto {
+  items: { id: string; label: string }[];
+  nextCursor: string | null;
 }
 
 export interface ArrivalSerialRowDto extends ArrivalRowDto {

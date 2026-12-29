@@ -40,6 +40,9 @@ Dicatat 2026-11-10 (setelah review akhir; keputusan pemilik produk):
 15. **`usageCount` pustaka tetap menghitung semua penempatan** tanpa memandang BU yang terlihat (hanya jumlah yang terlihat; nama item hanya lewat `usages` yang dibatasi BU). Alasan: sejalan dengan FK `RESTRICT` yang menahan hapus. Ditinjau dan dibiarkan.
 16. **`stickers.list`/`stickerTypes.list` bagi pemegang `item: ubah`** tetap memakai DTO katalog penuh (termasuk batas minimum dan status menipis). Alasan: bukan data sensitif; menghindari DTO ringkas tambahan. Ditinjau dan dibiarkan.
 
+Dicatat 2026-12-25 (keputusan pemilik produk):
+17. **Stiker tanpa foto**: instruksi boleh memuat stiker atau jenis yang dibutuhkan tanpa foto (`item_sticker_needs`), berdampingan dengan foto berpenanda. Alasan: banyak Tipe belum sempat difoto. Item yang hanya punya kebutuhan tanpa foto tetap dianggap punya instruksi. Rincian: `2026-12-25-perbaikan-qc-form-serial-bu-design.md` bagian 5.
+
 ## 3. Pilihan perancang (belum ditegaskan pemilik; harap dikoreksi bila keliru)
 
 **Batas dan bentuk data**

@@ -6,6 +6,7 @@ import type { ListStatusFilter } from '@shared/batch';
 import type { BuAssignment } from '@shared/business-units';
 import { ALL_BU_KEY } from '@shared/business-units';
 import type {
+  ApproveAccessRequestInput,
   DeleteRoleInput,
   ListAuditPageInput,
   SaveBusinessUnitInput,
@@ -118,6 +119,30 @@ export function validateSaveUser(raw: unknown): SaveUserInput {
   return id
     ? { id, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}), ...withShared }
     : withShared;
+}
+
+/** Persetujuan permintaan akses: isian pengguna TANPA email dan status (keduanya ditentukan server). */
+export function validateApproveAccessRequest(raw: unknown): ApproveAccessRequestInput {
+  const reader = readObject(raw);
+  const id = reader.str('id', { required: true, max: 100 });
+  const expectedUpdatedAt = reader.optionalId('expectedUpdatedAt');
+  const user = validateSaveUser({
+    name: reader.raw('name'),
+    assignments: reader.raw('assignments'),
+    buAssignments: reader.raw('buAssignments'),
+    sharedAccount: reader.raw('sharedAccount'),
+    email: 'permintaan@example.com',
+    status: 'active',
+  });
+  reader.done();
+  return {
+    id,
+    name: user.name,
+    assignments: user.assignments,
+    buAssignments: user.buAssignments,
+    ...(user.sharedAccount === undefined ? {} : { sharedAccount: user.sharedAccount }),
+    ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+  };
 }
 
 export function validateSetUserStatus(raw: unknown): SetUserStatusInput {
@@ -238,14 +263,19 @@ export function validateSaveBusinessUnit(raw: unknown): SaveBusinessUnitInput {
   const expectedUpdatedAt = reader.optionalId('expectedUpdatedAt');
   const code = reader.str('code', { required: true, max: 10 }).toUpperCase();
   const name = reader.str('name', { required: true, max: 100 });
+  // Tak dikirim = tak diubah; '' = hapus logo.
+  const logo =
+    reader.raw('logoFileId') === undefined
+      ? {}
+      : { logoFileId: reader.str('logoFileId', { max: 100 }) };
   // `toUpperCase()` dapat memanjangkan teks (mis. "ŉ" -> "ʼN"): panjang dan pola diperiksa SETELAH huruf besar.
   if (code !== '' && (code.length > 10 || !LOCATION_CODE_PATTERN.test(code))) {
     reader.fail('code', 'Hanya huruf, angka, dan tanda hubung');
   }
   reader.done();
   return id
-    ? { id, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}), code, name }
-    : { code, name };
+    ? { id, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}), code, name, ...logo }
+    : { code, name, ...logo };
 }
 
 export function validateSetBusinessUnitStatus(raw: unknown): SetBusinessUnitStatusInput {

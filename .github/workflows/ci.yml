@@ -307,3 +307,10 @@ jobs:
       - name: Verifikasi arm64 (statis)
         if: needs.changes.outputs.desktop_pack == 'true'
         run: bun run --cwd desktop verify-pack --arch arm64
+      - name: Installer x64 dari hasil kemas
+        if: needs.changes.outputs.desktop_pack == 'true'
+        run: bun run --cwd desktop installer:x64
+      - name: Uji pasang (nama, ikon, shortcut, AUMID)
+        if: needs.changes.outputs.desktop_pack == 'true'
+        shell: pwsh
+        run: ./desktop/scripts/verify-installer.ps1

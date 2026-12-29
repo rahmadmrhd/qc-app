@@ -3,11 +3,16 @@
 // (`ItemStickerPhotoDto.resolved`): desktop menyimpan hasilnya apa adanya, tanpa menghitung ulang aturan jenis→stiker.
 // Murni (tanpa API runtime/DOM): dipakai server (penyusun), desktop (pemvalidasi cache), dan web (tampilan).
 
-import type { BusinessUnitRefDto, ItemStickerPhotoDto } from './contract';
+import type { BusinessUnitRefDto, ItemStickerNeedView, ItemStickerPhotoDto } from './contract';
 import { BRAND_ID_MAX, FIRMWARE_CODE_MAX } from './countrylock-bundle';
 import { QC_FORM_LIMITS, type QcFieldType, type QcFormField, validateQcFields } from './qc-form';
 import { SERIAL_PROOF_LIMITS } from './serials';
-import type { StickerRule, StickerStatus, StickerSystemKind } from './stickers';
+import {
+  INSTRUCTION_LIMITS,
+  type StickerRule,
+  type StickerStatus,
+  type StickerSystemKind,
+} from './stickers';
 
 export const DESKTOP_CATALOG_VERSION = 1;
 
@@ -73,6 +78,8 @@ export interface CatalogItemDto {
   /** Stiker yang berlaku bagi item menurut aturan jenis (stiker aktif; urut nama), sudah diselesaikan server. */
   stickerIds: string[];
   stickerPhotos: ItemStickerPhotoDto[];
+  /** Stiker yang dibutuhkan tanpa foto. Opsional: hanya ada bila terisi; aplikasi lama mengabaikannya. */
+  stickerNeeds?: ItemStickerNeedView[];
 }
 
 /** Lokasi aktif untuk pilihan di form inject (sama dengan `serials.locationOptions`: semua lokasi aktif). */
@@ -261,7 +268,9 @@ function validItem(entry: unknown): boolean {
         entry.proofMin <= SERIAL_PROOF_LIMITS.perEntryMax)) &&
     isArrayOf(entry.businessUnits, CATALOG_LIMITS.targets, validRef) &&
     isArrayOf(entry.stickerIds, CATALOG_LIMITS.stickers, isString) &&
-    isArrayOf(entry.stickerPhotos, 100, validPhoto)
+    isArrayOf(entry.stickerPhotos, 100, validPhoto) &&
+    (entry.stickerNeeds === undefined ||
+      isArrayOf(entry.stickerNeeds, INSTRUCTION_LIMITS.needs, isObject))
   );
 }
 

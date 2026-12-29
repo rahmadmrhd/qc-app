@@ -235,10 +235,10 @@ const systemType: StickerTypeDto = {
   updatedAt: '2026-11-09 10:00:00',
 };
 
-test('jenis sistem: aturan "Menurut kelompok item", badge Sistem, Ubah hanya bagi pemegang kelola', async () => {
+test('jenis sistem: aturan "Menurut kelompok tipe", badge Sistem, Ubah hanya bagi pemegang kelola', async () => {
   await renderPage({ types: [...types, systemType] });
   const row = screen.getByRole('row', { name: /Manual Book/ });
-  expect(within(row).getByText('Menurut kelompok item')).toBeInTheDocument();
+  expect(within(row).getByText('Menurut kelompok tipe')).toBeInTheDocument();
   expect(within(row).getByText('Sistem')).toBeInTheDocument();
   expect(within(row).getByRole('button', { name: 'Ubah Manual Book' })).toBeInTheDocument();
   // jenis sistem selalu aktif: tanpa Nonaktifkan/Aktifkan (keputusan pemilik 2026-11-11)
@@ -273,7 +273,7 @@ test('jenis sistem tanpa izin kelola: tanpa tombol Ubah', async () => {
   expect(screen.queryByRole('button', { name: 'Ubah Manual Book' })).toBeNull();
 });
 
-test('form jenis hanya menawarkan aturan pengguna (tanpa Menurut kelompok item)', async () => {
+test('form jenis hanya menawarkan aturan pengguna (tanpa Menurut kelompok tipe)', async () => {
   await renderPage();
   await userEvent.click(screen.getByRole('button', { name: 'Tambah jenis' }));
   const dialog = await screen.findByRole('alertdialog');

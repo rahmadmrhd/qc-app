@@ -40,6 +40,7 @@ import {
   useMutationState,
   useQueryClient,
 } from '@tanstack/react-query';
+import { DEFAULT_REFETCH_INTERVAL_MS } from '@/app/query-client';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/api-error';
 import { markStale } from '@/lib/query-cache';
@@ -58,6 +59,13 @@ export function serialListQueryOptions(filter: SerialListFilter = {}) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: SerialListOutput) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
+    // Cap foto digambar di latar: muat ulang lebih cepat selama ada yang masih diproses.
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.items.some((item) => (item.proofPendingCount ?? 0) > 0),
+      )
+        ? 5_000
+        : DEFAULT_REFETCH_INTERVAL_MS,
   });
 }
 
@@ -224,6 +232,17 @@ export function serialItemOptionsQueryOptions(query: string) {
   });
 }
 
+/** Calon Item untuk satu teks kolom Tipe pada impor Excel (dicocokkan persis di klien). */
+export function serialItemMatchQueryOptions(query: string) {
+  return queryOptions({
+    queryKey: [...serialKeys.itemOptions(query), 'match'] as const,
+    queryFn: () => api('serials.itemOptions', { query, limit: 50 }),
+    // Puluhan teks Tipe sekaligus: jangan ikut muat ulang berkala bawaan.
+    staleTime: 5 * 60_000,
+    refetchInterval: false,
+  });
+}
+
 /** Item menurut id (verifikasi impor `.qcsn`): server mengembalikan tepat item yang ada dan terlihat bagi pengguna (maks. 50 id). */
 export function serialItemsByIdQueryOptions(itemIds: readonly string[]) {
   const input: ListSerialItemOptionsInput = { itemIds: [...itemIds] };
@@ -325,6 +344,9 @@ export function toSerialSummary(serial: SerialDto): SerialSummaryDto {
       : { openReportId: serial.openReportId }),
     hasProofPhotos: serial.hasProofPhotos,
     proofProblemCount: serial.proofProblemCount,
+    ...(serial.proofPendingCount === undefined
+      ? {}
+      : { proofPendingCount: serial.proofPendingCount }),
     createdAt: serial.createdAt,
   };
 }
@@ -629,6 +651,21 @@ export function useRemoveProof() {
   return useMutation({
     mutationFn: (id: string) => api('serialProofs.remove', { id }),
     onSuccess: () => refreshProofViews(queryClient),
+  });
+}
+
+/** "Perbarui cap foto": semua foto bukti serial dicap ulang menurut data serial saat ini (`serial: manage`). */
+export function useRestampProofs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api('serialProofs.restamp', { id }),
+    // Foto tetap `done` selama dicap ulang, jadi tak ada status yang memicu penyegaran: muat ulang beberapa kali di awal,
+    // sisanya ikut penyegaran berkala 30 detik.
+    onSuccess: () => {
+      for (const delay of [0, 5_000, 10_000, 20_000]) {
+        setTimeout(() => refreshProofViews(queryClient), delay);
+      }
+    },
   });
 }
 

@@ -552,7 +552,6 @@ describe('qrPresetDeviations', () => {
     title: 'Judul',
     subtitle: 'Sub',
     footer: 'Kaki',
-    defaultLogoId: 'logo-1',
     layout: DEFAULT_QR_LAYOUT,
     style: DEFAULT_QR_STYLE,
     namePlacement: '' as const,
@@ -561,7 +560,6 @@ describe('qrPresetDeviations', () => {
     title: 'Judul',
     subtitle: 'Sub',
     footer: 'Kaki',
-    logoFileId: 'logo-1',
     layout: DEFAULT_QR_LAYOUT,
     style: DEFAULT_QR_STYLE,
   };
@@ -578,14 +576,11 @@ describe('qrPresetDeviations', () => {
     expect(qrPresetDeviations({ ...same, style }, preset)).toEqual(['style']);
   });
 
-  test('teks, logo, dan tata letak yang beda disebut berurutan', () => {
+  test('teks dan tata letak yang beda disebut berurutan', () => {
     const layout = { ...DEFAULT_QR_LAYOUT, qrSize: DEFAULT_QR_LAYOUT.qrSize - 1 };
     expect(
-      qrPresetDeviations(
-        { ...same, title: 'Lain', subtitle: 'X', footer: 'Y', logoFileId: '', layout },
-        preset,
-      ),
-    ).toEqual(['title', 'subtitle', 'footer', 'logo', 'layout']);
+      qrPresetDeviations({ ...same, title: 'Lain', subtitle: 'X', footer: 'Y', layout }, preset),
+    ).toEqual(['title', 'subtitle', 'footer', 'layout']);
   });
 
   test('teks bagian yang terkunci ke nama tidak dihitung, gayanya tetap dibandingkan', () => {

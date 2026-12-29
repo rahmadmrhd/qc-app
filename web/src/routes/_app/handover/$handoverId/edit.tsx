@@ -70,6 +70,7 @@ function EditHandoverPage() {
     search.loc,
     customersOfSearch(search),
     search.deleted,
+    search,
   );
   const stack = useStackNavigation();
   const me = useMe();

@@ -1,15 +1,9 @@
+import type { ReactNode } from 'react';
+import type { ViewerImage, ViewerSource } from '@/components/image-viewer/image-viewer';
 import { usePostelFileUrl } from '../queries';
 
-/** Gambar lampiran (thumbnail atau besar) dimuat lewat `postelFiles.get` (privat) sebagai URL objek. */
-export function PostelImage({
-  id,
-  alt,
-  variant,
-}: {
-  id: string;
-  alt: string;
-  variant: 'thumb' | 'large';
-}) {
+/** Gambar kecil lampiran, dimuat lewat `postelFiles.get` (privat) sebagai URL objek. */
+export function PostelImage({ id, alt }: { id: string; alt: string }) {
   const { url, isLoading, isError } = usePostelFileUrl(id);
   if (isLoading) {
     return (
@@ -27,13 +21,19 @@ export function PostelImage({
       </div>
     );
   }
-  return (
-    <img
-      src={url}
-      alt={alt}
-      className={
-        variant === 'thumb' ? 'size-full object-cover' : 'max-h-[70dvh] max-w-full object-contain'
-      }
-    />
-  );
+  return <img src={url} alt={alt} className="size-full object-cover" />;
+}
+
+function PostelViewerImage({
+  id,
+  render,
+}: {
+  id: string;
+  render: (image: ViewerImage) => ReactNode;
+}) {
+  return render(usePostelFileUrl(id));
+}
+
+export function postelViewerSource(id: string): ViewerSource {
+  return { load: (render) => <PostelViewerImage id={id} render={render} /> };
 }

@@ -17,10 +17,17 @@ import { AUTH_ERROR_CODES, type AuthErrorCode } from '@countrylock/bridge-contra
  */
 export { AUTH_ERROR_CODES, type AuthErrorCode };
 
+/** Galat login dari server; `proof` = bukti permintaan akses (hanya bersama `NOT_WHITELISTED`). */
+export interface AuthFailure {
+  error: AuthErrorCode;
+  state: string;
+  proof?: string;
+}
+
 export interface QcUrl {
   route: string | null;
   auth?: { code: string; state: string };
-  authError?: { error: AuthErrorCode; state: string };
+  authError?: AuthFailure;
   /** Tiket serah-terima dari peramban; `hint` = email akun peramban (hanya untuk tampilan). */
   handoff?: { ticket: string; hint: string | null };
 }
@@ -67,22 +74,27 @@ export function parseAuthParams(params: URLSearchParams): { code: string; state:
 }
 
 /**
- * `error` dan `state` dari query login gagal: tepat dua kunci, `error` salah satu kode di `AUTH_ERROR_CODES`, `state`
- * berformat sah. Dipakai bersama oleh `qc://auth` dan callback loopback.
+ * `error` dan `state` dari query login gagal, plus `proof` opsional (hanya untuk `NOT_WHITELISTED`): tak ada kunci
+ * lain, masing-masing satu nilai berformat sah, `error` salah satu kode di `AUTH_ERROR_CODES`. Dipakai bersama oleh
+ * `qc://auth` dan callback loopback.
  */
-export function parseAuthErrorParams(
-  params: URLSearchParams,
-): { error: AuthErrorCode; state: string } | null {
+export function parseAuthErrorParams(params: URLSearchParams): AuthFailure | null {
   const keys = [...params.keys()];
-  if (keys.length !== 2 || !keys.includes('error') || !keys.includes('state')) return null;
+  const hasProof = keys.includes('proof');
+  if (keys.length !== (hasProof ? 3 : 2) || !keys.includes('error') || !keys.includes('state')) {
+    return null;
+  }
   const error = params.getAll('error');
   const state = params.getAll('state');
-  if (error.length !== 1 || state.length !== 1) return null;
+  const proof = params.getAll('proof');
+  if (error.length !== 1 || state.length !== 1 || proof.length > 1) return null;
   const [e] = error;
   const [s] = state;
+  const [p] = proof;
   if (e === undefined || s === undefined) return null;
   if (!(AUTH_ERROR_CODES as readonly string[]).includes(e) || !AUTH_STATE.test(s)) return null;
-  return { error: e as AuthErrorCode, state: s };
+  if (p !== undefined && (e !== 'NOT_WHITELISTED' || !AUTH_CODE.test(p))) return null;
+  return { error: e as AuthErrorCode, state: s, ...(p === undefined ? {} : { proof: p }) };
 }
 
 function parseAuth(parsed: URL): QcUrl | null {
@@ -108,7 +120,8 @@ export function parseQcUrl(url: string): QcUrl | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'qc:') return null;
+  // `qc-beta:` = versi beta; tiap aplikasi hanya meneruskan skemanya sendiri (index.ts, `DEEP_LINK`).
+  if (parsed.protocol !== 'qc:' && parsed.protocol !== 'qc-beta:') return null;
   if (parsed.hostname === 'auth') return parseAuth(parsed);
   if (parsed.hostname !== 'country-lock') return null;
   if (parsed.pathname !== '' && parsed.pathname !== '/') return null;

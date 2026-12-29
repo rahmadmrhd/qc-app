@@ -251,7 +251,7 @@ test('penolakan pasti (VALIDATION): formulir tetap, galat tampil, dan kiriman be
     attempt += 1;
     return attempt === 1
       ? Promise.reject(
-          new ApiError('VALIDATION', 'AAA111: Stiker tidak berlaku bagi item ini', 'req-1'),
+          new ApiError('VALIDATION', 'AAA111: Stiker tidak berlaku bagi tipe ini', 'req-1'),
         )
       : Promise.resolve({ ids: ['s1'] });
   };

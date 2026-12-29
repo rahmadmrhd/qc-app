@@ -5,6 +5,7 @@ import { CL_TEXT_MAX_BYTES } from '@shared/countrylock-bundle';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { installIntersectionObserver } from '@/test/intersection-observer';
 import { renderInRouter } from '@/test/render-in-router';
 
@@ -103,6 +104,7 @@ describe('ImportPage', () => {
     await userEvent.upload(config as HTMLInputElement, configFile());
     await userEvent.upload(scripts as HTMLInputElement, fixtureFiles());
     expect(await screen.findByText(/17 firmware/)).toBeTruthy();
+    expect(hasUnsavedChanges()).toBe(true);
     expect(screen.getByText(/17 skrip/)).toBeTruthy();
     await fillAll();
     await userEvent.click(screen.getByRole('button', { name: 'Impor' }));
@@ -123,6 +125,7 @@ describe('ImportPage', () => {
     expect(sent.scripts.every((script) => script.brandId.startsWith('b-'))).toBe(true);
     // Laporan hasil.
     expect(await screen.findByText(/18 berkas dibuat/)).toBeTruthy();
+    expect(hasUnsavedChanges()).toBe(false);
     expect(screen.getByText(/17 firmware dikaitkan/)).toBeTruthy();
   });
 
@@ -234,6 +237,37 @@ describe('ImportPage', () => {
     expect(first?.settings).toEqual(second?.settings);
     expect(first?.settings.network.computerIp).toBe('192.168.88.9');
     expect(await screen.findByText(/120 berkas dibuat/)).toBeTruthy();
+  });
+
+  test('impor yang gagal di tengah tetap dihitung belum tersimpan', async () => {
+    const firmware: Record<string, { label: string; file: string }> = {};
+    const scripts: File[] = [];
+    for (let index = 0; index < 120; index += 1) {
+      firmware[`F${index}`] = { label: `F${index}`, file: `f${index}.txt` };
+      scripts.push(new File([`# skrip ${index}`], `f${index}.txt`));
+    }
+    const config = JSON.stringify({
+      server: { ip: '192.168.88.2', interfaceBridge: 'BridgeAll' },
+      mikrotik: { folder: 'MIKROTIK', firmware },
+    });
+    apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
+      if (id === 'clImport.run') {
+        if (importCalls().length > 1) throw new Error('putus');
+        return { filesCreated: 60, filesSkipped: 0, firmwaresLinked: 0, issues: [] };
+      }
+      if (id === 'clBrands.options') return brandOptionsReply(input);
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
+      throw new Error(`api tak terduga: ${id}`);
+    });
+    await page();
+    const [configInput, scriptsInput] = await pickers();
+    await userEvent.upload(configInput as HTMLInputElement, configFile(config));
+    await userEvent.upload(scriptsInput as HTMLInputElement, scripts);
+    await screen.findByRole('button', { name: 'Impor' });
+    await fillAll();
+    await userEvent.click(importButton());
+    expect(await screen.findByText(/60 berkas dibuat/)).toBeTruthy();
+    expect(hasUnsavedChanges()).toBe(true);
   });
 
   test('temuan dari server ditampilkan di laporan', async () => {

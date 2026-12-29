@@ -16,6 +16,7 @@ import {
   OAUTH_COOKIE,
   SESSION_COOKIE,
 } from '@server/http/security';
+import { submitAccessRequest, takeSubmitSlot } from '@server/modules/access/access-request-service';
 import { loadUserContext } from '@server/modules/access/context';
 import {
   consumeHandoffTicket,
@@ -26,6 +27,12 @@ import { DEV_PEER_HEADER } from '@shared/dev-peer';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { Hono } from 'hono/tiny';
+import {
+  ACCESS_COOKIE,
+  ACCESS_PROOF_TTL_MS,
+  readAccessProof,
+  signAccessProof,
+} from './access-proof';
 import {
   consumeDesktopCode,
   DESKTOP_CODE_INVALID_MESSAGE,
@@ -149,7 +156,12 @@ authApp.get('/desktop/start', async (c) => {
   // butir 5, 2026-12-03). Cookie `qc_desktop` TIDAK dipasang di sini: tak ada callback Google yang akan memakainya.
   const devEmail = devLoginEmail(c);
   if (devEmail && !(await loadUserContext(c.env, devEmail))) return devUserMissing(c);
-  const start = { challenge, state, ...(port === undefined ? {} : { port }) };
+  const start = {
+    challenge,
+    state,
+    ...(port === undefined ? {} : { port }),
+    ...(c.req.query('proof') === '1' ? { proof: true } : {}),
+  };
   if (devEmail) return redirectWithDesktopCode(c, start, devEmail);
   setCookie(c, DESKTOP_COOKIE, await signDesktopStart(c.env, start), {
     httpOnly: true,
@@ -178,13 +190,12 @@ authApp.get('/callback', async (c) => {
   // Login yang dimulai aplikasi desktop dibaca SEBELUM cabang gagal: kegagalan pun dikabarkan ke aplikasi (kode dari
   // daftar tetap `DESKTOP_AUTH_ERRORS`, bukan teks Google) agar ia berhenti menunggu dan menampilkan alasannya.
   const desktop = await readDesktopStart(c.env, desktopCookie);
-  const failLogin = (authError: DesktopAuthError) =>
-    desktop
-      ? c.redirect(
-          `${desktopTarget(desktop)}?${new URLSearchParams({ error: authError, state: desktop.state }).toString()}`,
-          302,
-        )
-      : c.redirect(`/?authError=${authError}`, 302);
+  const failLogin = (authError: DesktopAuthError, proof?: string) => {
+    if (!desktop) return c.redirect(`/?authError=${authError}`, 302);
+    const query = new URLSearchParams({ error: authError, state: desktop.state });
+    if (proof && desktop.proof) query.set('proof', proof);
+    return c.redirect(`${desktopTarget(desktop)}?${query.toString()}`, 302);
+  };
   const code = c.req.query('code');
   if (c.req.query('error') || !code) return failLogin('LOGIN_FAILED');
 
@@ -193,10 +204,24 @@ authApp.get('/callback', async (c) => {
     console.error(`Login gagal: ${result.reason}`);
     return failLogin('LOGIN_FAILED');
   }
-  if (!(await loadUserContext(c.env, result.email))) return failLogin('NOT_WHITELISTED');
+  if (!(await loadUserContext(c.env, result.email))) {
+    // Email terbukti dari Google tetapi tak punya akses: bukti 15 menit untuk mengirim permintaan akses.
+    const proof = await signAccessProof(c.env, result.email);
+    if (!desktop) {
+      setCookie(c, ACCESS_COOKIE, proof, {
+        httpOnly: true,
+        secure: cookieSecure(c.env),
+        sameSite: 'Lax',
+        path: '/auth',
+        maxAge: ACCESS_PROOF_TTL_MS / 1000,
+      });
+    }
+    return failLogin('NOT_WHITELISTED', proof);
+  }
   // Kirim kode sekali pakai ke loopback `127.0.0.1:<port>` (bila start memberi port) atau `qc://auth`, JANGAN pasang
   // cookie sesi web.
   if (desktop) return redirectWithDesktopCode(c, desktop, result.email);
+  deleteCookie(c, ACCESS_COOKIE, { path: '/auth', secure: cookieSecure(c.env) });
   setCookie(c, SESSION_COOKIE, await signSessionToken(c.env, result.email, nowOf(c.env)), {
     httpOnly: true,
     secure: cookieSecure(c.env),
@@ -276,6 +301,41 @@ authApp.post('/desktop/handoff', async (c) => {
     expiresAt: now + DESKTOP_TOKEN_TTL_MS,
     email: result.email,
   });
+});
+
+/** Web: email dari cookie bukti milik peramban ini (untuk menawarkan permintaan akses); `null` bila tak ada. */
+authApp.get('/access-request', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json({ email: await readAccessProof(c.env, getCookie(c, ACCESS_COOKIE)) });
+});
+
+/**
+ * Mengirim permintaan akses (spek 2026-12-26 §4). Email HANYA dari bukti bertanda tangan: cookie (web) atau badan
+ * `{ proof }` (desktop); klien tidak pernah mengirim email. Dijaga `csrfGuard`.
+ */
+authApp.post('/access-request', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  if (!(await takeSubmitSlot(c.env, c.env.clientIp ?? 'unknown'))) {
+    return c.json(errorEnvelope('FORBIDDEN', 'Terlalu banyak percobaan, coba lagi nanti'), 429);
+  }
+  let body: unknown = {};
+  try {
+    body = JSON.parse((await readTextLimited(c.req.raw, 4096)) || '{}');
+  } catch {
+    // badan cacat = tanpa bukti di badan
+  }
+  const sent =
+    typeof body === 'object' && body !== null ? (body as Record<string, unknown>).proof : undefined;
+  const email = await readAccessProof(c.env, sent ?? getCookie(c, ACCESS_COOKIE));
+  if (!email) {
+    return c.json(
+      errorEnvelope('UNAUTHENTICATED', 'Bukti login kedaluwarsa; masuk lagi dengan Google'),
+      401,
+    );
+  }
+  const status = await submitAccessRequest(c.env, email);
+  deleteCookie(c, ACCESS_COOKIE, { path: '/auth', secure: cookieSecure(c.env) });
+  return c.json({ ok: true, status });
 });
 
 authApp.post('/logout', (c) => {

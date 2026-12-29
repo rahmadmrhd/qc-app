@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReleaseArch } from '@shared/desktop-release';
+import { UPDATER_CACHE_DIR } from '../channel';
 import { createUpdateProviderOptions } from './app-update-provider';
 import {
   type AppUpdater,
@@ -10,9 +11,6 @@ import {
   type AppUpdaterLike,
   createAppUpdater,
 } from './app-updater';
-
-/** Nama folder cache unduhan updater di bawah cache aplikasi (dibaca `electron-updater` dari berkas konfigurasi). */
-const CACHE_DIR_NAME = 'qc-app-updater';
 
 /** Subset `autoUpdater` yang disentuh perakitan ini, di atas yang dipakai pengendali. */
 export interface ConfigurableUpdater extends AppUpdaterLike {
@@ -45,13 +43,14 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
   // lewat setter publik `updateConfigPath` (dijaga tes kontrak `updater-contract.test.ts`).
   mkdirSync(deps.configDir, { recursive: true });
   const configPath = join(deps.configDir, 'app-update.yml');
-  writeFileSync(configPath, `provider: custom\nupdaterCacheDirName: ${CACHE_DIR_NAME}\n`);
+  writeFileSync(configPath, `provider: custom\nupdaterCacheDirName: ${UPDATER_CACHE_DIR}\n`);
   updater.updateConfigPath = configPath;
   updater.logger = {
     info: (message: unknown) => deps.log(String(message)),
     warn: (message: unknown) => deps.log(String(message)),
     error: (message: unknown) => deps.log(String(message)),
   };
+  let checkFailed = false;
   updater.setFeedURL(
     createUpdateProviderOptions({
       serverUrl: deps.serverUrl,
@@ -60,6 +59,9 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
       arch: deps.arch,
       fetchImpl: deps.fetchImpl,
       log: deps.log,
+      onChecked: (failed) => {
+        checkFailed = failed;
+      },
     }),
   );
   const controller = createAppUpdater({
@@ -67,6 +69,7 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
     dialog: deps.dialog,
     isBusy: deps.isBusy,
     busyMessage: deps.busyMessage,
+    lastCheckFailed: () => checkFailed,
     log: deps.log,
     setTimer: (fn, ms) => {
       const handle = setTimeout(fn, ms);

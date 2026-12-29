@@ -299,3 +299,17 @@ describe('readNetwork', () => {
     await expect(readNetwork(async () => 'sampah')).rejects.toBeInstanceOf(ReadError);
   });
 });
+
+describe('sebab kegagalan PowerShell', () => {
+  test.each([
+    [{ killed: true }, 'timeout'],
+    [{ code: 4 }, 'modules'],
+    [{ code: 'ENOENT' }, 'blocked'],
+    [{ code: 1 }, 'failed'],
+  ])('%o = %s', async (extra, problem) => {
+    const run = async () => {
+      throw Object.assign(new Error('x'), extra);
+    };
+    await expect(readNetwork(run)).rejects.toMatchObject({ problem });
+  });
+});

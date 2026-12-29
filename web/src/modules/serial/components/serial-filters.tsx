@@ -2,11 +2,10 @@ import { formatBuLabel } from '@shared/business-units';
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { DateRangeFields } from '@/components/date-range-fields';
 import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/filter-bar';
-import { useChipDraft } from '@/components/page/filter-draft';
 import { MultiSelect, Select } from '@/components/select';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
@@ -117,7 +116,7 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
     enabled: unlabeled.length > 0,
   });
   for (const item of byId.data?.items ?? []) itemLabels.current.set(item.id, item.label);
-  const itemLabel = (id: string) => itemLabels.current.get(id) ?? 'Item tidak dikenal';
+  const itemLabel = (id: string) => itemLabels.current.get(id) ?? 'Tipe tidak dikenal';
   // Pencatat: "Saya" (email akun) selalu jadi saran pertama; sisanya dicari di server (mulai 2 karakter).
   const creators = creatorList(search, me.email);
   // Opsi pencatat HANYA dimuat saat chip terbuka (CreatorField terpasang bersama isi chip). Di luar itu hanya nama nilai
@@ -283,16 +282,16 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
           ) : null}
         </FilterChip>
         <FilterChip
-          label="Item"
+          label="Tipe"
           display={multiFilterDisplay(lists.itemIds.map(itemLabel))}
           onClear={() => onChange({ itemIds: undefined, item: undefined, itemLabel: undefined })}
         >
           <LinkMultiField
             maxSelected={FILTER_LIST_MAX}
             id="serial-filter-item"
-            label="Filter item"
+            label="Filter tipe"
             hideLabel
-            placeholder="Semua item"
+            placeholder="Semua tipe"
             value={lists.itemIds}
             labelOf={itemLabel}
             options={itemOptions}
@@ -439,6 +438,9 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
           onClear={() => onChange({ from: undefined, to: undefined })}
         >
           <DateRangeFields
+            idPrefix="serial-filter"
+            fromLabel="Tanggal uji dari"
+            toLabel="Tanggal uji sampai"
             from={search.from}
             to={search.to}
             onCommit={(range) => onChange({ from: range.from, to: range.to })}
@@ -522,52 +524,5 @@ function CreatorField({
       searchDebounceMs={200}
       onChange={onChange}
     />
-  );
-}
-
-interface DateRange {
-  from: string | undefined;
-  to: string | undefined;
-}
-
-/** Dua kolom tanggal uji; di dalam chip ditahan sebagai SATU draf dan diterapkan sekali saat chip menutup. */
-function DateRangeFields({
-  from,
-  to,
-  onCommit,
-}: {
-  from: string | undefined;
-  to: string | undefined;
-  onCommit: (range: DateRange) => void;
-}) {
-  const [range, setRange] = useChipDraft<DateRange>(
-    { from: from || undefined, to: to || undefined },
-    onCommit,
-  );
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label htmlFor="serial-filter-from" className="text-xs text-muted-foreground">
-          Tanggal uji dari
-        </Label>
-        <Input
-          id="serial-filter-from"
-          type="date"
-          value={range.from ?? ''}
-          onChange={(event) => setRange({ ...range, from: event.target.value || undefined })}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="serial-filter-to" className="text-xs text-muted-foreground">
-          Tanggal uji sampai
-        </Label>
-        <Input
-          id="serial-filter-to"
-          type="date"
-          value={range.to ?? ''}
-          onChange={(event) => setRange({ ...range, to: event.target.value || undefined })}
-        />
-      </div>
-    </div>
   );
 }

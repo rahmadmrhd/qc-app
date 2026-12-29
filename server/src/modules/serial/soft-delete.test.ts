@@ -811,7 +811,7 @@ describe('penolakan rujukan terhapus dan kiriman ulang', () => {
       .run();
     const itemOut = resultsOf(await save([rowOf()]));
     expect(itemOut[0].result).toBe('invalid');
-    expect(itemOut[0].message).toMatch(/^Baris 1: Item sudah dihapus$/);
+    expect(itemOut[0].message).toMatch(/^Baris 1: Tipe sudah dihapus$/);
     await env.DB.prepare(
       "UPDATE items SET deleted_at = '', deleted_by = '' WHERE id = 'i-a1'",
     ).run();

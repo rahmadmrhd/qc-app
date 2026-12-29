@@ -22,7 +22,7 @@ import {
 } from './camera-scan-button';
 import { StrictScanHost } from './strict-scan-host';
 
-const STRICT_MANY_NOTE = 'Item ini wajib foto: satu serial per kali';
+const STRICT_MANY_NOTE = 'Tipe ini wajib foto: satu serial per kali';
 const PAIR_BOTH_NOTE =
   'Tipe pair: isi SN 1 dan SN 2 sekaligus (pisahkan dengan tab), atau pindai dengan kamera';
 
@@ -159,6 +159,13 @@ export function SerialScanInput({
       } catch {
         // Cek gagal (jaringan): lanjut, server menegakkan saat simpan.
       }
+    }
+    const recorded = await context.info.rejectRecorded?.(numbers);
+    if (recorded) {
+      toast.error(recorded, { id: 'serial-recorded-scan', duration: 10_000 });
+      announce('rejected');
+      inputRef.current?.focus();
+      return;
     }
     setStrictOwner(context.newOwnerId());
     setStrictSerial2(serial2);

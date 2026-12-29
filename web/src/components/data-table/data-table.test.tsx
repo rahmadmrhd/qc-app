@@ -227,7 +227,7 @@ test('ponsel: mobile="title" eksplisit menggantikan kolom pertama sebagai judul'
     <DataTable
       rows={[{ id: '1', a: 'Merk A', b: 'Tipe B' }]}
       rowKey={(row) => row.id}
-      label="Item"
+      label="Tipe"
       columns={[
         { id: 'a', header: 'Merk', cell: (row) => row.a },
         { id: 'b', header: 'Tipe', cell: (row) => row.b, mobile: 'title' },

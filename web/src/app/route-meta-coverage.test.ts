@@ -132,6 +132,7 @@ const ROUTE_KINDS: Record<string, PageKind> = {
   '/serial/gudang/riwayat': 'index',
   '/serial/gudang/riwayat/$dispatchId': 'view',
   '/serial/gudang/riwayat/so/$orderId': 'view',
+  '/serial/import': 'form-default',
   '/serial/new': 'form-full',
   '/serial/report': 'form-default',
   '/serial/reports': 'index',

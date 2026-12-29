@@ -36,6 +36,11 @@ export function widgetLinks(me: MeDto | null | undefined, id: WidgetId): WidgetL
         index: { to: '/serial/reports' },
         row: (rowId) => ({ to: '/serial/reports/$caseId', params: { caseId: rowId } }),
       };
+    case 'ar.latest':
+      return {
+        index: { to: '/serial/barang-masuk' },
+        row: (rowId) => ({ to: '/serial/barang-masuk/$entryId', params: { entryId: rowId } }),
+      };
     case 'st.attention':
       return {
         index: { to: '/sticker' },

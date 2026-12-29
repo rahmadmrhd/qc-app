@@ -6,12 +6,13 @@
 
 import { randomUUID } from 'node:crypto';
 import type { CredentialStore } from '@countrylock/credentials/pool';
-import type { MultiPorts } from '@countrylock/multi/engine';
+import type { DeviceMemory, MultiPorts } from '@countrylock/multi/engine';
 import { LEASE_COMMAND, parseDhcpLeases } from '@countrylock/multi/lease';
 import { abortError } from '@countrylock/multi/scheduler';
 import type { LoadedBundle } from '../bundle/bundle-session';
 import { readDeviceInfo as realReadDeviceInfo } from '../device/info';
 import { pingOnce } from '../device/ping';
+import { deviceMac, type RememberedCredentials } from '../device/remembered-credentials';
 import type { InjectRunner } from '../inject-runner';
 import { execCommands } from '../ssh/exec';
 import type { MultiEventStore } from '../store/multi-event-store';
@@ -32,6 +33,10 @@ export interface MultiPortsDeps {
   logError?: (scope: string, error: unknown) => void;
   /** Kolam kredensial tambahan bersama jalur Tunggal (jembatan v17); tak diisi = engine memegang kolamnya sendiri. */
   credentialStore?: CredentialStore;
+  /** Kredensial perangkat yang pernah berhasil, sama dengan jalur Tunggal (keputusan pemilik 2026-12-28). */
+  remembered?: RememberedCredentials;
+  computerArp?(ip: string): Promise<string | null>;
+  deviceMemory?: DeviceMemory;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -54,12 +59,27 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
   const ping = deps.ping ?? pingOnce;
   const readInfo = deps.readDeviceInfo ?? realReadDeviceInfo;
 
+  type Cred = { username: string; password: string };
+  const pooled = (cred: Cred): boolean =>
+    deps.credentialStore
+      ?.entries()
+      .some((e) => e.username === cred.username && e.password === cred.password) ?? false;
+
+  const macOf = async (ip: string) => {
+    try {
+      return await deviceMac(deps.ensureBundle().settings, ip, deps.computerArp);
+    } catch {
+      return undefined; // Tanpa bundel: cocokkan menurut alamat saja.
+    }
+  };
+
   return {
     now: () => Date.now(),
     sleep,
     newId: () => randomUUID(),
     ...(deps.logError ? { logError: deps.logError } : {}),
     ...(deps.credentialStore ? { credentialStore: deps.credentialStore } : {}),
+    ...(deps.deviceMemory ? { deviceMemory: deps.deviceMemory } : {}),
 
     async readLeases() {
       try {
@@ -86,14 +106,20 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
       }
     },
 
-    async readInfo(ip, cred) {
-      const result = await readInfo('ubiquiti', {
+    async readInfo(ip, cred, brand) {
+      const result = await readInfo(brand, {
         host: ip,
         username: cred.username,
         password: cred.password,
       });
       if (result.ok) {
         const { model, serial, country } = result.info;
+        // Hanya entri kolam: sandi bawaan profil tidak ikut disimpan, sama dengan jalur Tunggal.
+        if (serial !== '' && pooled(cred)) {
+          const { username, password } = cred;
+          const mac = await macOf(ip);
+          deps.remembered?.add({ serial, host: ip, username, password, ...(mac ? { mac } : {}) });
+        }
         return { ok: true, model, serial, country };
       }
       return {
@@ -102,12 +128,36 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
       };
     },
 
+    // Seperti jalur Tunggal: sandi yang diingat diuji dulu, hanya yang berhasil masuk kolam (keputusan pemilik 2026-12-28).
+    async readRemembered(ip, brand, stillWanted) {
+      const store = deps.credentialStore;
+      if (!store || !deps.remembered) return null;
+      const mac = await macOf(ip);
+      for (const { username, password } of deps.remembered.forHost(ip, undefined, mac)) {
+        // Sandi kosong tak diterima kolam; yang sudah di kolam baru saja ditolak.
+        if (password === '' || pooled({ username, password })) continue;
+        if (!stillWanted()) break;
+        const result = await readInfo(brand, { host: ip, username, password });
+        if (!stillWanted()) break;
+        if (result.ok) {
+          const credentialId = store.add({ username, password }, Date.now());
+          const { model, serial, country } = result.info;
+          if (serial !== '') {
+            deps.remembered.add({ serial, host: ip, username, password, ...(mac ? { mac } : {}) });
+          }
+          return { ok: true, model, serial, country, credentialId };
+        }
+        if (result.error !== 'PERMISSION_DENIED') return { ok: false, error: 'UNAVAILABLE' };
+      }
+      return null;
+    },
+
     async inject(req, signal, onProgress) {
       const result = await deps.runner.run(
         {
           id: req.id,
           mode: 'multi',
-          brand: 'ubiquiti',
+          brand: req.brand,
           ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
           firmwareCode: req.firmwareCode,
           target: { ip: req.ip, username: req.cred.username, password: req.cred.password },

@@ -37,7 +37,6 @@ const INFO: StrictInfo = {
     itemLabel: 'Cisco C9200',
     buLabel: 'BU1',
     locationLabel: 'Jakarta (JKT)',
-    actorName: 'Budi',
     actorTeam: 'QC',
   },
 };
@@ -249,7 +248,7 @@ test('langkah 1: bacaan sah pertama membawa ke langkah 2 dengan serial terisi; t
   expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument();
   ctx.state.current = ['ABC123'];
   await waitFor(() => expect(serialField()).toHaveValue('ABC123'));
-  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent('Cisco C9200');
+  expect(screen.getByRole('region', { name: 'Informasi tipe' })).toHaveTextContent('Cisco C9200');
 });
 
 test('langkah 1: serial yang sudah ada di draft memberi "Sudah ada" dan tetap di langkah 1', async () => {
@@ -274,7 +273,7 @@ test('langkah 2 langsung (initialSerial): kamera tidak dinyalakan; kartu info, s
   const ctx = setup({ initialSerial: 'ABC123' });
   expect(await screen.findByRole('textbox', { name: 'Serial Number' })).toHaveValue('ABC123');
   expect(ctx.getUserMedia).not.toHaveBeenCalled();
-  const card = screen.getByRole('region', { name: 'Informasi item' });
+  const card = screen.getByRole('region', { name: 'Informasi tipe' });
   expect(card).toHaveTextContent('Cisco C9200');
   expect(card).toHaveTextContent('BU1');
   expect(card).toHaveTextContent('Jakarta (JKT)');
@@ -432,7 +431,7 @@ test('pratinjau cap di kamera foto memakai serial yang sedang diedit', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Ambil' }));
   const note = await screen.findByRole('note', { name: 'Pratinjau cap' });
   expect(note).toHaveTextContent('SN: EDIT-77');
-  expect(note).toHaveTextContent('Disimpan saat Simpan · Budi (QC)');
+  expect(note).toHaveTextContent('Disimpan saat Simpan (QC)');
 });
 
 test('dropdown Tambah foto menawarkan Ambil foto dan Upload dari berkas', async () => {
@@ -460,7 +459,7 @@ test('kartu informasi dapat diedit; catatan dan perubahan ikut di onConfirm', as
   fireEvent.change(screen.getByLabelText(/Tanggal uji/), { target: { value: '2026-11-20' } });
   await userEvent.click(screen.getByRole('checkbox', { name: 'Sample' }));
   await userEvent.click(screen.getByRole('button', { name: 'Selesai' }));
-  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent('2026-11-20');
+  expect(screen.getByRole('region', { name: 'Informasi tipe' })).toHaveTextContent('2026-11-20');
   await addPhotos(1);
   await userEvent.click(save());
   const result = ctx.onConfirm.mock.calls[0]?.[0] as StrictScanResult;
@@ -598,7 +597,7 @@ test('pair langkah 1: kamera tetap menyala sampai SN 1 dan SN 2 terisi, baru pin
   expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('AAA2');
   expect(screen.getByRole('textbox', { name: 'SN 1' })).toHaveValue('AAA1');
   expect(ctx.track.stop).toHaveBeenCalled();
-  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent(
+  expect(screen.getByRole('region', { name: 'Informasi tipe' })).toHaveTextContent(
     'Wajib foto minimal 2 per pasangan serial',
   );
 });
@@ -772,6 +771,17 @@ test('langkah 1: serial salah tipe menurut Barang Masuk langsung ditolak (toast,
   );
   expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument();
   expect(screen.getByLabelText(/Serial \(ketik atau scan\)/)).toHaveValue('');
+  expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
+  expect(ctx.onConfirm).not.toHaveBeenCalled();
+});
+
+test('langkah 1 (Catat Baru): serial yang sudah tercatat tidak diteruskan ke langkah 2', async () => {
+  const rejectRecorded = vi.fn(async () => 'Serial ABC123 sudah tercatat');
+  const ctx = setup({ info: { ...INFO, rejectRecorded } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['ABC123'];
+  await waitFor(() => expect(rejectRecorded).toHaveBeenCalledWith(['ABC123']));
+  await waitFor(() => expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument());
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
   expect(ctx.onConfirm).not.toHaveBeenCalled();
 });

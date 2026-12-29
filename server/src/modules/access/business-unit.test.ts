@@ -138,7 +138,7 @@ describe('master BU', () => {
   test('daftar terurut menurut kode; itemCount menghitung baris penghubung; userCount menghitung user aktif yang berhak lewat Semua BU atau penugasan eksplisit', async () => {
     await seedBusinessUnit(env, { id: 'bu-a', code: 'AAA', name: 'A' });
     await seedBusinessUnit(env, { id: 'bu-b', code: 'BBB', name: 'B' });
-    await seedRole(env, { id: 'r-item', name: 'Item', permissions: { item: 'view' } });
+    await seedRole(env, { id: 'r-item', name: 'Tipe', permissions: { item: 'view' } });
     await seedBrand(env, 'Sony');
     await seedItem(env, { id: 'i1', brand: 'Sony', model: 'X1', businessUnitIds: ['bu-a'] });
     await seedItem(env, {
@@ -166,7 +166,7 @@ describe('master BU', () => {
 
   test('userCount tidak menghitung user nonaktif dan role yang tidak memberi level item', async () => {
     await seedBusinessUnit(env, { id: 'bu-a', code: 'AAA', name: 'A' });
-    await seedRole(env, { id: 'r-item', name: 'Item', permissions: { item: 'view' } });
+    await seedRole(env, { id: 'r-item', name: 'Tipe', permissions: { item: 'view' } });
     await seedRole(env, { id: 'r-lain', name: 'Lain', permissions: { handover: 'edit' } });
     await seedUser(env, {
       id: 'u-ok',
@@ -193,6 +193,7 @@ describe('master BU', () => {
       id: 'bu-a',
       code: 'AAA',
       name: 'Nama Baru',
+      logoFileId: '',
       status: 'active' as const,
       createdAt: '2026-11-08T00:00:00.000Z',
       updatedAt: '2026-11-08T00:00:00.000Z',

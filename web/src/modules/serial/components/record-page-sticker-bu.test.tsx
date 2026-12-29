@@ -109,7 +109,7 @@ function renderPage() {
 }
 
 async function pickItemAndLocation() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
   await expectLinkValue(screen, 'Business Unit', 'BU1 - Business Unit 1');
 }

@@ -12,5 +12,6 @@ export const qcFormKeys = {
   list: ['qcform', 'list'] as const,
   page: (filter: QcFormListFilter) => ['qcform', 'list', filter] as const,
   one: (id: string) => ['qcform', 'one', id] as const,
+  versions: (id: string) => ['qcform', 'versions', id] as const,
   itemOptions: (query: string) => ['qcform', 'itemOptions', query] as const,
 };

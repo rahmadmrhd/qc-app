@@ -242,7 +242,7 @@ function parseHeader(raw: unknown): WarehouseSubmitHeader {
       orderNumber === '' && customerName === '' ? null : customerNameProblem(customerName);
     if (customerProblem !== null) return invalid('customerName', customerProblem);
   }
-  if (!isText(raw.itemId, 100)) return invalid('itemId', 'Item tidak valid');
+  if (!isText(raw.itemId, 100)) return invalid('itemId', 'Tipe tidak valid');
   const noteText = typeof raw.note === 'string' ? raw.note.trim() : '';
   if (
     typeof raw.note !== 'string' ||

@@ -34,17 +34,6 @@ export function ErrorView({ error, reset }: ErrorComponentProps) {
             {pending ? 'Memuat versi baru…' : ''}
           </p>
           <div className="flex flex-wrap gap-2">
-            {needRefresh && (
-              <Button
-                size="sm"
-                onClick={reload}
-                aria-disabled={pending}
-                aria-busy={pending}
-                className="aria-disabled:opacity-50"
-              >
-                {pending ? 'Memuat…' : 'Muat ulang'}
-              </Button>
-            )}
             <Button
               size="sm"
               variant="outline"
@@ -56,6 +45,17 @@ export function ErrorView({ error, reset }: ErrorComponentProps) {
             >
               Coba lagi
             </Button>
+            {needRefresh && (
+              <Button
+                size="sm"
+                onClick={reload}
+                aria-disabled={pending}
+                aria-busy={pending}
+                className="aria-disabled:opacity-50"
+              >
+                {pending ? 'Memuat…' : 'Muat ulang'}
+              </Button>
+            )}
           </div>
         </AlertDescription>
       </Alert>

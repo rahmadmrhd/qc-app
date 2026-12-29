@@ -64,7 +64,7 @@ function ItemDetailPage() {
     // komponen ini sudah dilepas (callback per-`mutate` tidak berjalan lagi).
     restoreItems
       .mutateAsync({ ids: [item.id] })
-      .then(() => toast.success('Item dipulihkan (Nonaktif)'))
+      .then(() => toast.success('Tipe dipulihkan (Nonaktif)'))
       .catch((error: unknown) => toast.error(describeError(error)));
   }
 
@@ -80,7 +80,7 @@ function ItemDetailPage() {
       { id: item.id, status },
       {
         onSuccess: () =>
-          toast.success(status === 'active' ? 'Item diaktifkan' : 'Item dinonaktifkan'),
+          toast.success(status === 'active' ? 'Tipe diaktifkan' : 'Tipe dinonaktifkan'),
         onError: (error) => toast.error(describeError(error)),
       },
     );
@@ -142,7 +142,7 @@ function ItemDetailPage() {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         count={1}
-        subject="item"
+        subject="tipe"
         onConfirm={remove}
         busy={removeItems.isPending}
       />

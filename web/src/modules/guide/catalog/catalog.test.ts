@@ -135,7 +135,7 @@ const TOUR_FORWARDERS: Record<string, { file: string; props: Record<string, RegE
       tour: /\btour=\{tour\}/,
       actionsTour: /data-tour=\{actionsTour\}/,
       'createAction.tour': /data-tour=\{headerAction\.tour\}/,
-      'fab.tour': /tour: fab\.tour/,
+      'fab.tour': /data-tour=\{create\.tour\}/,
     },
   },
   FormPage: {

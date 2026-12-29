@@ -58,9 +58,9 @@ export function PostelItemPicker({
     <div className="space-y-1.5">
       <LinkMultiField
         id="postel-items"
-        label="Item"
+        label="Tipe"
         required
-        placeholder="Cari merk atau tipe item…"
+        placeholder="Cari merk atau tipe…"
         value={selected.map((item) => item.id)}
         labelOf={(id) => {
           const item = known.get(id);
@@ -103,7 +103,7 @@ export function PostelItemPicker({
       />
       {hiddenCount > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {`${hiddenCount} item lain tergabung di sini tetapi tidak terlihat oleh Anda; tetap terpasang.`}
+          {`${hiddenCount} tipe lain tergabung di sini tetapi tidak terlihat oleh Anda; tetap terpasang.`}
         </p>
       ) : null}
     </div>

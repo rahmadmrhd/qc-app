@@ -74,7 +74,7 @@ function deletedRoleIdsOf(user: UserRecord, roles: readonly RoleRecord[]): strin
   return [...used].filter((id) => deleted.has(id)).sort();
 }
 
-function toUserDto(env: Env, user: UserRecord, roles: readonly RoleRecord[]): UserDto {
+export function toUserDto(env: Env, user: UserRecord, roles: readonly RoleRecord[]): UserDto {
   const deleted = deletedInfoOf(user);
   return {
     id: user.id,
@@ -298,7 +298,7 @@ function assertRolesUsable(
   }
 }
 
-function assertAssignmentsValid(
+export function assertAssignmentsValid(
   assignments: readonly Assignment[],
   roles: readonly RoleRecord[],
   locations: readonly LocationRecord[],
@@ -334,7 +334,7 @@ function assertAssignmentsValid(
  * Penugasan BU: role dikenal; BU dikenal dan (hidup dan aktif, atau sudah tertugaskan pada user ini sebelumnya, agar
  * menyimpan user tidak gagal karena BU yang kemudian dinonaktifkan atau dihapus).
  */
-function assertBuAssignmentsValid(
+export function assertBuAssignmentsValid(
   buAssignments: readonly BuAssignment[],
   roles: readonly RoleRecord[],
   businessUnits: readonly BusinessUnitRecord[],
@@ -370,7 +370,7 @@ function livePermissionMap(roles: readonly RoleRecord[]) {
 }
 
 /** Admin non-super tidak boleh menyimpan perubahan yang menghilangkan Kelola global miliknya sendiri. */
-function assertKeepsOwnAccess(
+export function assertKeepsOwnAccess(
   assignments: readonly Assignment[],
   roles: readonly RoleRecord[],
   existing: UserRecord | undefined,
@@ -413,7 +413,7 @@ function assertRoleEditKeepsOwnAccess(
   }
 }
 
-const USER_CONFLICTS = { users_email: { field: 'email', message: 'Email sudah terdaftar' } };
+export const USER_CONFLICTS = { users_email: { field: 'email', message: 'Email sudah terdaftar' } };
 const ROLE_CONFLICTS = {
   roles_name_unique: { field: 'name', message: 'Nama role sudah dipakai' },
 };
@@ -538,7 +538,8 @@ async function saveUserOnce(env: Env, input: SaveUserInput, actor: UserContext):
   return toUserDto(env, created, roles);
 }
 
-const USER_STALE = 'Pengguna diubah orang lain; muat ulang halaman lalu ulangi perubahan Anda';
+export const USER_STALE =
+  'Pengguna diubah orang lain; muat ulang halaman lalu ulangi perubahan Anda';
 const USER_NOT_FOUND = 'User tidak ditemukan';
 
 function userSpec(env: Env, tables: AccessTables): LifecycleSpec<UserRecord, UserDto> {

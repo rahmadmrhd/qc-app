@@ -12,6 +12,11 @@ export function presetOptions(presets: readonly QrPresetDto[], term: string): Li
     .map((preset) => ({ id: preset.id, label: preset.name }));
 }
 
+/** Logo BU hidup; '' bila tanpa BU, BU sudah dihapus, atau belum berlogo (sama dengan yang dipakai server saat simpan). */
+export function buLogoOf(units: readonly BusinessUnitOptionDto[], buId: string): string {
+  return units.find((unit) => unit.id === buId && !unit.deleted)?.logoFileId ?? '';
+}
+
 const CLONE_SUFFIX = ' (salinan)';
 
 /** Nama awal kloning preset: "<nama> (salinan)" (nama preset unik, jadi tak boleh sama dengan sumber), <= batas nama. */

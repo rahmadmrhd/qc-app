@@ -127,7 +127,7 @@ export function serialBrokenMail(snapshot: SerialBrokenSnapshot): {
     'Ada Serial Number yang dinyatakan rusak.',
     '',
     `Serial Number: ${clean(snapshot.serial)}`,
-    `Item: ${clean(snapshot.itemLabel)}`,
+    `Tipe: ${clean(snapshot.itemLabel)}`,
     `BU: ${formatBuLabel({ code: clean(snapshot.buCode), name: clean(snapshot.buName) })}`,
     `Nomor LP: ${clean(snapshot.caseNumber)}`,
     `Lokasi unit: ${clean(snapshot.locationName)}`,
@@ -150,7 +150,7 @@ export function serialBrokenMail(snapshot: SerialBrokenSnapshot): {
     '<div style="height:10px;line-height:10px;font-size:0">&nbsp;</div>',
     kvTable([
       { label: 'Serial Number', value: snapshot.serial },
-      { label: 'Item', value: snapshot.itemLabel },
+      { label: 'Tipe', value: snapshot.itemLabel },
       { label: 'BU', value: formatBuLabel({ code: snapshot.buCode, name: snapshot.buName }) },
       { label: 'Nomor LP', value: snapshot.caseNumber },
       { label: 'Lokasi unit', value: snapshot.locationName },
@@ -306,7 +306,7 @@ export function serialBrokenBatchMail(snapshot: SerialBrokenBatchSnapshot): {
       dataTable(
         [
           { label: 'Serial Number', width: 150 },
-          { label: 'Item', width: 150 },
+          { label: 'Tipe', width: 150 },
           { label: 'Lokasi', width: 110 },
           { label: 'Catatan kerusakan unit' },
         ],

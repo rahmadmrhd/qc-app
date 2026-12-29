@@ -10,7 +10,7 @@ function propsOf(patch: Partial<StatusBarProps> = {}): StatusBarProps {
     router: { tone: 'success', label: 'Router OK' },
     modeLabel: 'Mode: Tunggal',
     layoutLabel: 'Layout: Standar',
-    dataItemLabel: 'Data Item: sinkron 5 menit lalu',
+    dataItemLabel: 'Data Tipe: sinkron 5 menit lalu',
     onSyncDataItem: vi.fn(),
     onSyncBundle: vi.fn(),
     onItem: vi.fn(),
@@ -34,7 +34,7 @@ test('merender network, router, mode, dan layout', () => {
 test('klik area Data Item memanggil onSyncDataItem', async () => {
   const props = propsOf();
   render(<StatusBar {...props} />);
-  await userEvent.click(screen.getByText('Data Item: sinkron 5 menit lalu'));
+  await userEvent.click(screen.getByText('Data Tipe: sinkron 5 menit lalu'));
   expect(props.onSyncDataItem).toHaveBeenCalledTimes(1);
 });
 

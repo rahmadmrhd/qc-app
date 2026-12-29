@@ -20,7 +20,7 @@ import type {
   ShareWidgetScope,
   UpdateShareInput,
 } from '@shared/dashboard-share';
-import { SHARE_LIMITS, shareExpiry, shareStatus } from '@shared/dashboard-share';
+import { SHARE_LIMITS, scopeBuIds, shareExpiry, shareStatus } from '@shared/dashboard-share';
 import { dashboardScopeOf, mayManageRow } from './access';
 import { allowedWidgetIds, resolveScope } from './scope';
 import { signShareToken } from './share-link';
@@ -108,7 +108,14 @@ export function freezeContent(
       const set = new Set(kept);
       return chosen.every((id) => set.has(id));
     };
-    const outsideBu = buIds.length > 0 && !inside(buIds, resolved.buIds);
+    // Tiap BU pilihan harus sah untuk minimal satu grup ber-BU yang dipilih (Serial/Laporan atau Barang Masuk).
+    const rightful = !groups.has('arrival')
+      ? resolved.buIds
+      : [
+          ...(groups.has('serial') || groups.has('report') ? resolved.buIds : []),
+          ...resolved.arrivalBuIds,
+        ];
+    const outsideBu = buIds.length > 0 && !inside(buIds, rightful);
     const outsideHandover =
       groups.has('handover') && !inside(chosenLocations, resolved.handoverLocationIds);
     const outsideStock =
@@ -120,8 +127,11 @@ export function freezeContent(
   if (locationFiltered && (groups.has('serial') || groups.has('report'))) {
     for (const id of resolved.serialLocationIds ?? []) locationIds.add(id);
   }
+  // Hanya-Barang-Masuk: BU Serial tak dibekukan agar nama BU yang tak relevan tak tampil di tautan.
+  const arrivalOnlyBu = groups.has('arrival') && !groups.has('serial') && !groups.has('report');
   return {
-    buIds: resolved.buIds,
+    buIds: arrivalOnlyBu ? [] : resolved.buIds,
+    ...(groups.has('arrival') ? { arrivalBuIds: resolved.arrivalBuIds } : {}),
     locationIds: [...locationIds],
     locationFiltered,
     widgets: input.widgets.map((widget) => ({ id: widget.id, filters: widget.filters ?? {} })),
@@ -227,7 +237,7 @@ export async function createShare(
           expiresAt: row.expires_at,
           range: scope.range,
           widgets: scope.widgets.map((widget) => widget.id),
-          buCount: scope.buIds.length,
+          buCount: scopeBuIds(scope).length,
           locationFiltered: scope.locationFiltered,
         },
       }),
@@ -269,7 +279,7 @@ function auditView(title: string, expiresAt: string, scope: ShareScope | null) {
     expiresAt,
     range: scope?.range ?? null,
     widgets: scope?.widgets.map((widget) => widget.id) ?? [],
-    buCount: scope?.buIds.length ?? 0,
+    buCount: scope ? scopeBuIds(scope).length : 0,
     locationFiltered: scope?.locationFiltered ?? false,
   };
 }

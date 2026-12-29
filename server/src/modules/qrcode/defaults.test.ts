@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { attachFiles } from '@server/modules/files/service';
 import { seedBusinessUnit, seedUser } from '@server-test/access-fixtures';
 import { bytesOfBase64 } from '@server-test/bytes';
 import {
@@ -194,79 +195,97 @@ describe('konfigurasi default dan pustaka logo', () => {
     expect((await defaults()).logoFileIds).toEqual([a]);
   });
 
-  test('logo awal default harus bagian pustaka; mengeluarkan logo dari pustaka mengosongkan logo awal default yang memakainya', async () => {
-    const a = await logo();
-    expect((await savePreset({ defaultLogoId: a })).error.fields.defaultLogoId).toContain(
-      'pustaka',
-    );
-    await saveLibrary([a]);
-    const withLogo = await savePreset({ defaultLogoId: a });
-    expect(withLogo.data.defaultLogoId).toBe(a);
-    env.clock.advance(1000);
-    expect((await saveLibrary([])).ok).toBe(true);
-    expect((await defaults()).presets[0].defaultLogoId).toBe('');
+  /** Logo BU dipasang seperti hasil simpan BU: berkas `qrlogo/shared` lalu kolom BU diisi. */
+  async function setBuLogo(buId: string) {
+    const id = await logo();
+    await attachFiles(env, [id], 'qrlogo', 'shared');
+    await env.DB.prepare('UPDATE business_units SET logo_file_id = ? WHERE id = ?')
+      .bind(id, buId)
+      .run();
+    return id;
+  }
+  const designBody = async (presetId: string) => ({
+    ...(await qrManualBookFields(env)),
+    presetId,
+    title: 'T',
+    subtitle: '',
+    footer: '',
+    linkSource: 'pdf',
+    link: '',
+    documentId: await qrPdfDocumentId(env),
+    layout: DEFAULT_QR_LAYOUT,
+    logoFileId: 'kiriman-klien',
   });
+  const saveDesign = (payload: Record<string, unknown>) =>
+    call('qredit@gmail.com', 'qrcodes.save', payload);
 
-  test('simpan QR: logo hanya dari pustaka (atau logo yang dipakai konfigurasi lain); tanpa logo boleh', async () => {
-    const inLibrary = await logo();
-    const outside = await logo('qredit@gmail.com');
-    await saveLibrary([inLibrary]);
-    const body = async () => ({
-      ...(await qrManualBookFields(env)),
-      title: 'T',
-      subtitle: '',
-      footer: '',
-      linkSource: 'pdf',
-      link: '',
-      documentId: await qrPdfDocumentId(env),
-      layout: DEFAULT_QR_LAYOUT,
+  test('logo awal default mengikuti BU (kiriman klien diabaikan); BU tanpa logo mempertahankan yang tersimpan', async () => {
+    const logoA = await setBuLogo('bu-a');
+    const made = await savePreset({ defaultLogoId: 'kiriman-klien' });
+    expect(made.data.defaultLogoId).toBe(logoA);
+    env.clock.advance(1000);
+    // Pindah ke BU tanpa logo: logo tersimpan tetap.
+    const moved = await savePreset({
+      id: made.data.id,
+      expectedUpdatedAt: made.data.updatedAt,
+      buId: 'bu-b',
     });
-    const bad = await call('qredit@gmail.com', 'qrcodes.save', {
-      ...(await body()),
-      logoFileId: outside,
-    });
-    expect(bad.error.code).toBe('VALIDATION');
-    expect(bad.error.fields.logoFileId).toContain('pustaka');
-    const ok = await call('qredit@gmail.com', 'qrcodes.save', {
-      ...(await body()),
-      logoFileId: inLibrary,
-    });
-    expect(ok.ok).toBe(true);
-    expect(
-      (await call('qredit@gmail.com', 'qrcodes.save', { ...(await body()), logoFileId: '' })).ok,
-    ).toBe(true);
+    expect(moved.data.defaultLogoId).toBe(logoA);
+    // Pustaka lama (klien usang) tak mengosongkan logo yang tak pernah ada di pustaka.
+    env.clock.advance(1000);
+    await saveLibrary([await logo()]);
     env.clock.advance(1000);
     await saveLibrary([]);
-    const current = (await call('qrview@gmail.com', 'qrcodes.get', { id: ok.data.id })).data;
-    expect(
-      (
-        await call('qredit@gmail.com', 'qrcodes.save', {
-          ...(await body()),
-          id: ok.data.id,
-          documentId: current.documentId,
-          expectedUpdatedAt: current.updatedAt,
-          title: 'T2',
-          logoFileId: inLibrary,
-        })
-      ).ok,
-    ).toBe(true);
-    expect(
-      (
-        await call('qredit@gmail.com', 'qrcodes.save', {
-          ...(await body()),
-          title: 'T (salinan)',
-          logoFileId: inLibrary,
-        })
-      ).ok,
-    ).toBe(true);
-    expect(
-      (
-        await call('qredit@gmail.com', 'qrcodes.save', {
-          ...(await body()),
-          logoFileId: await logo('qredit@gmail.com'),
-        })
-      ).error.code,
-    ).toBe('VALIDATION');
+    expect((await defaults()).presets[0].defaultLogoId).toBe(logoA);
+  });
+
+  test('kloning memakai logo BU tujuan', async () => {
+    await setBuLogo('bu-a');
+    const logoB = await setBuLogo('bu-b');
+    const source = await savePreset();
+    const copy = await call('qrmanage@gmail.com', 'qrcodes.clonePreset', {
+      id: source.data.id,
+      buId: 'bu-b',
+      name: 'Salinan',
+    });
+    expect(copy.data.defaultLogoId).toBe(logoB);
+  });
+
+  test('simpan QR: logo diambil dari BU preset; ganti logo BU berlaku saat disimpan lagi', async () => {
+    const first = await setBuLogo('bu-a');
+    const preset = await savePreset();
+    const made = await saveDesign(await designBody(preset.data.id));
+    expect(made.data.logoFileId).toBe(first);
+    const second = await setBuLogo('bu-a');
+    const read = await call('qrview@gmail.com', 'qrcodes.get', { id: made.data.id });
+    expect(read.data.logoFileId).toBe(first);
+    env.clock.advance(1000);
+    const again = await saveDesign({
+      ...(await designBody(preset.data.id)),
+      id: made.data.id,
+      documentId: read.data.documentId,
+      expectedUpdatedAt: read.data.updatedAt,
+      name: read.data.name,
+      // `qrview` tanpa penugasan BU tak melihat item, jadi ambil dari jawaban simpan pertama.
+      itemIds: made.data.items.map((item: { id: string }) => item.id),
+    });
+    expect(again.data.logoFileId).toBe(second);
+  });
+
+  test('simpan QR: BU tanpa logo memakai logo preset lama pada desain baru; tanpa preset = tanpa logo; BU terhapus diabaikan', async () => {
+    const stored = await logo();
+    await attachFiles(env, [stored], 'qrlogo', 'shared');
+    const preset = await savePreset();
+    await env.DB.prepare('UPDATE qr_presets SET default_logo_id = ? WHERE id = ?')
+      .bind(stored, preset.data.id)
+      .run();
+    expect((await saveDesign(await designBody(preset.data.id))).data.logoFileId).toBe(stored);
+    expect((await saveDesign(await designBody(''))).data.logoFileId).toBe('');
+    await setBuLogo('bu-a');
+    await env.DB.prepare("UPDATE business_units SET deleted_at = ? WHERE id = 'bu-a'")
+      .bind('2026-10-16T00:00:00.000Z')
+      .run();
+    expect((await saveDesign(await designBody(preset.data.id))).data.logoFileId).toBe(stored);
   });
 });
 

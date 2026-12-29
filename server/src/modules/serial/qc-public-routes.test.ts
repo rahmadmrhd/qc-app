@@ -15,6 +15,7 @@ import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
 import { encodePngRgba } from './proof/png';
+import { loadBuLogoForPdf } from './qc-pdf/store';
 
 // Halaman publik hasil Form QC (`/api/public/qc-results/:token[/files/:fileId]`; rancangan 2026-12-17 §5.7).
 
@@ -161,6 +162,29 @@ beforeEach(async () => {
   await env.DB.prepare("UPDATE users SET name = 'Wati Pencatat' WHERE email = ?").bind(W).run();
 });
 
+describe('GET /api/public/qc-results/:token/logo', () => {
+  test('hanya logo BU milik hasil token: tanpa logo 404 dan hasLogo false; dengan logo PNG ber-header aman', async () => {
+    const result = await saveResult();
+    const logo = () => fetchPublic(`/qc-results/${result.public_token}/logo`);
+    expect((await logo()).status).toBe(404);
+    expect(((await (await page(result.public_token)).json()) as Json).hasLogo).toBe(false);
+
+    const fileId = await addDonePhoto(result);
+    await env.DB.prepare("UPDATE business_units SET logo_file_id = ? WHERE id = 'bu-a'")
+      .bind(fileId)
+      .run();
+    expect(((await (await page(result.public_token)).json()) as Json).hasLogo).toBe(true);
+    const response = await logo();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expectSecurityHeaders(response);
+    // Permintaan berikutnya memakai olahan yang sama (tanpa decode ulang).
+    const first = await loadBuLogoForPdf(env, 'bu-a');
+    expect((await loadBuLogoForPdf(env, 'bu-a'))?.bytes).toBe(first?.bytes as Uint8Array);
+    expect((await fetchPublic(`/qc-results/${randomToken()}/logo`)).status).toBe(404);
+  });
+});
+
 describe('GET /api/public/qc-results/:token', () => {
   test('token sah tanpa sesi: 200 DTO daftar putih tanpa stok, surel, atau id internal', async () => {
     const result = await saveResult();
@@ -173,11 +197,11 @@ describe('GET /api/public/qc-results/:token', () => {
     const text = await response.text();
     const body = JSON.parse(text) as Json;
     expect(Object.keys(body).sort()).toEqual([
-      'actorName',
       'answers',
       'buLabel',
       'fields',
       'formName',
+      'hasLogo',
       'itemLabel',
       'locationLabel',
       'pdfAvailable',
@@ -186,19 +210,16 @@ describe('GET /api/public/qc-results/:token', () => {
       'serials',
       'testDate',
       'verdict',
-      'version',
     ]);
     expect(body).toMatchObject({
       resultId: result.id,
       formName: 'Form QC1',
-      version: 1,
       verdict: 'pass',
       serials: ['QC1'],
       itemLabel: 'Merk Alfa',
       buLabel: 'A - A',
       locationLabel: 'Surabaya',
       testDate: '2026-11-01',
-      actorName: 'Wati Pencatat',
       answers: { a: 'baik' },
       photos: [],
       pdfAvailable: false,

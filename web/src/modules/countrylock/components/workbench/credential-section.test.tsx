@@ -15,6 +15,7 @@ function baseProps(patch: Partial<Parameters<typeof CredentialSection>[0]> = {})
     onAdd: vi.fn(),
     onUpdate: vi.fn(),
     onRemove: vi.fn(),
+    onRemoveAll: vi.fn(),
     open: true,
     onToggle: vi.fn(),
     ...patch,
@@ -51,7 +52,7 @@ describe('CredentialSection', () => {
     const user = userEvent.setup();
     render(<CredentialSection {...baseProps()} />);
     const row = screen.getByText('op2 / Sandi2').closest('li') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Ubah' }));
+    await user.click(within(row).getByRole('button', { name: /^Ubah / }));
     expect(within(dialog()).getByLabelText('Username')).toHaveValue('op2');
     expect(within(dialog()).getByLabelText('Password')).toHaveValue('Sandi2');
   });
@@ -72,7 +73,7 @@ describe('CredentialSection', () => {
     const user = userEvent.setup();
     render(<CredentialSection {...baseProps({ onUpdate })} />);
     const row = screen.getByText('op1 / Sandi1').closest('li') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Ubah' }));
+    await user.click(within(row).getByRole('button', { name: /^Ubah / }));
     await user.clear(within(dialog()).getByLabelText('Password'));
     await user.type(within(dialog()).getByLabelText('Password'), 'SandiBaru');
     await user.click(within(dialog()).getByRole('button', { name: 'Simpan' }));
@@ -84,7 +85,7 @@ describe('CredentialSection', () => {
     const user = userEvent.setup();
     render(<CredentialSection {...baseProps({ onRemove })} />);
     const row = screen.getByText('op2 / Sandi2').closest('li') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Hapus' }));
+    await user.click(within(row).getByRole('button', { name: /^Hapus / }));
     expect(onRemove).toHaveBeenCalledWith(2);
   });
 
@@ -136,4 +137,20 @@ describe('CredentialSection', () => {
     rerender(<CredentialSection {...baseProps({ open: true, onToggle })} />);
     expect(screen.getByText('op1 / Sandi1')).toBeInTheDocument();
   });
+});
+
+test('badge perangkat, dan "Hapus semua" baru menghapus sesudah dikonfirmasi', async () => {
+  const onRemoveAll = vi.fn();
+  const user = userEvent.setup();
+  const rows = [
+    { ...ROWS[0], devices: [{ serial: 'SN1', mac: 'AA' }] },
+    ROWS[1],
+  ] as CredentialRow[];
+  render(<CredentialSection {...baseProps({ rows, onRemoveAll })} />);
+  expect(screen.getByText('SN SN1')).toBeInTheDocument();
+  expect(screen.getByText('MAC AA')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Hapus semua' }));
+  expect(onRemoveAll).not.toHaveBeenCalled();
+  await user.click(within(dialog()).getByRole('button', { name: 'Hapus' }));
+  expect(onRemoveAll).toHaveBeenCalledWith([1, 2]);
 });

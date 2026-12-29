@@ -6,18 +6,24 @@
 // Sandi router hanya hidup di satu header `Authorization` per permintaan: tak pernah masuk hasil, log, atau pesan galat
 // (hasil hanya berupa data bertipe atau kode `outcome`). `probeRouter` TIDAK PERNAH melempar.
 // `fetch` global Node dengan `redirect: 'manual'`: pengalihan tak diikuti, jadi sandi tak diteruskan ke host lain.
+// Router tanpa IPv4 dicapai lewat IPv6 link-local ber-zone dengan `linkLocalFetch` (juga tanpa mengikuti pengalihan).
 
 import { isIpv4 } from '@countrylock/multi/lease';
 import {
   type BridgePortEntry,
+  FILES_SCRIPT_NAME,
   MARKER_SCRIPT_NAME,
+  type PortConfigKind,
+  portConflicts,
   type RouterFacts,
   type RouterInterface,
   type RouterProbe,
+  SAFE_INTERFACE_NAME,
 } from '@countrylock/router';
+import { LINK_LOCAL_HOST, linkLocalFetch } from './link-local-fetch';
 
 export interface ProbeRouterOptions {
-  /** Alamat router jump; harus IPv4 sah, selain itu tanpa permintaan = `unavailable`. */
+  /** IPv4 atau link-local ber-zone (`fe80::…%<ifIndex>`); selain itu tanpa permintaan = `unavailable`. */
   host: string;
   username: string;
   /** Boleh kosong (router baru ber-`admin` tanpa sandi). */
@@ -56,11 +62,10 @@ export const PATH_INTERFACES = '/rest/interface';
 export const PATH_BRIDGE_PORTS = '/rest/interface/bridge/port';
 export const PATH_BRIDGE_HOST = '/rest/interface/bridge/host';
 export const PATH_ARP = '/rest/ip/arp';
-/** Nama bridge/interface RouterOS aman untuk ditempel ke URL atau badan permintaan TULIS (`addBridgePort`) --
- *  huruf/angka/tanda hubung saja, maks. 32 karakter (RouterOS membatasi nama interface sampai sekitar itu).
- *  Nama yang tak lolos pola ini DITOLAK SEBELUM permintaan apa pun dikirim (gagal tertutup, sama dengan
- *  `ROUTER_ID_PATTERN` di bawah untuk `.id`). */
-export const SAFE_INTERFACE_NAME = /^[a-zA-Z0-9-]{1,32}$/;
+export const PATH_NEIGHBORS = '/rest/ip/neighbor';
+/** `contents` sengaja tak diminta: berkas teks akan membuat jawaban melewati batas badan. */
+export const PATH_FILES = '/rest/file?.proplist=name,size,type';
+export { SAFE_INTERFACE_NAME };
 
 export type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
 
@@ -145,7 +150,7 @@ export async function fetchRouterJson(
   }
 }
 
-export type RouterWriteMethod = 'GET' | 'PUT' | 'PATCH' | 'DELETE';
+export type RouterWriteMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type RouterRequestResult =
   | { ok: true; status: number; json: unknown }
@@ -290,11 +295,12 @@ function readDeviceMode(result: Fetched): Record<string, string> | null {
   return out;
 }
 
-function readMarker(result: Fetched): RouterFacts['marker'] {
+/** `source` objek skrip bernama `name`; `readable: false` = daftar atau isinya tak terbaca. */
+function readScriptSource(result: Fetched, name: string): RouterFacts['marker'] {
   if (!result.ok || !Array.isArray(result.json)) return { readable: false, source: null };
   // Daftar dibaca utuh lalu disaring di sini (bukan `?name=`): bentuk jawaban tak dipercaya.
   for (const entry of result.json) {
-    if (isRecord(entry) && entry.name === MARKER_SCRIPT_NAME) {
+    if (isRecord(entry) && entry.name === name) {
       const source = entry.source;
       return typeof source === 'string'
         ? { readable: true, source }
@@ -302,6 +308,19 @@ function readMarker(result: Fetched): RouterFacts['marker'] {
     }
   }
   return { readable: true, source: null };
+}
+
+/** Catatan `qc-files` dan daftar berkas router. Salah satunya gagal dibaca = `null`, bukan "berkas hilang". */
+function readFiles(script: Fetched, listing: Fetched): RouterFacts['files'] {
+  const record = readScriptSource(script, FILES_SCRIPT_NAME);
+  if (!record.readable || !listing.ok || !Array.isArray(listing.json)) return null;
+  const entries: { name: string; size: number | null }[] = [];
+  for (const entry of listing.json) {
+    if (!isRecord(entry) || typeof entry.name !== 'string') continue;
+    const size = entry.size === undefined ? Number.NaN : Number(entry.size);
+    entries.push({ name: entry.name, size: Number.isSafeInteger(size) ? size : null });
+  }
+  return { record: record.source, listing: entries };
 }
 
 /** Bridge yang semua DHCP Server-nya nonaktif. Status aktif tak direkonsiliasi (K5b), jadi hanya diperingatkan. */
@@ -316,19 +335,30 @@ function readIdleDhcpBridges(result: Fetched): string[] {
   return [...active].filter(([, enabled]) => !enabled).map(([bridge]) => clip(bridge));
 }
 
+/** Awal URL dan `fetch` bawaan untuk alamat router; `null` = alamat ditolak. */
+function resolveTarget(options: ProbeRouterOptions) {
+  const { host } = options;
+  const port = options.port ?? 80;
+  const linkLocal = LINK_LOCAL_HOST.test(host);
+  if (!(linkLocal || isIpv4(host)) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  return {
+    base: linkLocal ? `http://[${host}]:${port}` : `http://${host}:${port}`,
+    fetchImpl: options.fetchImpl ?? (linkLocal ? linkLocalFetch : fetch),
+  };
+}
+
 /** Memeriksa router: keterjangkauan, kredensial, versi, lalu identitas, device-mode, dan penanda. Tidak pernah melempar. */
 export async function probeRouter(options: ProbeRouterOptions): Promise<RouterProbe> {
   try {
-    const { host, username, password } = options;
-    const port = options.port ?? 80;
-    if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-      return { ok: false, outcome: 'unavailable', detail: 'bad-address' };
-    }
+    const { username, password } = options;
+    const target = resolveTarget(options);
+    if (target === null) return { ok: false, outcome: 'unavailable', detail: 'bad-address' };
+    const { base, fetchImpl } = target;
     const signal = options.signal;
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
-    const fetchImpl = options.fetchImpl ?? fetch;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const base = `http://${host}:${port}`;
     const authorization = `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
     const get = (path: string) =>
       fetchRouterJson(fetchImpl, base, path, authorization, timeoutMs, signal);
@@ -346,12 +376,13 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
-    const [identity, deviceMode, script, routerboard, dhcpServers] = await Promise.all([
+    const [identity, deviceMode, script, routerboard, dhcpServers, files] = await Promise.all([
       get(PATH_IDENTITY),
       get(PATH_DEVICE_MODE),
       get(PATH_SCRIPT),
       get(PATH_ROUTERBOARD),
       get(PATH_DHCP_SERVERS),
+      get(PATH_FILES),
     ]);
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     return {
@@ -362,13 +393,31 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
         identity: readIdentity(identity),
         serialNumber: readSerialNumber(routerboard),
         deviceMode: readDeviceMode(deviceMode),
-        marker: readMarker(script),
+        marker: readScriptSource(script, MARKER_SCRIPT_NAME),
+        files: readFiles(script, files),
         idleDhcpBridges: readIdleDhcpBridges(dhcpServers),
       },
     };
   } catch {
     return { ok: false, outcome: 'unavailable' };
   }
+}
+
+/** Ruang bebas penyimpanan router dalam byte; `null` = tak terbaca. */
+export async function readFreeBytes(options: ProbeRouterOptions): Promise<number | null> {
+  const resolved = resolveWriteCtx(options);
+  if (!resolved.ok) return null;
+  const { base, authorization, fetchImpl, timeoutMs, signal } = resolved.ctx;
+  const result = await fetchRouterJson(
+    fetchImpl,
+    base,
+    PATH_RESOURCE,
+    authorization,
+    timeoutMs,
+    signal,
+  );
+  const free = result.ok ? Number(firstObject(result.json)?.['free-hdd-space'] ?? Number.NaN) : NaN;
+  return Number.isSafeInteger(free) && free >= 0 ? free : null;
 }
 
 // --- Fase 6 (rotasi interface Mode Tunggal): klien REST TULIS untuk interface dan bridge-port ---
@@ -389,19 +438,17 @@ interface WriteCtx {
 function resolveWriteCtx(
   options: ProbeRouterOptions,
 ): { ok: true; ctx: WriteCtx } | { ok: false; outcome: Outcome } {
-  const { host, username, password } = options;
-  const port = options.port ?? 80;
-  if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-    return { ok: false, outcome: 'unavailable' };
-  }
+  const { username, password } = options;
+  const target = resolveTarget(options);
+  if (target === null) return { ok: false, outcome: 'unavailable' };
   const signal = options.signal;
   if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
   return {
     ok: true,
     ctx: {
-      base: `http://${host}:${port}`,
+      base: target.base,
       authorization: `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`,
-      fetchImpl: options.fetchImpl ?? fetch,
+      fetchImpl: target.fetchImpl,
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       signal,
     },
@@ -424,6 +471,40 @@ function writeSend(
     ctx.signal,
     body,
   );
+}
+
+/**
+ * Satu permintaan REST ke jalur tetap (boleh ber-`.id` yang sudah lolos `ROUTER_ID_PATTERN`). Tak pernah melempar;
+ * jawaban tulis yang memuat galat RouterOS = `bad-response`.
+ */
+export async function routerRequest(
+  options: ProbeRouterOptions,
+  path: string,
+  method: RouterWriteMethod = 'GET',
+  body?: Record<string, string>,
+): Promise<RouterRequestResult> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, path, method, body);
+    if (!result.ok || method === 'GET' || expectWriteOk(result)) return result;
+    return { ok: false, outcome: 'bad-response' };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Daftar objek ber-`.id` sah di satu koleksi; `null` = tak terbaca. */
+export async function listObjects(
+  options: ProbeRouterOptions,
+  path: string,
+): Promise<{ id: string; fields: Record<string, unknown> }[] | null> {
+  const result = await routerRequest(options, path);
+  if (!result.ok || !Array.isArray(result.json)) return null;
+  return result.json.flatMap((entry) => {
+    const id = isRecord(entry) ? validObjectId(entry) : null;
+    return id === null ? [] : [{ id, fields: entry as Record<string, unknown> }];
+  });
 }
 
 /** Satu entri `GET PATH_INTERFACES`, RouterOS -> `RouterInterface`. `bridge` SELALU `null` di sini (koleksi
@@ -465,6 +546,51 @@ export async function listInterfaces(
       }
     }
     return { ok: true, interfaces };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+const PORT_CONFIG_PATHS: Record<PortConfigKind, string> = {
+  address: '/rest/ip/address',
+  dhcpClient: '/rest/ip/dhcp-client',
+  dhcpServer: PATH_DHCP_SERVERS,
+  pppoeClient: '/rest/interface/pppoe-client',
+  pppoeServer: '/rest/interface/pppoe-server/server',
+  vlan: '/rest/interface/vlan',
+};
+
+/**
+ * Port yang punya konfigurasi sendiri beserta alasannya (`portConflicts`). Satu menu tak terbaca = gagal: port tak boleh
+ * dianggap bebas hanya karena konfigurasinya tak terlihat. Tak pernah melempar.
+ */
+export async function listPortConflicts(
+  options: ProbeRouterOptions,
+): Promise<{ ok: true; blocked: Map<string, string> } | { ok: false; outcome: Outcome }> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const lists = await Promise.all(
+      Object.entries(PORT_CONFIG_PATHS).map(async ([kind, path]) => {
+        const result = await writeSend(resolved.ctx, path, 'GET');
+        if (!result.ok) return result;
+        if (!Array.isArray(result.json)) return { ok: false as const, outcome: 'bad-response' };
+        return {
+          ok: true as const,
+          used: result.json.flatMap((entry) =>
+            isRecord(entry) && typeof entry.interface === 'string'
+              ? [{ kind: kind as PortConfigKind, interface: entry.interface }]
+              : [],
+          ),
+        };
+      }),
+    );
+    const used: { kind: PortConfigKind; interface: string }[] = [];
+    for (const list of lists) {
+      if (!list.ok) return { ok: false, outcome: list.outcome as Outcome };
+      used.push(...list.used);
+    }
+    return { ok: true, blocked: portConflicts(used) };
   } catch {
     return { ok: false, outcome: 'unavailable' };
   }

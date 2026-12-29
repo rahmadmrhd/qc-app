@@ -1,6 +1,7 @@
 // Port palsu + jam terkendali untuk tes engine Multi. Waktu hanya maju lewat `advance`; `sleep` tidak memakai timer nyata,
 // jadi tes deterministik dan tak ada timer tersisa bila engine berhenti dengan benar.
 
+import type { Brand } from '../script-template';
 import type { MultiPorts } from './engine';
 import { abortError } from './scheduler';
 import type { Credential, InjectedEvent, Lease } from './types';
@@ -15,6 +16,7 @@ export interface FakeInjectCall {
   cred: Credential;
   firmwareCode: string;
   brandId?: string;
+  brand: Brand;
   signal: AbortSignal;
   progress(message: string): void;
   finish(result: {
@@ -143,6 +145,7 @@ export function createFakePorts() {
           cred: req.cred,
           firmwareCode: req.firmwareCode,
           ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
+          brand: req.brand,
           signal,
           progress: onProgress,
           settled: false,

@@ -150,7 +150,7 @@ export function validateSavePostel(raw: unknown): SavePostelInput {
       (value) => typeof value !== 'string' || value === '' || value.length > MAX_ID_LENGTH,
     )
   ) {
-    reader.fail('itemIds', `Pilih maksimal ${POSTEL_LIMITS.itemsMax} item`);
+    reader.fail('itemIds', `Pilih maksimal ${POSTEL_LIMITS.itemsMax} tipe`);
   }
   const numbers = readNumbers(reader.raw('numbers'));
   if (typeof numbers === 'string') reader.fail('numbers', numbers);

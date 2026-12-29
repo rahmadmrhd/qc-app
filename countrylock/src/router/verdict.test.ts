@@ -19,6 +19,7 @@ function facts(over: Partial<RouterFacts> = {}): RouterFacts {
     serialNumber: 'AB1234567890',
     deviceMode: { fetch: 'true', flagged: 'false' },
     marker: { readable: true, source: null },
+    files: { record: null, listing: [] },
     ...over,
   };
 }
@@ -50,6 +51,7 @@ function input(over: Partial<JudgeRouterInput> = {}): JudgeRouterInput {
     searching: false,
     routerIp: ROUTER_IP,
     bundleRouterHash: HASH,
+    bundleRouterFiles: [],
     probe: okProbe(),
     search: null,
     ...over,
@@ -153,6 +155,18 @@ describe('probe gagal', () => {
     // netral: tak pernah menyebut perangkat itu sebagai router kita
     expect(v.message).not.toMatch(/Router ditemukan|bukan di/);
     expect(v.found).toHaveLength(1);
+  });
+
+  test('perangkat tanpa alamat = found-elsewhere yang menyebut port', () => {
+    const v = judgeRouter(
+      input({
+        probe: failProbe('unreachable'),
+        search: search([{ ...device('R1', []), port: 'ether3' }]),
+      }),
+    );
+    expect(v.kind).toBe('found-elsewhere');
+    expect(v.message).toContain('port ether3');
+    expect(v.message).toContain('belum punya alamat IP');
   });
 
   test('empat perangkat = tiga didaftar dan "+1 lainnya"', () => {

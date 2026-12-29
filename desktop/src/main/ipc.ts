@@ -5,6 +5,7 @@
 // Mode inject: `InjectRequest` selalu mode tunggal; mode Multi (jembatan v9) lewat kanal `multi*` ke `multi/host.ts`.
 
 import {
+  type AccessRequestResult,
   type ApplyObjectType,
   type ApplyPlanResult,
   type ApplyStep,
@@ -28,12 +29,19 @@ import {
   type RotationResult,
   type RotationStatus,
   type RouterDiff,
+  type RouterDiffOutcome,
+  RouterFilePlanSchema,
   type RouterInfoResult,
   type RouterInterface,
   type RouterInventory,
-  type RouterProbeOutcome,
+  type RouterMode,
+  type RouterModeResult,
+  type RouterModeStatus,
+  type RouterSetupInspection,
+  type RouterSetupResult,
   type RouterStatus,
   RouterSyncPlanSchema,
+  type UpdateCheckResult,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
@@ -42,7 +50,14 @@ import type { AddResult, PendingEntry } from '@countrylock/pending';
 // `buildApplyPlan` (Task 3): murni, tanpa I/O -- dipanggil di sini HANYA untuk menghitung `blockedBySelfConnection`
 // (`routerSyncReadDiff`) dan untuk menolak langkah yang tak cocok dengan rencana yang SEHARUSNYA (`routerSyncBackupAndApply`,
 // lihat komentar di sana); eksekusi REST nyatanya tetap `deps.routerSync.applyPlan` (Task 4, disuntik seperti I/O lain).
-import { buildApplyPlan } from '@countrylock/router';
+import {
+  type BundleRouterFile,
+  buildApplyPlan,
+  type ModeGoal,
+  type RouterFilePlan,
+  type RouterFileSyncResult,
+  type SetupGoal,
+} from '@countrylock/router';
 import type { Brand } from '@countrylock/script-template';
 import {
   BUNDLE_ERROR_MESSAGES,
@@ -52,6 +67,7 @@ import {
 } from './bundle/bundle-session';
 import type { BundleSync } from './bundle/bundle-sync';
 import type { CredentialAttempt } from './credentials/pool';
+import { deviceMac, type RememberedCredentials } from './device/remembered-credentials';
 import type { DeviceWebHost } from './device-web/host';
 import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
@@ -61,6 +77,9 @@ import type { NetworkService } from './network/service';
 // field `mode` dari bridge aktif yang dibaca `deps.routerSync.readBridgePortBridges` -- bukan I/O, jadi diimpor
 // langsung (beda dari `applyPlan`/`writeBackup` yang disuntik lewat `routerSync` karena menyentuh router/disk nyata).
 import { resolveActiveMode } from './router/apply-client';
+import type { InjectPreflightRequest } from './router/inject-preflight';
+import type { ModeService } from './router/mode-service';
+import type { PortSetup } from './router/port-setup';
 import type { Outcome, ProbeRouterOptions } from './router/rest-client';
 // `RotationService` (task 4): layanan rotasi interface Mode Tunggal, disuntik di sini SEPERTI `routerSync` (I/O
 // router nyata) -- `options`/`routerKey`/`bridgeName` semuanya parameter PER PANGGILAN (Catatan butir 2 task 6),
@@ -72,6 +91,7 @@ import type { RouterBackupInput } from './router/router-backup';
 // (`index.ts`, jalur silent-write) agar keduanya tak pernah menyimpang diam-diam. Lihat dokumentasinya di `router-sync.ts`.
 import { type RouterSyncOptions, routerSyncOptionsFromBundle } from './router/router-sync';
 import type { RouterService } from './router/service';
+import type { SetupService } from './router/setup-service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { DraftStore } from './store/draft-store';
@@ -112,6 +132,10 @@ export interface IpcDeps {
    * (butir 71) ditandai di sekeliling SETIAP percobaan kredensial jalur Tunggal (satu per waktu, berurutan) di
    * `runInjectRequest` di bawah.
    */
+  /** Kredensial terbukti dari sesi mana pun (terenkripsi di disk); tanpa ini tak ada yang diingat. */
+  remembered?: RememberedCredentials;
+  /** MAC dari tabel ARP komputer, untuk mengingat sandi per perangkat. */
+  computerArp?(ip: string): Promise<string | null>;
   credentials: {
     add(cred: { username: string; password: string }): void;
     count(): number;
@@ -145,9 +169,17 @@ export interface IpcDeps {
     readAndDiff(
       options: RouterSyncOptions,
     ): Promise<
-      | { ok: true; diff: RouterDiff; inventory: RouterInventory }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: true; diff: RouterDiff; files: RouterFilePlan; inventory: RouterInventory }
+      | { ok: false; outcome: RouterDiffOutcome }
     >;
+    /** Mengirim berkas `/temp` yang disetujui operator (`file-sync.ts`); tak pernah melempar. */
+    syncFiles(options: {
+      host: string;
+      username: string;
+      password: string;
+      files: BundleRouterFile[];
+      approved: RouterFilePlan;
+    }): Promise<RouterFileSyncResult>;
     applyPlan(
       options: ProbeRouterOptions,
       plan: ApplyStep[],
@@ -185,6 +217,24 @@ export interface IpcDeps {
    * `currentRouterOptions`/`currentBundleOptions` di bawah (kredensial router dapat berotasi kapan saja).
    */
   rotationService: RotationService;
+  /** Mode router Tunggal/Multi (jembatan v23). */
+  modeService: Pick<ModeService, 'status' | 'apply'>;
+  /** Opsi REST, identitas router, dan sasaran mode dari bundel aktif; `null` = tak ada atau router tak terbaca. */
+  currentModeOptions(
+    brandId: string,
+    mode: RouterMode,
+  ): Promise<{ options: ProbeRouterOptions; routerKey: string; goal: ModeGoal } | null>;
+  /** Setup router dari pabrik (jembatan v23). */
+  setupService: SetupService;
+  /** Sasaran setup dari bundel aktif, atau alasan tak dapat dihitung. */
+  currentSetupGoal(): SetupGoal | 'no-bundle' | 'unsupported-bundle';
+  /** Port tanpa alamat IP -> bridge komputer (jembatan v26). */
+  portSetup: PortSetup;
+  /**
+   * Alasan inject tidak boleh jalan menurut keadaan router saat ini, atau `null`. `ip` = `null` saat Mulai Multi
+   * (belum ada perangkat). Inject Multi per perangkat diperiksa `multi/host.ts` lewat fungsi yang sama.
+   */
+  injectPreflight(request: InjectPreflightRequest): Promise<string | null>;
   /**
    * Opsi REST router dari bundel Country Lock AKTIF, TANPA Merk (dipakai HANYA `routerRotationInterfaces`,
    * daftar interface fisik tak bergantung profil Merk). `null` = tak ada bundel aktif ATAU router tak
@@ -208,7 +258,12 @@ export interface IpcDeps {
     'open' | 'reload' | 'close' | 'setBounds' | 'setVisible' | 'status'
   >;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
-  auth: { status(): AuthStatus; start(): Promise<void>; logout(): void };
+  auth: {
+    status(): AuthStatus;
+    start(): Promise<void>;
+    logout(): void;
+    requestAccess(): Promise<AccessRequestResult>;
+  };
   /**
    * Katalog Tipe offline (potret tersimpan + sinkron). Hanya data katalog dan status yang sampai ke renderer: tanpa token,
    * alamat server, atau jalur berkas.
@@ -226,8 +281,9 @@ export interface IpcDeps {
    */
   app: {
     version(): string;
-    update(): Promise<UpdateNowResult>;
+    update(expectedVersion?: string): Promise<UpdateNowResult>;
     openDownloads(): Promise<void>;
+    check(): Promise<UpdateCheckResult>;
   };
   /** Kirim progres ke renderer (`webContents.send(INJECT_PROGRESS_EVENT, ...)`). */
   emitProgress(event: { id: string } & InjectProgressDto): void;
@@ -576,6 +632,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   // diff/kredensial lama tak lagi berlaku untuk router yang sama).
   let lastRouterSync: {
     diff: RouterDiff;
+    /** Rencana berkas yang ditinjau dan berkas bundel asalnya. */
+    filePlan: RouterFilePlan;
+    files: BundleRouterFile[];
     inventory: RouterInventory;
     host: string;
     username: string;
@@ -603,8 +662,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           diff: RouterDiff;
           actual: RouterInventory;
           blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+          files: RouterFilePlan;
         }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: false; outcome: RouterDiffOutcome }
     > => {
       parseArgs(BRIDGE_ARGS.routerSyncReadDiff, args);
       // Menulis/membaca konfigurasi router bersamaan dengan inject (tunggal atau Multi, termasuk sesi Multi yang
@@ -638,6 +698,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // respons `ok:true` ini, jadi cache tak boleh menyimpan seolah-olah ia menerimanya.
       lastRouterSync = {
         diff: result.diff,
+        filePlan: result.files,
+        files: options.files,
         inventory: result.inventory,
         host: options.host,
         username: options.username,
@@ -650,12 +712,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         diff: result.diff,
         actual: result.inventory,
         blockedBySelfConnection,
+        files: result.files,
       };
     },
   );
 
   handle(BRIDGE_CHANNELS.routerSyncBackupAndApply, async (_event, ...args) => {
-    const [steps] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
+    const [steps, approvedFiles] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
     // Sama seperti `routerSyncReadDiff`: menulis konfigurasi router sementara inject (tunggal atau Multi, termasuk
     // Multi yang RUNNING tetapi idle di antara perangkat) atau apply lain memakai jaringan router yang sama
     // berisiko, dan K1 (tanpa rollback otomatis) membuat kegagalan apply di tengah jalan memperparah itu.
@@ -704,6 +767,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
         throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
       }
+      if (
+        approvedFiles !== undefined &&
+        JSON.stringify(approvedFiles) !==
+          JSON.stringify(RouterFilePlanSchema.parse(cached.filePlan))
+      ) {
+        throw new IpcError('Rencana berkas router tidak cocok dengan yang ditinjau');
+      }
       const { path } = await deps.routerSync.writeBackup({
         userDataDir: deps.routerSync.userDataDir,
         routerIdentity: cached.routerHash,
@@ -712,6 +782,25 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         operator: deps.auth.status().email ?? '',
         at: new Date().toISOString(),
       });
+      // Berkas lebih dulu: perubahan alamat atau bridge sesudahnya dapat memutus SSH di tengah kiriman.
+      let files: RouterFileSyncResult | undefined;
+      if (approvedFiles !== undefined && !cached.filePlan.clean) {
+        files = await deps.routerSync.syncFiles({
+          host: cached.host,
+          username: cached.username,
+          password: cached.password,
+          files: cached.files,
+          approved: cached.filePlan,
+        });
+        if (!files.ok) {
+          return { completed: [], failedAt: null, remaining: steps, files, backupPath: path };
+        }
+      }
+      // Rencana berkas tidak ikut disetujui (UI lama): jawab apa adanya, jangan tampak seolah berkasnya terkirim.
+      if (approvedFiles === undefined && !cached.filePlan.clean) {
+        files = { ok: false, sent: 0, removed: 0, reason: 'drift', path: null };
+      }
+      const filesSynced = cached.filePlan.clean || files?.ok === true;
       const result = await deps.routerSync.applyPlan(
         // Kredensial dari CACHE `readDiff` ini (bukan dibaca ulang dari `deps.bundles.peek()` saat ini), konsisten
         // dengan `host`/`routerHash` yang sudah dicache: penjaga nomor bundel di atas sudah membuat ini aman untuk
@@ -726,7 +815,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // lihat `applyPlan`) DAN tanpa langkah yang sengaja diblokir self-connection (K5c) yang berarti router belum
       // benar-benar sepenuhnya sinkron dengan `routerDesired` walau seluruh `steps` yang DIKIRIM sukses. Separuh
       // jadi atau ada yang diblokir = penanda TETAP seperti sebelumnya (tak disentuh sama sekali).
-      if (result.failedAt === null && expectedPlan.blockedBySelfConnection.length === 0) {
+      // Berkas `/temp` yang masih berbeda juga menahan penanda: `routerHash` mencakup berkas itu.
+      if (
+        filesSynced &&
+        result.failedAt === null &&
+        expectedPlan.blockedBySelfConnection.length === 0
+      ) {
         // Kegagalan APA PUN di sini (mode-detection maupun writeMarker sendiri, baik `ok:false` maupun melempar)
         // TIDAK PERNAH mengubah respons `routerSyncBackupAndApply` ke renderer -- apply itu sendiri SUDAH sukses;
         // penanda hanyalah pencatatan tambahan di router. Dicatat lewat `console.error` saja, tanpa `cached.password`
@@ -767,7 +861,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           );
         }
       }
-      return { ...result, backupPath: path };
+      return { ...result, ...(files ? { files } : {}), backupPath: path };
     } finally {
       // Penting #1 (putaran 3): `deps.onRouterApplyIdle?.()` kini dipanggil DI DALAM `releaseRouterWrite()`
       // sendiri (satu tempat dipakai kedua jalur) -- TIDAK dipanggil terpisah di sini lagi, supaya jalur manual
@@ -847,6 +941,67 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     },
   );
 
+  handle(
+    BRIDGE_CHANNELS.routerModeStatus,
+    async (_event, ...args): Promise<RouterModeStatus | null> => {
+      const [brandId, mode] = parseArgs(BRIDGE_ARGS.routerModeStatus, args);
+      const ctx = await deps.currentModeOptions(brandId, mode);
+      return ctx ? deps.modeService.status(ctx.options, ctx.routerKey, ctx.goal) : null;
+    },
+  );
+
+  handle(BRIDGE_CHANNELS.routerModeApply, async (_event, ...args): Promise<RouterModeResult> => {
+    const [brandId, mode, ports] = parseArgs(BRIDGE_ARGS.routerModeApply, args);
+    const ctx = await deps.currentModeOptions(brandId, mode);
+    if (!ctx) return { ok: false, outcome: 'unreachable' };
+    return deps.modeService.apply(ctx.options, ctx.routerKey, ctx.goal, ports);
+  });
+
+  // Sandi label hanya diteruskan ke layanan; hasilnya kode alasan dan fakta router, tak pernah sandi.
+  const withSetupGoal = async <T>(
+    work: (goal: SetupGoal) => Promise<T>,
+  ): Promise<T | Extract<RouterSetupResult, { ok: false }>> => {
+    const goal = deps.currentSetupGoal();
+    return typeof goal === 'string' ? { ok: false, reason: goal } : work(goal);
+  };
+  handle(
+    BRIDGE_CHANNELS.routerSetupInspect,
+    async (_event, ...args): Promise<RouterSetupInspection> => {
+      const [password] = parseArgs(BRIDGE_ARGS.routerSetupInspect, args);
+      return withSetupGoal((goal) => deps.setupService.inspect(goal, password));
+    },
+  );
+  handle(
+    BRIDGE_CHANNELS.routerSetupEnableAdvanced,
+    async (_event, ...args): Promise<RouterSetupResult> => {
+      const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupEnableAdvanced, args);
+      return withSetupGoal((goal) => deps.setupService.enableAdvanced(goal, password, serial));
+    },
+  );
+  handle(BRIDGE_CHANNELS.routerSetupRun, async (_event, ...args): Promise<RouterSetupResult> => {
+    const [password, serial] = parseArgs(BRIDGE_ARGS.routerSetupRun, args);
+    return withSetupGoal((goal) => deps.setupService.run(goal, password, serial));
+  });
+  // Dari kartu Router: router yang sudah memakai sandi bundel, jadi tanpa sandi dan nomor seri dari renderer.
+  handle(BRIDGE_CHANNELS.routerSetupDeviceMode, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.routerSetupDeviceMode, args);
+    const options = await deps.currentRouterOptions();
+    return options ? deps.setupService.deviceMode(options) : null;
+  });
+  handle(
+    BRIDGE_CHANNELS.routerSetupRequestAdvanced,
+    async (_event, ...args): Promise<RouterSetupResult> => {
+      parseArgs(BRIDGE_ARGS.routerSetupRequestAdvanced, args);
+      const options = await deps.currentRouterOptions();
+      return options
+        ? deps.setupService.requestAdvanced(options)
+        : {
+            ok: false,
+            reason: deps.currentSetupGoal() === 'no-bundle' ? 'no-bundle' : 'unreachable',
+          };
+    },
+  );
+
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
   // kredensial, atau isi halaman yang dapat ikut terkirim walau host kelak menambah field.
   const webStatus = (status: DeviceWebStatus): DeviceWebStatus => ({
@@ -909,21 +1064,42 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.credentialList, async (_event, ...args): Promise<CredentialListDto[]> => {
     parseArgs(BRIDGE_ARGS.credentialList, args);
-    return deps.credentials.list();
+    const rows = await deps.credentials.list();
+    return rows.map((row) => {
+      const devices = deps.remembered?.devicesOf(row.username, row.password) ?? [];
+      return devices.length > 0 ? { ...row, devices } : row;
+    });
   });
 
   handle(BRIDGE_CHANNELS.credentialUpdate, async (_event, ...args): Promise<boolean> => {
     const [entry] = parseArgs(BRIDGE_ARGS.credentialUpdate, args);
-    return deps.credentials.update(entry.id, {
+    const old = (await deps.credentials.list()).find((c) => c.id === entry.id);
+    const updated = await deps.credentials.update(entry.id, {
       username: entry.username,
       password: entry.password,
     });
+    if (updated && old && (old.username !== entry.username || old.password !== entry.password)) {
+      forget(old);
+    }
+    return updated;
   });
 
   handle(BRIDGE_CHANNELS.credentialRemove, async (_event, ...args): Promise<boolean> => {
     const [id] = parseArgs(BRIDGE_ARGS.credentialRemove, args);
-    return deps.credentials.remove(id);
+    const old = (await deps.credentials.list()).find((c) => c.id === id);
+    const removed = await deps.credentials.remove(id);
+    if (removed && old) forget(old);
+    return removed;
   });
+
+  /** Yang dihapus dari daftar ikut hilang dari disk (keputusan pemilik 2026-12-28). */
+  function forget(cred: { username: string; password: string }) {
+    try {
+      deps.remembered?.remove(cred.username, cred.password);
+    } catch {
+      throw new IpcError('Sandi tersimpan gagal dihapus dari disk.');
+    }
+  }
 
   /** Kredensial bawaan profil Merk di bundel aktif (tanpa promosi bundel), atau `null` bila tak ada bundel/profil. */
   function baseCredential(
@@ -950,8 +1126,14 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         password: req.password,
       });
     }
-    // Tanpa kredensial: bawaan profil Merk lalu antrean; ditolak (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
-    for (const attempt of deps.credentials.candidates(baseCredential(req.brand))) {
+    // Tanpa kredensial: bawaan profil Merk, antrean, lalu yang pernah berhasil di alamat ini; ditolak
+    // (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
+    const pooled = deps.credentials.candidates(baseCredential(req.brand));
+    const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
+    const remembered = (deps.remembered?.forHost(req.host, req.port, mac) ?? [])
+      .filter((r) => !pooled.some((p) => p.username === r.username && p.password === r.password))
+      .map((r) => ({ id: -1, username: r.username, password: r.password }));
+    for (const attempt of [...pooled, ...remembered]) {
       const result = await deps.readDeviceInfo(req.brand, {
         host: req.host,
         username: attempt.username,
@@ -959,13 +1141,55 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       });
       if (result.ok || result.error !== 'PERMISSION_DENIED') {
         deps.credentials.touch(attempt.id);
-        return result.ok
-          ? { ...result, credential: { id: attempt.id, username: attempt.username } }
-          : result;
+        if (!result.ok) return result;
+        // Masuk antrean agar inject dan Multi ikut memakainya.
+        let { id } = attempt;
+        if (id === -1) {
+          deps.credentials.add(attempt);
+          // Renderer harus menerima ID kolam, agar ubah/hapus dari daftar mengenai entri ini.
+          const added = deps.credentials
+            .candidates(null)
+            .find((c) => c.username === attempt.username && c.password === attempt.password);
+          id = added?.id ?? id;
+        }
+        if (attempt.id !== 0) remember({ ...req, mac }, result.info.serial, attempt);
+        return { ...result, credential: { id, username: attempt.username } };
       }
     }
     // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.
     return { ok: false, error: 'PERMISSION_DENIED' } satisfies DeviceInfoResult;
+  });
+
+  function remember(
+    { host, port, mac }: { host: string; port?: string | undefined; mac?: string | undefined },
+    serial: string,
+    cred: { username: string; password: string },
+  ) {
+    if (serial === '') return;
+    const { username, password } = cred;
+    const hints = { ...(port ? { port } : {}), ...(mac ? { mac } : {}) };
+    deps.remembered?.add({ serial, host, username, password, ...hints });
+  }
+
+  handle(BRIDGE_CHANNELS.routerPortInspect, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.routerPortInspect, args);
+    return deps.portSetup.inspect();
+  });
+  handle(BRIDGE_CHANNELS.routerPortAdd, async (_event, ...args) => {
+    const [request] = parseArgs(BRIDGE_ARGS.routerPortAdd, args);
+    return deps.portSetup.add(request);
+  });
+
+  // Kredensial dari dialog diuji dulu; hanya yang berhasil masuk antrean dan diingat (keputusan pemilik 2026-12-28).
+  handle(BRIDGE_CHANNELS.credentialTry, async (_event, ...args) => {
+    const [req] = parseArgs(BRIDGE_ARGS.credentialTry, args);
+    const cred = { username: req.username, password: req.password };
+    const result = await deps.readDeviceInfo(req.brand, { host: req.host, ...cred });
+    if (!result.ok) return result;
+    deps.credentials.add(cred);
+    const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
+    remember({ ...req, mac }, result.info.serial, cred);
+    return result;
   });
 
   handle(BRIDGE_CHANNELS.deviceReadRouterInfo, async (_event, ...args) => {
@@ -1035,6 +1259,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     }
   });
 
+  handle(BRIDGE_CHANNELS.authRequestAccess, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.authRequestAccess, args);
+    return deps.auth.requestAccess();
+  });
+
   handle(BRIDGE_CHANNELS.authLogout, async (_event, ...args) => {
     parseArgs(BRIDGE_ARGS.authLogout, args);
     deps.auth.logout();
@@ -1051,8 +1280,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.appUpdate, async (_event, ...args): Promise<UpdateNowResult> => {
-    parseArgs(BRIDGE_ARGS.appUpdate, args);
-    return deps.app.update();
+    const [expectedVersion] = parseArgs(BRIDGE_ARGS.appUpdate, args);
+    return deps.app.update(expectedVersion);
+  });
+
+  handle(BRIDGE_CHANNELS.appCheck, async (_event, ...args): Promise<UpdateCheckResult> => {
+    parseArgs(BRIDGE_ARGS.appCheck, args);
+    return deps.app.check();
   });
 
   handle(BRIDGE_CHANNELS.appOpenDownloads, async (_event, ...args): Promise<void> => {
@@ -1110,6 +1344,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   for (const key of MULTI_CHANNEL_KEYS) {
     handle(BRIDGE_CHANNELS[key], async (_event, ...args) => {
       const parsed = parseArgs(BRIDGE_ARGS[key], args);
+      // Router dibaca SEBELUM penjaga di bawah, supaya penjaga itu dan `start` tetap satu langkah sinkron.
+      if (key === 'multiStart' && deps.network.heldReason() === null && !routerApplyInFlight) {
+        const { brandId } = (parsed as [{ brandId?: string }])[0];
+        const held = await deps.injectPreflight({ mode: 'multi', brandId, ip: null });
+        if (held !== null) throw new IpcError(held);
+      }
       // Memulai batch ditolak selama jaringan menahan (spek §5.5); Hentikan dan kanal lain tetap jalan.
       if (key === 'multiStart') {
         const networkHold = deps.network.heldReason();
@@ -1155,6 +1395,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     deps.onInjectStart?.();
     try {
       const { ip, username, password } = req.target;
+      const held = await deps.injectPreflight({
+        mode: 'single',
+        brandId: req.brandId,
+        driver: req.brand,
+        ip,
+      });
+      if (controller.signal.aborted) {
+        return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
+      }
+      if (held !== null) return { ok: false, stage: 'failed', message: held, held: true };
       const run = (cred: { username: string; password: string }): Promise<InjectResult> =>
         runner.run(
           {

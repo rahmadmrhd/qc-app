@@ -212,7 +212,7 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
     },
     {
       id: 'item',
-      header: 'Item',
+      header: 'Tipe',
       cell: (entry) => entry.itemLabel || '—',
     },
     {

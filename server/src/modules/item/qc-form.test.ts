@@ -145,12 +145,12 @@ describe('Form QC pada Tipe', () => {
     await seedForm('f2', 'Form Dua');
     await seedRole(env, {
       id: 'r-item-only',
-      name: 'Item edit saja',
+      name: 'Tipe edit saja',
       permissions: { item: 'edit', qcform: 'view' },
     });
     await seedRole(env, {
       id: 'r-both',
-      name: 'Item + Form edit',
+      name: 'Tipe + Form edit',
       permissions: { item: 'edit', qcform: 'edit' },
     });
     await seedUser(env, {

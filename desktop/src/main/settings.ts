@@ -54,7 +54,10 @@ function sanitize(value: unknown): Settings {
   return result;
 }
 
-export function createSettingsStore(file: string): {
+export function createSettingsStore(
+  file: string,
+  fixedServerUrl?: string,
+): {
   get(): Settings;
   set(next: Partial<Settings>): void;
 } {
@@ -65,7 +68,7 @@ export function createSettingsStore(file: string): {
     // Berkas tak ada atau rusak: pakai nilai bawaan tanpa melempar.
   }
   return {
-    get: () => ({ ...current }),
+    get: () => ({ ...current, ...(fixedServerUrl ? { serverUrl: fixedServerUrl } : {}) }),
     set(next) {
       const merged = sanitize({ ...current, ...next });
       mkdirSync(dirname(file), { recursive: true });

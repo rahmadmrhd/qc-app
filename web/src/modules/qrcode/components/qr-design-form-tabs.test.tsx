@@ -19,7 +19,11 @@ const ITEM_OPTIONS = [
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   apiMock.mockReset();
-  apiMock.mockResolvedValue({ items: ITEM_OPTIONS, nextCursor: null });
+  apiMock.mockImplementation(async (id: string) => {
+    if (id === 'auth.me') return { permissions: {} };
+    if (id === 'businessUnits.options') return [];
+    return { items: ITEM_OPTIONS, nextCursor: null };
+  });
 });
 
 const FORM_ID = 'qr-design-form';
@@ -115,7 +119,7 @@ test('tab menurut alur: Detail (item + sumber link) bukan untuk mode default', (
 test('QR baru sebelum item dipilih hanya punya tab Detail; empat tab muncul setelah siap', async () => {
   renderForm({ presets: [preset], defaultValues: toQrFormDefaults() });
   expect(tabNames()).toEqual(['Detail']);
-  await pickLink(screen, 'Item', 'PBE M5-400');
+  await pickLink(screen, 'Tipe', 'PBE M5-400');
   expect(tabNames()).toEqual(['Detail', 'Isi label', 'Logo dan bingkai', 'Ukuran']);
 });
 

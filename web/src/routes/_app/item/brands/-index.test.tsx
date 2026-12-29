@@ -135,7 +135,7 @@ test('Hapus massal: konfirmasi memuat jumlah item terpakai, lalu brands.removeBa
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Hapus 2 merk?' });
-  expect(within(dialog).getByText('Dipakai 3 item')).toBeInTheDocument();
+  expect(within(dialog).getByText('Dipakai 3 tipe')).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('brands.removeBatch')).toHaveLength(1));
   expect(callsOf('brands.removeBatch')[0]?.input).toEqual({ ids: ['b1', 'b2'] });

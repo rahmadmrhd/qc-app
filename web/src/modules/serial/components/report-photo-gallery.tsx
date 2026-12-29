@@ -9,11 +9,12 @@ import {
   RejectedList,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { createImageFileSource } from '@/modules/files/file-source';
+import { fileViewerSource } from '@/modules/files/file-viewer-source';
 import { useFileUrl } from '@/modules/files/queries';
 
 const reportGallerySource = createImageFileSource({ key: 'serial-report-photos' });
@@ -170,22 +171,6 @@ function ThumbFrame({
   );
 }
 
-function LightboxImage({ id, publicUrl }: { id: string; publicUrl?: string }) {
-  const auth = useFileUrl(publicUrl ? '' : id);
-  const url = publicUrl ?? auth.url;
-  if (!publicUrl && auth.isLoading) {
-    return <div className="h-64 w-full animate-pulse rounded bg-muted" />;
-  }
-  if (!url) return <p className="text-sm text-muted-foreground">Gambar tidak tersedia.</p>;
-  return (
-    <img
-      src={url}
-      alt="Pratinjau foto"
-      className="max-h-[75vh] w-auto max-w-full rounded object-contain"
-    />
-  );
-}
-
 /**
  * Galeri terpadu Laporan Rusak banyak unit: menggabungkan foto induk LP (`owner_type = 'serialreport'`, maks. 10)
  * dan seluruh foto per baris unit (`Tipe · Serial`), sinkron dua arah saat foto ditambah atau dihapus.
@@ -202,7 +187,7 @@ export function ReportPhotoGallery({
 }: ReportPhotoGalleryProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
-  const [preview, setPreview] = useState<GalleryItem | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const idsRef = useRef(reportPhotoIds);
   idsRef.current = reportPhotoIds;
@@ -301,7 +286,7 @@ export function ReportPhotoGallery({
                 url={publicFileUrl(item.id)}
                 badge={item.badge}
                 tip={item.tip}
-                onOpen={() => setPreview(item)}
+                onOpen={() => setPreview(item.key)}
               />
             ) : (
               <AuthenticatedThumb
@@ -310,7 +295,7 @@ export function ReportPhotoGallery({
                 badge={item.badge}
                 tip={item.tip}
                 removable={item.removable}
-                onOpen={() => setPreview(item)}
+                onOpen={() => setPreview(item.key)}
                 onRemove={() => {
                   if (item.scope === 'global') {
                     onReportPhotoIdsChange?.(reportPhotoIds.filter((x) => x !== item.id));
@@ -358,21 +343,17 @@ export function ReportPhotoGallery({
         />
       ) : null}
 
-      {preview ? (
-        <Dialog open onOpenChange={(o) => !o && setPreview(null)}>
-          <DialogContent className="max-w-3xl">
-            <DialogHeader>
-              <DialogTitle className="truncate pr-8 text-sm">{preview.badge}</DialogTitle>
-            </DialogHeader>
-            <div className="flex justify-center">
-              <LightboxImage
-                id={preview.id}
-                publicUrl={publicFileUrl ? publicFileUrl(preview.id) : undefined}
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      <ImageViewer
+        items={items.map((item) => ({
+          key: item.key,
+          title: item.badge,
+          ...(publicFileUrl
+            ? { src: publicFileUrl(item.id), referrerPolicy: 'no-referrer' as const }
+            : fileViewerSource(item.id)),
+        }))}
+        activeKey={preview}
+        onActiveKeyChange={setPreview}
+      />
     </section>
   );
 }

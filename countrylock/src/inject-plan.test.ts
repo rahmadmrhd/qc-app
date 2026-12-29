@@ -369,6 +369,8 @@ describe('pemeriksaan skrip sesudah render (inject per baris)', () => {
 describe('nextPingDelayMs', () => {
   test('nextPingDelayMs: success 800, unreachable 500, error 500, timeout 200', () => {
     expect(nextPingDelayMs('success')).toBe(800);
+    expect(nextPingDelayMs('success', true)).toBe(200);
+    expect(nextPingDelayMs('unreachable', true)).toBe(500);
     expect(nextPingDelayMs('unreachable')).toBe(500);
     expect(nextPingDelayMs('error')).toBe(500);
     expect(nextPingDelayMs('timeout')).toBe(200);

@@ -262,6 +262,7 @@ export function parseScope(raw: string): ShareScope | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const scope = value as Record<string, unknown>;
   if (!isStringArray(scope.buIds) || !isStringArray(scope.locationIds)) return null;
+  if (scope.arrivalBuIds !== undefined && !isStringArray(scope.arrivalBuIds)) return null;
   if (typeof scope.locationFiltered !== 'boolean') return null;
   if (!isStringArray(scope.offers) || !scope.offers.every((key) => OFFER_KEY_SET.has(key))) {
     return null;
@@ -271,6 +272,7 @@ export function parseScope(raw: string): ShareScope | null {
   if (range === null || widgets === null) return null;
   return {
     buIds: scope.buIds,
+    ...(scope.arrivalBuIds === undefined ? {} : { arrivalBuIds: scope.arrivalBuIds }),
     locationIds: scope.locationIds,
     locationFiltered: scope.locationFiltered,
     range,

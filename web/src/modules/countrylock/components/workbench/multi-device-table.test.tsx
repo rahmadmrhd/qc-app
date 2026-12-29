@@ -44,7 +44,6 @@ function Harness({
   selectedMac = null,
   onSelectRow = vi.fn(),
   onBulk = { inject: vi.fn(), stop: vi.fn(), remove: vi.fn() },
-  onFillCredential = vi.fn(),
   rowActions = rowActionsOf,
 }: {
   rows?: MultiRow[];
@@ -55,7 +54,6 @@ function Harness({
     stop: (macs: string[]) => void;
     remove?: (macs: string[]) => void;
   };
-  onFillCredential?: (mac: string) => void;
   rowActions?: (row: MultiRow) => RowAction[];
 }) {
   const selection = useRowSelection('all');
@@ -67,7 +65,6 @@ function Harness({
       selection={selection}
       onBulk={onBulk}
       rowActions={rowActions}
-      onFillCredential={onFillCredential}
     />
   );
 }
@@ -97,20 +94,16 @@ test('sel Aksi berisi satu RowActions dropdown per baris, isinya dari rowActions
   ).toBeInTheDocument();
 });
 
-test('baris credentialsExhausted=true menampilkan badge "Ditolak" dan tombol "Isi kredensial…"', async () => {
-  const onFillCredential = vi.fn();
-  render(<Harness onFillCredential={onFillCredential} />);
+test('baris credentialsExhausted=true menampilkan badge "Ditolak"', () => {
+  render(<Harness />);
   const row = screen.getByText('192.168.88.12').closest('tr') as HTMLElement;
   expect(within(row).getByText('Ditolak')).toBeInTheDocument();
-  const fillButton = within(row).getByRole('button', { name: /isi kredensial/i });
-  await userEvent.click(fillButton);
-  expect(onFillCredential).toHaveBeenCalledWith('AA:BB:CC:DD:EE:02');
 });
 
 test('serial kosong tampil "—", tidak pernah "undefined"', () => {
   render(<Harness />);
   const row = screen.getByText('192.168.88.12').closest('tr') as HTMLElement;
-  expect(within(row).getByText('—')).toBeInTheDocument();
+  expect(within(row).getAllByText('—')[0]).toBeInTheDocument();
   expect(row.textContent).not.toMatch(/undefined/);
 });
 

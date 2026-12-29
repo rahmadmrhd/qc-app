@@ -20,6 +20,7 @@ import {
   type LibraryItem,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
+import { useZoomPan } from '@/components/image-viewer/use-zoom-pan';
 import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,7 +32,6 @@ import {
   rotateMarkPoint,
   rotatePhoto,
 } from '../lib/sticker-instructions';
-import { useZoomPan } from '../lib/use-zoom-pan';
 import type { ItemFormInput } from '../schemas';
 import { CopyMarksDialog } from './copy-marks-dialog';
 import { MarkRow } from './mark-row';
@@ -169,7 +169,7 @@ export function StickerInstructionsField({
     const skipped = items.length - added.length;
     setNotice(
       skipped > 0
-        ? `${skipped} gambar tidak ditambahkan (sudah dipakai pada item ini atau melebihi batas ${INSTRUCTION_LIMITS.photos} foto).`
+        ? `${skipped} gambar tidak ditambahkan (sudah dipakai pada tipe ini atau melebihi batas ${INSTRUCTION_LIMITS.photos} foto).`
         : null,
     );
     if (added.length === 0) return 0;
@@ -578,7 +578,7 @@ function PhotoCard({
           ref={zoomPan.viewportRef}
           data-testid={`instruction-editor-viewport-${number}`}
           style={{ contain: 'inline-size' }}
-          className="h-[min(60dvh,28rem)] w-full min-w-0 touch-manipulation overflow-auto p-2"
+          className="h-[min(60dvh,28rem)] w-full min-w-0 touch-pan-x touch-pan-y overflow-auto p-2"
           {...zoomPan.viewportProps}
         >
           <div ref={zoomPan.contentRef} className="mx-auto" style={zoomPan.contentStyle}>

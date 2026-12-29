@@ -20,6 +20,21 @@ describe('pengemasan installer (rencana bagian 4, Task 7)', () => {
     expect(existsSync(fileURLToPath(new URL(`../${icon}`, import.meta.url)))).toBe(true);
   });
 
+  test('bernama "(Desktop)" tanpa mengubah nama exe, folder instalasi, atau folder data', () => {
+    expect(builder).toMatch(/^productName: QC App \(Desktop\)$/m);
+    expect(builder).toMatch(/^ {2}executableName: QC App$/m);
+    // `productName` di package.json akan memindahkan userData (folder @qc/desktop).
+    expect(pkg).not.toHaveProperty('productName');
+  });
+
+  test('shortcut Desktop dan Start dibuat, dengan AUMID yang sama dengan proses (nama dan ikon taskbar)', () => {
+    expect(builder).toMatch(/^ {2}createDesktopShortcut: always$/m);
+    expect(builder).toMatch(/^ {2}createStartMenuShortcut: true$/m);
+    const appId = /^appId: (\S+)$/m.exec(builder)?.[1];
+    expect(appId).toBe('RHDev.QC');
+    expect(read('src/main/channel.ts')).toContain(`: '${appId}'`);
+  });
+
   test('nama installer tetap: QC-App-Setup-<versi>-<arch>.<ext> (dipakai manifest rilis)', () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: placeholder literal YAML electron-builder
     expect(builder).toContain('artifactName: QC-App-Setup-${version}-${arch}.${ext}');
@@ -35,6 +50,25 @@ describe('pengemasan installer (rencana bagian 4, Task 7)', () => {
     expect(pkg.scripts['pack:all']).toContain('--x64 --arm64');
     // `dist` memakai arch dari konfigurasi (x64 + arm64) dan tak boleh mengunggah apa pun.
     expect(pkg.scripts.dist).toContain('--publish never');
+  });
+});
+
+describe('installer beta (spek 2026-12-29): terpasang berdampingan dengan versi rilis', () => {
+  const beta = read('electron-builder.beta.yml');
+
+  test('appId, nama, exe, folder data, dan ikon berbeda; nama installer sama', () => {
+    expect(beta).toMatch(/^extends: \.\/electron-builder\.yml$/m);
+    expect(beta).toMatch(/^appId: RHDev\.QC-beta$/m);
+    expect(read('src/main/channel.ts')).toContain("'RHDev.QC-beta'");
+    expect(beta).toMatch(/^productName: QC App Beta$/m);
+    expect(beta).toMatch(/^ {2}executableName: QC App Beta$/m);
+    // `userData` diturunkan dari nama paket: tanpa ini beta dan rilis berbagi draft dan kunci instans.
+    expect(beta).toMatch(/^ {2}name: '@qc\/desktop-beta'$/m);
+    expect(beta).toMatch(/^ {2}icon: assets\/icon-beta\.ico$/m);
+    expect(existsSync(fileURLToPath(new URL('../assets/icon-beta.ico', import.meta.url)))).toBe(
+      true,
+    );
+    expect(beta).not.toContain('artifactName');
   });
 });
 

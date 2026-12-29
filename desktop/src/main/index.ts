@@ -21,6 +21,7 @@ import {
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
+  ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
@@ -29,6 +30,7 @@ import {
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
 // entri `listBridgeHosts`.
 import { macKey } from '@countrylock/network';
+import { modeGoalOf, type RouterMode, setupGoalOf } from '@countrylock/router';
 import { BUILD_ID_FILE } from '@shared/build-id';
 import {
   app,
@@ -57,11 +59,22 @@ import { createBundleStore } from './bundle/bundle-store';
 import { createBundleSync } from './bundle/bundle-sync';
 import { createCatalogStore } from './catalog/catalog-store';
 import { createCatalogSync } from './catalog/catalog-sync';
-import { CATALOG_TOKEN } from './catalog/catalog-token';
+import { CATALOG_TOKEN, CATALOG_TOKEN_PRODUCTION } from './catalog/catalog-token';
 import { isParallelTipe } from './catalog/parallel-tipe';
+import {
+  APP_ID,
+  APP_TITLE,
+  BETA_SERVERS,
+  DEEP_LINK,
+  IS_BETA,
+  readBetaServer,
+  writeBetaServer,
+} from './channel';
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
+import { createRememberedCredentials } from './device/remembered-credentials';
+import { createRememberedDevices } from './device/remembered-devices';
 import { createElectronDeviceView } from './device-web/electron-view';
 import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
 import { resolveDeviceTarget } from './device-web/target';
@@ -71,6 +84,7 @@ import { forwardBundleHold } from './multi/bundle-hold-forward';
 import { createMultiHost } from './multi/host';
 import { createMultiPorts } from './multi/ports';
 import { applyIp } from './network/apply';
+import { readArp } from './network/arp';
 import { readNetwork } from './network/read';
 import { createNetworkService, type NetworkService } from './network/service';
 import {
@@ -85,14 +99,20 @@ import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
 import { attemptCredentialRotation } from './router/credential-rotation';
-import { listenMndp } from './router/mndp-listener';
+import { syncRouterFiles } from './router/file-sync';
+import { createInjectPreflight, type InjectPreflightRequest } from './router/inject-preflight';
+import { runMacTelnet } from './router/mactelnet-client';
+import { discoverBlank, listenMndp } from './router/mndp-listener';
+import { createModeService } from './router/mode-service';
 import { networkInputKey } from './router/network-key';
+import { createPortSetup } from './router/port-setup';
 import {
   addBridgePort,
   clearArp,
   listBridgeHosts,
   listBridgePorts,
   listInterfaces,
+  listPortConflicts,
   type ProbeRouterOptions,
   probeRouter,
   removeBridgePort,
@@ -101,8 +121,9 @@ import { createRotationService } from './router/rotation-service';
 import { openRotationStore } from './router/rotation-store';
 import { writeRouterBackup } from './router/router-backup';
 import { createRouterCredentialStore } from './router/router-credential-store';
-import { readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
+import { bundleRouterFiles, readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
+import { createSetupService } from './router/setup-service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
@@ -150,7 +171,7 @@ function devIconPath(): string | undefined {
 
 function routeFromArgv(argv: readonly string[]): string | null {
   for (const arg of argv) {
-    const parsed = arg.startsWith('qc://') ? parseQcUrl(arg) : null;
+    const parsed = arg.startsWith(`${DEEP_LINK}://`) ? parseQcUrl(arg) : null;
     if (parsed?.route) return parsed.route;
   }
   return null;
@@ -215,7 +236,7 @@ async function runSmokeUi(): Promise<void> {
 /** URL `qc://auth?...` pada argumen proses (cold start atau second-instance). */
 function authUrlsFromArgv(argv: readonly string[]): string[] {
   return argv.filter((arg) => {
-    if (!arg.startsWith('qc://')) return false;
+    if (!arg.startsWith(`${DEEP_LINK}://`)) return false;
     const parsed = parseQcUrl(arg);
     return parsed?.auth !== undefined || parsed?.authError !== undefined;
   });
@@ -225,7 +246,7 @@ function authUrlsFromArgv(argv: readonly string[]): string[] {
 function handoffsFromArgv(argv: readonly string[]): HandoffInput[] {
   const found: HandoffInput[] = [];
   for (const arg of argv) {
-    const handoff = arg.startsWith('qc://') ? parseQcUrl(arg)?.handoff : undefined;
+    const handoff = arg.startsWith(`${DEEP_LINK}://`) ? parseQcUrl(arg)?.handoff : undefined;
     if (handoff) found.push(handoff);
   }
   return found;
@@ -295,7 +316,14 @@ const ROOT_FILLED_SCRIPT = "(document.getElementById('app')?.childElementCount ?
 function runApp(): void {
   // Identitas aplikasi untuk notifikasi Windows (harus sama dengan `appId` electron-builder agar toast tampil
   // dengan nama/ikon QC App dan kliknya sampai ke proses ini).
-  app.setAppUserModelId('id.my.rhd.qc-app');
+  // Mode dev memakai ID lain: Electron membuat `Electron.lnk` untuk ID itu, yang menimpa nama/ikon aplikasi terpasang.
+  app.setAppUserModelId(app.isPackaged ? APP_ID : `${APP_ID}.dev`);
+  // Beta: folder data dipisah per server SEBELUM kunci instans tunggal dan sebelum `ready`, supaya draft, token, dan
+  // bundel staging tak pernah terbawa ke production.
+  const betaFile = join(app.getPath('userData'), 'beta-server.json');
+  const betaServer = IS_BETA ? readBetaServer(betaFile) : null;
+  if (betaServer) app.setPath('userData', join(app.getPath('userData'), betaServer));
+  const catalogToken = betaServer === 'production' ? CATALOG_TOKEN_PRODUCTION : CATALOG_TOKEN;
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
@@ -359,10 +387,32 @@ function runApp(): void {
 
   app.whenReady().then(() => {
     lockDownSession();
+    if (betaServer) {
+      const other = betaServer === 'staging' ? 'production' : 'staging';
+      const choice = dialog.showMessageBoxSync({
+        type: betaServer === 'production' ? 'warning' : 'question',
+        title: APP_TITLE,
+        message: `Server: ${betaServer.toUpperCase()}`,
+        detail:
+          betaServer === 'production'
+            ? 'Ini data asli. Versi beta dapat memuat fitur yang belum selesai diuji.'
+            : 'Data uji. Ganti server akan membuka ulang aplikasi.',
+        buttons: ['Lanjut', `Ganti ke ${other}`],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (choice === 1) {
+        writeBetaServer(betaFile, other);
+        app.relaunch();
+        app.exit(0);
+        return;
+      }
+    }
     // `qc://` didaftarkan pada aplikasi terkemas; saat pengembangan registri TIDAK ditulis kecuali diminta lewat
     // `QC_DEV_REGISTER_PROTOCOL=1` (tanpa pendaftaran, login Google desktop menggantung di peramban).
+    // Beta mendaftarkan `qc-beta://`, rilis `qc://` (`DEEP_LINK`).
     if (app.isPackaged) {
-      app.setAsDefaultProtocolClient('qc');
+      app.setAsDefaultProtocolClient(DEEP_LINK);
     } else {
       const dev = devProtocolRegistration(
         process.env,
@@ -370,11 +420,14 @@ function runApp(): void {
         process.argv[1],
         app.getPath('userData'),
       );
-      if (dev) app.setAsDefaultProtocolClient('qc', dev.execPath, dev.args);
+      if (dev) app.setAsDefaultProtocolClient(DEEP_LINK, dev.execPath, dev.args);
     }
 
     const userData = app.getPath('userData');
-    const settings = createSettingsStore(join(userData, 'settings.json'));
+    const settings = createSettingsStore(
+      join(userData, 'settings.json'),
+      betaServer ? BETA_SERVERS[betaServer] : undefined,
+    );
     // Token Bearer: terenkripsi safeStorage bila tersedia; bila tidak, hanya di memori.
     const tokens = createTokenStore(
       join(userData, 'auth.json'),
@@ -420,6 +473,7 @@ function runApp(): void {
           openExternal: (target) => shell.openExternal(target),
         });
       },
+      requireLoopback: IS_BETA,
       startLoopback: (onCallback, onError) =>
         startLoopback({
           onCallback,
@@ -475,7 +529,7 @@ function runApp(): void {
     const catalog = createCatalogSync({
       store: catalogStore,
       settings: () => settings.get(),
-      token: CATALOG_TOKEN,
+      token: catalogToken,
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -625,7 +679,7 @@ function runApp(): void {
     let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
-      token: CATALOG_TOKEN,
+      token: catalogToken,
       appVersion: app.getVersion(),
       store: clStore,
       fetchImpl: net.fetch as typeof fetch,
@@ -666,6 +720,34 @@ function runApp(): void {
         }
       },
     });
+    // Kredensial perangkat target yang terbukti berhasil: terenkripsi, sama dengan sandi router di atas.
+    const rememberedCredentials = createRememberedCredentials(
+      join(userData, 'device-credentials.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+      // Daftar kredensial memuat badge perangkat: dimuat ulang saat ingatannya berubah.
+      () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, {
+            count: credentialPool.count(),
+          });
+        }
+      },
+    );
+    /** Sandi yang terbukti dipakai router didahulukan dari sandi bundel (bisa belum dirotasi). */
+    const routerOptionsOf = (loaded: LoadedBundle): ProbeRouterOptions => {
+      const base = routerSyncOptionsFromBundle(loaded);
+      const known = routerCredentials.get(loaded.settings.router.ip);
+      return known ? { ...base, password: known.password } : base;
+    };
+    // Layanan mode router dibuat sesudah jaringan dan Multi; sebelum itu tak ada inject yang dapat dimulai.
+    let preflightWith: ReturnType<typeof createInjectPreflight> | null = null;
+    const injectPreflight = async (request: InjectPreflightRequest): Promise<string | null> =>
+      preflightWith?.(request) ?? null;
     const multiHost = createMultiHost({
       ports: createMultiPorts({
         ensureBundle: () => clBundles.ensure(),
@@ -673,6 +755,9 @@ function runApp(): void {
         events: multiEvents,
         logError: (scope, error) => console.error(`[${scope}]`, error),
         credentialStore: credentialPool.store,
+        remembered: rememberedCredentials,
+        computerArp: readArp,
+        deviceMemory: createRememberedDevices(join(userData, 'multi-devices.json')),
       }),
       ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
@@ -689,6 +774,7 @@ function runApp(): void {
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
       excludeIp: () => clBundles.peek()?.settings.network.computerIp ?? '',
       openExternal: (url) => shell.openExternal(url),
+      preflight: (brandId, ip) => injectPreflight({ mode: 'multi', brandId, ip }),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),
       onStopped: () => {
@@ -732,7 +818,14 @@ function runApp(): void {
     // header `Authorization`; ke renderer hanya `RouterStatus` (tanpa sandi).
     const routerService = createRouterService({
       probe: probeRouter,
-      listen: listenMndp,
+      // Adapter QC siap = minta penemuan lewat adapter itu (cepat); belum = dengar pasif.
+      listen: (options) => {
+        const adapter = networkService.adapter();
+        return listenMndp({
+          ...options,
+          ...(adapter ? { discover: { bindAddress: adapter.ip } } : {}),
+        });
+      },
       bundle: () => {
         const loaded = clBundles.peek();
         return loaded
@@ -741,6 +834,7 @@ function runApp(): void {
               username: loaded.settings.router.username,
               password: loaded.settings.router.password,
               routerHash: loaded.manifest.routerHash,
+              files: bundleRouterFiles(loaded.manifest),
               number: loaded.number,
             }
           : null;
@@ -813,9 +907,21 @@ function runApp(): void {
         close: () => undefined,
       };
     }
+    // G3: cocokkan tiap entri `listBridgeHosts` dengan MAC adaptor Ethernet AKTIF komputer dari
+    // `networkService.status().verdict.adapterMac` (SUDAH dibaca fase 3 -- JANGAN membaca ulang dari OS di
+    // sini). Tak ketemu/gagal baca/tanpa adaptor terkonfirmasi -> null.
+    const computerPort = async (options: ProbeRouterOptions): Promise<string | null> => {
+      const mac = networkService.status().verdict.adapterMac;
+      if (!mac) return null;
+      const result = await listBridgeHosts(options);
+      if (!result.ok) return null;
+      const found = result.hosts.find((host) => macKey(host.mac) === macKey(mac));
+      return found?.interface ?? null;
+    };
     const rotationService = createRotationService({
       rest: {
         listInterfaces,
+        listPortConflicts,
         listBridgePorts,
         addBridgePort,
         removeBridgePort,
@@ -828,17 +934,40 @@ function runApp(): void {
       // seperti `acquireRouterWrite`/`releaseRouterWrite` di atas -- hanya saat FUNGSI ini dipanggil belakangan.
       tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
       release: () => ipcHandle?.releaseRouterWrite(),
-      // G3: cocokkan tiap entri `listBridgeHosts` dengan MAC adaptor Ethernet AKTIF komputer dari
-      // `networkService.status().verdict.adapterMac` (SUDAH dibaca fase 3 -- JANGAN membaca ulang dari OS di
-      // sini). Tak ketemu/gagal baca/tanpa adaptor terkonfirmasi -> null.
-      computerPort: async (options) => {
-        const mac = networkService.status().verdict.adapterMac;
-        if (!mac) return null;
-        const result = await listBridgeHosts(options);
-        if (!result.ok) return null;
-        const found = result.hosts.find((host) => macKey(host.mac) === macKey(mac));
-        return found?.interface ?? null;
+      computerPort,
+    });
+    const modeService = createModeService({
+      store: rotationStore,
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+      computerPort,
+      computerArp: readArp,
+    });
+    const setupService = createSetupService({
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+      blank: {
+        adapter: () => networkService.adapter(),
+        discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
+        macTelnet: runMacTelnet,
       },
+    });
+    const portSetup = createPortSetup({
+      adapter: () => networkService.adapter(),
+      discover: (bindAddress, routerIp) => discoverBlank({ bindAddress, routerIp }),
+      macTelnet: runMacTelnet,
+      router: () => clBundles.peek()?.settings.router ?? null,
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+    });
+    const currentSetupGoal = () => {
+      const loaded = clBundles.peek();
+      return loaded ? (setupGoalOf(loaded.settings) ?? 'unsupported-bundle') : 'no-bundle';
+    };
+    preflightWith = createInjectPreflight({
+      bundle: () => clBundles.peek(),
+      optionsOf: routerOptionsOf,
+      preflight: modeService.preflight,
     });
 
     // `resolveRouterKey` (keputusan pemilik 2026-12-14, mengoreksi "Catatan Implementer butir 3" 2026-12-13):
@@ -863,9 +992,7 @@ function runApp(): void {
     const resolveOptions = async (
       loaded: LoadedBundle,
     ): Promise<{ options: ProbeRouterOptions; routerKey: string } | null> => {
-      const base = routerSyncOptionsFromBundle(loaded);
-      const known = routerCredentials.get(loaded.settings.router.ip);
-      const options = known ? { ...base, password: known.password } : base;
+      const options = routerOptionsOf(loaded);
       const routerKey = await resolveRouterKey(options);
       return routerKey ? { options, routerKey } : null;
     };
@@ -884,6 +1011,14 @@ function runApp(): void {
       if (!profile) return null;
       const resolved = await resolveOptions(loaded);
       return resolved ? { ...resolved, bridgeName: profile.modes.single.interfaceBridge } : null;
+    };
+
+    const currentModeOptions = async (brandId: string, mode: RouterMode) => {
+      const loaded = clBundles.peek();
+      const goal = loaded && modeGoalOf(loaded.settings, brandId, mode);
+      if (!goal) return null;
+      const resolved = await resolveOptions(loaded);
+      return resolved ? { ...resolved, goal } : null;
     };
 
     // Penampil halaman web perangkat di dalam jendela utama. URL SELALU dari sini (bundel aktif atau snapshot Multi) lewat
@@ -930,6 +1065,8 @@ function runApp(): void {
       bundles: clBundles,
       bundleSync: clSync,
       multi: multiHost,
+      remembered: rememberedCredentials,
+      computerArp: readArp,
       credentials: {
         add: (cred) => multiHost.addCredential(cred),
         count: () => credentialPool.count(),
@@ -948,6 +1085,16 @@ function runApp(): void {
       // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
       routerSync: {
         readAndDiff,
+        syncFiles: (options) =>
+          syncRouterFiles({
+            ...options,
+            readBlob: (sha256) => clStore.readBlob(sha256),
+            onProgress: (progress) => {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send(ROUTER_FILES_PROGRESS_EVENT, progress);
+              }
+            },
+          }),
         applyPlan,
         writeBackup: writeRouterBackup,
         // Langkah 4 (G1): mode-detection (`readBridgePortBridges`) dan penulisan penanda `qc-state`
@@ -965,6 +1112,12 @@ function runApp(): void {
       rotationService,
       currentRouterOptions,
       currentBundleOptions,
+      modeService,
+      currentModeOptions,
+      setupService,
+      currentSetupGoal,
+      portSetup,
+      injectPreflight,
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,
@@ -972,7 +1125,12 @@ function runApp(): void {
       runInject: runInjectDetailed,
       pending,
       draft,
-      auth: { status: () => flow.status(), start: () => flow.start(), logout: () => flow.logout() },
+      auth: {
+        status: () => flow.status(),
+        start: () => flow.start(),
+        logout: () => flow.logout(),
+        requestAccess: () => flow.requestAccess(),
+      },
       emitProgress: (event) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);
@@ -1001,15 +1159,23 @@ function runApp(): void {
       },
       app: {
         version: () => app.getVersion(),
-        update: async () =>
+        update: async (expectedVersion) =>
           appUpdater
-            ? appUpdater.updateNow()
+            ? appUpdater.updateNow(expectedVersion)
+            : {
+                status: 'unavailable' as const,
+                message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+              },
+        check: async () =>
+          appUpdater
+            ? appUpdater.check()
             : {
                 status: 'unavailable' as const,
                 message: 'Pembaruan otomatis tidak aktif di instalasi ini',
               },
         openDownloads: async () => {
-          const url = downloadsPageUrl(settings.get().serverUrl);
+          // Pembaruan beta selalu dari staging, apa pun server yang dipilih.
+          const url = downloadsPageUrl(IS_BETA ? BETA_SERVERS.staging : settings.get().serverUrl);
           if (url === null) throw new Error('alamat server tidak sah');
           await shell.openExternal(url);
         },
@@ -1041,6 +1207,10 @@ function runApp(): void {
     });
 
     mainWindow = createMainWindow({
+      // Beta: server aktif selalu terlihat di bilah judul dan taskbar.
+      ...(betaServer
+        ? { title: `${APP_TITLE} · ${betaServer === 'production' ? 'PRODUCTION' : 'Staging'}` }
+        : {}),
       preloadPath: PRELOAD_PATH,
       route: initialRoute,
       iconPath: devIconPath(),
@@ -1257,7 +1427,8 @@ function runApp(): void {
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) void runCheck(0);
     }, UI_POLL_MS).unref();
-    // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam. `refresh` tak
+    // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 30 dtk), tiap menit selama jendela terlihat,
+    // dan tiap jam selama tersembunyi (keputusan pemilik 2026-12-27). `refresh` tak
     // pernah melempar dan tanpa token (build tanpa katalog) tak menyentuh jaringan.
     let lastCatalog = 0;
     const runCatalog = (minGapMs: number): void => {
@@ -1266,7 +1437,7 @@ function runApp(): void {
       void catalog.refresh();
     };
     runCatalog(0);
-    mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
+    mainWindow.on('focus', () => runCatalog(30 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
     // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat, supaya
     // bundel baru sampai tanpa membuka ulang aplikasi. Manifest (juga 304) dan unduhan berbagi batas 600 permintaan per
@@ -1287,11 +1458,12 @@ function runApp(): void {
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) {
         void clSync.refresh({ quiet: true });
+        runCatalog(0);
       }
     }, BUNDLE_POLL_MS).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci
     // rilis tertanam dan alamat server sah. Alamat server yang diubah pengguna berlaku setelah aplikasi dimulai ulang.
-    const updateServerUrl = settings.get().serverUrl;
+    const updateServerUrl = IS_BETA ? BETA_SERVERS.staging : settings.get().serverUrl;
     if (
       RELEASE_PUBLIC_KEY_PEM !== null &&
       shouldRunAppUpdater({
@@ -1319,12 +1491,18 @@ function runApp(): void {
         // NETRAL -- sejak Penting #1, flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`), jadi
         // "penerapan konfigurasi router sedang berjalan" (menyiratkan operator menekan "Terapkan..." secara
         // sadar) tak selalu akurat; "menyinkronkan" benar untuk KEDUA kasus tanpa perlu membedakan sumbernya.
+        // Sesi Multi yang menunggu perangkat juga sibuk: mulai ulang memutus sesinya.
         isBusy: () =>
-          (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
-        busyMessage: () =>
-          ipcHandle?.isRouterApplying()
-            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
-            : 'Inject sedang berjalan, tunggu selesai dulu',
+          (ipcHandle?.isInjecting() ?? false) ||
+          multiHost.isRunning() ||
+          (ipcHandle?.isRouterApplying() ?? false),
+        busyMessage: () => {
+          if (ipcHandle?.isRouterApplying())
+            return 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu';
+          return multiHost.isRunning()
+            ? 'Mode Multi sedang berjalan, hentikan dulu'
+            : 'Inject sedang berjalan, tunggu selesai dulu';
+        },
         log: (message) => console.log(`[pembaruan] ${message}`),
       })
         .then((controller) => {

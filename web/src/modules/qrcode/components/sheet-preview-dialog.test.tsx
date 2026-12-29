@@ -20,21 +20,14 @@ function open() {
   render(<SheetPreviewDialog open onOpenChange={vi.fn()} design={design} logoUrl={null} />);
 }
 
-test('dialog lebar (bukan sempit): kelas lebar maksimum untuk layar sm ke atas diganti, bukan kalah oleh bawaan', () => {
-  open();
-  const dialog = screen.getByRole('dialog');
-  expect(dialog.className).toContain('sm:max-w-5xl');
-  expect(dialog.className).not.toContain('sm:max-w-sm');
-});
-
 test('zoom: mulai 100% (pas lebar); perbesar/perkecil bertahap dan ukuran kanvas mengikuti', async () => {
   open();
-  const canvas = screen.getByLabelText('Gambar lembar 10 × 14');
+  const zoomed = screen.getByTestId('sheet-viewport').firstElementChild as HTMLElement;
   expect(screen.getByText('100%')).toBeInTheDocument();
-  expect(canvas).toHaveStyle({ width: '100%' });
+  expect(zoomed).toHaveStyle({ width: '100%' });
   await userEvent.click(screen.getByRole('button', { name: 'Perbesar zoom' }));
   expect(screen.getByText('125%')).toBeInTheDocument();
-  expect(canvas).toHaveStyle({ width: '125%' });
+  expect(zoomed).toHaveStyle({ width: '125%' });
   await userEvent.click(screen.getByRole('button', { name: 'Perkecil zoom' }));
   await userEvent.click(screen.getByRole('button', { name: 'Perkecil zoom' }));
   expect(screen.getByText('75%')).toBeInTheDocument();
@@ -72,13 +65,15 @@ test('kontrol zoom tetap tampil walau pratinjau gagal dibuat (canvas tak tersedi
   expect(screen.getByRole('button', { name: 'Perbesar zoom' })).toBeInTheDocument();
 });
 
-test('P6: pratinjau lembar layar penuh di ponsel; lebar desktop tetap', () => {
-  open();
-  const dialog = screen.getByRole('dialog');
-  expect(dialog).toHaveAttribute('data-size', 'full-on-phone');
-  expect(dialog.className).toContain('max-md:data-[size=full-on-phone]:h-[var(--vvh,100dvh)]');
-  expect(dialog.className).toContain(
-    'max-md:data-[size=full-on-phone]:pt-[env(safe-area-inset-top)]',
+test('unduh pratinjau lembar: gambar pratinjau apa adanya, bernama "pratinjau-lembar.png"', async () => {
+  const context = new Proxy(
+    { measureText: () => ({ width: 1 }) },
+    { get: (target, key) => (key in target ? target[key as 'measureText'] : () => undefined) },
   );
-  expect(dialog.className).toContain('sm:max-w-5xl');
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA');
+  open();
+  const unduh = await screen.findByRole('link', { name: 'Unduh' });
+  expect(unduh).toHaveAttribute('download', 'pratinjau-lembar.png');
+  expect(unduh).toHaveAttribute('href', 'data:image/png;base64,AA');
 });

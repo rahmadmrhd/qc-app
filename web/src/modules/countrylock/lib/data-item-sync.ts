@@ -31,7 +31,7 @@ export function describeDataItemSync(status: CatalogStatus): DataItemSyncDescrip
       text: last,
       hint:
         status.error === 'REJECTED'
-          ? 'Server menolak sinkron (token tidak cocok atau Data Item dinonaktifkan di server). Data tersimpan terakhir tetap dipakai.'
+          ? 'Server menolak sinkron (token tidak cocok atau Data Tipe dinonaktifkan di server). Data tersimpan terakhir tetap dipakai.'
           : 'Tidak dapat terhubung ke server. Data tersimpan terakhir tetap dipakai.',
       warn: true,
     };

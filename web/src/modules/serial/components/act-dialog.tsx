@@ -507,10 +507,9 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
             itemLabel: serial.itemLabel,
             buLabel: serial.buCode,
             locationLabel: stampLocation,
-            actorName: me.name,
             actorTeam: 'QC',
           },
-    [stampSerial, serial.itemLabel, serial.buCode, stampLocation, me.name],
+    [stampSerial, serial.itemLabel, serial.buCode, stampLocation],
   );
 
   const stickerRows: RecheckStickerRow[] = withStickers
@@ -875,7 +874,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
               </p>
             ) : stickerRows.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Tidak ada stiker yang berlaku bagi item ini.
+                Tidak ada stiker yang berlaku bagi tipe ini.
               </p>
             ) : (
               <RecheckStickerList

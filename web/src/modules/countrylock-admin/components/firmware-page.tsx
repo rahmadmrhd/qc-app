@@ -59,7 +59,7 @@ export function FirmwarePage() {
       id: 'inUse',
       header: 'Dipakai',
       align: 'right',
-      cell: (firmware) => `${firmware.inUseCount} item`,
+      cell: (firmware) => `${firmware.inUseCount} tipe`,
     },
   ];
 
@@ -134,13 +134,13 @@ export function FirmwarePage() {
         usage={
           deleteTarget
             ? deleteTarget.inUseCount > 0
-              ? `Dipakai ${deleteTarget.inUseCount} item.`
-              : 'Tidak dipakai item mana pun.'
+              ? `Dipakai ${deleteTarget.inUseCount} tipe.`
+              : 'Tidak dipakai tipe mana pun.'
             : undefined
         }
         blockedReason={
           deleteTarget && deleteTarget.inUseCount > 0
-            ? 'Firmware yang masih dipakai item tidak dapat dihapus: pindahkan atau ubah firmware item itu dulu.'
+            ? 'Firmware yang masih dipakai tipe tidak dapat dihapus: pindahkan atau ubah firmware tipe itu dulu.'
             : undefined
         }
         onConfirm={confirmDelete}

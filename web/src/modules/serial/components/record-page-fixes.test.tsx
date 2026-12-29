@@ -135,7 +135,7 @@ function renderPage() {
 }
 
 async function pickDefaults() {
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
 }
 
@@ -264,7 +264,7 @@ test('satu pasangan item/BU NOT_FOUND saat simpan hanya menandai barisnya; baris
   renderPage();
   await pickDefaults();
   await paste('GOOD1');
-  await pickLink(screen, 'Item', 'Aruba 2930');
+  await pickLink(screen, 'Tipe', 'Aruba 2930');
   await paste('BAD1');
   apiMock.mockImplementation((id: string, input: Record<string, unknown>) =>
     id === 'serials.stickerOptions' && input.itemId === 'i2'
@@ -275,7 +275,7 @@ test('satu pasangan item/BU NOT_FOUND saat simpan hanya menandai barisnya; baris
   await waitFor(() => expect(saveCalls).toHaveLength(1));
   expect(saveCalls[0]?.rows.map((r) => r.serial)).toEqual(['GOOD1']);
   await waitFor(() => expect(serialValues()).toEqual(['BAD1']));
-  expect(screen.getByText('Pilih ulang item (tidak ditemukan)')).toBeInTheDocument();
+  expect(screen.getByText('Pilih ulang tipe (tidak ditemukan)')).toBeInTheDocument();
   expect(screen.getByText(/1 baris tidak dikirim/)).toBeInTheDocument();
 });
 
@@ -382,7 +382,7 @@ test('impor: item dicocokkan menurut id (bukan label berkas); label usang disega
   expect(within(rowOf('NOLABEL')).getByText('Cisco C9200')).toBeInTheDocument();
   expect(within(rowOf('NOLABEL')).queryByText(/tidak ditemukan/)).toBeNull();
   expect(
-    within(rowOf('GHOST')).getByText('Pilih ulang item (tidak ditemukan)'),
+    within(rowOf('GHOST')).getByText('Pilih ulang tipe (tidak ditemukan)'),
   ).toBeInTheDocument();
   const byId = apiMock.mock.calls.filter(
     (call) => call[0] === 'serials.itemOptions' && Array.isArray(call[1]?.itemIds),
@@ -396,9 +396,9 @@ test('impor: item dicocokkan menurut id (bukan label berkas); label usang disega
 test('bawaan rombongan: tanpa item tampil petunjuk; item terpilih menampilkan stiker yang berlaku, semua tercentang jumlah awal', async () => {
   renderPage();
   expect(
-    screen.getByText('Pilih item dan Business Unit untuk melihat stiker yang berlaku.'),
+    screen.getByText('Pilih tipe dan Business Unit untuk melihat stiker yang berlaku.'),
   ).toBeInTheDocument();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   expect(await screen.findByRole('checkbox', { name: 'Stiker A' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Stiker B' })).toBeChecked();
   expect(screen.getByLabelText('Jumlah Stiker A')).toHaveTextContent('1');
@@ -410,9 +410,9 @@ test('bawaan rombongan: item tanpa stiker berlaku menampilkan pesan', async () =
     id === 'serials.stickerOptions' ? Promise.resolve({ stickers: [] }) : baseApi(id, input),
   );
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   expect(
-    await screen.findByText('Tidak ada stiker yang berlaku bagi item ini.'),
+    await screen.findByText('Tidak ada stiker yang berlaku bagi tipe ini.'),
   ).toBeInTheDocument();
 });
 
@@ -441,12 +441,12 @@ test('bawaan rombongan: bawaan tak diubah = stickers null (semua yang berlaku sa
 
 test('bawaan rombongan: mengganti item mengembalikan pilihan ke bawaan semua tercentang', async () => {
   renderPage();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Stiker B' }));
   expect(screen.getByRole('checkbox', { name: 'Stiker B' })).not.toBeChecked();
-  await pickLink(screen, 'Item', 'Aruba 2930');
+  await pickLink(screen, 'Tipe', 'Aruba 2930');
   expect(await screen.findByRole('checkbox', { name: 'Stiker C' })).toBeChecked();
-  await pickLink(screen, 'Item', 'Cisco C9200');
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
   expect(await screen.findByRole('checkbox', { name: 'Stiker B' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Stiker A' })).toBeChecked();
 });

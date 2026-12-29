@@ -293,5 +293,5 @@ test('dialog: Cetak dan Unduh nonaktif dengan alasan terlihat selama PDF belum t
   await screen.findByText('Form Lama');
   expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeDisabled();
-  expect(screen.getAllByText('PDF masih dibuat, tunggu sebentar').length).toBeGreaterThan(0);
+  expect(screen.getByRole('status')).toHaveTextContent('Sedang dibuat');
 });

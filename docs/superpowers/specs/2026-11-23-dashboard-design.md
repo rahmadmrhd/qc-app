@@ -69,6 +69,7 @@ Kesebelas butir ini mengubah apa yang dibangun, dan semuanya sudah diputuskan at
 | K13 | Widget baru, penerima Kepada/CC/BCC, halaman Tautan dibagikan, ubah tautan, dan sidebar (**DIPUTUSKAN pemilik 2026-11-25**) | (a) Widget Serial baru `sn.total` (total serial dicatat dalam periode, ber-delta naik = baik) dan `sn.avgMinutes` (rata-rata menit per serial = 4 jam x 60 x hari aktif / jumlah serial dalam periode, `AVG_MINUTES_WORK_HOURS` = 4, hari aktif = jumlah hari WIB yang punya minimal satu serial dicatat, kartu menampilkan "N hari" lewat `NumberData.note`; 0 bila tak ada serial; tanpa delta; rumus diperbarui pemilik 2026-11-25, menggantikan 4 jam total per periode); grafik Stok `st.stickersByType` dan `st.movement` berbagi satu baris di desktop. (b) SEMUA pengaturan pengiriman surel yang dapat dikonfigurasi (ringkasan stok, peringatan Postel, surel Serial rusak, laporan terjadwal) memakai tiga daftar penerima: Kepada (To, kunci `recipients`), Tembusan (CC), dan Tembusan tersembunyi (BCC); tiap daftar maks. 20 alamat, satu alamat hanya boleh di satu daftar; alamat diketik lalu Enter menjadi chip (komponen `MailListsFields`, pola `LinkMultiField`). Laporan terjadwal: kolom `cc`/`bcc` (migrasi `0038`, expand-only); laporan lama tetap, penerimanya menjadi To (terlihat bersama; sebelumnya semua bcc dengan `to` = pengirim). Surel uji hanya ke pelaku. (c) Halaman baru `/dashboard/tautan` ("Tautan dibagikan"): daftar SEMUA tautan, baik dari tombol Bagikan maupun terbitan laporan terjadwal; kolom nama, pembagi, dibuat, kedaluwarsa, jumlah widget, status; aksi Salin tautan, Ubah konfigurasi, Cabut; baris membuka halaman detail yang sudah ada (7.7). Dialog "Tautan dibagikan" lama dihapus; tombolnya di Dashboard menjadi tautan ke halaman itu. (d) **Ubah konfigurasi tautan manual di tautan yang sama** (menggantikan aturan "cakupan beku, tak dapat diubah" di 7.1): rute `dashboardShares.update` (`PUT /dashboard-shares/{id}`, aditif tanpa `@2`) mengganti judul, rentang, widget, filter, penawaran filter, dan masa berlaku; cakupan DIBEKUKAN ULANG dengan hak PENGUBAH saat itu; pemegang `manage` yang mengubah tautan orang lain tidak boleh memilih bagian di luar haknya sendiri (ditolak `VALIDATION` generik, tanpa pemotongan diam-diam; hanya tautan aktif dan manual, terbitan laporan atau yang dicabut = `CONFLICT`). Alamat tautan memuat tanggal kedaluwarsa bertanda tangan: tanpa mengubah masa berlaku (`keepExpiry`, bawaan di dialog) alamat TETAP; memperpanjang atau mengganti masa berlaku menghasilkan alamat BARU (alamat lama tetap hanya sampai tanggal semula; dialog hasil menjelaskannya). Audit `dashboard.share_update`. Untuk tautan terbitan laporan terjadwal, "Ubah konfigurasi" membuka form laporannya. (e) Sidebar: "Dashboard" menjadi butir biasa tanpa submenu; "Laporan terjadwal" dan "Tautan dibagikan" berada di section baru "Laporan" (bukan submenu). | Pemilik menyetujui pengubahan aturan cakupan beku dan konsekuensi alamat berubah saat masa berlaku diperpanjang. |
 | K14 | Tampilan surel ramah ponsel (**DIPUTUSKAN pemilik 2026-11-25**) | Surel laporan terjadwal diperbaiki untuk layar sempit: lihat butir 7a.3 (kartu angka 2 per baris lalu 1 kolom di ponsel, batang horizontal berlabel di atas, daftar >2 kolom jadi blok per baris, baris nilai deret disembunyikan, tombol selebar layar). Satu-satunya tambahan yang menyentuh aturan "tanpa gaya selain inline": satu blok `<style>` berisi `@media` saja. | Mengikuti permintaan pemilik; belum diperiksa di klien surel nyata (daftar periksa `docs/dashboard-email-checklist.md`). |
 | K15 | Filter lokasi pada tautan Serial/Laporan tanpa pembatasan lokasi (**DIPUTUSKAN pemilik 2026-11-25**) | Bila BU/lokasi tidak diisi saat membagikan, penonton tetap dapat memfilter: tautan yang memuat widget Serial/Laporan dan TIDAK dibatasi lokasi menawarkan lokasi hak pembagi SAAT INI sebagai pilihan filter lokasi (menyaring Serial/Laporan; menggantikan butir "pilihan lokasi penonton diabaikan bila himpunan beku kosong"). Lokasi di luar hak pembagi tetap diabaikan (bukan diiris ke kosong); tautan yang dibatasi lokasi memakai himpunan beku seperti sebelumnya. Pilihan BU tetap dari himpunan BU beku. | Lokasi bukan hak bagi Serial/Laporan, jadi daftar lokasi pembagi dipakai sebagai pilihan saringan, bukan pembatas; tautan lama tidak berubah bentuknya. |
+| K16 | Grup Barang Masuk (**DIPUTUSKAN pemilik 2026-12-25**) | Tab baru dengan enam widget (`ar.*`, bagian 6), filter grup Merk, izin `arrival: view` per BU. Cakupan BU-nya terpisah (`arrivalBuIds`) agar hak Barang Masuk tak membuka data Serial dan sebaliknya; tautan dan laporan lama tanpa nilai itu tetap sah (dianggap kosong). Hanya entry `active` yang dihitung. Halaman publik dashboard juga memuat tombol Masuk. |
 
 
 Pilihan saya sendiri yang dapat dipotong pemilik tanpa mengubah arsitektur: delta "vs periode lalu" pada number card berperiode, rentang tanggal bergulir ("N hari terakhir") pada tautan, grup Postel, dan beberapa widget di katalog (bagian 6).
@@ -95,6 +96,7 @@ Tiap grup widget punya baris `FilterChip` sendiri di kepala grupnya. **Aturan ke
 | Serial Number | Status, Kustodi, Item |
 | Laporan | Status laporan (terbuka/tertutup), Hasil |
 | Stok Stiker | Jenis stiker, Stiker |
+| Barang Masuk | Merk |
 | Postel | Kondisi |
 
 Pilihan record lain (customer, item, jenis stiker, stiker) memakai `LinkField`/`LinkMultiField` (aturan field relasi); enum memakai `Select`/`MultiSelect`. Daftar pilihan hanya memuat yang boleh dibaca pengguna. Pilihan relasi dicari di server (K9, 2026-11-23): mengetik di chip mengirim kata cari ke `dashboard.options` (halaman pertama, maks. 50; bila masih ada sisa tampil petunjuk "persempit pencarian"), dan nama nilai yang sudah terpilih (termasuk dari URL) diresolusi lewat `ids` sehingga chip tidak menulis "tidak dikenal" untuk record yang sah.
@@ -108,7 +110,7 @@ Ponsel: kisi dua kolom (number card satu kolom jadi berdampingan dua-dua, kartu 
 
 Visual grafik (aturan wajib): warna dari token semantik yang ada (`primary`, `info`, `success`, `warning`, `destructive`, `secondary`), maksimum 6 kategori + "Lainnya"; **jangan hanya warna**: legenda berlabel dan nilai terbaca; tiap grafik punya `role="img"`, `aria-label` ringkasan, dan tabel tersembunyi untuk pembaca layar. Bila menambah token `--chart-*`, pasangannya wajib masuk `web/src/styles.contrast.test.ts` (AA 4,5:1 terang dan gelap); lebih baik memakai ulang token yang ada. Gunakan skill `dataviz` saat membangun.
 
-## 6. Katalog widget v1 (27 widget; DIREVISI pemilik 2026-11-25, lihat K12 di bagian 4)
+## 6. Katalog widget (35 widget; DIREVISI pemilik 2026-11-25 (K12) dan 2026-12-25 (K16), bagian 4)
 
 Singkatan: **B** = filter BU berlaku, **L** = Lokasi, **T** = Tanggal (kolom), ✗ = tidak berlaku. `Δ` = number card dengan perbandingan periode sebelumnya yang sama panjang (pilihan saya); tiap widget Δ menyatakan arah baik (K7). Empat grup (grup Postel DIHAPUS 2026-11-25). Tiap grup tampil sebagai SATU TAB; di dalam tab, number card dikelompokkan di baris paling atas dan satu baris tak pernah mencampur number card dengan jenis lain (satu-satunya pasangan sengaja: Hasil penutupan 5 + Laporan terbuka terlama 7 kolom di layar lebar, kira-kira 40:60). Tiap widget membawa `row` dan `span` (dari 12 kolom) di registri.
 
@@ -164,6 +166,17 @@ Dihapus 2026-11-25: Serial dicatat (number), posisi serial (pie kustodi), dan da
 Dihapus 2026-11-25: Total stok per jenis (diganti Jumlah stiker per jenis dan Total stok per stiker) dan seluruh grup Postel (`pt.condition`, `pt.expiring`; peringatan Postel lewat surel tetap di modul Postel).
 
 Untuk `st.movement`: masuk = entri `kind` `in`; keluar = `out` ditambah pemotongan Serial. Koreksi dan opname tidak dihitung (bukan pergerakan fisik).
+
+### Barang Masuk (`arrival: view` per BU; keputusan pemilik 2026-12-25)
+
+| Id | Visual | Isi | T |
+|---|---|---|---|
+| `ar.entries` | number Δ | Kedatangan (entry) | `arrived_on` |
+| `ar.serials` | number Δ | Serial Number masuk | `arrived_on` |
+| `ar.trend` | line | Serial masuk per periode | `arrived_on` |
+| `ar.byBu` | donut | Serial masuk per BU | `arrived_on` |
+| `ar.byBrand` | bar horizontal | Serial masuk per Merk (10 teratas) | `arrived_on` |
+| `ar.latest` | list | 10 kedatangan terbaru: nomor, tanggal, BU, Merk, jumlah; baris membuka detail kedatangan | `arrived_on` |
 
 ## 7. Tautan publik
 

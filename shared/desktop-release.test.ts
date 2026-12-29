@@ -67,6 +67,22 @@ describe('perbandingan versi', () => {
     expect(compareVersions('2.0.0', '2.0.0')).toBe(0);
     expect(compareVersions('10.0.0', '9.99.99')).toBeGreaterThan(0);
   });
+  test('beta: di bawah rilisnya, urut menurut tanggal lalu nomor; sama dengan semver', () => {
+    const urut = [
+      '1.0.1-261229-01',
+      '1.1.0-261229-01',
+      '1.1.0-261229-02',
+      '1.1.0-261230-01',
+      '1.1.0',
+    ];
+    expect([...urut].reverse().sort(compareVersions)).toEqual(urut);
+    expect(isReleaseFileName(installerName('1.1.0-261229-01', 'arm64'))).toEqual({
+      kind: 'installer',
+      version: '1.1.0-261229-01',
+      arch: 'arm64',
+    });
+    expect(isReleaseFileName('release-1.1.0-beta.json')).toBeNull();
+  });
   test('latestVersion mengabaikan yang bukan X.Y.Z', () => {
     expect(latestVersion(['1.9.0', '1.10.0', 'x', '2.0', '01.0.0'])).toBe('1.10.0');
     expect(latestVersion([])).toBeNull();

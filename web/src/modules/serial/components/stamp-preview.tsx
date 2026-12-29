@@ -16,7 +16,7 @@ export function StampNote({ input }: { input: StampPreviewInput }) {
       data-testid="stamp-preview"
       role="note"
       aria-label="Pratinjau cap"
-      className="w-full rounded-md bg-black/65 px-2 py-1.5 font-mono text-[11px] leading-snug text-white backdrop-blur-[2px]"
+      className="w-full rounded-md bg-black/65 px-2 py-1.5 text-[11px] leading-snug text-white backdrop-blur-[2px]"
     >
       {lines.map((line, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: empat baris tetap, urutan = isi

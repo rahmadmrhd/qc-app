@@ -176,6 +176,8 @@ export const INSTRUCTION_LIMITS = {
   caption: 200,
   /** Panjang maksimum catatan penanda (karakter). */
   markNote: 120,
+  /** Stiker yang dibutuhkan tanpa foto, per item. */
+  needs: 50,
   /** Nilai koordinat maksimum (permil). */
   coordMax: 1000,
 } as const;

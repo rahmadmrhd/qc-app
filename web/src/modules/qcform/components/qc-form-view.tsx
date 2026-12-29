@@ -1,15 +1,13 @@
 import type { QcFormDto } from '@shared/contract';
-import { hasNote, passfailLabels, type QcFormField } from '@shared/qc-form';
-import { type DataColumn, DataTable, LinkCell } from '@/components/data-table';
+import { LinkCell } from '@/components/data-table';
 import { PageContent } from '@/components/page/page-container';
 import { DetailList, ViewMeta, ViewPage, ViewSection } from '@/components/page/view-page';
 import { DeletedBadge } from '@/components/soft-delete/deleted-badge';
 import { DeletedBanner } from '@/components/soft-delete/deleted-banner';
 import { ActiveStatusBadge } from '@/components/status-badge';
-import { Badge } from '@/components/ui/badge';
 import { ActivityLog } from '@/modules/activity/components/activity-log';
-import { MarkdownView } from '@/modules/markdown/markdown-view';
-import { fieldTypeLabel, indentedKeys } from '../lib/fields';
+import { FieldOverview, FormPreview } from './field-overview';
+import { QcFormVersionsPanel } from './versions-panel';
 
 export interface QcFormViewProps {
   /** `undefined` = form tidak ada (id salah, atau terhapus bagi yang tak boleh melihatnya). */
@@ -27,58 +25,6 @@ export interface QcFormViewProps {
   onToggleStatus?: () => void;
   onDelete?: () => void;
   onRestore?: () => void;
-}
-
-function optionsText(field: QcFormField): string {
-  if (field.type === 'number') return field.unit;
-  if (field.type === 'passfail') {
-    const { yes, no } = passfailLabels(field);
-    const note = hasNote(field) ? `; catatan: ${field.noteLabel?.trim() || 'Catatan'}` : '';
-    return `${yes} / ${no}${note}`;
-  }
-  return field.options.join(', ');
-}
-
-/** Kolom tabel isian; isian di bawah sebuah section (`indented`) diberi indentasi, section sendiri tidak. */
-function fieldColumns(indented: ReadonlySet<string>): DataColumn<QcFormField>[] {
-  return [
-    {
-      id: 'label',
-      header: 'Isian',
-      mobile: 'title',
-      cell: (field) => (
-        <div className={indented.has(field.key) ? 'ml-5 border-l-2 border-muted pl-3' : undefined}>
-          <span className={field.type === 'section' ? 'font-semibold' : undefined}>
-            {field.label}
-          </span>
-          {field.help.trim() !== '' ? (
-            <MarkdownView
-              source={field.help}
-              className="text-xs text-muted-foreground [&_p]:my-0.5"
-            />
-          ) : null}
-        </div>
-      ),
-    },
-    { id: 'type', header: 'Jenis', cell: (field) => fieldTypeLabel(field.type) },
-    {
-      id: 'required',
-      header: 'Wajib',
-      cell: (field) =>
-        field.type === 'section' ? null : field.required ? (
-          <Badge color="warning" variant="soft">
-            Wajib
-          </Badge>
-        ) : (
-          'Opsional'
-        ),
-    },
-    {
-      id: 'options',
-      header: 'Pilihan / satuan',
-      cell: optionsText,
-    },
-  ];
 }
 
 /** Teks peringatan hapus Template Form QC: memakai total semua Tipe hidup tertaut (`itemCount`), bukan hanya yang terlihat di BU pembaca. */
@@ -115,6 +61,49 @@ export function QcFormView({
   }
   const deleted = form.deleted !== undefined;
   const inputCount = form.fields.filter((field) => field.type !== 'section').length;
+  const detail = (
+    <div className="space-y-6">
+      <ViewSection title="Ringkasan">
+        <DetailList
+          items={[
+            { label: 'Nama', value: form.name },
+            {
+              label: 'Deskripsi',
+              value:
+                form.description.trim() === '' ? null : (
+                  <span className="break-words whitespace-pre-wrap">{form.description}</span>
+                ),
+            },
+            { label: 'Versi', value: `v${form.version}` },
+            { label: 'Jumlah isian', value: String(inputCount) },
+            { label: 'Hasil pengisian', value: String(form.resultCount) },
+          ]}
+        />
+      </ViewSection>
+      <ViewSection title="Isian">
+        <FieldOverview fields={form.fields} />
+      </ViewSection>
+      <ViewSection title="Tipe terhubung">
+        {form.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Belum ada Tipe yang memakai form ini.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {form.items.map((item) => (
+              <li key={item.id}>
+                {canOpenItem ? (
+                  <LinkCell to="/item/$itemId" params={{ itemId: item.id }}>
+                    {item.label}
+                  </LinkCell>
+                ) : (
+                  item.label
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ViewSection>
+    </div>
+  );
   return (
     <ViewPage
       title={form.name}
@@ -176,55 +165,15 @@ export function QcFormView({
           <ActivityLog kind="qcForm" id={form.id} createdAt={form.createdAt} />
         </>
       }
-    >
-      <div className="space-y-6">
-        <ViewSection title="Ringkasan">
-          <DetailList
-            items={[
-              { label: 'Nama', value: form.name },
-              {
-                label: 'Deskripsi',
-                value:
-                  form.description.trim() === '' ? null : (
-                    <span className="break-words whitespace-pre-wrap">{form.description}</span>
-                  ),
-              },
-              { label: 'Versi', value: `v${form.version}` },
-              { label: 'Jumlah isian', value: String(inputCount) },
-              { label: 'Hasil pengisian', value: String(form.resultCount) },
-            ]}
-          />
-        </ViewSection>
-        <ViewSection title="Isian">
-          <DataTable
-            rows={form.fields}
-            rowKey={(field) => field.key}
-            columns={fieldColumns(indentedKeys(form.fields))}
-            label="Isian form"
-            fit="content"
-            empty="Belum ada isian."
-          />
-        </ViewSection>
-        <ViewSection title="Tipe terhubung">
-          {form.items.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Belum ada Tipe yang memakai form ini.</p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              {form.items.map((item) => (
-                <li key={item.id}>
-                  {canOpenItem ? (
-                    <LinkCell to="/item/$itemId" params={{ itemId: item.id }}>
-                      {item.label}
-                    </LinkCell>
-                  ) : (
-                    item.label
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </ViewSection>
-      </div>
-    </ViewPage>
+      tabs={[
+        { id: 'detail', label: 'Detail', content: detail },
+        { id: 'preview', label: 'Pratinjau', content: <FormPreview fields={form.fields} /> },
+        {
+          id: 'versions',
+          label: 'Versi',
+          content: <QcFormVersionsPanel form={form} canEdit={canEdit && !deleted} />,
+        },
+      ]}
+    />
   );
 }

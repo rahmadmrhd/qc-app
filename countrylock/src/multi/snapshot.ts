@@ -3,7 +3,7 @@
 
 import { credentialSource } from './credentials';
 import type { DeviceRecord } from './registry';
-import type { DeviceStatus } from './types';
+import type { DeviceStatus, MultiTarget } from './types';
 
 export interface MultiDeviceDto {
   mac: string;
@@ -15,6 +15,8 @@ export interface MultiDeviceDto {
   serial: string;
   country: string;
   credentialsExhausted: boolean;
+  /** Antrean habis karena masa berlaku entrinya; tiada dari desktop lama. */
+  credentialsLapsed?: boolean;
   alreadyRegistered: boolean;
   injectedThisSession: boolean;
   log: string[];
@@ -37,6 +39,8 @@ export interface MultiCounts {
 
 export interface MultiSnapshot {
   running: boolean;
+  /** Pilihan form batch yang berjalan, agar tampilan yang dipasang ulang dapat memulihkannya. */
+  batch?: MultiTarget & { brandId?: string; firmwareCode: string };
   blockedReason: string | null;
   queueStopped: boolean;
   autoInject: boolean;
@@ -63,6 +67,7 @@ export function toDeviceDto(d: DeviceRecord): MultiDeviceDto {
     serial: d.serial,
     country: d.country,
     credentialsExhausted: d.credentialsExhausted,
+    credentialsLapsed: d.credentialsLapsed,
     alreadyRegistered: d.alreadyRegistered,
     injectedThisSession: d.injectedThisSession,
     log: [...d.log],

@@ -55,7 +55,7 @@ function mount() {
 }
 
 async function fillAndSubmit() {
-  await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Tipe' }));
   await userEvent.click(await screen.findByRole('option', { name: /PBE M5-400/ }));
   await userEvent.click(screen.getByRole('tab', { name: 'Nomor sertifikat' }));
   await userEvent.type(screen.getByLabelText('Nomor sertifikat 1'), 'AB-1');

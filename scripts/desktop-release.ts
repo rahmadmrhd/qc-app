@@ -35,7 +35,7 @@ const INSTALLER_MIME = 'application/octet-stream';
 const MANIFEST_MIME = 'application/json';
 const SIGNATURE_MIME = 'text/plain';
 const LIST_PAGE_SIZE = 200;
-const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-\d{6}-\d{2})?$/;
 
 interface FileDigest {
   size: number;
@@ -76,7 +76,9 @@ export interface BuildManifestInput {
 /** Membangun `release-<versi>.json` kanonik dari installer di `dir`. Melempar bila ada installer hilang atau hasilnya tak sah. */
 export async function buildReleaseManifest(input: BuildManifestInput): Promise<string> {
   if (!VERSION_PATTERN.test(input.version)) {
-    throw new Error('Versi rilis harus berbentuk X.Y.Z (tanpa awalan nol atau akhiran).');
+    throw new Error(
+      'Versi rilis harus berbentuk X.Y.Z atau beta X.Y.Z-yymmdd-ii (tanpa awalan nol).',
+    );
   }
   const files: ReleaseFile[] = [];
   for (const arch of RELEASE_ARCHS) {

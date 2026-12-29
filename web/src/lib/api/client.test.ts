@@ -492,3 +492,23 @@ test('426 polos (mis. dari proksi) = INTERNAL dan level tetap none', async () =>
   expect(error).toMatchObject({ code: 'INTERNAL', status: 426 });
   expect(getOutdatedLevel()).toBe('none');
 });
+
+test('unduhan lewat POST: badan JSON dikirim dan balasan biner menjadi bytes + nama berkas', async () => {
+  const { api, fetchImpl } = setup(
+    () =>
+      new Response(new Uint8Array([0x50, 0x4b]), {
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': 'attachment; filename="QC 2026.xlsx"',
+        },
+      }),
+  );
+  const url = 'https://docs.google.com/spreadsheets/d/abc';
+  const data = await api('serials.fetchSheet', { url });
+  const call = lastCall(fetchImpl);
+  expect(call.url).toBe('/api/v1/serials/import-sheet');
+  expect(call.init.method).toBe('POST');
+  expect(JSON.parse(String(call.init.body))).toEqual({ url });
+  expect(data.filename).toBe('QC 2026.xlsx');
+  expect([...data.bytes]).toEqual([0x50, 0x4b]);
+});

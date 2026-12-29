@@ -1,7 +1,8 @@
 # Pengemasan QC App (Windows x64 dan arm64, NSIS per pengguna tanpa hak admin). Hasil: desktop/dist-app/.
 # Nama installer dipatok (dipakai manifest rilis `release-<versi>.json`; shared/desktop-release.ts `installerName`).
-appId: id.my.rhd.qc-app
-productName: QC App
+appId: RHDev.QC
+# "(Desktop)" membedakan aplikasi ini dari PWA "QC App" di shortcut, taskbar, dan daftar aplikasi Windows.
+productName: QC App (Desktop)
 directories:
   output: dist-app
 files:
@@ -19,6 +20,8 @@ extraResources:
   - from: ../server/dist
     to: ui-baseline
 win:
+  # Nama exe dan folder instalasi tetap tanpa tanda kurung (NSIS menolak kurung sebagai nama folder).
+  executableName: QC App
   # Dipakai exe, installer, dan uninstaller. Beda dari ikon web/PWA; dibuat `scripts/make-desktop-icon.ts`.
   icon: assets/icon.ico
   target:
@@ -31,4 +34,7 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
+  # `always` = shortcut Desktop dibuat lagi saat pasang ulang, walau pernah dihapus.
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
   artifactName: QC-App-Setup-${version}-${arch}.${ext}

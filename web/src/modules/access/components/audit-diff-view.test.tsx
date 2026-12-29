@@ -68,7 +68,7 @@ test('permissions memakai nama modul dan level yang mudah dibaca', () => {
   );
   const permissions = row('permissions');
   expect(within(permissions).getByText('Akses per modul')).toBeInTheDocument();
-  const item = within(permissions).getByText('Data Item', { exact: false }).closest('li');
+  const item = within(permissions).getByText('Data Tipe', { exact: false }).closest('li');
   expect(item).toHaveAttribute('data-kind', 'changed');
   expect(within(item as HTMLElement).getByText('Ubah').tagName).toBe('DEL');
   expect(within(item as HTMLElement).getByText('Kelola').tagName).toBe('INS');

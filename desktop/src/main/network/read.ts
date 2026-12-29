@@ -9,15 +9,29 @@ import type {
   NetAdapter,
   NetAddress,
   NetworkSnapshot,
+  ReadProblem,
 } from '@countrylock/network';
 import { UNREADABLE_GATEWAY } from '@countrylock/network';
 import { defaultRunner, MODULE_PRELUDE, type PowerShellRunner } from './powershell';
 
 export class ReadError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly problem: ReadProblem = 'failed',
+  ) {
     super(message);
     this.name = 'ReadError';
   }
+}
+
+/** Sebab proses PowerShell gagal. Kode keluar 4 = `MODULE_PRELUDE` gagal mengimpor modul. */
+function problemOf(error: unknown): ReadProblem {
+  const { killed, code } = (error ?? {}) as { killed?: unknown; code?: unknown };
+  if (killed === true) return 'timeout';
+  if (code === 4) return 'modules';
+  if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'UNKNOWN')
+    return 'blocked';
+  return 'failed';
 }
 
 /** Satu baris, tanpa tanda kutip ganda: aman dilewatkan sebagai argumen `-Command`. */
@@ -165,6 +179,7 @@ export async function readNetwork(run: PowerShellRunner = defaultRunner): Promis
   } catch (error) {
     throw new ReadError(
       `PowerShell tidak dapat dijalankan: ${error instanceof Error ? error.message : String(error)}`,
+      problemOf(error),
     );
   }
   return parseSnapshot(stdout);

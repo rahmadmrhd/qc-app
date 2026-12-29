@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 
-import { handoffUrl, openInDesktop } from './handoff';
+import { deepLinkScheme, handoffUrl, openInDesktop } from './handoff';
 
 const original = window.location;
 let assigned = '';
@@ -45,4 +45,9 @@ test('galat permintaan tiket diteruskan dan tidak membuka apa pun', async () => 
   apiMock.mockRejectedValue(new Error('gagal'));
   await expect(openInDesktop()).rejects.toThrow('gagal');
   expect(assigned).toBe('');
+});
+
+test('web staging membuka beta, selain itu aplikasi rilis', () => {
+  expect(deepLinkScheme('qc-dev.rhd.my.id')).toBe('qc-beta');
+  expect(deepLinkScheme('qc.rhd.my.id')).toBe('qc');
 });

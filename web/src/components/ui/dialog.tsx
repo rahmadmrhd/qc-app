@@ -193,17 +193,17 @@ function DialogFooter({
       <div
         data-slot="dialog-footer"
         className={cn(
-          "sticky -bottom-4 z-10 -mx-4 -mb-4 mt-auto flex flex-col-reverse gap-2 rounded-b-xl border-t bg-popover bg-linear-to-b from-muted/50 to-muted/50 p-4 sm:flex-row sm:justify-end",
+          "sticky -bottom-4 z-10 -mx-4 -mb-4 mt-auto flex flex-row flex-wrap justify-end gap-2 rounded-b-xl border-t bg-popover bg-linear-to-b from-muted/50 to-muted/50 p-4",
           className
         )}
         {...props}
       >
-        {children}
         {showCloseButton && (
           <DialogPrimitive.Close asChild>
             <Button variant="outline">Close</Button>
           </DialogPrimitive.Close>
         )}
+        {children}
       </div>
     </>
   )

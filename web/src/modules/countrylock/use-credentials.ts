@@ -31,6 +31,7 @@ export interface CredentialRow {
   id: number;
   username: string;
   password: string;
+  devices?: { serial: string; mac?: string }[];
 }
 
 export interface UseCredentials {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createCredentialStore } from '../credentials/pool';
 import { createMultiEngine, EMIT_MIN_INTERVAL_MS, type MultiStartConfig } from './engine';
 import { createFakePorts, serialOfIp } from './fakes';
 import type { MultiSnapshot } from './snapshot';
@@ -137,6 +138,110 @@ describe('engine: pemindaian dan loop perangkat', () => {
     await engine.stop();
   });
 
+  test('sandi tersimpan dicoba sesudah antrean; tak terbaca tidak dianggap ditolak', async () => {
+    const f = createFakePorts();
+    const answers = [
+      { ok: false, error: 'UNAVAILABLE' } as const,
+      { ok: true, model: 'M', serial: 'SN', country: 'ID', credentialId: 1 } as const,
+    ];
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = () => ({ ok: false, error: 'PERMISSION_DENIED' });
+    const engine = createMultiEngine({
+      ...f.ports,
+      readRemembered: async () => answers.shift() ?? null,
+    });
+    engine.start(cfg());
+    await f.advance(400);
+    expect(device(engine, MAC1)?.credentialsExhausted).toBe(false);
+    await f.advance(5000);
+    expect(device(engine, MAC1)).toMatchObject({ status: 'ready', serial: 'SN' });
+    await engine.stop();
+  });
+
+  test('snapshot memuat pilihan batch selama berjalan saja', async () => {
+    const { engine } = setup();
+    expect(engine.snapshot().batch).toBeUndefined();
+    engine.start(cfg());
+    expect(engine.snapshot().batch).toMatchObject({
+      ...cfg().target,
+      firmwareCode: cfg().firmwareCode,
+    });
+    await engine.stop();
+    expect(engine.snapshot().batch).toBeUndefined();
+  });
+
+  test('perangkat tak menjawab saat sandi tersimpan dicoba: dibatasi, lalu dianggap habis', async () => {
+    const f = createFakePorts();
+    let remembered = 0;
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = () => ({ ok: false, error: 'PERMISSION_DENIED' });
+    const engine = createMultiEngine({
+      ...f.ports,
+      readRemembered: async () => {
+        remembered += 1;
+        return { ok: false, error: 'UNAVAILABLE' };
+      },
+    });
+    engine.start(cfg());
+    await f.advance(60_000);
+    expect(remembered).toBe(3);
+    expect(f.calls.readInfo).toHaveLength(1);
+    expect(device(engine, MAC1)?.credentialsExhausted).toBe(true);
+    await engine.stop();
+  });
+
+  test('entri yang ditambahkan selagi sandi tersimpan dicoba ikut dicoba', async () => {
+    const f = createFakePorts();
+    let release = (): void => {};
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) =>
+      cred.password === Q1_PW
+        ? { ok: true, model: 'M', serial: 'SN', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    const engine = createMultiEngine({
+      ...f.ports,
+      readRemembered: () =>
+        new Promise((resolve) => {
+          release = () => resolve(null);
+        }),
+    });
+    engine.start(cfg());
+    await f.advance(3000);
+    engine.addCredential({ username: 'admin', password: Q1_PW });
+    release();
+    await f.advance(3000);
+    expect(device(engine, MAC1)?.status).toBe('ready');
+    await engine.stop();
+  });
+
+  test('berhasil lewat sandi tersimpan: dibaca ulang sesudah ping putus tetap memakai entri itu', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(f.ports.now);
+    let up = true;
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) =>
+      cred.password === Q1_PW
+        ? { ok: true, model: 'M', serial: 'SN', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    const engine = createMultiEngine({
+      ...f.ports,
+      credentialStore: store,
+      ping: async () => up,
+      readRemembered: async () => {
+        const credentialId = store.add({ username: 'admin', password: Q1_PW }, f.ports.now());
+        return { ok: true, model: 'M', serial: 'SN', country: 'ID', credentialId };
+      },
+    });
+    engine.start(cfg());
+    await f.advance(3000);
+    up = false;
+    await f.advance(3000);
+    up = true;
+    await f.advance(3000);
+    expect(device(engine, MAC1)).toMatchObject({ status: 'ready', credentialsExhausted: false });
+    await engine.stop();
+  });
+
   test('(d) kredensial habis: tiap kredensial dicoba sekali, tak ada readInfo lagi; kredensial baru = satu percobaan lagi', async () => {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
@@ -163,10 +268,14 @@ describe('engine: pemindaian dan loop perangkat', () => {
     expect(device(engine, MAC1)?.credentialsExhausted).toBe(true);
     await f.advance(30_000);
     expect(f.calls.readInfo).toHaveLength(4);
-    // duplikat tidak memicu apa pun
+    // pasangan yang ditambahkan lagi dicoba sekali lagi (sandi perangkat bisa baru diganti)
     engine.addCredential({ username: 'x', password: 'third-pass' });
-    await f.advance(5000);
-    expect(f.calls.readInfo).toHaveLength(4);
+    await f.advance(30_000);
+    expect(f.calls.readInfo).toHaveLength(5);
+    // hanya entri itu: yang lain tidak diulang
+    engine.addCredential({ username: 'admin', password: Q1_PW });
+    await f.advance(30_000);
+    expect(f.calls.readInfo).toHaveLength(6);
     await engine.stop();
   });
 

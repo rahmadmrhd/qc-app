@@ -267,7 +267,7 @@ test('offline dengan katalog tersinkron: Tipe berform memakai QcFormDialog dan m
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
-  await pickLink(screen, 'Item', 'Ubiquiti AF-5XHD');
+  await pickLink(screen, 'Tipe', 'Ubiquiti AF-5XHD');
   // Satu-satunya lokasi di katalog (QC-A) terisi dan terkunci otomatis oleh RecordPage.
   const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
   await waitFor(() => expect(scan).toBeEnabled());
@@ -312,7 +312,7 @@ test('offline tanpa katalog tersinkron: Tipe berform tidak tersedia sehingga tid
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
-  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Item' }));
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Tipe' }));
   expect(screen.queryByRole('option', { name: 'Ubiquiti AF-5XHD' })).toBeNull();
   expect(within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)')).toBeDisabled();
 });
@@ -343,7 +343,7 @@ test('G3: onlineManager offline tidak menggantung lookupMany sehingga dialog For
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
-  await pickLink(screen, 'Item', 'Ubiquiti AF-5XHD');
+  await pickLink(screen, 'Tipe', 'Ubiquiti AF-5XHD');
   const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
   await waitFor(() => expect(scan).toBeEnabled());
   await userEvent.type(scan, 'OFFNET01{Enter}');
@@ -422,7 +422,7 @@ test('K4: offline dengan Tipe wajib foto di katalog menerapkan proofMin (menahan
   expect(apiMock).not.toHaveBeenCalledWith('serials.saveBatch', expect.anything());
 
   // Scan baru pada Tipe wajib foto + berform di mode offline juga menahan langkah Foto bukti.
-  await pickLink(screen, 'Item', 'Ubiquiti AF-Proof');
+  await pickLink(screen, 'Tipe', 'Ubiquiti AF-Proof');
   const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
   await waitFor(() => expect(scan).toBeEnabled());
   await userEvent.type(scan, 'PROOFSCAN1{Enter}');
@@ -433,4 +433,45 @@ test('K4: offline dengan Tipe wajib foto di katalog menerapkan proofMin (menahan
   await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
   expect(within(formDialog).getByText(/Wajib foto minimal 2/)).toBeInTheDocument();
   expect(within(formDialog).getByRole('button', { name: 'Tambahkan ke draft' })).toBeDisabled();
+});
+
+test('ubah baris (satu dialog): Terapkan ditahan selama foto diunggah, lalu foto menempel di baris', async () => {
+  const onClose = vi.fn();
+  let latest: StagingRow[] = [];
+  function EditHost() {
+    const [rows, setRows] = useState<StagingRow[]>([makeRow('AAA111')]);
+    latest = rows;
+    return (
+      <RecordDialog
+        open
+        editId={rows[0]?.clientId ?? null}
+        onOpenChange={onClose}
+        draft={{ rows, replace: setRows }}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <EditHost />
+    </QueryClientProvider>,
+  );
+  const dialog = await screen.findByRole('dialog', { name: /Ubah baris/ });
+  const apply = within(dialog).getByRole('button', { name: 'Terapkan' });
+  await waitFor(() => expect(apply).toBeEnabled());
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Tambah foto' }));
+  const picker = await screen.findByRole('alertdialog', { name: 'Foto bukti' });
+  fireEvent.change(picker.querySelector('input[type="file"]') as HTMLInputElement, {
+    target: { files: [new File([new Uint8Array(4)], 'f.jpg', { type: 'image/jpeg' })] },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /^Tambahkan \(1\)/ }));
+  await waitFor(() => expect(uploads).toHaveLength(1));
+  expect(apply).toBeDisabled();
+  await act(async () => uploads[0]?.ok());
+  await waitFor(() => expect(apply).toBeEnabled());
+  await userEvent.click(apply);
+  expect(latest[0]?.proofPhotos).toHaveLength(1);
+  expect(onClose).toHaveBeenCalledWith(false);
+  expect(aborted).toBe(0);
 });

@@ -208,7 +208,7 @@ test('pilih semua lalu Hapus: konfirmasi menyebut jumlah item, qrcodes.removeBat
   expect(within(bar).getByText('2 dipilih')).toBeInTheDocument();
   await userEvent.click(within(bar).getByRole('button', { name: 'Hapus' }));
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Memuat 2 item');
+  expect(dialog).toHaveTextContent('Memuat 2 tipe');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
   await waitFor(() => expect(callsOf('qrcodes.removeBatch')).toHaveLength(1));
   expect(callsOf('qrcodes.removeBatch')[0]?.input).toEqual({ ids: ['q1', 'q2'] });
@@ -326,5 +326,8 @@ test('ponsel (360 px): kartu, tombol Buat konfigurasi tetap terjangkau, tanpa ta
   await mount();
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.getByRole('link', { name: 'MB q1' })).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: /Buat konfigurasi/ }).length).toBeGreaterThan(0);
+  // Lebih dari satu aksi: laci tombol mengambang, "Buat konfigurasi" paling bawah.
+  await userEvent.click(screen.getByRole('button', { name: 'Aksi lainnya' }));
+  const actions = within(await screen.findByRole('dialog')).getAllByRole('button');
+  expect(actions.at(-1)).toHaveTextContent(/Buat konfigurasi/);
 });

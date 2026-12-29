@@ -173,7 +173,7 @@ export function ItemFilters({
           label="Filter instruksi stiker"
           hideLabel
           options={[
-            { value: 'all', label: 'Semua item' },
+            { value: 'all', label: 'Semua tipe' },
             { value: 'none', label: 'Belum ada instruksi stiker' },
           ]}
           value={filter.instruction}
@@ -190,7 +190,7 @@ export function ItemFilters({
           label="Filter Manual Book"
           hideLabel
           options={[
-            { value: 'all', label: 'Semua item' },
+            { value: 'all', label: 'Semua tipe' },
             { value: 'missing', label: 'Belum ada QR Manual Book' },
           ]}
           value={filter.manualBook}
@@ -207,7 +207,7 @@ export function ItemFilters({
           label="Filter Postel"
           hideLabel
           options={[
-            { value: 'all', label: 'Semua item' },
+            { value: 'all', label: 'Semua tipe' },
             { value: 'missing', label: 'Belum ada Postel' },
           ]}
           value={postel}

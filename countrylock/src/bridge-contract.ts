@@ -25,18 +25,29 @@ import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from '.
 import type { AddResult, PendingEntry } from './pending';
 import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
 import { POOL_NAME_MAX } from './router/apply-plan';
+import type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
+import type { RouterMode } from './router/mode-plan';
+import { type PortConfigKind, SAFE_INTERFACE_NAME } from './router/port-usage';
 import type { RouterDiff } from './router/reconcile';
+import type {
+  RouterSetupInspection,
+  RouterSetupResult,
+  SetupDeviceMode,
+} from './router/setup-plan';
 import type {
   RotationResult,
   RotationStatus,
+  RouterDiffOutcome,
   RouterInterface,
   RouterInventory,
-  RouterProbeOutcome,
+  RouterModeResult,
+  RouterModeStatus,
   RouterStatus,
 } from './router/types';
 import type { Brand } from './script-template';
 
 export {
+  ACCESS_REQUEST_BRIDGE_VERSION,
   APP_BRIDGE_VERSION,
   AUTH_CHANGE_EVENT,
   AUTH_ERROR_BRIDGE_VERSION,
@@ -101,16 +112,26 @@ export type {
   ApplyPlanResult,
   ApplyStep,
 } from './router/apply-plan';
+export type { RouterFilePlan, RouterFileSyncProgress, RouterFileSyncResult } from './router/files';
+export type { ModeMismatch, RouterMode } from './router/mode-plan';
 export type { RouterDiff } from './router/reconcile';
+export type {
+  RouterSetupFailure,
+  RouterSetupInspection,
+  RouterSetupResult,
+} from './router/setup-plan';
 export type {
   MarkerState,
   MndpDevice,
   RotationOutcome,
   RotationResult,
   RotationStatus,
+  RouterDiffOutcome,
   RouterFacts,
   RouterInterface,
   RouterInventory,
+  RouterModeResult,
+  RouterModeStatus,
   RouterProbeOutcome,
   RouterStatus,
   RouterVerdictKind,
@@ -166,13 +187,13 @@ export interface InjectResult {
   stage: 'completed' | 'failed' | 'cancelled';
   message: string;
   /**
-   * Model/serial/negara perangkat (tahap `verifying`, mode tunggal saja): berasal dari `knownInfo` pra-skrip
-   * (butir 70) begitu tahap itu dimulai, atau dari bacaan verifikasi pasca-skrip bila itu juga berhasil. Dapat
-   * terisi WALAU `ok: false` (verifikasi pasca-skrip gagal/time-out, mis. perangkat reboot) — SN tetap diketahui
-   * dari `knownInfo`, hanya ditandai "perlu dicek ulang" oleh pemanggil, bukan dibuang. Kosong bila tak pernah
-   * diketahui sama sekali (tanpa `knownInfo` dan bacaan baru pun gagal).
+   * Model/serial/negara dari bacaan SESUDAH skrip saja (mode tunggal). `ok` ditentukan hanya oleh skrip (keputusan
+   * pemilik 2026-12-27): kosong = perangkat belum terbaca ulang (mis. sedang reboot), pemanggil menandai baris
+   * "perlu dicek ulang" dan memakai SN dari `InjectProgressDto.info` tahap `verifying`.
    */
   info?: { model: string; serial: string; country: string };
+  /** Ditahan pemeriksaan router sebelum skrip dikirim: perangkat belum tersentuh, jadi boleh dicoba lagi. */
+  held?: true;
 }
 
 export interface InjectProgressDto {
@@ -221,7 +242,12 @@ export interface AuthStatus {
   email: string | null;
   serverUrl: string;
   error?: AuthErrorCode;
+  /** Jembatan v25 (`ACCESS_REQUEST_BRIDGE_VERSION`): login terakhir ditolak dan akses dapat diminta untuk email ini. */
+  accessRequest?: { email: string };
 }
+
+/** Hasil `auth.requestAccess`: `expired` = bukti login habis, masuk lagi. */
+export type AccessRequestResult = 'sent' | 'cooldown' | 'expired' | 'failed';
 
 /** Pemberitahuan bundel UI baru siap diterapkan (tanpa isi bundel). */
 export interface UiUpdateInfo {
@@ -247,7 +273,7 @@ export interface CatalogSnapshot {
 
 /**
  * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari profil Merk di bundel
- * aktif: driver selalu ubiquiti, `brandId` memilih Merknya, tanpa itu profil pertama), jadi sandi tak pernah lewat renderer.
+ * aktif: `brandId` memilih Merknya, tanpa itu profil Ubiquiti pertama; Merk bercara Mikrotik hanya untuk Tipe yang boleh paralel), jadi sandi tak pernah lewat renderer.
  * `parallel` juga tak ikut: proses utama mencari Tipe `target.itemId` di katalognya sendiri. `excludeIp` juga tak ikut:
  * proses utama mengisinya dari IP komputer di bundel (skema jembatan masih menerima dan mengabaikannya demi UI lama).
  */
@@ -273,6 +299,8 @@ export interface CredentialListDto {
   id: number;
   username: string;
   password: string;
+  /** Perangkat yang pernah berhasil masuk dengan pasangan ini; tiada dari desktop lama. */
+  devices?: { serial: string; mac?: string }[];
 }
 
 /**
@@ -283,6 +311,11 @@ export interface UpdateNowResult {
   status: 'restarting' | 'up-to-date' | 'busy' | 'unavailable' | 'failed';
   message: string;
 }
+
+/** Hasil "Periksa pembaruan": belum mengunduh apa pun. `notes` = teks polos catatan rilis. */
+export type UpdateCheckResult =
+  | { status: 'available'; version: string; notes: string }
+  | { status: 'up-to-date' | 'busy' | 'unavailable' | 'failed'; message: string };
 
 export interface QcBridge {
   version: number;
@@ -357,16 +390,30 @@ export interface QcBridge {
           diff: RouterDiff;
           actual: RouterInventory;
           blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+          /** Berkas `/temp` yang perlu dikirim atau dihapus (jembatan v22). */
+          files?: RouterFilePlan;
         }
-      | { ok: false; outcome: RouterProbeOutcome }
+      | { ok: false; outcome: RouterDiffOutcome }
     >;
-    backupAndApply(steps: ApplyStep[]): Promise<
+    /**
+     * `files` = rencana berkas yang disetujui operator, persis dari `readDiff` (jembatan v22). Berkas dikirim SEBELUM
+     * `steps`; bila gagal, `steps` tidak dijalankan. Tanpa `files`, berkas tak dikirim dan penanda tak ditulis selama
+     * berkasnya masih berbeda.
+     */
+    backupAndApply(
+      steps: ApplyStep[],
+      files?: RouterFilePlan,
+    ): Promise<
       ApplyPlanResult & {
+        /** Hasil kiriman berkas; tak ada = tak ada berkas yang perlu dikirim. */
+        files?: RouterFileSyncResult;
         /** Jalur lokal berkas cadangan JSON (Task 5) yang ditulis SEBELUM `steps` dijalankan. */
         backupPath: string;
       }
     >;
     onProgress(listener: (done: ApplyStep[], remaining: ApplyStep[]) => void): () => void;
+    /** Jembatan v22. */
+    onFileProgress(listener: (progress: RouterFileSyncProgress) => void): () => void;
   };
   /**
    * Jembatan v19 (`ROUTER_ROTATION_BRIDGE_VERSION`): pindah port aktif Mode Tunggal ke router jump tanpa
@@ -396,6 +443,27 @@ export interface QcBridge {
     ): Promise<RotationResult>;
     /** `null` = tak ada bundel/`brandId` aktif (BUKAN status drift palsu). */
     status(brandId: string): Promise<RotationStatus | null>;
+  };
+  /**
+   * Jembatan v23 (`ROUTER_MODE_BRIDGE_VERSION`): membawa router ke mode Tunggal atau Multi untuk satu Merk. Sasarannya
+   * dihitung proses utama dari bundel; renderer hanya memilih port.
+   */
+  routerMode: {
+    /** `null` = router, port komputer, atau Merk tak terbaca. */
+    status(brandId: string, mode: RouterMode): Promise<RouterModeStatus | null>;
+    apply(brandId: string, mode: RouterMode, ports: string[]): Promise<RouterModeResult>;
+  };
+  /**
+   * Jembatan v23: menyiapkan router jump dari keadaan pabrik (v24: juga router tanpa konfigurasi). `password` = sandi label (boleh kosong), dipakai sekali per
+   * panggilan; `serial` = nomor seri yang sudah dikonfirmasi operator dari `inspect`.
+   */
+  routerSetup: {
+    inspect(password: string): Promise<RouterSetupInspection>;
+    enableAdvanced(password: string, serial: string): Promise<RouterSetupResult>;
+    run(password: string, serial: string): Promise<RouterSetupResult>;
+    /** Router yang sudah memakai sandi bundel (kartu Router); `null` = tak terbaca. */
+    deviceMode(): Promise<SetupDeviceMode | null>;
+    requestAdvanced(): Promise<RouterSetupResult>;
   };
   /**
    * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
@@ -431,6 +499,13 @@ export interface QcBridge {
     list(): Promise<CredentialListDto[]>;
     update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
+    /** Jembatan v26: menguji login perangkat; hanya yang berhasil masuk antrean dan diingat. */
+    tryDevice(req: CredentialTryDto): Promise<DeviceInfoResult>;
+  };
+  /** Jembatan v26: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
+  routerPort: {
+    inspect(): Promise<RouterPortInspectDto>;
+    add(request: RouterPortAddDto['request']): Promise<RouterPortAddDto['result']>;
   };
   inject: {
     run(req: InjectRequest): Promise<InjectResult>;
@@ -439,6 +514,8 @@ export interface QcBridge {
   };
   auth: {
     status(): Promise<AuthStatus>;
+    /** Jembatan v25; hanya dipanggil bila `AuthStatus.accessRequest` ada. */
+    requestAccess(): Promise<AccessRequestResult>;
     /** Membuka peramban sistem untuk login; hasilnya datang lewat `onChange`. */
     login(): Promise<void>;
     logout(): Promise<void>;
@@ -455,9 +532,12 @@ export interface QcBridge {
     /** Versi aplikasi desktop terpasang (semver). */
     version(): Promise<string>;
     /** Memeriksa, mengunduh, memasang, dan memulai ulang TANPA dialog; hasilnya selalu pesan terkontrol. */
-    update(): Promise<UpdateNowResult>;
+    /** `expectedVersion` (v27): batal bila rilis sudah berganti dari versi yang dikonfirmasi. */
+    update(expectedVersion?: string): Promise<UpdateNowResult>;
     /** Membuka halaman daftar unduhan di peramban sistem (alamat dari pengaturan, bukan dari renderer). */
     openDownloads(): Promise<void>;
+    /** Jembatan v27 (`UPDATE_CHECK_BRIDGE_VERSION`): cek versi saja; pasang tetap lewat `update()`. */
+    check(): Promise<UpdateCheckResult>;
   };
   /** Jembatan v5 (`CATALOG_BRIDGE_VERSION`): katalog Tipe offline; pemakai memeriksa versinya. */
   catalog: {
@@ -488,7 +568,7 @@ export interface QcBridge {
     save(rows: readonly unknown[]): Promise<void>;
   };
   /**
-   * Jembatan v9 (`MULTI_BRIDGE_VERSION`): mode Multi-Device (Ubiquiti). Mesinnya hidup di proses utama; renderer hanya
+   * Jembatan v9 (`MULTI_BRIDGE_VERSION`): mode Multi-Device. Mesinnya hidup di proses utama; renderer hanya
    * mengirim perintah dan menampilkan snapshot (tanpa sandi). `mac` selalu `AA:BB:CC:DD:EE:FF`. Pada jembatan < v9 field
    * ini tidak ada (pemakai memeriksa `version`/`MULTI_BRIDGE_VERSION`).
    */
@@ -562,6 +642,47 @@ export const RouterDeviceRequestSchema = z.strictObject({
   password: PasswordSchema,
 });
 
+export const CredentialTrySchema = z.strictObject({
+  brand: BrandSchema,
+  host: HostSchema,
+  username: UsernameSchema,
+  password: PasswordSchema,
+  /** Interface router aktif (mode Tunggal), untuk mengingat sandi per interface. */
+  port: z.string().regex(SAFE_INTERFACE_NAME).optional(),
+});
+export type CredentialTryDto = z.infer<typeof CredentialTrySchema>;
+
+const RouterNameSchema = z.string().regex(SAFE_INTERFACE_NAME);
+export const RouterPortAddSchema = z.strictObject({
+  serial: plain(64, 0),
+  port: RouterNameSchema,
+  toBridge: RouterNameSchema,
+  fromBridge: RouterNameSchema.nullable(),
+});
+
+export type RouterPortReason =
+  | 'no-bundle'
+  | 'no-adapter'
+  | 'not-found'
+  | 'many'
+  | 'auth-failed'
+  | 'mactelnet-failed'
+  | 'not-router'
+  | 'port-configured'
+  | 'busy'
+  | 'changed'
+  | 'write-failed'
+  | 'unverified';
+
+export type RouterPortInspectDto =
+  | { ok: true; serial: string; port: string; toBridge: string; fromBridge: string | null }
+  | { ok: false; reason: RouterPortReason; port?: string; conflicts?: PortConfigKind[] };
+
+export interface RouterPortAddDto {
+  request: z.infer<typeof RouterPortAddSchema>;
+  result: { ok: true } | { ok: false; reason: RouterPortReason };
+}
+
 /** Username dan password dikirim bersamaan atau tidak sama sekali (jembatan v17). */
 const credentialsTogether = (value: { username?: string; password?: string }): boolean =>
   (value.username === undefined) === (value.password === undefined);
@@ -573,6 +694,7 @@ export const DeviceRequestSchema = z
     host: HostSchema,
     username: UsernameSchema.optional(),
     password: PasswordSchema.optional(),
+    port: z.string().regex(SAFE_INTERFACE_NAME).optional(),
   })
   .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE);
 
@@ -737,6 +859,8 @@ const ROUTER_OS_FIELDS_MAX = 20;
 /** Maks. `ApplyStep` per rencana penerapan (router jump yang ditangani fitur ini hanya 6 jenis objek, biasanya puluhan
  *  entri; batas ini jauh di atas kebutuhan nyata). */
 const ROUTER_SYNC_PLAN_MAX = 500;
+/** Catatan berkas dibatasi 60.000 karakter (sekitar 750 berkas), masing-masing dapat meninggalkan `.qc-part`. */
+const ROUTER_FILE_PLAN_MAX = 2000;
 
 /** Field RouterOS apa adanya (nama field -> nilai mentah) untuk `ApplyStep.payload`/`expectedActual`/`pool.ranges`
  *  sub-struktur: dibatasi panjang dan jumlah entrinya, tanpa karakter kontrol pada nama maupun nilai. Nilai boleh
@@ -794,12 +918,29 @@ export const ApplyStepSchema = z.strictObject({
 
 export const RouterSyncPlanSchema = z.array(ApplyStepSchema).max(ROUTER_SYNC_PLAN_MAX);
 
-// Rotasi interface Mode Tunggal (jembatan v19). `InterfaceNameSchema` sengaja SATU SALINAN LITERAL dari
-// `SAFE_INTERFACE_NAME` di `desktop/src/main/router/rest-client.ts` -- berkas itu khusus proses utama (tak
-// dapat diimpor dari `countrylock/`), dan keduanya memvalidasi lapisan BERBEDA (jembatan IPC vs permintaan
-// REST ke router), jadi ini pertahanan berlapis yang disengaja, bukan sumber ganda bagi satu aturan yang sama.
-const InterfaceNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,32}$/);
+const RouterFileSizeSchema = z.number().int().nonnegative();
+/** Rencana berkas yang ditinjau; proses utama tetap mencocokkannya dengan hitungannya sendiri. */
+export const RouterFilePlanSchema = z.strictObject({
+  send: z
+    .array(
+      z.strictObject({
+        path: plain(256),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        size: RouterFileSizeSchema,
+        replaces: RouterFileSizeSchema.nullable(),
+      }),
+    )
+    .max(ROUTER_FILE_PLAN_MAX),
+  remove: z.array(plain(256)).max(ROUTER_FILE_PLAN_MAX),
+  clean: z.boolean(),
+});
+
+// Rotasi interface Mode Tunggal (jembatan v19).
+const InterfaceNameSchema = z.string().regex(SAFE_INTERFACE_NAME);
 const BrandIdSchema = z.string().min(1).max(BRAND_ID_MAX);
+const RouterModeSchema = z.enum(['single', 'multi']);
+const RouterPasswordSchema = z.string().max(128);
+const RouterSerialSchema = z.string().min(1).max(100);
 
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
@@ -819,6 +960,7 @@ export const BRIDGE_ARGS = {
   authStatus: z.tuple([]),
   authLogin: z.tuple([]),
   authLogout: z.tuple([]),
+  authRequestAccess: z.tuple([]),
   uiReload: z.tuple([]),
   catalogGet: z.tuple([]),
   catalogRefresh: z.tuple([]),
@@ -837,7 +979,10 @@ export const BRIDGE_ARGS = {
   // niat manual (lihat dokumentasi `QcBridge.router.check` di atas). Objek ketat: tak ada field lain diterima.
   routerCheck: z.tuple([z.strictObject({ manual: z.boolean() }).optional()]),
   routerSyncReadDiff: z.tuple([]),
-  routerSyncBackupAndApply: z.tuple([RouterSyncPlanSchema]),
+  routerSyncBackupAndApply: z.union([
+    z.tuple([RouterSyncPlanSchema]),
+    z.tuple([RouterSyncPlanSchema, RouterFilePlanSchema]),
+  ]),
   routerRotationInterfaces: z.tuple([]), // tanpa brandId -- daftar interface tak bergantung Merk
   routerRotationCandidates: z.tuple([BrandIdSchema]),
   // 64 adalah pilihan implementer: router jump wajar punya puluhan port fisik maksimal, bukan ratusan.
@@ -850,6 +995,18 @@ export const BRIDGE_ARGS = {
     z.string().min(1).max(300),
   ]),
   routerRotationStatus: z.tuple([BrandIdSchema]),
+  routerModeStatus: z.tuple([BrandIdSchema, RouterModeSchema]),
+  routerModeApply: z.tuple([
+    BrandIdSchema,
+    RouterModeSchema,
+    // Kosong = mode Multi, yang memakai semua port.
+    z.array(InterfaceNameSchema).max(64),
+  ]),
+  routerSetupInspect: z.tuple([RouterPasswordSchema]),
+  routerSetupEnableAdvanced: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
+  routerSetupRun: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
+  routerSetupDeviceMode: z.tuple([]),
+  routerSetupRequestAdvanced: z.tuple([]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),
@@ -861,6 +1018,9 @@ export const BRIDGE_ARGS = {
   credentialList: z.tuple([]),
   credentialUpdate: z.tuple([CredentialUpdateSchema]),
   credentialRemove: z.tuple([CredentialIdSchema]),
+  credentialTry: z.tuple([CredentialTrySchema]),
+  routerPortInspect: z.tuple([]),
+  routerPortAdd: z.tuple([RouterPortAddSchema]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),
@@ -879,7 +1039,16 @@ export const BRIDGE_ARGS = {
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),
   multiOpenWeb: z.tuple([MacArgSchema]),
   appVersion: z.tuple([]),
-  appUpdate: z.tuple([]),
+  appUpdate: z.union([
+    z.tuple([]),
+    z.tuple([
+      z
+        .string()
+        .max(64)
+        .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
+    ]),
+  ]),
+  appCheck: z.tuple([]),
   appOpenDownloads: z.tuple([]),
 } as const satisfies Record<keyof typeof BRIDGE_CHANNELS, z.ZodType>;
 

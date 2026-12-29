@@ -4,6 +4,7 @@ import {
   Clock,
   Download,
   GraduationCap,
+  Info,
   LogOut,
   MapPin,
   Monitor,
@@ -23,23 +24,24 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { runAfterOverlays } from '@/lib/nav-stack';
 import { isDesktop } from '@/lib/platform';
+import { cn } from '@/lib/utils';
 import { LogoutConfirmDialog } from '@/modules/auth/logout-confirm-dialog';
 import { useLogout } from '@/modules/auth/use-logout';
 import { useMe } from '@/modules/auth/use-me';
 import { GuideMenuDialog } from '@/modules/guide/components/guide-menu-dialog';
 import { useTourMenu } from '@/modules/guide/lib/tour-menu';
-import { countAllOutboxEntries } from '@/modules/handover/lib/outbox';
 import { useOutboxSummary } from '@/modules/handover/lib/use-outbox-summary';
 import { activeLocationLabel } from '@/modules/location/active-location-label';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
 import { LocationSheet } from '@/modules/location/components/location-sheet';
 import { PushSettingsDialog } from '@/modules/push/components/push-settings-dialog';
-import { isWarehouseSubmitting } from '@/modules/serialwh/lib/active-submission';
 import { useTheme } from '@/modules/theme/theme-provider';
+import { AboutDialog } from './about-dialog';
 import { OutboxList } from './outbox-chip';
 
 interface PhoneAccountProps {
@@ -50,6 +52,7 @@ interface PhoneAccountProps {
   onInstall: () => void;
   onGuide: () => void;
   onPush: () => void;
+  onAbout: () => void;
   onLogout: () => void;
 }
 
@@ -208,7 +211,16 @@ function PhoneAccount(props: PhoneAccountProps) {
                 Notifikasi push
               </button>
             )}
-            <button type="button" className={ROW} onClick={() => close(props.onLogout)}>
+            <button type="button" className={ROW} onClick={() => close(props.onAbout)}>
+              <Info aria-hidden className="size-4" />
+              Tentang aplikasi
+            </button>
+            <Separator className="my-1" />
+            <button
+              type="button"
+              className={cn(ROW, 'text-destructive-text hover:bg-destructive-text/10')}
+              onClick={() => close(props.onLogout)}
+            >
               <LogOut aria-hidden className="size-4" />
               Keluar
             </button>
@@ -228,6 +240,7 @@ export function UserMenu() {
   const [pushOpen, setPushOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const tourMenu = useTourMenu('user-menu');
   const phone = useIsMobile();
   const initials = (me.name || me.email).slice(0, 2).toUpperCase();
@@ -245,11 +258,8 @@ export function UserMenu() {
           }}
           onGuide={() => setGuideOpen(true)}
           onPush={() => setPushOpen(true)}
-          onLogout={() => {
-            const count = countAllOutboxEntries();
-            if (count > 0 || isWarehouseSubmitting()) setLogoutOpen(true);
-            else logout();
-          }}
+          onAbout={() => setAboutOpen(true)}
+          onLogout={() => setLogoutOpen(true)}
         />
       ) : (
         <DropdownMenu {...tourMenu.rootProps}>
@@ -296,14 +306,12 @@ export function UserMenu() {
                 Notifikasi push
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem
-              onSelect={() => {
-                // Keluar membuang antrean centang di perangkat (semua pemilik): peringatkan dulu bila ada isinya.
-                const count = countAllOutboxEntries();
-                if (count > 0 || isWarehouseSubmitting()) setLogoutOpen(true);
-                else logout();
-              }}
-            >
+            <DropdownMenuItem onSelect={() => setAboutOpen(true)}>
+              <Info />
+              Tentang aplikasi
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setLogoutOpen(true)}>
               <LogOut />
               Keluar
             </DropdownMenuItem>
@@ -314,6 +322,7 @@ export function UserMenu() {
       <InstallIosDialog open={iosHelpOpen} onOpenChange={setIosHelpOpen} />
       {pushOpen && <PushSettingsDialog onClose={() => setPushOpen(false)} />}
       {guideOpen && <GuideMenuDialog onClose={() => setGuideOpen(false)} />}
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {logoutOpen && (
         <LogoutConfirmDialog
           onCancel={() => setLogoutOpen(false)}

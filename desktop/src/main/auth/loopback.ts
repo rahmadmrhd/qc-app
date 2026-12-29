@@ -9,7 +9,12 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { type AuthErrorCode, parseAuthErrorParams, parseAuthParams } from '../qc-url';
+import {
+  type AuthErrorCode,
+  type AuthFailure,
+  parseAuthErrorParams,
+  parseAuthParams,
+} from '../qc-url';
 
 export interface Loopback {
   port: number;
@@ -25,7 +30,7 @@ export interface LoopbackOptions {
    * Login gagal di sisi server (`error=<kode>&state`). `true` bila `state` cocok dengan login yang berjalan (halaman
    * pesan khusus ditampilkan); `false` = asing/tanpa login berjalan: dijawab 404 seperti permintaan tak dikenal.
    */
-  onError?(error: AuthErrorCode, state: string): Promise<boolean>;
+  onError?(error: AuthErrorCode, state: string, proof?: string): Promise<boolean>;
   /** Dipanggil setelah halaman hasil terkirim penuh (bukan untuk permintaan yang ditolak 404). */
   onShown?(ok: boolean): void;
 }
@@ -46,7 +51,7 @@ export const LOGIN_FAILED_TITLE = 'QC App - Login gagal';
 /** Pesan per kode galat server (teks tampil selalu dari sini, tak pernah dari URL). */
 export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
   NOT_WHITELISTED:
-    'Akun Google ini belum terdaftar di QC App. Minta admin mendaftarkan akunnya, lalu coba masuk lagi dari QC App.',
+    'Akun Google ini belum terdaftar di QC App. Kembali ke QC App untuk meminta akses, atau hubungi admin.',
   LOGIN_FAILED: 'Login Google gagal. Tutup jendela ini lalu coba masuk lagi dari QC App.',
 };
 
@@ -80,7 +85,7 @@ export async function startLoopback(options: LoopbackOptions): Promise<Loopback>
     // Host harus tepat 127.0.0.1:<port>: menolak permintaan lewat nama lain (DNS rebinding).
     const hostOk = address !== null && request.headers.host === `${HOST}:${address.port}`;
     let auth: { code: string; state: string } | null = null;
-    let authError: { error: AuthErrorCode; state: string } | null = null;
+    let authError: AuthFailure | null = null;
     if (hostOk && address !== null && request.method === 'GET') {
       try {
         const url = new URL(request.url ?? '', `http://${HOST}:${address.port}`);
@@ -95,9 +100,9 @@ export async function startLoopback(options: LoopbackOptions): Promise<Loopback>
     }
     const nonce = randomBytes(16).toString('base64');
     if (!auth && authError && options.onError) {
-      const { error, state } = authError;
+      const { error, state, proof } = authError;
       options
-        .onError(error, state)
+        .onError(error, state, proof)
         .then((handled) => {
           if (!handled) {
             send(response, 404, 'Not Found');

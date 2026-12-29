@@ -58,7 +58,7 @@ export const FIELD_LABEL: Record<string, string> = {
   damage: 'Kerusakan',
   serial: 'Serial',
   serial2: 'Serial ke-2',
-  item: 'Item',
+  item: 'Tipe',
   testDate: 'Tanggal uji',
   sample: 'Sample',
   note: 'Catatan',

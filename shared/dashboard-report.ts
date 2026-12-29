@@ -266,6 +266,8 @@ export function scheduleLabel(schedule: ReportSchedule): string {
 /** Cakupan beku laporan (JSON di kolom `scope`); bentuknya sama dengan tautan, tanpa rentang (rentang = `period`). */
 export interface ReportScope {
   buIds: string[];
+  /** BU Barang Masuk; tak ada pada cakupan tanpa widget grup itu (juga laporan lama) = tidak ada. */
+  arrivalBuIds?: string[];
   locationIds: string[];
   locationFiltered: boolean;
   widgets: ShareWidgetScope[];

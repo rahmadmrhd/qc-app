@@ -1,7 +1,8 @@
 import type { SerialProofPhotoDto } from '@shared/contract';
-import { CircleAlert, Download } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { BusyLabel } from '@/components/spinner';
 import {
   AlertDialog,
@@ -14,17 +15,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { describeError } from '@/lib/api/describe-error';
+import { formatStamp } from '@/lib/format-stamp';
 import { EnsureProofReplace, useProofReplace } from '../lib/proof-replace-context';
-import { proofThumbUrl } from '../lib/proof-source';
+import { proofThumbUrl, proofVersionUrl } from '../lib/proof-source';
 import { usePendingReplaceIds, useRemoveProof, useRetryProof } from '../queries';
 import { ProofReplaceDialog, ProofReplaceStatus } from './proof-replace-dialog';
 
@@ -46,7 +40,11 @@ export function ProofGallery(props: ProofGalleryProps) {
 }
 
 function ProofGalleryBody({ photos }: ProofGalleryProps) {
-  const [open, setOpen] = useState<{ photo: SerialProofPhotoDto; index: number } | null>(null);
+  const [opened, setOpen] = useState<{
+    id: string;
+    /** Berkas versi lama yang ditampilkan; tiada = versi terbaru. */
+    fileId?: string;
+  } | null>(null);
   const [discarding, setDiscarding] = useState<SerialProofPhotoDto | null>(null);
   // Foto gagal yang dipilih untuk diganti (dialog terbuka); unggahan dan penggantiannya dipegang hook di komponen ini,
   // jadi tetap berjalan setelah dialog menutup dan dibatalkan bila kartu dilepas (berpindah halaman).
@@ -92,18 +90,27 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
                 type="button"
                 aria-label={`Buka foto bukti ${index + 1}`}
                 className="block overflow-hidden rounded-md border focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setOpen({ photo, index })}
+                onClick={() => setOpen({ id: photo.id })}
               >
                 <img
                   // Hasil bercap memakai id yang sama dengan foto asli: ganti kunci saat status berubah agar dimuat ulang.
-                  key={`${photo.id}-${photo.state}`}
-                  src={proofThumbUrl(photo.id, 'thumb')}
+                  // Penanda perubahan pada URL dan kunci menjaga agar cap yang diperbarui tidak memakai gambar lama dari memori peramban.
+                  key={`${photo.id}-${photo.state}-${photo.updatedAt ?? photo.size}`}
+                  src={`${proofThumbUrl(photo.id, 'thumb')}#${photo.updatedAt ?? photo.size}`}
                   alt={`Foto bukti ${index + 1}`}
                   loading="lazy"
                   className="aspect-square size-28 object-cover"
                 />
               </button>
               {pending ? <p className="text-xs text-muted-foreground">Menunggu cap</p> : null}
+              {photo.state === 'done' && photo.error ? (
+                <p className="text-xs text-destructive-text">Cap gagal diperbarui: {photo.error}</p>
+              ) : null}
+              {photo.previous ? (
+                <p className="text-xs text-muted-foreground">
+                  {photo.previous.length} versi sebelumnya
+                </p>
+              ) : null}
               {failed ? (
                 <div className="space-y-1">
                   <p className="flex items-center gap-1 text-xs font-medium text-destructive-text">
@@ -180,33 +187,44 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
         }}
       />
 
-      <Dialog open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
-        <DialogContent className="max-h-[90dvh] max-w-[calc(100%-1rem)] sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>{open ? `Foto bukti ${open.index + 1}` : 'Foto bukti'}</DialogTitle>
-            <DialogDescription className="sr-only">Foto bukti QC ukuran besar</DialogDescription>
-          </DialogHeader>
-          {open ? (
-            <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-md bg-muted">
-              <img
-                src={proofThumbUrl(open.photo.id)}
-                alt={`Foto bukti ${open.index + 1} ukuran besar`}
-                className="max-h-[70dvh] max-w-full object-contain"
-              />
-            </div>
-          ) : null}
-          <DialogFooter>
-            {open ? (
-              <Button asChild variant="outline" color="primary">
-                <a href={proofThumbUrl(open.photo.id)} download={open.photo.filename}>
-                  <Download aria-hidden />
-                  Unduh
-                </a>
-              </Button>
-            ) : null}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ImageViewer
+        items={photos.map((photo, index) => {
+          const fileId = opened?.id === photo.id ? opened.fileId : undefined;
+          return {
+            key: photo.id,
+            title: `Foto bukti ${index + 1}`,
+            alt: `Foto bukti ${index + 1} ukuran besar`,
+            src: fileId
+              ? proofVersionUrl(fileId)
+              : `${proofThumbUrl(photo.id)}#${photo.updatedAt ?? photo.size}`,
+            downloadUrl: fileId ? proofVersionUrl(fileId) : proofThumbUrl(photo.id),
+            filename: fileId
+              ? photo.filename.replace(/(\.\w+)$/, `-lama-${fileId.slice(-6)}$1`)
+              : photo.filename,
+            extra: photo.previous ? (
+              <fieldset className="flex flex-wrap gap-2">
+                <legend className="sr-only">Versi foto</legend>
+                {[undefined, ...photo.previous].map((version) => (
+                  <Button
+                    key={version?.fileId ?? 'terbaru'}
+                    type="button"
+                    size="sm"
+                    variant={version?.fileId === fileId ? 'solid' : 'outline'}
+                    color="primary"
+                    aria-pressed={version?.fileId === fileId}
+                    onClick={() => setOpen({ id: photo.id, fileId: version?.fileId })}
+                  >
+                    {version ? `Sampai ${formatStamp(version.replacedAt)}` : 'Terbaru'}
+                  </Button>
+                ))}
+              </fieldset>
+            ) : null,
+          };
+        })}
+        activeKey={opened?.id ?? null}
+        onActiveKeyChange={(id) => setOpen(id === null ? null : { id })}
+        description="Foto bukti QC ukuran besar"
+      />
 
       <AlertDialog open={discarding !== null} onOpenChange={(next) => !next && setDiscarding(null)}>
         <AlertDialogContent>

@@ -28,24 +28,29 @@ const DOTS = { xs: [0.2, 0.34, 0.48], y: 0.135, radius: 0.045 };
 const LOGO = { x: 0.5, y: 0.625, scale: 0.0088 };
 
 /** Warna satu titik (satuan kanvas 0..1); `null` = transparan. */
-function colorAt(x: number, y: number): Color | null {
+function colorAt(x: number, y: number, bar: Color): Color | null {
   if (!inRoundedSquare(x, y)) return null;
   if (y < BAR_HEIGHT) {
     const dot = DOTS.xs.some((dx) => Math.hypot(x - dx, y - DOTS.y) <= DOTS.radius);
-    return dot ? LOGO_COLORS.bg : LOGO_COLORS.c;
+    return dot ? LOGO_COLORS.bg : bar;
   }
   const u = (x - LOGO.x) / LOGO.scale + LOGO_CENTER.x;
   const v = (y - LOGO.y) / LOGO.scale + LOGO_CENTER.y;
   return LOGO_COLORS[logoAt(u, v) ?? 'bg'];
 }
 
-export function renderDesktopIconRgba(size: number): Uint8Array {
-  return rasterize(size, colorAt);
+/** Bilah jingga = beta. */
+const BETA_BAR: Color = [234, 88, 12];
+
+export function renderDesktopIconRgba(size: number, bar: Color = LOGO_COLORS.c): Uint8Array {
+  return rasterize(size, (x, y) => colorAt(x, y, bar));
 }
 
 /** Berkas ICO berisi satu PNG per ukuran (didukung Windows Vista ke atas). */
-export function desktopIconIco(): Uint8Array {
-  const images = ICO_SIZES.map((size) => encodePng(renderDesktopIconRgba(size), size, size));
+export function desktopIconIco(beta = false): Uint8Array {
+  const images = ICO_SIZES.map((size) =>
+    encodePng(renderDesktopIconRgba(size, beta ? BETA_BAR : LOGO_COLORS.c), size, size),
+  );
   const headerSize = 6 + images.length * 16;
   const out = new Uint8Array(headerSize + images.reduce((sum, png) => sum + png.byteLength, 0));
   const view = new DataView(out.buffer);
@@ -70,5 +75,7 @@ export function desktopIconIco(): Uint8Array {
 if (import.meta.main) {
   mkdirSync(path.dirname(DESKTOP_ICON), { recursive: true });
   await Bun.write(DESKTOP_ICON, desktopIconIco());
-  console.log(`Ikon desktop ditulis ke ${DESKTOP_ICON}`);
+  const betaIcon = DESKTOP_ICON.replace(/icon\.ico$/, 'icon-beta.ico');
+  await Bun.write(betaIcon, desktopIconIco(true));
+  console.log(`Ikon desktop ditulis ke ${DESKTOP_ICON} dan ${betaIcon}`);
 }

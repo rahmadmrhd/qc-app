@@ -142,7 +142,7 @@ test('tampilan Terhapus: hanya aksi Pulihkan', async () => {
 
 test('daftar kosong menampilkan pesan', async () => {
   await renderTable({ items: [] });
-  expect(screen.getByText('Belum ada item.')).toBeInTheDocument();
+  expect(screen.getByText('Belum ada tipe.')).toBeInTheDocument();
 });
 
 function WithSelection() {

@@ -334,22 +334,6 @@ describe('SingleDeviceForm', () => {
     expect(screen.queryByText(/Router jump/)).not.toBeInTheDocument();
   });
 
-  test('info perangkat terbaca tampil (Model, Serial, Negara, Alamat); kosong tampil sebagai "-"', () => {
-    render(
-      <SingleDeviceForm
-        {...baseProps({
-          info: { model: 'RB941', serial: '', country: 'indonesia' },
-          state: { ...INITIAL_SESSION, serial: '' },
-          deviceIp: '192.168.1.20',
-        })}
-      />,
-    );
-    expect(screen.getByText('RB941')).toBeInTheDocument();
-    expect(screen.getByText('indonesia')).toBeInTheDocument();
-    expect(screen.getByText('192.168.1.20')).toBeInTheDocument();
-    expect(screen.getByText('Serial').nextElementSibling).toHaveTextContent('-');
-  });
-
   test('Auto Inject: mencentang memanggil onToggleAutoInject(true), melepas memanggil onToggleAutoInject(false)', async () => {
     const onToggleAutoInject = vi.fn();
     const user = userEvent.setup();

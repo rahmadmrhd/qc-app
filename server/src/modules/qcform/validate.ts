@@ -3,6 +3,7 @@ import type {
   GetQcFormInput,
   ListQcFormItemOptionsInput,
   ListQcFormsInput,
+  ListQcFormVersionsInput,
   SaveQcFormInput,
   SetQcFormStatusInput,
 } from '@shared/contract';
@@ -163,6 +164,17 @@ export function validateGetQcForm(raw: unknown): GetQcFormInput {
   const id = reader.str('id', { required: true, max: MAX_ID_LENGTH });
   reader.done();
   return { id };
+}
+
+export function validateListQcFormVersions(raw: unknown): ListQcFormVersionsInput {
+  const reader = readObject(raw);
+  const id = reader.str('id', { required: true, max: MAX_ID_LENGTH });
+  const before = reader.raw('before');
+  if (before !== undefined && !(Number.isSafeInteger(before) && Number(before) > 0)) {
+    reader.fail('before', 'Nomor versi tidak valid');
+  }
+  reader.done();
+  return { id, ...(before === undefined ? {} : { before: Number(before) }) };
 }
 
 export function validateSetQcFormStatus(raw: unknown): SetQcFormStatusInput {

@@ -1,11 +1,12 @@
 import type { RouteTable } from '@server/core/router';
 import { checkArrivalSerials } from './check-serials';
 import { importFinish, importRows, importStart } from './import';
-import { listArrivalItemOptions } from './options';
+import { listArrivalItemOptions, listArrivalTypeOptions } from './options';
 import { checkArrivalSkus } from './resolve';
 import {
   getArrival,
   listArrivalRows,
+  listArrivalSerialGroups,
   listArrivalSerials,
   listArrivals,
   removeArrival,
@@ -21,8 +22,10 @@ import {
   validateImportArrivalStart,
   validateListArrivalItemOptions,
   validateListArrivalRows,
+  validateListArrivalSerialGroups,
   validateListArrivalSerials,
   validateListArrivals,
+  validateListArrivalTypeOptions,
   validateRemoveArrival,
   validateRestoreArrival,
   validateUpdateArrival,
@@ -35,6 +38,8 @@ type ArrivalMethod =
   | 'arrivals.checkSkus'
   | 'arrivals.checkSerials'
   | 'arrivals.serials'
+  | 'arrivals.serialGroups'
+  | 'arrivals.typeOptions'
   | 'arrivals.itemOptions'
   | 'arrivals.importStart'
   | 'arrivals.importRows'
@@ -87,6 +92,16 @@ export function arrivalRoutes(): Pick<RouteTable, ArrivalMethod> {
       permission: VIEW,
       validate: validateListArrivalSerials,
       handler: (input, ctx) => listArrivalSerials(ctx.env, ctx.user, input),
+    },
+    'arrivals.serialGroups': {
+      permission: VIEW,
+      validate: validateListArrivalSerialGroups,
+      handler: (input, ctx) => listArrivalSerialGroups(ctx.env, ctx.user, input),
+    },
+    'arrivals.typeOptions': {
+      permission: VIEW,
+      validate: validateListArrivalTypeOptions,
+      handler: (input, ctx) => listArrivalTypeOptions(ctx.env, ctx.user, input),
     },
     'arrivals.itemOptions': {
       permission: EDIT,

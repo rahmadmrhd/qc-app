@@ -8,7 +8,6 @@ import type {
   QrDesignDto,
   QrPresetDto,
   SaveQrDesignInput,
-  SaveQrLogoLibraryInput,
   SaveQrPresetInput,
   UploadQrPdfInput,
 } from '@shared/contract';
@@ -293,17 +292,6 @@ export const useRestoreQrPresets = () =>
       }
     },
   );
-export const useSaveQrLogoLibrary = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: SaveQrLogoLibraryInput) => api('qrcodes.saveLogoLibrary', input),
-    // Mengeluarkan logo mengosongkan logo awal default yang memakainya (diturunkan server): defaults dimuat ulang.
-    onSuccess: async () => {
-      markStale(queryClient, accessKeys.audit);
-      await queryClient.invalidateQueries({ queryKey: qrKeys.defaults });
-    },
-  });
-};
 /** Hapus konfigurasi (batch, lunak): keluar dari daftar hidup; View-nya tetap ada bagi pemegang `qrcode: manage`. */
 export const useRemoveQrDesigns = () =>
   useQrMutation(

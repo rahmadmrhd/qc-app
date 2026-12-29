@@ -3,6 +3,9 @@ import { makeRow } from '../test-support';
 import type { StagingExisting } from './draft';
 import { findRescanWarnings, RESCAN_LIST_MAX } from './rescan';
 
+const recheckRow = (serial: string, over: Parameters<typeof makeRow>[1]) =>
+  makeRow(serial, { mode: 'recheck', ...over });
+
 function existing(over: Partial<StagingExisting> = {}): StagingExisting {
   return {
     id: 'sn1',
@@ -22,7 +25,7 @@ function existing(over: Partial<StagingExisting> = {}): StagingExisting {
 }
 
 test('BU dan lokasi sama = peringatan dengan pelaku dan waktu', () => {
-  const rows = [makeRow('AB12', { existing: existing() })];
+  const rows = [recheckRow('AB12', { existing: existing() })];
   expect(findRescanWarnings(rows)).toEqual([
     {
       clientId: rows[0]?.clientId,
@@ -34,25 +37,25 @@ test('BU dan lokasi sama = peringatan dengan pelaku dan waktu', () => {
 });
 
 test('BU baris beda atau lokasi beda = tidak ada peringatan', () => {
-  expect(findRescanWarnings([makeRow('A', { existing: existing(), buId: 'b2' })])).toEqual([]);
-  expect(findRescanWarnings([makeRow('A', { existing: existing(), locationId: 'l2' })])).toEqual(
+  expect(findRescanWarnings([recheckRow('A', { existing: existing(), buId: 'b2' })])).toEqual([]);
+  expect(findRescanWarnings([recheckRow('A', { existing: existing(), locationId: 'l2' })])).toEqual(
     [],
   );
 });
 
 test('field lokasi unit kosong atau baris biasa = tidak ada peringatan', () => {
   expect(
-    findRescanWarnings([makeRow('A', { existing: existing({ unitLocationId: undefined }) })]),
+    findRescanWarnings([recheckRow('A', { existing: existing({ unitLocationId: undefined }) })]),
   ).toEqual([]);
   expect(findRescanWarnings([makeRow('A')])).toEqual([]);
   expect(
-    findRescanWarnings([makeRow('A', { existing: existing({ unitLocationId: '' }) })]),
+    findRescanWarnings([recheckRow('A', { existing: existing({ unitLocationId: '' }) })]),
   ).toEqual([]);
 });
 
 test('pelaku kosong menjadi Admin', () => {
   const [warning] = findRescanWarnings([
-    makeRow('A', { existing: existing({ lastActorName: undefined, lastEventAt: undefined }) }),
+    recheckRow('A', { existing: existing({ lastActorName: undefined, lastEventAt: undefined }) }),
   ]);
   expect(warning).toMatchObject({ serial: 'A', actorName: 'Admin', at: '' });
 });

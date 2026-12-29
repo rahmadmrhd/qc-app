@@ -14,7 +14,7 @@ import { saveFileDownload } from '@/modules/qrcode/lib/download';
 import { daysLeftLabel, formatPostelDate } from '../lib/condition';
 import { NumberStatus } from './number-status';
 import { PostelHistory } from './postel-history';
-import { PostelImage } from './postel-image';
+import { PostelImage, postelViewerSource } from './postel-image';
 
 export const POSTEL_VIEW_TABS = ['detail', 'item', 'lampiran', 'riwayat'] as const;
 export type PostelViewTab = (typeof POSTEL_VIEW_TABS)[number];
@@ -82,9 +82,8 @@ function toAttachmentItem(attachment: PostelAttachmentDto): AttachmentItem {
     // Gambar hanya pratinjau (spek dialog unggah §5.4); hanya PDF yang diunduh.
     ...(attachment.mime.startsWith('image/')
       ? {
-          renderImage: (variant: 'thumb' | 'large') => (
-            <PostelImage id={attachment.id} alt={attachment.filename} variant={variant} />
-          ),
+          renderImage: () => <PostelImage id={attachment.id} alt={attachment.filename} />,
+          view: { ...postelViewerSource(attachment.id), filename: attachment.filename },
         }
       : { onDownload: () => void downloadAttachment(attachment) }),
   };
@@ -125,7 +124,7 @@ export function PostelView({
         <DetailList
           items={[
             { label: 'Nama', value: postel.name },
-            { label: 'Jumlah item', value: String(postel.itemCount) },
+            { label: 'Jumlah tipe', value: String(postel.itemCount) },
             {
               label: 'Catatan',
               value:
@@ -150,12 +149,12 @@ export function PostelView({
   );
 
   const itemsTab = (
-    <ViewSection title="Item tergabung">
+    <ViewSection title="Tipe tergabung">
       {postel.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {postel.hiddenItemCount === 0
-            ? 'Belum ada item yang tergabung.'
-            : 'Tidak ada item yang dapat Anda lihat.'}
+            ? 'Belum ada tipe yang tergabung.'
+            : 'Tidak ada tipe yang dapat Anda lihat.'}
         </p>
       ) : (
         <ul className="space-y-1 text-sm">
@@ -179,7 +178,7 @@ export function PostelView({
       )}
       {postel.hiddenItemCount > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {`${postel.hiddenItemCount} item lain tergabung di sini tetapi tidak terlihat oleh Anda`}
+          {`${postel.hiddenItemCount} tipe lain tergabung di sini tetapi tidak terlihat oleh Anda`}
         </p>
       ) : null}
     </ViewSection>
@@ -207,7 +206,7 @@ export function PostelView({
       onTabChange={(id) => onTabChange?.(id as PostelViewTab)}
       tabs={[
         { id: 'detail', label: 'Detail', content: detail },
-        { id: 'item', label: 'Item', content: itemsTab },
+        { id: 'item', label: 'Tipe', content: itemsTab },
         { id: 'lampiran', label: 'Lampiran', content: attachmentsTab },
         ...(deleted
           ? []

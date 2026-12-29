@@ -1,18 +1,21 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { makeRow } from '../test-support';
 import { addSerials, type Defaults, type StagingRow } from './draft';
 import {
   clearAllDrafts,
   clearDraft,
   loadDraft,
+  loadDraftMode,
   NOT_GOOD_MESSAGE,
   parseDraftRows,
   resumeDraftWrites,
   saveDraft,
+  saveDraftMode,
 } from './draft-store';
 
 const defaults: Defaults = {
   itemId: 'i1',
-  itemLabel: 'Item',
+  itemLabel: 'Tipe',
   buId: 'b1',
   buLabel: 'BU1',
   testDate: '2026-11-12',
@@ -260,4 +263,41 @@ test('draf lama tanpa verdict dibaca sebagai Lolos; verdict fail + catatan baris
   const parsed = parseDraftRows(JSON.parse(JSON.stringify(raw)));
   expect(parsed[0]?.verdict).toBeUndefined();
   expect(parsed[1]).toMatchObject({ verdict: 'fail', failNote: 'Layar retak' });
+});
+
+test('mode tersimpan bersama draf; draf lama tanpa mode = Catat Baru; ikut terhapus', () => {
+  saveDraft('a@x.id', rows(1));
+  expect(loadDraftMode('a@x.id')).toBe('new');
+  saveDraftMode('a@x.id', 'recheck');
+  expect(loadDraftMode('a@x.id')).toBe('recheck');
+  expect(loadDraftMode('b@x.id')).toBe('new');
+  saveDraftMode('a@x.id', 'new');
+  expect(loadDraftMode('a@x.id')).toBe('new');
+  saveDraftMode('a@x.id', 'recheck');
+  clearDraft('a@x.id');
+  expect(loadDraftMode('a@x.id')).toBe('new');
+  saveDraftMode('b@x.id', 'recheck');
+  clearAllDrafts();
+  resumeDraftWrites();
+  expect(loadDraftMode('b@x.id')).toBe('new');
+});
+
+test('penanda `attempted` bertahan setelah dimuat ulang', () => {
+  saveDraft(
+    'a@x.id',
+    rows(1).map((row) => ({ ...row, attempted: true as const })),
+  );
+  expect(loadDraft('a@x.id')[0]?.attempted).toBe(true);
+});
+
+test('mode baris bertahan setelah dimuat ulang; draf lama tanpa mode memakai mode tersimpan', () => {
+  resumeDraftWrites();
+  const { mode: _none, ...legacy } = makeRow('OLD');
+  saveDraft('mode@test', [
+    makeRow('NEW', { mode: 'new' }),
+    legacy,
+    { ...legacy, clientId: 'cl', serial: 'CL', source: 'countrylock' },
+  ]);
+  saveDraftMode('mode@test', 'recheck');
+  expect(loadDraft('mode@test').map((row) => row.mode)).toEqual(['new', 'recheck', 'new']);
 });

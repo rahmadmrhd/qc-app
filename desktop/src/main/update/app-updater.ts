@@ -4,14 +4,24 @@
 // Aturan: cek tertunda saat mulai lalu tiap 6 jam; unduhan TIDAK otomatis (pengguna memilih dulu; "Nanti" dan unduhan gagal
 // ditawarkan lagi pada cek berikutnya, versi yang sudah terunduh tidak); pembaruan hanya naik
 // (provider yang menjamin); tidak pernah mengecek, meminta restart, atau memasang saat inject Country Lock berjalan (tawaran
-// restart ditunda dan dicoba lagi; pemasangan saat keluar tetap berlaku). Dialog bawaan OS, tanpa kanal jembatan baru.
-import type { UpdateNowResult } from '@countrylock/bridge-contract';
+// restart ditunda dan dicoba lagi; pemasangan saat keluar tetap berlaku). Dialog bawaan OS; pemeriksaan manual dari UI lewat `check()` (jembatan v27).
+import type { UpdateCheckResult, UpdateNowResult } from '@countrylock/bridge-contract';
 import { normalizeServerUrl } from '../settings';
 
 export const START_DELAY_MS = 90 * 1000;
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const BUSY_RETRY_MS = 30 * 1000;
 const NOTES_MAX_CHARS = 600;
+/** Dialog di aplikasi dapat digulir, jadi batasnya jauh lebih longgar daripada dialog bawaan OS. */
+const CHECK_NOTES_MAX_CHARS = 10_000;
+/** Netral: server juga menjawab 404 saat folder rilis tak terbaca, jadi "sudah terbaru" tak bisa dipastikan. */
+const NO_UPDATE = 'Tidak ada pembaruan yang ditemukan';
+const CHECK_FAILED = 'Gagal memeriksa pembaruan';
+/**
+ * Batas TOTAL unduhan, agar unduhan macet tak mengunci dialog selamanya. Bukan batas "tanpa kemajuan": server (Bun) tak
+ * mengirim `content-length`, jadi `download-progress` tak pernah dipancarkan. 125 MB dalam 30 menit = sekitar 0,6 Mbps.
+ */
+export const DOWNLOAD_MAX_MS = 30 * 60 * 1000;
 
 /** Subset `autoUpdater` (electron-updater) yang dipakai; fake di tes. */
 export interface AppUpdaterLike {
@@ -21,9 +31,15 @@ export interface AppUpdaterLike {
   checkForUpdates(): Promise<{
     isUpdateAvailable: boolean;
     updateInfo: { version: string; releaseNotes?: unknown };
+    cancellationToken?: DownloadToken;
   } | null>;
-  downloadUpdate(): Promise<unknown>;
+  downloadUpdate(token?: DownloadToken): Promise<unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
+}
+
+/** `CancellationToken` milik electron-updater, diambil dari hasil cek. */
+export interface DownloadToken {
+  cancel(): void;
 }
 
 export interface MessageBoxOptions {
@@ -51,6 +67,8 @@ export interface AppUpdaterDeps {
    * sedang berjalan, tunggu selesai dulu" tetap dipakai.
    */
   busyMessage?: () => string;
+  /** Cek terakhir gagal (jaringan, server, tanda tangan)? Dilaporkan provider. */
+  lastCheckFailed?: () => boolean;
   log: (message: string) => void;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
@@ -63,7 +81,9 @@ export interface AppUpdater {
    * Memperbarui sekarang TANPA dialog (dipanggil layar penahan saat versi aplikasi di bawah `minClient` server):
    * periksa, unduh, lalu pasang dan mulai ulang. Tak pernah menjalankan dialog "Perbarui sekarang/Nanti".
    */
-  updateNow(): Promise<UpdateNowResult>;
+  updateNow(expectedVersion?: string): Promise<UpdateNowResult>;
+  /** Tombol "Periksa pembaruan": cek saja, UI yang meminta konfirmasi lalu memanggil `updateNow()`. */
+  check(): Promise<UpdateCheckResult>;
   stop(): void;
 }
 
@@ -83,11 +103,11 @@ export function shouldRunAppUpdater(input: {
   );
 }
 
-function notesOf(raw: unknown): string {
+function notesOf(raw: unknown, max = NOTES_MAX_CHARS): string {
   if (typeof raw !== 'string') return 'Berisi perbaikan dan peningkatan.';
   const text = raw.trim();
   if (text === '') return 'Berisi perbaikan dan peningkatan.';
-  return text.length > NOTES_MAX_CHARS ? `${text.slice(0, NOTES_MAX_CHARS)}…` : text;
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
@@ -102,6 +122,16 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
    * yang gagal TIDAK dicatat di sini, jadi ditawarkan lagi pada cek berikutnya (spek 5.5; keputusan pemilik 2026-11-18).
    */
   const downloaded = new Set<string>();
+
+  async function download(token: DownloadToken | undefined): Promise<void> {
+    // `cancel()` hanya menolak promise; permintaan HTTP lama tak diputus dan mengalir di latar sampai selesai.
+    const limit = setTimer(() => token?.cancel(), DOWNLOAD_MAX_MS);
+    try {
+      await updater.downloadUpdate(token);
+    } finally {
+      clearTimer(limit);
+    }
+  }
 
   function scheduleCheck(ms: number): void {
     if (nextCheck !== null) clearTimer(nextCheck);
@@ -156,7 +186,7 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
         noLink: true,
       });
       if (answer.response !== 0) return;
-      await updater.downloadUpdate();
+      await download(result.cancellationToken);
       downloaded.add(version);
       updater.autoInstallOnAppQuit = true;
       await offerRestart(version);
@@ -167,7 +197,13 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     }
   }
 
-  async function updateNow(): Promise<UpdateNowResult> {
+  function noUpdate(): { status: 'up-to-date' | 'failed'; message: string } {
+    return deps.lastCheckFailed?.()
+      ? { status: 'failed', message: CHECK_FAILED }
+      : { status: 'up-to-date', message: NO_UPDATE };
+  }
+
+  async function updateNow(expectedVersion?: string): Promise<UpdateNowResult> {
     if (running) return { status: 'busy', message: 'Pembaruan sedang berjalan' };
     if (isBusy()) {
       return { status: 'busy', message: busyMessage() };
@@ -175,10 +211,15 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     running = true;
     try {
       const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable) {
-        return { status: 'up-to-date', message: 'Aplikasi ini sudah versi terbaru' };
+      if (!result?.isUpdateAvailable) return noUpdate();
+      // Rilis baru bisa terbit selagi dialog terbuka: yang dipasang harus versi yang catatannya sudah dibaca.
+      if (expectedVersion !== undefined && result.updateInfo.version !== expectedVersion) {
+        return {
+          status: 'failed',
+          message: 'Ada versi yang lebih baru lagi. Periksa pembaruan lagi.',
+        };
       }
-      await updater.downloadUpdate();
+      await download(result.cancellationToken);
       downloaded.add(result.updateInfo.version);
       updater.autoInstallOnAppQuit = true;
       // Inject/apply bisa mulai selama unduhan berjalan: jangan menutup aplikasinya, pasang saat keluar saja.
@@ -195,6 +236,23 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     }
   }
 
+  async function check(): Promise<UpdateCheckResult> {
+    if (running) return { status: 'busy', message: 'Pembaruan sedang berjalan' };
+    if (isBusy()) return { status: 'busy', message: busyMessage() };
+    running = true;
+    try {
+      const result = await updater.checkForUpdates();
+      if (!result?.isUpdateAvailable) return noUpdate();
+      const { version, releaseNotes } = result.updateInfo;
+      return { status: 'available', version, notes: notesOf(releaseNotes, CHECK_NOTES_MAX_CHARS) };
+    } catch (error) {
+      log(`Pemeriksaan pembaruan gagal: ${String(error).slice(0, 200)}`);
+      return { status: 'failed', message: CHECK_FAILED };
+    } finally {
+      running = false;
+    }
+  }
+
   return {
     start() {
       updater.autoDownload = false;
@@ -205,6 +263,7 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
     },
     checkNow,
     updateNow,
+    check,
     stop() {
       if (nextCheck !== null) clearTimer(nextCheck);
       if (retry !== null) clearTimer(retry);

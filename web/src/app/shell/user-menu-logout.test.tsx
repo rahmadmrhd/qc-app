@@ -45,9 +45,12 @@ beforeEach(() => {
   resetOutboxEnv();
 });
 
-test('tanpa entri: klik Keluar langsung memanggil logout tanpa dialog', async () => {
+test('tanpa entri: Keluar tetap meminta konfirmasi dulu', async () => {
   render(<UserMenu />);
   await clickKeluar();
+  expect(await screen.findByText('Keluar sekarang?')).toBeInTheDocument();
+  expect(logoutMock).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Keluar' }));
   expect(logoutMock).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Keluar sekarang?')).not.toBeInTheDocument();
 });
@@ -102,9 +105,7 @@ test('antrean dikosongkan saat dialog terbuka: teks berubah menjadi aman untuk k
       readOutbox('rina@qc.local').map((e) => e.id),
     );
   });
-  expect(
-    await screen.findByText('Semua perubahan sudah terkirim. Aman untuk keluar.'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/Semua perubahan sudah terkirim/)).toBeInTheDocument();
   expect(logoutMock).not.toHaveBeenCalled();
 });
 
@@ -127,14 +128,15 @@ test('kiriman Keluar Gudang berjalan: Keluar menampilkan peringatan, bukan langs
   expect(logoutMock).not.toHaveBeenCalled();
   // Selesai selagi dialog terbuka: pesan ikut berubah (dibaca hidup).
   act(() => end());
-  expect(await screen.findByText(/Aman untuk keluar/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Tetap keluar' }));
+  expect(await screen.findByText(/Semua perubahan sudah terkirim/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Keluar' }));
   expect(logoutMock).toHaveBeenCalledTimes(1);
 });
 
-test('kiriman Keluar Gudang sudah selesai: logout biasa tetap langsung', async () => {
+test('kiriman Keluar Gudang sudah selesai: konfirmasi biasa', async () => {
   beginWarehouseSubmit()();
   render(<UserMenu />);
   await clickKeluar();
+  await userEvent.click(await screen.findByRole('button', { name: 'Keluar' }));
   expect(logoutMock).toHaveBeenCalledTimes(1);
 });

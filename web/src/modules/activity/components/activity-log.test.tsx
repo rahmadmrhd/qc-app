@@ -33,7 +33,7 @@ beforeEach(() => {
 test('memuat 10 entri per halaman lewat activity.list dengan kind dan id record', async () => {
   apiMock.mockResolvedValue(page({ entries: [entry('1')] }));
   await renderInRouter(<ActivityLog kind="item" id="i1" />);
-  await screen.findByText('Item diubah');
+  await screen.findByText('Tipe diubah');
   expect(apiMock).toHaveBeenCalledWith('activity.list', { kind: 'item', id: 'i1', limit: 10 });
 });
 
@@ -42,7 +42,7 @@ test('entri menampilkan aksi berlabel, pelaku, waktu, dan nama field tanpa nilai
     page({ entries: [entry('1', { changedFields: ['name', 'status', 'kunciBaru'] })] }),
   );
   await renderInRouter(<ActivityLog kind="brand" id="b1" />);
-  expect(await screen.findByText('Item diubah')).toBeInTheDocument();
+  expect(await screen.findByText('Tipe diubah')).toBeInTheDocument();
   expect(screen.getByText(/budi@x\.com/)).toBeInTheDocument();
   expect(screen.getByText(/21 Nov 2026/)).toBeInTheDocument();
   // Nama field berlabel; kunci tak dikenal tampil apa adanya.
@@ -58,18 +58,18 @@ test('Muat lebih banyak mengambil halaman berikutnya dengan kursor dan menyambun
     ),
   );
   await renderInRouter(<ActivityLog kind="item" id="i1" />);
-  await screen.findByText('Item diubah');
+  await screen.findByText('Tipe diubah');
   // Catatan riwayat lama baru tampil di ujung daftar.
   expect(screen.queryByText(/tidak lengkap/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }));
-  expect(await screen.findByText('Item dibuat')).toBeInTheDocument();
+  expect(await screen.findByText('Tipe dibuat')).toBeInTheDocument();
   expect(apiMock).toHaveBeenLastCalledWith('activity.list', {
     kind: 'item',
     id: 'i1',
     limit: 10,
     cursor: 'c1',
   });
-  expect(screen.getByText('Item diubah')).toBeInTheDocument();
+  expect(screen.getByText('Tipe diubah')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Muat lebih banyak' })).not.toBeInTheDocument();
   expect(screen.getByText('Riwayat sebelum 20 Nov 2026 tidak lengkap.')).toBeInTheDocument();
 });
@@ -87,13 +87,13 @@ test('galat awal: pesan dan Coba lagi memuat ulang', async () => {
   await renderInRouter(<ActivityLog kind="item" id="i1" />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memuat');
   await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
-  await waitFor(() => expect(screen.getByText('Item diubah')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('Tipe diubah')).toBeInTheDocument());
 });
 
 test('catatan riwayat lama tak tampil untuk record yang dibuat sejak 20 Nov 2026', async () => {
   apiMock.mockResolvedValue(page({ entries: [entry('1')] }));
   await renderInRouter(<ActivityLog kind="item" id="i1" createdAt="2026-11-21T01:00:00.000Z" />);
-  await screen.findByText('Item diubah');
+  await screen.findByText('Tipe diubah');
   expect(screen.queryByText(/tidak lengkap/)).not.toBeInTheDocument();
 });
 

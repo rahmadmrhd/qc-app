@@ -13,7 +13,7 @@ import {
   OPTIONS_IDS_MAX,
   widgetMeta,
 } from '@shared/dashboard';
-import type { DashboardShareDetailDto, ShareScope } from '@shared/dashboard-share';
+import { type DashboardShareDetailDto, type ShareScope, scopeBuIds } from '@shared/dashboard-share';
 import { loadOptions } from './options';
 import { buScopeNames, locationScopeNames } from './scope-names';
 import { parseScope } from './share-repo';
@@ -76,10 +76,11 @@ export async function getDashboardShare(
   const row = await loadReadableShare(env, user, id);
   const scope = parseScope(row.scope) ?? EMPTY_SCOPE;
   const base = await toShareDto(env, row, nowIso(env), mayCopyUrl(user, row));
+  const buIds = scopeBuIds(scope);
   const [summary, visits, bus, locations, valueNames] = await Promise.all([
     loadVisitSummary(env.DB, id),
     listVisits(env.DB, id),
-    buScopeNames(env, scope.buIds),
+    buScopeNames(env, buIds),
     locationScopeNames(env, scope.locationIds),
     relationNames(env, user, scope),
   ]);
@@ -89,7 +90,7 @@ export async function getDashboardShare(
     ...summary,
     visits,
     scope: {
-      buIds: scope.buIds,
+      buIds,
       locationIds: scope.locationIds,
       buNames: bus.names,
       buDeleted: bus.deleted,

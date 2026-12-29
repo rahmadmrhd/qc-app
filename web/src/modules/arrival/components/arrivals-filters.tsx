@@ -1,5 +1,7 @@
 import { formatBuLabel } from '@shared/business-units';
 import type { ArrivalSummaryDto, BrandDto } from '@shared/contract';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/filter-bar';
 import { Select } from '@/components/select';
@@ -8,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import type { ArrivalsSearch } from '../lib/list-filter';
+import { arrivalTypeOptionsQueryOptions } from '../queries';
 
 export interface ArrivalsFiltersProps {
   search: ArrivalsSearch;
@@ -59,6 +62,19 @@ export function ArrivalsFilters({
   }));
   const buIds = search.buIds ?? [];
   const buName = (id: string) => buOptions.find((option) => option.id === id)?.label;
+
+  const itemIds = search.itemIds ?? [];
+  const [typeQuery, setTypeQuery] = useState('');
+  const types = useQuery(arrivalTypeOptionsQueryOptions(typeQuery.trim()));
+  // Nama tipe terpilih diresolusi terpisah: bisa di luar halaman hasil pencarian.
+  const chosenTypes = useQuery({
+    ...arrivalTypeOptionsQueryOptions('', itemIds),
+    enabled: itemIds.length > 0,
+  });
+  const typeMap = new Map(
+    [...(types.data?.items ?? []), ...(chosenTypes.data?.items ?? [])].map((t) => [t.id, t.label]),
+  );
+  const typeName = (id: string) => typeMap.get(id) ?? 'Tipe tidak dikenal';
 
   const view = search.view === 'serial' ? 'serial' : 'entry';
   const groupBy = search.groupBy === 'item-entry' ? 'item-entry' : 'entry-item';
@@ -143,6 +159,27 @@ export function ArrivalsFilters({
           />
         </FilterChip>
       ) : null}
+      <FilterChip
+        label="Tipe"
+        display={multiFilterDisplay(itemIds.map(typeName))}
+        onClear={() => onChange({ itemIds: undefined })}
+      >
+        <LinkMultiField
+          maxSelected={FILTER_LIST_MAX}
+          id="arrival-filter-type"
+          label="Filter tipe"
+          hideLabel
+          placeholder="Semua tipe"
+          options={types.data?.items ?? []}
+          loading={types.isPending}
+          hasMore={types.data?.nextCursor != null}
+          onSearchChange={setTypeQuery}
+          searchDebounceMs={250}
+          value={itemIds}
+          labelOf={typeName}
+          onChange={(next) => onChange({ itemIds: next.length > 0 ? next : undefined })}
+        />
+      </FilterChip>
       {statusOptions.length > 0 ? (
         <FilterChip
           label="Status"

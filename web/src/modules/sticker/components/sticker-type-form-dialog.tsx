@@ -265,10 +265,10 @@ export function StickerTypeForm({
               onCheckedChange={(next) => setAppliesToAllItems(next === true)}
             />
             <div className="space-y-0.5">
-              <Label htmlFor="sticker-type-all-items">Berlaku untuk semua item</Label>
+              <Label htmlFor="sticker-type-all-items">Berlaku untuk semua tipe</Label>
               <p className="text-xs text-muted-foreground">
-                Stiker ikut muncul otomatis di semua item pada BU yang tertaut. Tanpa centang,
-                stiker hanya berlaku lewat penanda di instruksi item.
+                Stiker ikut muncul otomatis di semua tipe pada BU yang tertaut. Tanpa centang,
+                stiker hanya berlaku lewat penanda di instruksi tipe.
               </p>
             </div>
           </div>
@@ -353,7 +353,7 @@ export function StickerTypeFormDialog({
       onOpenChange={onOpenChange}
       formId={STICKER_TYPE_FORM_ID}
       title={type ? `Ubah jenis ${type.name}` : 'Tambah jenis stiker'}
-      description="Aturan menentukan cara stiker pada jenis ini dikaitkan dengan item."
+      description="Aturan menentukan cara stiker pada jenis ini dikaitkan dengan tipe."
       submitting={busy}
       submitDisabled={blocked}
       autoFocusField={!type}

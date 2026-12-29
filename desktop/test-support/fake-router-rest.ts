@@ -76,6 +76,8 @@ export interface FakeRouterData {
   /** Isi awal koleksi `/rest/ip/arp` (bawaan `[]`); fase 6, dipakai `clearArp` -- larik -> dikloning, bukan
    *  larik -> diteruskan apa adanya. */
   arp?: unknown;
+  /** Isi awal koleksi `/rest/ip/neighbor` (bawaan `[]`). */
+  neighbors?: unknown;
   /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa
    *  adanya (lihat `cloneSeed`). */
   bridges?: unknown;
@@ -90,6 +92,19 @@ export interface FakeRouterData {
   dhcpNetworks?: unknown;
   /** Isi awal koleksi `/rest/ip/firewall/nat` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   nat?: unknown;
+  /** Isi awal koleksi `/rest/ip/firewall/filter`, `/rest/ip/dhcp-client`, dan `/rest/user` (bawaan `[]`). */
+  filters?: unknown;
+  dhcpClients?: unknown;
+  users?: unknown;
+  /** Koleksi `/rest/interface/vlan`, `/rest/ip/route`, `/rest/ppp/secret`, dan `/rest/system/scheduler` (bawaan `[]`). */
+  vlans?: unknown;
+  routes?: unknown;
+  pppSecrets?: unknown;
+  schedulers?: unknown;
+  /** Dipanggil untuk tiap `POST /rest/execute`. */
+  onExecute?: (body: unknown) => void;
+  /** Daftar `/rest/file` (dibaca tiap permintaan); bawaan `[]`. */
+  files?: () => unknown;
 }
 
 export interface FakeRouterRequest {
@@ -118,6 +133,8 @@ export interface FakeRouterRest {
    * keadaan server.
    */
   records(path: string): Record<string, unknown>[];
+  /** Menambah entri ke satu koleksi, seperti script yang berjalan di router. */
+  add(path: string, entry: Record<string, unknown>): void;
 }
 
 /** Penundaan jawaban mode `slow`; jauh di atas batas waktu yang dipakai tes. */
@@ -143,12 +160,22 @@ const COLLECTION_PATHS = [
   '/rest/interface/bridge/port',
   '/rest/interface/bridge/host',
   '/rest/interface/bridge',
+  '/rest/interface/vlan',
+  '/rest/interface/pppoe-client',
+  '/rest/interface/pppoe-server/server',
   '/rest/interface',
+  '/rest/ip/route',
+  '/rest/ppp/secret',
+  '/rest/system/scheduler',
   '/rest/ip/address',
   '/rest/ip/pool',
   '/rest/ip/dhcp-server',
   '/rest/ip/firewall/nat',
+  '/rest/ip/firewall/filter',
+  '/rest/ip/dhcp-client',
+  '/rest/user',
   '/rest/ip/arp',
+  '/rest/ip/neighbor',
   '/rest/system/script',
 ] as const;
 
@@ -202,12 +229,15 @@ export function startFakeRouterRest(
   const requests: FakeRouterRequest[] = [];
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
-  const payloads: Record<string, unknown> = {
-    '/rest/system/resource': data.resource ?? DEFAULT_RESOURCE,
-    '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
-    '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
-    '/rest/system/routerboard': data.routerboard ?? DEFAULT_ROUTERBOARD,
-  };
+  // `Map`: kuncinya bisa berasal dari URL permintaan, jadi jangan objek biasa (CodeQL js/remote-property-injection).
+  const payloads = new Map<string, unknown>(
+    Object.entries({
+      '/rest/system/resource': data.resource ?? DEFAULT_RESOURCE,
+      '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
+      '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
+      '/rest/system/routerboard': data.routerboard ?? DEFAULT_ROUTERBOARD,
+    }),
+  );
 
   // Koleksi (langkah 3, diperluas langkah 4 dengan bridge/port dan script): larik DIKLONING supaya fixture tes
   // yang dipakai ulang antar tes tak pernah termutasi oleh tulisan server ini; seed BUKAN larik diteruskan apa
@@ -223,8 +253,18 @@ export function startFakeRouterRest(
     '/rest/ip/dhcp-server': cloneSeed(data.dhcpServers),
     '/rest/ip/dhcp-server/network': cloneSeed(data.dhcpNetworks),
     '/rest/ip/firewall/nat': cloneSeed(data.nat),
+    '/rest/ip/firewall/filter': cloneSeed(data.filters),
+    '/rest/ip/dhcp-client': cloneSeed(data.dhcpClients),
+    '/rest/user': cloneSeed(data.users),
     '/rest/ip/arp': cloneSeed(data.arp),
+    '/rest/ip/neighbor': cloneSeed(data.neighbors),
     '/rest/system/script': cloneSeed(data.scripts),
+    '/rest/interface/vlan': cloneSeed(data.vlans),
+    '/rest/interface/pppoe-client': cloneSeed(undefined),
+    '/rest/interface/pppoe-server/server': cloneSeed(undefined),
+    '/rest/ip/route': cloneSeed(data.routes),
+    '/rest/ppp/secret': cloneSeed(data.pppSecrets),
+    '/rest/system/scheduler': cloneSeed(data.schedulers),
   };
 
   // Penghitung `.id` BARU, dibagi SEMUA koleksi dalam satu instance server (format `*<n>`, lihat task brief).
@@ -359,6 +399,7 @@ export function startFakeRouterRest(
     }
 
     const mode = handler(path) ?? 'ok';
+    if (path.startsWith('/rest/file?')) payloads.set(path, data.files?.() ?? []);
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -398,7 +439,7 @@ export function startFakeRouterRest(
           // Enam jalur koleksi hidup di `collections`, bukan `payloads` -- `collections[path]` dicek LEBIH DULU
           // supaya mode lambat pada salah satu jalur koleksi tetap menjawab isi koleksinya yang sesungguhnya,
           // bukan diam-diam jatuh ke `{}` (hanya jalur STATIS, yang memang hidup di `payloads`, memakai itu).
-          if (!res.destroyed) json(200, collections[path] ?? payloads[path] ?? {});
+          if (!res.destroyed) json(200, collections[path] ?? payloads.get(path) ?? {});
         }, data.slowMs ?? SLOW_MS);
         timers.add(timer);
         return;
@@ -413,13 +454,18 @@ export function startFakeRouterRest(
         setTimeout(() => res.socket?.destroy(), 20);
         return;
       default: {
+        if (path === '/rest/execute' && method === 'POST') {
+          data.onExecute?.(record.body);
+          json(200, { ret: '*126' });
+          return;
+        }
         const match = matchCollectionPath(path);
         if (match !== null) {
           handleCollection(match, method, record, json, res);
           return;
         }
-        if (path in payloads) {
-          json(200, payloads[path]);
+        if (payloads.has(path)) {
+          json(200, payloads.get(path));
           return;
         }
         json(404, { error: 404, message: 'Not Found' });
@@ -445,6 +491,12 @@ export function startFakeRouterRest(
             server.close(() => done());
             server.closeAllConnections();
           }),
+        add: (path, entry) => {
+          (collections[path] as Record<string, unknown>[]).push({
+            '.id': `*${nextId++}`,
+            ...entry,
+          });
+        },
         records: (path: string) => {
           const stored = collections[path];
           return Array.isArray(stored) ? (stored as Record<string, unknown>[]).slice() : [];

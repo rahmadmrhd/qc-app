@@ -1,10 +1,17 @@
 import type { QcFormDto } from '@shared/contract';
-import { screen } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { api } from '@/lib/api';
 import { mockMatchMedia } from '@/test/match-media';
 import { renderInRouter } from '@/test/render-in-router';
 import { toQcFormSummary } from '../queries';
 import { QcFormView, qcFormDeleteUsage } from './qc-form-view';
+
+vi.mock('@/lib/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api')>()),
+  api: vi.fn(),
+}));
 
 const form: QcFormDto = {
   id: 'f1',
@@ -32,6 +39,16 @@ const form: QcFormDto = {
   updatedAt: '2026-12-18T00:00:00.000Z',
   updatedBy: 'a@x.com',
 };
+
+/** Panel samping memuat log aktivitas; hanya `qcForms.*` yang diisi tiap tes. */
+function mockApi(handler: (id: string) => unknown = () => undefined) {
+  vi.mocked(api).mockReset();
+  vi.mocked(api).mockImplementation(
+    async (id) =>
+      (id === 'activity.list' ? { entries: [], nextCursor: null } : handler(id)) as never,
+  );
+}
+beforeEach(() => mockApi());
 
 let media: ReturnType<typeof mockMatchMedia> | undefined;
 afterEach(() => {
@@ -95,4 +112,66 @@ test('G14(f): teks konfirmasi hapus dan ringkasan memakai form.itemCount (semua 
     'Dipakai 1 Tipe; Tipe itu akan dilepas dari form ini',
   );
   expect(qcFormDeleteUsage({ ...form, items: [], itemCount: 0 })).toBeUndefined();
+});
+
+test('tab Pratinjau: isian dapat dicoba tanpa memanggil server', async () => {
+  media = mockMatchMedia(true);
+  const user = userEvent.setup();
+  await renderInRouter(<QcFormView form={form} onBack={vi.fn()} />);
+  await user.click(screen.getByRole('tab', { name: 'Pratinjau' }));
+  expect(screen.getByRole('combobox', { name: /Warna/ })).toBeEnabled();
+  expect(screen.getByText(/tidak disimpan/)).toBeInTheDocument();
+  expect(api).not.toHaveBeenCalledWith(expect.stringMatching(/^qcForms/), expect.anything());
+});
+
+test('tab Versi: membandingkan dan mengembalikan isian lama sebagai versi baru', async () => {
+  media = mockMatchMedia(true);
+  const user = userEvent.setup();
+  const old = { id: 'v1', version: 1, createdAt: form.createdAt, createdBy: 'a@x.com' };
+  const oldFields = [{ ...form.fields[1], label: 'Warna lama' }] as QcFormDto['fields'];
+  mockApi((id) => {
+    if (id === 'qcForms.versions') {
+      return {
+        versions: [
+          { ...old, id: 'v2', version: 2, fields: form.fields },
+          { ...old, fields: oldFields },
+        ],
+        nextBefore: null,
+      };
+    }
+    return { ...form, version: 3, versionId: 'v3', fields: oldFields };
+  });
+  await renderInRouter(<QcFormView form={form} canEdit onBack={vi.fn()} />);
+  await user.click(screen.getByRole('tab', { name: 'Versi' }));
+  const diff = await screen.findByRole('list', { name: 'Perbedaan v1 ke v2' });
+  expect(within(diff).getByText('Diubah')).toBeInTheDocument();
+  expect(within(diff).getByText('Warna lama')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Kembalikan v1' }));
+  const dialog = await screen.findByRole('alertdialog');
+  await user.click(within(dialog).getByRole('button', { name: 'Kembalikan' }));
+  expect(api).toHaveBeenCalledWith('qcForms.save', {
+    id: 'f1',
+    expectedUpdatedAt: form.updatedAt,
+    name: form.name,
+    description: form.description,
+    fields: oldFields,
+    itemIds: ['i1'],
+  });
+});
+
+test('tab Versi: pembaca saja tidak melihat Kembalikan', async () => {
+  media = mockMatchMedia(true);
+  const user = userEvent.setup();
+  const base = { fields: form.fields, createdAt: form.createdAt, createdBy: 'a@x.com' };
+  mockApi(() => ({
+    versions: [
+      { ...base, id: 'v2', version: 2 },
+      { ...base, id: 'v1', version: 1 },
+    ],
+    nextBefore: null,
+  }));
+  await renderInRouter(<QcFormView form={form} onBack={vi.fn()} />);
+  await user.click(screen.getByRole('tab', { name: 'Versi' }));
+  expect(await screen.findByText('Isian kedua versi ini sama.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Kembalikan/ })).toBeNull();
 });

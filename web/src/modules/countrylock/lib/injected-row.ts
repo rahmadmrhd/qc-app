@@ -41,6 +41,7 @@ export function buildInjectedRow(
   return {
     clientId: input.clientId ?? ctx.clientId,
     serial,
+    mode: 'new',
     itemId: input.itemId,
     itemLabel: input.itemLabel,
     buId: input.buId,

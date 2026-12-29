@@ -112,7 +112,7 @@ describe('runChecks', () => {
 
   test('sisa berkas uji dari proses yang terhenti dibersihkan: rename tidak gagal karena nama sudah ada', async () => {
     const server = await router({ mode: 'advanced' });
-    // Sisa uji sebelumnya (mis. Ctrl+C): SFTP v3 baku menolak rename ke nama yang sudah ada.
+    // Sisa uji sebelumnya (mis. Ctrl+C) dibersihkan lebih dulu, jadi hasilnya tak bergantung pada perilaku rename.
     server.files.set('/temp/qc-spike.tmp', Buffer.alloc(7, 1));
     server.files.set('/temp/qc-spike.tmp.part', Buffer.alloc(3, 1));
     const report = await runChecks(routerEnv(server));
@@ -120,8 +120,8 @@ describe('runChecks', () => {
     expect(report.router.sftpRename).toBe(true);
     expect(report.router.sftpStat).toBe(true);
     expect([...server.files.keys()]).toEqual([]);
-    // Catatan untuk sinkron §5: rename ke nama yang sudah ada gagal pada server baku ini.
-    expect(report.notes.join('\n')).toMatch(/rename ke nama yang sudah ada: GAGAL/);
+    // Server palsu meniru RouterOS, yang menimpa nama yang sudah ada (spek induk §5.11).
+    expect(report.notes.join('\n')).toMatch(/rename ke nama yang sudah ada: berhasil \(menimpa\)/);
   });
 
   test('baris uji yang selesai seketika dilaporkan error, bukan ok', async () => {

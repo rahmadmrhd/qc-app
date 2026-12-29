@@ -8,7 +8,7 @@ type Scope = Pick<typeof screen, 'getByRole'>;
  * Memilih opsi pada `LinkField`/`LinkMultiField`: buka daftar lewat combobox (dicari di `scope`) lalu klik opsinya.
  * Daftar saran dirender di `document.body` (portal, agar tidak terpotong dialog), jadi opsi dicari di seluruh dokumen.
  */
-export async function pickLink(scope: Scope, field: string, option: string | RegExp) {
+export async function pickLink(scope: Scope, field: string | RegExp, option: string | RegExp) {
   await userEvent.click(scope.getByRole('combobox', { name: field }));
   await userEvent.click(await screen.findByRole('option', { name: option }));
 }

@@ -151,6 +151,20 @@ const WORST: Inputs = {
     })),
   },
   'access.users.setStatus': { id: UUID, status: 'inactive' },
+  'access.requests.approve': {
+    id: UUID,
+    name: text(100),
+    expectedUpdatedAt: STAMP,
+    assignments: longList(500, (index) => ({
+      locationId: `${UUID}-${index}`,
+      roleIds: longList(20, (role) => `${UUID}-${role}`),
+    })),
+    buAssignments: longList(200, (index) => ({
+      buId: `${UUID}-${index}`,
+      roleIds: longList(20, (role) => `${UUID}-${role}`),
+    })),
+  },
+  'access.requests.reject': { id: UUID },
   // Country Lock: teks skrip maksimum (200 KB) berisi karakter terburuk yang lolos validator (tanda kutip: 1 byte -> 2 byte JSON;
   // karakter kontrol selain tab/LF/CR ditolak validator, jadi bukan escape 6-byte).
   'clFiles.save': {
@@ -372,6 +386,10 @@ const WORST: Inputs = {
         note: text(INSTRUCTION_LIMITS.markNote),
       })),
     })),
+    stickerNeeds: longList(INSTRUCTION_LIMITS.needs, () => ({
+      target: { kind: 'sticker' as const, stickerId: UUID },
+      note: text(INSTRUCTION_LIMITS.markNote),
+    })),
     accessories: longList(ITEM_LIMITS.accessories, () => ({
       name: text(ITEM_LIMITS.accessoryName),
       qty: ITEM_LIMITS.accessoryQty,
@@ -544,6 +562,9 @@ const WORST: Inputs = {
     expectedUpdatedAt: STAMP,
     handoverIds: longList(WAREHOUSE_LIMITS.handoverLinksMax, (index) => `${UUID}-${index}`),
   },
+  'serials.fetchSheet': {
+    url: `https://docs.google.com/spreadsheets/d/${'a'.repeat(100)}/edit?${'q'.repeat(300)}`,
+  },
   'serials.reportNew': {
     serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
     itemId: UUID,
@@ -697,6 +718,7 @@ const WORST: Inputs = {
   'qrcodes.cloneFromDrive': { source: text(2000), replaceDocumentId: UUID },
   'serialProofs.retry': { id: UUID },
   'serialProofs.replace': { photoId: UUID, newPhotoId: UUID },
+  'serialProofs.restamp': { id: UUID },
   'notifications.markRead': { id: UUID },
   'notifications.markAllRead': {},
   'desktop.handoff': {},

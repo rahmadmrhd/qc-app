@@ -112,6 +112,8 @@ export async function stickerRaise(
   buId: string = row.bu_id.trim(),
   /** Tunda penonaktifan stiker `deprecated` ke akhir batch pemanggil (jalur batch banyak serial; pemanggil memasangnya). */
   deferInactivate = false,
+  /** Jumlah per stiker (Catat); tanpa nilai = +1 per centang. */
+  qtyById?: ReadonlyMap<string, number>,
 ): Promise<StickerRaise> {
   const serialId = row.id.trim();
   const current = new Map(
@@ -148,12 +150,13 @@ export async function stickerRaise(
       throw validationError('stickerIds', 'Stiker nonaktif tidak bisa ditempel');
     }
     if (!existing && !applicable.has(stickerId)) {
-      throw validationError('stickerIds', 'Stiker tidak berlaku bagi item ini');
+      throw validationError('stickerIds', 'Stiker tidak berlaku bagi tipe ini');
     }
     const from = existing?.qty ?? 0;
-    const to = from + 1;
+    const qty = qtyById?.get(stickerId) ?? 1;
+    const to = from + qty;
     const name = existing?.name ?? applicable.get(stickerId)?.name ?? '';
-    picks.push({ stickerId, qty: 1 });
+    picks.push({ stickerId, qty });
     raised.push({ stickerId, name, qtyFrom: from, qtyTo: to });
     changes.push({
       field: 'stickers',
@@ -651,7 +654,7 @@ async function applyAct(
             })
           : 0;
         if (proofMin > (input.proofPhotoIds?.length ?? 0)) {
-          throw validationError('proofPhotoIds', `Item ini wajib foto bukti minimal ${proofMin}`);
+          throw validationError('proofPhotoIds', `Tipe ini wajib foto bukti minimal ${proofMin}`);
         }
         const planned = qcResultStmts(env, {
           serialId,

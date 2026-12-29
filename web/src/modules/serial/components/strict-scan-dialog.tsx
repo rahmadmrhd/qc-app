@@ -63,6 +63,11 @@ export interface StrictInfo {
    * langkah 2 memuat dua field; minimum foto berlaku per pasangan, dan cap pratinjau memuat kedua serial.
    */
   serialCount?: 2;
+  /**
+   * Mode Catat Baru: pesan penolakan bila salah satu nomor sudah tercatat, `null` bila boleh (juga saat pengecekan
+   * gagal; halaman memeriksa lagi). Ditanyakan SEBELUM pengguna mengisi form atau memotret.
+   */
+  rejectRecorded?: ((numbers: readonly string[]) => Promise<string | null>) | undefined;
 }
 
 export interface StrictScanResult {
@@ -121,7 +126,7 @@ export interface StrictScanDialogProps {
   now?: () => number;
 }
 
-const NOTE_MANY = 'Item ini wajib foto: satu serial per kali, arahkan ke satu kode';
+const NOTE_MANY = 'Tipe ini wajib foto: satu serial per kali, arahkan ke satu kode';
 const NOTE_SAME_1 = 'sama dengan SN 1';
 
 /** Tindakan yang dibuka isi dialog bagi cangkangnya (Escape = Batal; ketukan pertama menyiapkan bunyi). */
@@ -315,11 +320,11 @@ function StrictBody({
 
   return (
     <>
-      <AlertDialogTitle className="sr-only">Scan serial item wajib foto</AlertDialogTitle>
+      <AlertDialogTitle className="sr-only">Scan serial tipe wajib foto</AlertDialogTitle>
       <AlertDialogDescription className="sr-only">
         {step === 1
           ? 'Arahkan kamera ke satu QR atau barcode, atau ketik serialnya. Setelah itu lanjut ke verifikasi dan foto bukti.'
-          : 'Periksa informasi item dan serial, tambahkan foto bukti, lalu Simpan.'}
+          : 'Periksa informasi tipe dan serial, tambahkan foto bukti, lalu Simpan.'}
       </AlertDialogDescription>
 
       {isPair ? <PairSteps step={step} /> : null}
@@ -333,6 +338,7 @@ function StrictBody({
           createEngine={createEngine}
           now={now}
           itemId={info.itemId ?? ''}
+          rejectRecorded={info.rejectRecorded}
         />
       ) : (
         <VerificationStep
@@ -424,8 +430,10 @@ export function ScanStep({
   createEngine,
   now,
   itemId,
+  rejectRecorded,
 }: {
   itemId: string;
+  rejectRecorded?: StrictInfo['rejectRecorded'];
   pair: boolean;
   isKnownRef: RefObject<IsKnown>;
   onScanned: (serial: string, serial2?: string) => void;
@@ -521,8 +529,26 @@ export function ScanStep({
       }
       return false;
     }
+    // Menahan bacaan berikutnya selama pengecekan "sudah tercatat" berjalan.
     doneRef.current = true;
-    onScannedRef.current(now1.serial, pair ? now1.serial2 : undefined);
+    const accept = () => onScannedRef.current(now1.serial, pair ? now1.serial2 : undefined);
+    if (!rejectRecorded) {
+      accept();
+      return true;
+    }
+    setWait(true);
+    void rejectRecorded(numbers).then((message) => {
+      setWait(false);
+      if (message === null) {
+        accept();
+        return;
+      }
+      doneRef.current = false;
+      toast.error(message, { id: 'serial-recorded-scan', duration: 10_000 });
+      announce('rejected');
+      set1('');
+      if (pair) set2('');
+    });
     return true;
   }
 

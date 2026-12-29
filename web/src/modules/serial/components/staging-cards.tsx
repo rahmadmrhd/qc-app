@@ -13,7 +13,7 @@ import { MobileCard } from '@/components/mobile/mobile-card';
 import { useRegisterSelectMode } from '@/components/page/select-mode';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import type { StagingRow, StagingSticker } from '../lib/draft';
+import { type StagingRow, type StagingSticker, stickerPairOf } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { rowVerdict } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
@@ -42,8 +42,8 @@ export type StagingCardsProps = Pick<
   onCancelUpload?: (key: string) => void;
   /** Mengantrekan berkas foto bukti untuk satu baris; ada = tiap kartu punya tombol Tambah foto (Ambil/Upload). */
   onUploadFiles?: StagingTableProps['onUploadFiles'];
-  /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
-  actorName?: string;
+  /** Tampilkan pratinjau cap di kamera foto. */
+  showStamp?: boolean;
 };
 
 const NO_UPLOADS: readonly UploadEntry[] = [];
@@ -62,7 +62,7 @@ interface CardViewProps {
   onRetryUpload: ((key: string) => void) | undefined;
   onCancelUpload: ((key: string) => void) | undefined;
   onUploadFiles: StagingTableProps['onUploadFiles'] | undefined;
-  actorName: string;
+  showStamp: boolean;
   defaultStickers: readonly StagingSticker[] | undefined;
   formRequired: boolean;
   failReportProblem: string | null;
@@ -81,7 +81,7 @@ const CardView = memo(function CardView({
   onRetryUpload,
   onCancelUpload,
   onUploadFiles,
-  actorName,
+  showStamp,
   defaultStickers,
   formRequired,
   failReportProblem,
@@ -90,17 +90,16 @@ const CardView = memo(function CardView({
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
-      actorName === ''
+      !showStamp
         ? undefined
         : {
             serial: stampSerial,
             itemLabel: row.itemLabel,
             buLabel: row.buLabel,
             locationLabel: row.locationLabel,
-            actorName,
             actorTeam: 'QC',
           },
-    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, showStamp],
   );
   // Foto selesai + unggahan yang berjalan sudah mengisi kuota; yang gagal tidak.
   const reserved = uploads.filter((entry) => entry.phase !== 'failed').length;
@@ -277,7 +276,7 @@ export function StagingCards({
   onRetryUpload,
   onCancelUpload,
   onUploadFiles,
-  actorName = '',
+  showStamp = false,
   defaultStickers,
   qcFormByItem,
   failReportProblems,
@@ -343,8 +342,8 @@ export function StagingCards({
             onRetryUpload={onRetryUpload}
             onCancelUpload={onCancelUpload}
             onUploadFiles={onUploadFiles}
-            actorName={actorName}
-            defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
+            showStamp={showStamp}
+            defaultStickers={defaultStickers?.get(stickerPairOf(row).key)}
             formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
             failReportProblem={failReportProblems?.get(row.clientId) ?? null}
           />

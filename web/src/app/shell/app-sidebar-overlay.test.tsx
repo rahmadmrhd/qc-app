@@ -98,10 +98,11 @@ describe('R13: AppSidebar di rentang overlay (rel ikon yang dipotong)', () => {
     expect(screen.getByRole('button', { name: /Stiker/ })).toHaveAttribute('data-active', 'true');
   });
 
-  test('judul: "QC" selalu ada dan " App" memudar lewat opacity (satu elemen, tak ada teks yang bertukar seketika)', () => {
+  test('judul: logo selalu ada dan "QC App" memudar lewat opacity', () => {
     render(<Tree open={false} />);
     const header = document.querySelector('[data-sidebar="header"] div') as HTMLElement;
-    expect(header.textContent?.replace(/\s+/g, ' ').trim()).toBe('QC App');
+    expect(header.querySelector('img')).toHaveAttribute('src', '/favicon.svg');
+    expect(header.textContent).toBe('QC App');
     const app = header.querySelector('span') as HTMLElement;
     expect(app.className).toContain('transition-opacity');
     expect(app.className).toContain('sidebar-overlay:group-data-[state=collapsed]:opacity-0');

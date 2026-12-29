@@ -48,11 +48,14 @@ function execOne(client: Client, command: string): Promise<string> {
   });
 }
 
-/** Menyambung lalu menjalankan `commands` berurutan; satu `timeoutMs` untuk seluruh operasi. */
+/**
+ * Menyambung lalu menjalankan `commands` berurutan; satu `timeoutMs` untuk seluruh operasi. `connectMs` membatasi
+ * sambungan TCP saja (jabat tangan SSH di perangkat lambat tetap memakai `timeoutMs`).
+ */
 export function execCommands(
   target: SshTarget,
   commands: readonly string[],
-  opts: { timeoutMs: number; keepaliveMs?: number },
+  opts: { timeoutMs: number; connectMs?: number; keepaliveMs?: number },
 ): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const client = new Client();
@@ -61,6 +64,7 @@ export function execCommands(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(connectTimer);
       try {
         client.destroy();
       } catch {
@@ -72,6 +76,13 @@ export function execCommands(
       () => settle(() => reject(new SshExecError('UNAVAILABLE', 'Perangkat tidak menjawab'))),
       opts.timeoutMs,
     );
+    const connectTimer = opts.connectMs
+      ? setTimeout(
+          () => settle(() => reject(new SshExecError('UNAVAILABLE', 'Perangkat tidak menjawab'))),
+          opts.connectMs,
+        )
+      : undefined;
+    client.on('connect', () => clearTimeout(connectTimer));
     client.on('error', (error: Error) => settle(() => reject(classify(error))));
     client.on('close', () =>
       settle(() => reject(new SshExecError('UNAVAILABLE', 'Koneksi terputus'))),

@@ -8,19 +8,23 @@ import {
   serialProblem,
 } from '@shared/serials';
 import { type KeyboardEvent, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
+import { ActionButton } from '@/components/action-button';
 import { ClampedText } from '@/components/clamped-text';
 import { useRangeSelect } from '@/components/data-table';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import {
   existingBuProblem,
   existingProblem,
+  isDuplicateNew,
   isIncomplete,
+  isRecheck,
   type StagingRow,
   type StagingSticker,
+  stickerPairOf,
+  storedDifferences,
 } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { noteSummary } from '../lib/note-summary';
@@ -51,8 +55,8 @@ export interface StagingTableProps {
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
   disabled?: boolean;
-  /** Nama pelaku untuk pratinjau cap di kamera foto (dari akun yang masuk); kosong = tanpa pratinjau cap. */
-  actorName?: string;
+  /** Tampilkan pratinjau cap di kamera foto. */
+  showStamp?: boolean;
   /** Unggahan foto bukti yang berjalan/gagal (semua baris; dikelompokkan per `clientId` baris di sini). */
   uploadEntries: readonly UploadEntry[];
   /**
@@ -79,7 +83,7 @@ export function rowStatus(
 ): { tone: 'error' | 'warn' | 'ok'; text: string } {
   if (row.unresolved && row.unresolved.length > 0) {
     const names = row.unresolved.map((key) =>
-      key === 'item' ? 'item' : key === 'location' ? 'lokasi' : 'stiker',
+      key === 'item' ? 'tipe' : key === 'location' ? 'lokasi' : 'stiker',
     );
     return { tone: 'error', text: `Pilih ulang ${names.join(', ')} (tidak ditemukan)` };
   }
@@ -89,16 +93,19 @@ export function rowStatus(
   if (options?.failReportProblem) {
     return { tone: 'error', text: options.failReportProblem };
   }
+  if (isDuplicateNew(row)) {
+    return { tone: 'warn', text: 'Serial sudah tercatat: dilewati saat Simpan (duplikat)' };
+  }
   if (row.result === 'duplicate') {
     return { tone: 'warn', text: row.message || 'Serial sudah terdaftar' };
   }
   if (row.result === 'invalid' || row.result === 'error') {
     return { tone: 'error', text: row.message || 'Gagal disimpan' };
   }
-  if (row.itemId === '') return { tone: 'warn', text: 'Item belum dipilih' };
+  if (row.itemId === '') return { tone: 'warn', text: 'Tipe belum dipilih' };
   if (isIncomplete(row)) return { tone: 'warn', text: 'SN ke-2 belum diisi' };
   if ((row.serial2 ?? '') !== '' && row.serialCount !== 2) {
-    return { tone: 'error', text: 'Item ini bernomor satu: kosongkan SN 2 atau ganti item' };
+    return { tone: 'error', text: 'Tipe ini bernomor satu: kosongkan SN 2 atau ganti tipe' };
   }
   const buProblem = existingBuProblem(row);
   if (buProblem !== null) return { tone: 'error', text: buProblem };
@@ -228,13 +235,19 @@ export function RowBadges({
       : [];
   // Catatan berbentuk Markdown: tabel dan kartu hanya menampilkan ringkasan teks polosnya.
   const note = noteSummary(row.note);
-  const existing = row.existing;
+  const existing = isRecheck(row) ? row.existing : undefined;
+  const difference = storedDifferences(row).join(', ');
   if (!existing && !row.sample && !noSticker && stickerChips.length === 0 && note === '') {
     return null;
   }
   const moving = existing && row.buId !== '' && row.buId !== existing.buId;
   return (
     <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
+      {difference ? (
+        <Badge variant="soft" color="warning" className="h-auto whitespace-normal">
+          Beda dari data tersimpan: {difference}
+        </Badge>
+      ) : null}
       {existing ? (
         <span
           className="rounded-full border border-primary/50 bg-primary/10 px-1.5 py-px font-medium text-foreground"
@@ -271,10 +284,46 @@ export function RowBadges({
   );
 }
 
+/** Isi sel Tipe (nama, BU, lencana); dipakai juga tabel Draft Serial Country Lock. */
+export function ItemCell({ row, defaultStickers }: Parameters<typeof RowBadges>[0]) {
+  return (
+    <>
+      <span className="block truncate" title={row.itemLabel}>
+        {row.itemLabel || '—'}
+      </span>
+      {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
+      <RowBadges row={row} defaultStickers={defaultStickers} />
+    </>
+  );
+}
+
+/** Isi sel Form QC; dipakai juga tabel Draft Serial Country Lock. */
+export function QcState({ row, formRequired }: { row: StagingRow; formRequired: boolean }) {
+  if (row.needsFormRefill === true) {
+    return (
+      <Badge variant="soft" color="warning">
+        Form berubah, isi ulang
+      </Badge>
+    );
+  }
+  if (formRequired && row.qcForm === undefined) {
+    return (
+      <Badge variant="soft" color="warning">
+        Form belum diisi
+      </Badge>
+    );
+  }
+  return row.qcForm ? (
+    <QcFormBadge qcForm={row.qcForm} />
+  ) : (
+    <span className="text-xs text-muted-foreground">-</span>
+  );
+}
+
 interface RowViewProps
   extends Omit<
     StagingTableProps,
-    'rows' | 'onSelectAll' | 'onSelectMany' | 'disabled' | 'actorName' | 'uploadEntries'
+    'rows' | 'onSelectAll' | 'onSelectMany' | 'disabled' | 'showStamp' | 'uploadEntries'
   > {
   checkboxProps: (id: string) => {
     onClick: (event: MouseEvent<HTMLElement>) => void;
@@ -284,7 +333,7 @@ interface RowViewProps
     onPointerDown: () => void;
     onBlur: () => void;
   };
-  actorName: string;
+  showStamp: boolean;
   disabled: boolean;
   row: StagingRow;
   index: number;
@@ -311,7 +360,7 @@ const RowView = memo(function RowView({
   onVerdict,
   onRemove,
   disabled,
-  actorName,
+  showStamp,
   uploads,
   onUploadFiles,
   onRetryUpload,
@@ -341,17 +390,16 @@ const RowView = memo(function RowView({
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
-      actorName === ''
+      !showStamp
         ? undefined
         : {
             serial: stampSerial,
             itemLabel: row.itemLabel,
             buLabel: row.buLabel,
             locationLabel: row.locationLabel,
-            actorName,
             actorTeam: 'QC',
           },
-    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, showStamp],
   );
   return (
     <tr
@@ -405,9 +453,25 @@ const RowView = memo(function RowView({
           }}
         />
       </td>
+      <td className="whitespace-nowrap px-2 py-1" data-tour="serial-row-actions">
+        <ActionButton
+          action="edit"
+          compact
+          label={`Detail ${row.serial}`}
+          disabled={disabled}
+          onClick={() => onOpenDetail(row.clientId)}
+        />
+        <ActionButton
+          action="delete"
+          compact
+          label={`Hapus ${row.serial}`}
+          disabled={disabled}
+          onClick={() => onRemove(row.clientId)}
+        />
+      </td>
       <td className="px-2 py-1.5 text-xs text-muted-foreground tabular-nums">{index + 1}</td>
       <td className="px-2 py-1">
-        {row.serialCount === 2 && row.existing === undefined && onCommitPair ? (
+        {row.serialCount === 2 && !isRecheck(row) && onCommitPair ? (
           <PairSerialField
             serial={row.serial}
             serial2={row.serial2 ?? ''}
@@ -428,27 +492,11 @@ const RowView = memo(function RowView({
         )}
       </td>
       <td className="max-w-56 px-2 py-1.5 text-sm">
-        <span className="block truncate" title={row.itemLabel}>
-          {row.itemLabel || '—'}
-        </span>
-        {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-        <RowBadges row={row} defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)} />
+        <ItemCell row={row} defaultStickers={defaultStickers?.get(stickerPairOf(row).key)} />
       </td>
       {showQc ? (
         <td className="max-w-56 px-2 py-1.5">
-          {row.needsFormRefill === true ? (
-            <Badge variant="soft" color="warning">
-              Form berubah, isi ulang
-            </Badge>
-          ) : formRequired && row.qcForm === undefined ? (
-            <Badge variant="soft" color="warning">
-              Form belum diisi
-            </Badge>
-          ) : row.qcForm ? (
-            <QcFormBadge qcForm={row.qcForm} />
-          ) : (
-            <span className="text-xs text-muted-foreground">-</span>
-          )}
+          <QcState row={row} formRequired={formRequired} />
         </td>
       ) : null}
       {onVerdict ? (
@@ -488,30 +536,6 @@ const RowView = memo(function RowView({
       <td className={cn('min-w-28 max-w-56 px-2 py-1.5 text-xs', TONE_CLASS[status.tone])}>
         {status.text !== '' ? <ClampedText text={status.text} /> : null}
       </td>
-      <td className="whitespace-nowrap px-2 py-1 text-right" data-tour="serial-row-actions">
-        <Button
-          type="button"
-          variant="ghost"
-          color="primary"
-          size="sm"
-          aria-label={`Detail ${row.serial}`}
-          disabled={disabled}
-          onClick={() => onOpenDetail(row.clientId)}
-        >
-          Detail
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          color="primary"
-          size="sm"
-          aria-label={`Hapus ${row.serial}`}
-          disabled={disabled}
-          onClick={() => onRemove(row.clientId)}
-        >
-          Hapus
-        </Button>
-      </td>
     </tr>
   );
 });
@@ -530,7 +554,7 @@ export function StagingTable({
   onVerdict,
   onRemove,
   disabled = false,
-  actorName = '',
+  showStamp = false,
   uploadEntries,
   onUploadFiles,
   onRetryUpload,
@@ -589,6 +613,9 @@ export function StagingTable({
                 onChange={(event) => onSelectAll(event.target.checked)}
               />
             </th>
+            <th scope="col" className="px-2 py-2">
+              <span className="sr-only">Aksi</span>
+            </th>
             <th scope="col" className="px-2 py-2 font-medium">
               #
             </th>
@@ -596,7 +623,7 @@ export function StagingTable({
               Serial
             </th>
             <th scope="col" className="px-2 py-2 font-medium">
-              Item
+              Tipe
             </th>
             {showQc ? (
               <th scope="col" className="px-2 py-2 font-medium">
@@ -616,9 +643,6 @@ export function StagingTable({
             </th>
             <th scope="col" className="px-2 py-2 font-medium">
               Hasil
-            </th>
-            <th scope="col" className="px-2 py-2">
-              <span className="sr-only">Aksi</span>
             </th>
           </tr>
         </thead>
@@ -641,7 +665,7 @@ export function StagingTable({
               {...(onVerdict ? { onVerdict } : {})}
               onRemove={onRemove}
               disabled={disabled}
-              actorName={actorName}
+              showStamp={showStamp}
               uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}
               onUploadFiles={onUploadFiles}
               onRetryUpload={onRetryUpload}

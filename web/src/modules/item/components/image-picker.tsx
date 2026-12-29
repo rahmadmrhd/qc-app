@@ -4,13 +4,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   type AttachmentItem,
   AttachmentView,
+  attachmentViewerItems,
   FileDialog,
   FileDropZone,
-  PreviewDialog,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
+import { ImageViewer } from '@/components/image-viewer/image-viewer';
 import { Button } from '@/components/ui/button';
 import { itemFileSource } from '@/modules/files/file-source';
+import { fileViewerSource } from '@/modules/files/file-viewer-source';
 import { ImageThumb } from './image-thumb';
 
 export interface ImagePickerProps {
@@ -64,14 +66,10 @@ export function ImagePicker({ value, onChange, label, onBusyChange }: ImagePicke
             id: value,
             name,
             mime: 'image/*',
-            renderImage: (variant) => (
-              <ImageThumb
-                id={value}
-                alt={name}
-                className={variant === 'thumb' ? 'size-full' : 'max-h-[70dvh] max-w-full'}
-                size={variant === 'thumb' ? 'thumb' : undefined}
-              />
+            renderImage: () => (
+              <ImageThumb id={value} alt={name} className="size-full" size="thumb" />
             ),
+            view: fileViewerSource(value),
           }
         : null,
     [value, name],
@@ -97,7 +95,7 @@ export function ImagePicker({ value, onChange, label, onBusyChange }: ImagePicke
             className="block size-12 shrink-0 cursor-zoom-in overflow-hidden rounded-md border outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             onClick={() => setPreview(current)}
           >
-            {current.renderImage?.('thumb')}
+            {current.renderImage?.()}
           </button>
         ) : null}
         <Button
@@ -154,7 +152,13 @@ export function ImagePicker({ value, onChange, label, onBusyChange }: ImagePicke
           }}
         />
       ) : null}
-      <PreviewDialog item={preview} onClose={() => setPreview(null)} />
+      <ImageViewer
+        items={attachmentViewerItems(preview ? [preview] : [])}
+        activeKey={preview?.id ?? null}
+        onActiveKeyChange={(key) => {
+          if (key === null) setPreview(null);
+        }}
+      />
     </>
   );
 }

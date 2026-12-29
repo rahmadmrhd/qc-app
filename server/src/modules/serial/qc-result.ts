@@ -15,7 +15,7 @@ import { BIDI_RANGES } from '@shared/text';
 import { serialQcPdfJobStmt } from './qc-pdf/job';
 
 export const QC_FORM_REQUIRED_MESSAGE = 'Isi Form QC dulu';
-export const QC_FORM_NOT_ALLOWED_MESSAGE = 'Item ini tidak memakai Form QC';
+export const QC_FORM_NOT_ALLOWED_MESSAGE = 'Tipe ini tidak memakai Form QC';
 export const QC_VERSION_MESSAGE = 'Versi Form QC tidak dikenal';
 export const QC_FAIL_NOTE_MESSAGE = 'Catatan wajib diisi bila hasilnya Tidak lolos';
 

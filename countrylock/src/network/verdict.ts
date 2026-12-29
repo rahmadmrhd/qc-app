@@ -36,6 +36,8 @@ export function judgeNetwork(input: {
   savedMac: string | null;
   pending: boolean;
   readFailed: boolean;
+  /** Sebab pembacaan gagal; menentukan pesan `unavailable`. */
+  readProblem?: ReadProblem;
 }): NetworkVerdict {
   const { snapshot, expected, savedMac } = input;
 
@@ -52,7 +54,7 @@ export function judgeNetwork(input: {
   if (input.readFailed || !snapshot) {
     return verdict(
       'unavailable',
-      'Jaringan komputer tidak bisa diperiksa. Tekan Periksa lagi, atau lanjut tanpa pemeriksaan bila PowerShell diblokir di komputer ini.',
+      `Jaringan komputer tidak bisa diperiksa: ${READ_PROBLEM_TEXT[input.readProblem ?? 'failed']}. Tekan Periksa lagi, atau lanjut tanpa pemeriksaan.`,
     );
   }
 
@@ -183,3 +185,11 @@ export function networkHoldOf(verdict: NetworkVerdict, bypassed: boolean): strin
   if (verdict.kind === 'unavailable' && bypassed) return null;
   return verdict.message;
 }
+export type ReadProblem = 'timeout' | 'modules' | 'blocked' | 'failed';
+
+const READ_PROBLEM_TEXT: Record<ReadProblem, string> = {
+  timeout: 'PowerShell belum selesai dalam 20 detik (Windows lambat memuat modul jaringan)',
+  modules: 'modul jaringan PowerShell (NetAdapter/NetTCPIP) gagal dimuat',
+  blocked: 'PowerShell diblokir atau tidak ada di komputer ini',
+  failed: 'PowerShell mengembalikan galat',
+};

@@ -3,6 +3,7 @@
 
 import { BrowserWindow, session } from 'electron';
 import { APP_ORIGIN, isAppUrl } from './app-protocol';
+import { APP_TITLE } from './channel';
 import { allowPermissionCheck, allowPermissionRequest } from './permissions';
 import { shouldBlockReloadKey } from './ui/reload-gate';
 import { applyWindowShortcut, windowShortcutAction } from './window-shortcuts';
@@ -17,13 +18,19 @@ export interface WindowOptions {
   show?: boolean;
   /** Pintasan muat ulang (F5, Ctrl+R) diblokir selama ini mengembalikan true (inject berjalan). */
   blockReload?: () => boolean;
+  /** Judul selain bawaan (beta memuat nama server). */
+  title?: string;
 }
+
+/** Judul jendela (taskbar, Alt+Tab); membedakan aplikasi ini dari PWA. */
+export const WINDOW_TITLE = APP_TITLE;
 
 /** Ukuran minimal jendela utama; di bawah ini tata letak ruang kerja Country Lock tidak muat. */
 export const WINDOW_MIN = { width: 800, height: 560 } as const;
 
 export function createMainWindow(opts: WindowOptions): BrowserWindow {
   const win = new BrowserWindow({
+    title: opts.title ?? WINDOW_TITLE,
     width: 1280,
     height: 800,
     minWidth: WINDOW_MIN.width,
@@ -45,6 +52,9 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
   // berjalan; aplikasi tak memakainya, jadi dibuang (salin/tempel Chromium tetap jalan). Pintasan zoom dan F11 yang
   // ikut hilang dipulihkan di before-input-event di bawah (window-shortcuts.ts).
   win.removeMenu();
+
+  // `<title>` halaman web sama dengan PWA; judul jendela tetap milik cangkang.
+  win.on('page-title-updated', (event) => event.preventDefault());
 
   const contents = win.webContents;
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));

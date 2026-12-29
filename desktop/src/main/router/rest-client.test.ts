@@ -12,6 +12,7 @@ import {
   listBridgeHosts,
   listBridgePorts,
   listInterfaces,
+  listPortConflicts,
   PATH_ARP,
   PATH_BRIDGE_PORTS,
   probeRouter,
@@ -81,10 +82,12 @@ describe('probeRouter: sukses', () => {
         serialNumber: 'AB1234567890',
         deviceMode: { mode: 'enterprise', fetch: 'true', flagged: 'false' },
         marker: { readable: true, source: null },
+        files: { record: null, listing: [] },
         idleDhcpBridges: [],
       },
     });
     expect(server.requests.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
+      'GET /rest/file?.proplist=name,size,type',
       'GET /rest/ip/dhcp-server',
       'GET /rest/system/device-mode',
       'GET /rest/system/identity',
@@ -659,5 +662,22 @@ describe('sentinel sandi: metode tulis baru tak pernah membocorkan password ke h
   test('listBridgeHosts', async () => {
     const server = await start({ '/rest/interface/bridge/host': 'error' });
     expectNoSecret(await listBridgeHosts(opts(server, { password: SENTINEL })));
+  });
+});
+
+describe('listPortConflicts', () => {
+  const options = (port: number) => ({ host: HOST, port, username: 'admin', password: SENTINEL });
+
+  test('port berkonfigurasi dikembalikan beserta alasannya', async () => {
+    const server = await start({}, { addresses: [{ '.id': '*1', interface: 'ether3' }] });
+    const result = await listPortConflicts(options(server.port));
+    expect(result.ok && [...result.blocked]).toEqual([['ether3', 'Punya alamat IP']]);
+  });
+
+  test('satu menu tak terbaca = gagal, tanpa sandi di hasil', async () => {
+    const server = await start({ '/rest/interface/vlan': 'error' });
+    const result = await listPortConflicts(options(server.port));
+    expect(result.ok).toBe(false);
+    expectNoSecret(result);
   });
 });

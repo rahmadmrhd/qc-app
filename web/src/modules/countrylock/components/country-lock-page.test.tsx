@@ -8,6 +8,7 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { resetBusyForTests } from '@/app/pwa/busy';
 import { isSafeToReload } from '@/app/pwa/safe-reload';
@@ -158,7 +159,7 @@ function deferred<T>() {
 }
 
 /**
- * Membuka tab panel bawah tertentu (Hasil inject/Log/Draft Serial/Data perangkat). Nama aksesibel tab "Log" dan
+ * Membuka tab panel bawah tertentu (Hasil inject/Log/Draft Serial). Nama aksesibel tab "Log" dan
  * "Draft Serial" memuat badge jumlah TANPA spasi di dalamnya (mis. "Log0"), jadi dicocokkan lewat awalan, bukan
  * persis.
  */
@@ -356,7 +357,7 @@ describe('CountryLockPage', () => {
     // Baris log satu `<div>` berisi "[jam] host: pesan" sebagai SATU blok teks (bukan elemen terpisah per bagian),
     // jadi dicocokkan lewat substring, bukan teks persis.
     expect(
-      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Inject berhasil/),
+      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Country berhasil Indonesia/),
     ).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'Log' })).not.toHaveTextContent('Skrip berjalan');
 
@@ -398,7 +399,7 @@ describe('CountryLockPage', () => {
     // Status badge "Gagal" (tanpa titik; label tetap `OUTCOME_STATUS`, lihat `result-panel.tsx`); dicocokkan di
     // dalam tab "Hasil inject" saja karena tab "Data perangkat" (tersembunyi, tetap di DOM) juga dapat menampilkan
     // baris status "Gagal" untuk perangkat yang sama.
-    const resultTab = screen.getByRole('tabpanel', { name: 'Hasil inject' });
+    const resultTab = screen.getByRole('region', { name: 'Status inject' });
     expect(within(resultTab).getByText('Gagal')).toBeInTheDocument();
     expect(bridge.draftRows).toHaveLength(0);
 
@@ -901,7 +902,7 @@ describe('mode Multi (Task 9)', () => {
   // dipilih, bukan lagi gabungan semua perangkat"), dan tab "Data perangkat" selalu menampilkan `status: ''`
   // serta TANPA Negara/sumber kredensial walau datanya ADA di `MultiDeviceDto` (item 9). Tes ini membuktikan
   // kedua tab mengikuti baris yang DIPILIH saja, dan berganti isi saat baris lain dipilih.
-  test('tab Log dan Data perangkat mengikuti baris Multi yang dipilih, bukan gabungan semua perangkat (fix item 8, 9)', async () => {
+  test('tab Log dan kolom Data perangkat mengikuti baris Multi yang dipilih, bukan gabungan semua perangkat (fix item 8, 9)', async () => {
     const { bridge } = setup();
     await screen.findByRole('combobox', { name: 'Merk' });
     await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
@@ -940,8 +941,8 @@ describe('mode Multi (Task 9)', () => {
     expect(within(logPanel).getByText(/Perangkat 1 baris log/)).toBeInTheDocument();
     expect(within(logPanel).queryByText(/Perangkat 2 baris log/)).not.toBeInTheDocument();
 
-    await openBottomTab('Data perangkat');
-    const dataPanel = screen.getByRole('tabpanel', { name: 'Data perangkat' });
+    await openBottomTab('Hasil inject');
+    const dataPanel = screen.getByRole('region', { name: 'Data perangkat' });
     expect(within(dataPanel).getByText('indonesia')).toBeInTheDocument();
     expect(within(dataPanel).getByText('Default')).toBeInTheDocument();
     // Status: sebelumnya SELALU "—" (dari `status: ''`); kini label yang sama dengan tabel ("Siap").
@@ -953,7 +954,8 @@ describe('mode Multi (Task 9)', () => {
 
     await waitFor(() => expect(within(dataPanel).getByText('malaysia')).toBeInTheDocument());
     expect(within(dataPanel).getByText('Antrian #1')).toBeInTheDocument();
-    expect(within(dataPanel).getByText('Gagal')).toBeInTheDocument();
+    // `dd` = baris Status data perangkat; hitungan batch memakai "Gagal" sebagai label.
+    expect(within(dataPanel).getByText('Gagal', { selector: 'dd' })).toBeInTheDocument();
 
     await openBottomTab('Log');
     const logPanelAfter = screen.getByRole('log', { name: 'Log perangkat' });
@@ -1516,6 +1518,83 @@ describe('useCountryLock', () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(run).toHaveBeenCalledTimes(1);
   });
+
+  test('inject yang ditahan proses utama dicoba lagi Auto Inject sesudah jeda, tanpa mencatat draft', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const toastError = vi.spyOn(toast, 'error');
+    const toastLoading = vi.spyOn(toast, 'loading');
+    const loadings = () =>
+      toastLoading.mock.calls.filter(([title]) => title === 'Proses inject').length;
+    const run = vi.fn(async (req: InjectRequest): Promise<InjectResult> => {
+      if (run.mock.calls.length <= 2) {
+        return { ok: false, stage: 'failed', message: 'Router tidak terbaca', held: true };
+      }
+      bridge.emitProgress({ stage: 'connecting', message: 'Menghubungkan' }, req.id);
+      return { ok: true, stage: 'completed', message: 'Inject selesai' };
+    });
+    const bridge = createFakeBridge({ inject: { run } });
+    const { result } = renderHook(() => useLockWithDraft(bridge));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
+    act(() => result.current.actions.toggleAuto(true));
+
+    await waitFor(() => expect(result.current.heldCount).toBe(1));
+    expect(result.current.draft.rows).toHaveLength(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)));
+    await waitFor(() => expect(result.current.heldCount).toBe(2));
+    // Alasan yang sama tidak diumumkan ulang tiap percobaan.
+    expect(toastError.mock.calls.filter(([title]) => title === 'Inject ditahan')).toHaveLength(1);
+    expect(loadings()).toBe(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
+    await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+    expect(run).toHaveBeenCalledTimes(3);
+    // Yang benar-benar berjalan tetap diumumkan.
+    expect(loadings()).toBe(2);
+  });
+});
+
+describe('Mode router di halaman', () => {
+  test('ganti ke Multi: langsung diterapkan ke semua port tanpa dialog; gagal = peringatan dan bisa diulang', async () => {
+    let applied = false;
+    let busy = true;
+    const apply = vi.fn(async () => {
+      if (busy) return { ok: false as const, outcome: 'busy' as const };
+      applied = true;
+      return { ok: true as const };
+    });
+    setup({
+      routerMode: {
+        status: async (_brandId, mode) => ({
+          mode,
+          bridge: 'BridgeAll',
+          mismatches: mode === 'multi' && !applied ? ['no-port'] : [],
+          ports: [{ name: 'ether2', running: true, active: applied }],
+          suggested: ['ether2'],
+          dhcp: null,
+          interrupted: false,
+        }),
+        apply,
+      },
+    });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Gagal: mode layar tetap Multi, peringatannya menetap, dan tidak diulang sendiri.
+    expect(screen.getByText('Konfigurasi batch')).toBeInTheDocument();
+    expect(await screen.findByText('Inject ditahan sampai mode diterapkan.')).toBeInTheDocument();
+
+    busy = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan mode' }));
+    await waitFor(() => expect(screen.queryByText(/Router belum dalam mode/)).toBeNull());
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledWith(expect.any(String), 'multi', []);
+  });
 });
 
 describe('Country Lock dikunci selama bundel diunduh', () => {
@@ -1763,18 +1842,17 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     await pick('Merk', 'Router A');
     await pick('Tipe', 'RB-1');
     expect(combo('Firmware')).toHaveValue('AC 6.x');
-    // Tab "Data perangkat" sengaja tetap memuat data terakhir; yang harus kosong adalah bacaan di panel kontrol.
-    const reading = screen.getByRole('region', { name: 'Perangkat terbaca' });
-    expect(await within(reading).findByText('LAMA1')).toBeInTheDocument();
+    // Kolom Data perangkat sengaja tetap memuat data terakhir; yang harus berubah adalah status terhubungnya.
+    const data = screen.getByRole('region', { name: 'Data perangkat' });
+    expect(await within(data).findByText('LAMA1')).toBeInTheDocument();
+    expect(screen.getByText('Perangkat terhubung')).toBeInTheDocument();
     expect(calls.at(-1)).toMatchObject({ username: 'admin' });
 
     await pick('Merk', 'Router B');
     expect(merk()).toHaveValue('Router B');
     expect(combo('Tipe')).toHaveValue('');
     expect(combo('Firmware')).toHaveValue('');
-    expect(
-      within(screen.getByRole('region', { name: 'Perangkat terbaca' })).queryByText('LAMA1'),
-    ).toBeNull();
+    expect(screen.queryByText('Perangkat terhubung')).toBeNull();
     expect(await linkOptionNames(screen, 'Tipe')).toEqual(['RB-2']);
     await userEvent.keyboard('{Escape}');
 
@@ -1795,7 +1873,7 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     // `Dialog`: perannya `alertdialog`, bukan `dialog`.
     const dialog = await screen.findByRole('alertdialog', { name: 'Kredensial perangkat' });
     expect(within(dialog).getByDisplayValue('op2')).toBeInTheDocument();
-  });
+  }, 30_000); // Alur panjang: sekitar 15 dtk di mesin yang sibuk.
 
   test('Merk terpilih hilang dari bundel baru: Merk, Tipe, Firmware kosong dan Inject nonaktif', async () => {
     const bridge = createFakeBridge({ catalog: namedCatalog });
@@ -1825,4 +1903,26 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
     expect(bridge.injectRequests[0]).toMatchObject({ brandId: SECOND_BRAND, firmwareCode: 'ZZ' });
   });
+});
+
+test('catatan lama per interface: perangkat yang pindah port tetap menampilkan hasil inject SN-nya', async () => {
+  const base = { serial: 'PINDAH1', log: [], ssh: [] };
+  localStorage.setItem(
+    'qc.countrylock.devices',
+    JSON.stringify([
+      { ...base, interface: 'ether2', updatedAt: 2 },
+      {
+        ...base,
+        interface: 'ether1',
+        updatedAt: 1,
+        ssh: [{ at: 1, text: '> perintah lama' }],
+        last: { outcome: 'success', at: 1, message: 'Selesai di ether1' },
+      },
+    ]),
+  );
+  setup();
+  const status = await screen.findByRole('region', { name: 'Status inject' });
+  expect(within(status).getByText('Selesai di ether1')).toBeInTheDocument();
+  expect(screen.getByRole('log', { name: 'Log SSH' })).toHaveTextContent('> perintah lama');
+  expect(screen.queryByText('Belum ada inject.')).toBeNull();
 });

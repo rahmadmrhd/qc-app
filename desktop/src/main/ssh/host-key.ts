@@ -1,7 +1,7 @@
 // Pengambilan host key router untuk placeholder {sshKey} (spek §6.3): blob kunci dari jabat tangan
 // ssh2 dalam base64 persis isi known_hosts dropbear Ubiquiti (`<ip> ssh-rsa <base64>`).
 
-import { Client } from 'ssh2';
+import { Client, type ServerHostKeyAlgorithm } from 'ssh2';
 import { answerLoginPrompts, LOGIN_PROMPT_MESSAGE } from './login-prompt';
 
 export interface HostKey {
@@ -37,6 +37,17 @@ export interface HostKeyOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Dropbear Ubiquiti mencatat kunci RSA: minta RSA lebih dulu bila router menawarkan beberapa. */
+export const ROUTER_HOST_KEY_ALGORITHMS: ServerHostKeyAlgorithm[] = [
+  'rsa-sha2-512',
+  'rsa-sha2-256',
+  'ssh-rsa',
+  'ssh-ed25519',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+];
 
 /** Jenis kunci dari awal blob (uint32 panjang + string nama). */
 function blobType(blob: Buffer): string {
@@ -121,18 +132,7 @@ export function probeHostKey(opts: HostKeyOptions): Promise<HostKey> {
         password: opts.password,
         tryKeyboard: true,
         readyTimeout: timeoutMs,
-        // Dropbear Ubiquiti mencatat kunci RSA: minta RSA lebih dulu bila router menawarkan beberapa.
-        algorithms: {
-          serverHostKey: [
-            'rsa-sha2-512',
-            'rsa-sha2-256',
-            'ssh-rsa',
-            'ssh-ed25519',
-            'ecdsa-sha2-nistp256',
-            'ecdsa-sha2-nistp384',
-            'ecdsa-sha2-nistp521',
-          ],
-        },
+        algorithms: { serverHostKey: ROUTER_HOST_KEY_ALGORITHMS },
         // Hanya menangkap: host key tetap diterima otomatis (jaringan lokal; spek §6.3).
         hostVerifier: (key: Buffer) => {
           captured = key;

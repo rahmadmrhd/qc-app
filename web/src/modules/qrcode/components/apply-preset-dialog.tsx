@@ -17,7 +17,6 @@ const PART_LABELS: ReadonlyArray<readonly [keyof PresetApplyParts, string]> = [
   ['title', 'Title'],
   ['subtitle', 'Subtitle'],
   ['footer', 'Footer'],
-  ['logo', 'Logo'],
 ];
 
 export interface ApplyPresetDialogProps {
@@ -27,7 +26,7 @@ export interface ApplyPresetDialogProps {
   onApply: (preset: QrPresetDto, parts: PresetApplyParts) => void;
 }
 
-/** Memperbarui isian form dari konfigurasi default: teks dan logo opsional, gaya/ukuran/bingkai selalu ikut. */
+/** Memperbarui isian form dari konfigurasi default: teks opsional, gaya/ukuran/bingkai selalu ikut (logo mengikuti Business Unit). */
 export function ApplyPresetDialog({
   open,
   onOpenChange,
@@ -40,7 +39,6 @@ export function ApplyPresetDialog({
     title: true,
     subtitle: true,
     footer: true,
-    logo: true,
   });
   const preset = presets.find((item) => item.id === presetId);
   return (

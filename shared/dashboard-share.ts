@@ -37,6 +37,8 @@ export interface ShareWidgetScope {
 export interface ShareScope {
   /** Himpunan eksplisit hasil resolusi saat membagikan; kosong bukan berarti "semua". */
   buIds: string[];
+  /** BU Barang Masuk; tak ada pada cakupan tanpa widget grup itu (juga cakupan lama) = tidak ada. */
+  arrivalBuIds?: string[];
   locationIds: string[];
   /** Serial/Laporan hanya memakai Lokasi sebagai filter bila `true`. */
   locationFiltered: boolean;
@@ -44,6 +46,11 @@ export interface ShareScope {
   widgets: ShareWidgetScope[];
   /** Kunci filter relasi yang ditawarkan ke penonton (subset `customer|item|stickerType|sticker`). */
   offers: string[];
+}
+
+/** Semua BU cakupan (Serial/Laporan dan Barang Masuk) tanpa duplikat: untuk tampilan dan isian form ubah. */
+export function scopeBuIds(scope: { buIds: readonly string[]; arrivalBuIds?: readonly string[] }) {
+  return [...new Set([...scope.buIds, ...(scope.arrivalBuIds ?? [])])];
 }
 
 export type ShareStatus = 'active' | 'expired' | 'revoked';
