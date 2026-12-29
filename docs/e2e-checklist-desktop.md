@@ -461,6 +461,9 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft terverifikasi; port router tidak dipindah | |
 | U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon logo QC dengan bilah jendela biru bertiga titik di atasnya; PWA berikon logo QC yang sama tanpa bilah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
+| U5a | Lampirkan foto besar di tab Draft Serial lalu sembunyikan panel bawah; buka dialog Catat | Unggahan tetap berjalan; Simpan tertahan sampai selesai atau kegagalan dibuang | |
+| U5b | Draft > 100 baris, isi pencarian di tab, buka dialog Catat, Pilih semua | Semua baris terpilih | |
+| U5c | Inject selesai selagi dialog Catat masih mencari serial | Baris inject dan hasil pencarian sama-sama ada | |
 
 ## V. Mode router, pemeriksaan sebelum inject, dan setup dari pabrik (fase 6; 2026-12-26; diuji sebagian lewat aplikasi di RB850Gx2, RouterOS 7.22.2, 2026-12-26)
 
@@ -590,6 +593,8 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AC8 | Tutup jendela saat inject Tunggal, pilih "Selesaikan dulu" | Jendela tetap ada; sesudah inject selesai jendela tertutup sendiri dan hasil tercatat di draft | |
 | AC8a | Ulang AC7 dan AC8, pilih "Hentikan" (dengan dan tanpa pembaruan siap) | Kegiatan berhenti; Auto Inject mati; jendela tertutup; ada pembaruan = terpasang dan jalan lagi di tray | |
 | AC8b | Tutup jendela saat ubah adapter jaringan atau terapkan konfigurasi router | Tanpa tombol "Hentikan"; "Selesaikan dulu" menutup sesudah selesai | |
+| AC8e | Terapkan konfigurasi router, tutup jendela, "Selesaikan dulu" (dialog router tetap terbuka) | Sesudah tahap Selesai jendela tertutup sendiri | |
+| AC8f | "Hentikan" saat inject lambat berhenti | Toast "Sedang menghentikan…", Auto Inject mati; kegiatan baru muncul = jendela tidak ditutup dan diberi tahu | |
 | AC8c | "Keluar" dari menu tray selagi ada kegiatan; lalu matikan Windows selagi ada kegiatan | Tray: dialog yang sama. Shutdown: tidak ditahan | |
 | AC8d | Tampilan macet (mis. jeda di DevTools build uji), tutup jendela lalu "Hentikan" | Dialog tetap muncul dan jendela akhirnya tertutup | |
 | AC9 | Sesudah AC5, buka ikon aplikasi (instans kedua) dan tautan `qc://country-lock` | Jendela tampil | |
