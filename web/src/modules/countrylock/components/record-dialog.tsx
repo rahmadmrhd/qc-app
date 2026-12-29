@@ -1,16 +1,6 @@
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { memo, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -45,23 +35,24 @@ export const DraftRecordList = memo(function DraftRecordList({
   rows,
   replace,
   saveFailed,
+  proof,
   catalog,
-}: DraftControl & { catalog: DesktopCatalogDto | null }) {
+  active,
+}: DraftControl & { catalog: DesktopCatalogDto | null; active: boolean }) {
   const client = useCatalogClient(catalog);
   return (
     <QueryClientProvider client={client}>
-      <RecordPage listOnly hideTitle draft={{ rows, replace, saveFailed }} />
+      <RecordPage listOnly hideTitle active={active} draft={{ rows, replace, saveFailed, proof }} />
     </QueryClientProvider>
   );
 });
 
 /**
  * Form Catat Serial Number dalam dialog (keputusan pemilik 2026-11-19): komponen yang sama dengan halaman web, tetapi tabel
- * miliknya adalah draft desktop (`draft`), jadi menutup dialog tidak membuang apa pun. Halaman Country Lock hanya
- * menampilkan ringkasan draft yang belum diunggah.
+ * miliknya adalah draft desktop (`draft`), jadi menutup dialog tidak membuang apa pun. Daftar draft yang sama juga tampil
+ * di tab "Draft Serial" panel bawah halaman Country Lock.
  *
- * Menutup dialog melepas `RecordPage` dan MEMBATALKAN unggahan foto bukti yang sedang berjalan (keputusan pemilik
- * 2026-11-20): selagi ada unggahan berjalan atau gagal, tutup lewat X, Esc, atau klik di luar meminta konfirmasi dulu.
+ * Antrean foto bukti milik pemilik draft (`draft.proof`), jadi menutup dialog tidak membatalkan unggahan.
  */
 export function RecordDialog({
   open,
@@ -76,74 +67,22 @@ export function RecordDialog({
   catalog?: DesktopCatalogDto | null;
 }) {
   const client = useCatalogClient(catalog);
-  const [uploadsPending, setUploadsPending] = useState(false);
-  const [confirmClose, setConfirmClose] = useState(false);
-
-  // Dialog tertutup = halaman dilepas: tak ada lagi unggahan yang tersisa.
-  useEffect(() => {
-    if (open) return;
-    setUploadsPending(false);
-    setConfirmClose(false);
-  }, [open]);
-
-  const handleOpenChange = useCallback(
-    (next: boolean) => {
-      if (!next && uploadsPending) {
-        setConfirmClose(true);
-        return;
-      }
-      onOpenChange(next);
-    },
-    [uploadsPending, onOpenChange],
-  );
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent size="full-on-phone" className="h-[calc(100dvh-2rem)] sm:max-w-6xl">
-          <DialogHeader>
-            <DialogTitle>Catat Serial Number</DialogTitle>
-            <DialogDescription>
-              Serial hasil inject sudah masuk ke tabel di bawah dan tidak dapat diubah. Tambahkan
-              serial lain bila perlu, lalu Simpan untuk mengunggahnya ke Daftar Serial Number.
-            </DialogDescription>
-          </DialogHeader>
-          {/* Semua baris tersimpan = dialog menutup sendiri (tak ada unggahan tersisa, jadi tanpa konfirmasi); bila ada yang gagal, dialog tetap terbuka untuk diperbaiki. */}
-          <QueryClientProvider client={client}>
-            <RecordPage
-              hideTitle
-              draft={draft}
-              onAllSaved={() => onOpenChange(false)}
-              onUploadsPendingChange={setUploadsPending}
-            />
-          </QueryClientProvider>
-        </DialogContent>
-      </Dialog>
-      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Tutup dan buang foto?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Masih ada foto bukti yang diunggah atau gagal diunggah. Kalau ditutup sekarang,
-              unggahan itu dibatalkan dan fotonya dibuang. Baris di tabel tetap ada.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Tetap di sini</AlertDialogCancel>
-            <Button
-              type="button"
-              variant="soft"
-              color="destructive"
-              onClick={() => {
-                setConfirmClose(false);
-                onOpenChange(false);
-              }}
-            >
-              Tutup dan buang foto
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="full-on-phone" className="h-[calc(100dvh-2rem)] sm:max-w-6xl">
+        <DialogHeader>
+          <DialogTitle>Catat Serial Number</DialogTitle>
+          <DialogDescription>
+            Serial hasil inject sudah masuk ke tabel di bawah dan tidak dapat diubah. Tambahkan
+            serial lain bila perlu, lalu Simpan untuk mengunggahnya ke Daftar Serial Number.
+          </DialogDescription>
+        </DialogHeader>
+        {/* Semua baris tersimpan = dialog menutup sendiri; bila ada yang gagal, dialog tetap terbuka untuk diperbaiki. */}
+        <QueryClientProvider client={client}>
+          <RecordPage hideTitle draft={draft} onAllSaved={() => onOpenChange(false)} />
+        </QueryClientProvider>
+      </DialogContent>
+    </Dialog>
   );
 }

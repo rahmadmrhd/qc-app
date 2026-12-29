@@ -21,6 +21,7 @@ import {
 } from '@shared/serials';
 import type { ProofPhotoRef } from './proof-source';
 import { applyRowVerdict, rowVerdict, type StagingQcForm, toRowQcForm } from './qc-form';
+import type { DraftProofUploads } from './use-draft-proof-uploads';
 
 /** Pesan bila draft sudah memuat `SERIAL_LIMITS.tableRows` baris (jalur item wajib foto menolak dari awal). */
 export const DRAFT_FULL_NOTE = `Draft sudah penuh (maks. ${SERIAL_LIMITS.tableRows} baris). Simpan dulu atau hapus beberapa baris sebelum menambah serial.`;
@@ -152,14 +153,22 @@ export interface StagingRow {
   unresolved?: ('item' | 'location' | 'stickers')[];
 }
 
+/** Perubahan tabel draft, dihitung atas daftar TERBARU (bukan salinan render yang bisa sudah basi). */
+export type RowsUpdate = (current: StagingRow[]) => StagingRow[];
+
 /**
  * Draft yang dimiliki pemanggil (mode terkontrol `RecordPage`): tabel dan penyimpanannya diatur dari luar, mis. draft
  * SQLite di aplikasi desktop. Tanpa ini `RecordPage` memakai state sendiri dan `localStorage` per pengguna.
  */
 export interface DraftControl {
   rows: StagingRow[];
-  /** Mengganti seluruh tabel (pemanggil menyimpannya). */
-  replace(next: StagingRow[]): void;
+  /**
+   * Mengganti tabel (pemanggil menyimpannya). Bentuk fungsi dijalankan sinkron atas daftar terbaru: wajib dipakai oleh
+   * penulis yang berangkat dari daftar lama (jawaban async, hasil unggahan), agar baris hasil inject tak tertimpa.
+   */
+  replace(next: StagingRow[] | RowsUpdate): void;
+  /** Antrean foto bukti milik pemilik draft; tiada = halaman memakai antreannya sendiri. */
+  proof?: DraftProofUploads | undefined;
   /** Penyimpanan terakhir gagal: peringatan "Draft tidak tersimpan otomatis" tampil. */
   saveFailed?: boolean;
 }
@@ -843,7 +852,7 @@ export function applyLookupCounted(
       };
     }
     // Tanda pertentangan lama tak berlaku lagi (mis. unit lain sudah dihapus): dicabut.
-    const base = isConflictFlag(row) ? clearOutcomeOf(row) : row;
+    const base = isConflictFlag(row) ? clearOutcome(row) : row;
     if (base !== row) touched = true;
     if (!existing) {
       if (!base.existing) return base;
@@ -877,7 +886,8 @@ export function applyLookupCounted(
   return { rows: final, changed };
 }
 
-function clearOutcomeOf(row: StagingRow): StagingRow {
+/** Baris tanpa hasil Simpan sebelumnya (isinya berubah). */
+export function clearOutcome(row: StagingRow): StagingRow {
   const { result: _result, message: _message, ...rest } = row;
   return rest;
 }

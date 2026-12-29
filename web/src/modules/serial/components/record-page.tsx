@@ -5,7 +5,6 @@ import {
   normalizeSerial,
   proofMinimumOf,
   SERIAL_LIMITS,
-  SERIAL_PROOF_LIMITS,
   type SerialRecordMode,
   serialsOf,
 } from '@shared/serials';
@@ -41,6 +40,7 @@ import {
   applyLookupCounted,
   applyResults,
   type BulkPatch,
+  clearOutcome,
   type Defaults,
   type DraftControl,
   existingFailReportProblem,
@@ -55,6 +55,7 @@ import {
   modeProblem,
   pairSlotTarget,
   proofIdsOf,
+  type RowsUpdate,
   removeRows,
   rowsToLookup,
   SAME_UNIT_MESSAGE,
@@ -100,7 +101,7 @@ import {
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
 import { type SaveConfirmSummary, saveConfirmSummaryOf } from '../lib/save-confirm';
-import { type ProofSession, useProofSinks, useProofUploads } from '../lib/use-proof-uploads';
+import { useDraftProofUploads } from '../lib/use-draft-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
   discardProofPhotos,
@@ -159,11 +160,6 @@ export interface RecordPageProps {
   /** Dipanggil saat ada/tidaknya baris draft berfoto bukti berubah (menentukan jenis penjaga keluar halaman). */
   onProofChange?: (hasProof: boolean) => void;
   /**
-   * Dipanggil saat ada/tidaknya unggahan foto bukti yang berjalan ATAU gagal berubah. Melepas halaman membatalkan unggahan
-   * itu, jadi pemanggil yang menutup halaman (dialog) perlu konfirmasi lebih dulu.
-   */
-  onUploadsPendingChange?: (pending: boolean) => void;
-  /**
    * Diisi pegangan untuk menjalankan Simpan dari luar (dialog penjaga keluar). `save()` sama dengan tombol Simpan tetapi
    * TIDAK memanggil `onAllSaved` (pemanggil sendiri yang melanjutkan navigasi); hasilnya `true` bila semua baris
    * tersimpan.
@@ -184,6 +180,11 @@ export interface RecordPageProps {
   frame?: RecordPageFrame;
   /** Hanya daftar draft beserta aksinya, tanpa form tambah dan Simpan (tab Draft Serial Country Lock). */
   listOnly?: boolean;
+  /**
+   * `false` = tampilan kedua atas draft yang sama sedang tak dipakai (tertutup atau di belakang dialog): tidak mengecek
+   * ke server dan tidak melepas pilihan baris, tetapi tetap terpasang.
+   */
+  active?: boolean;
 }
 
 export interface RecordPageFrame {
@@ -213,11 +214,6 @@ function newClientId(): string {
 }
 
 const nowIso = () => new Date().toISOString();
-
-function clearOutcome(row: StagingRow): StagingRow {
-  const { result: _result, message: _message, ...rest } = row;
-  return rest;
-}
 
 /**
  * Galat kirim laporan yang hasilnya tak pasti di server (jaringan putus, timeout, 5xx): server mungkin sudah menulis
@@ -382,12 +378,12 @@ function RecordPageInner({
   onDirtyChange,
   onAllSaved,
   onProofChange,
-  onUploadsPendingChange,
   handleRef,
   draft,
   hideTitle,
   frame,
   listOnly = false,
+  active = true,
 }: RecordPageProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -410,10 +406,19 @@ function RecordPageInner({
   const rows = draft ? draft.rows : ownRows;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const setAllRows = useCallback((next: StagingRow[]) => {
-    rowsRef.current = next;
-    if (draftRef.current) draftRef.current.replace(next);
-    else setOwnRows(next);
+  // Selalu lewat fungsi: daftar milik pemanggil bisa sudah berubah (hasil inject) sejak render terakhir, dan jawaban
+  // async bisa tiba sesudah halaman ini dilepas.
+  const setAllRows = useCallback((change: RowsUpdate) => {
+    const control = draftRef.current;
+    if (control) {
+      control.replace((current) => {
+        rowsRef.current = change(current);
+        return rowsRef.current;
+      });
+      return;
+    }
+    rowsRef.current = change(rowsRef.current);
+    setOwnRows(rowsRef.current);
   }, []);
 
   // Chunk laporan yang gagal karena galat jaringan/server tak pasti (mungkin sudah tersimpan di server) &
@@ -443,34 +448,25 @@ function RecordPageInner({
   // Unggah latar foto bukti: dipegang halaman (bukan baris/sel) dan dikunci ke `clientId` baris, sehingga beralih
   // tabel/kartu tidak menghentikannya. Draf hanya menyimpan foto yang sudah selesai (menempel pada `proofPhotos`).
   // Pemilik yang belum menjadi baris (dialog scan wajib foto, Ubah baris) memasang penerima sendiri di sini.
-  const proofSinks = useProofSinks();
-  const proofUploads = useProofUploads({
-    onAdd: (owner, photo) => {
-      const target = rowsRef.current.find((row) => row.clientId === owner);
-      if (!target) return proofSinks.deliver(owner, photo) ?? false;
-      // Baris penuh: hasil dibuang di server oleh hook.
-      if (target.proofPhotos.length >= SERIAL_PROOF_LIMITS.perEntryMax) return false;
-      dropAmbiguousFor(new Set([owner]));
-      setAllRows(
-        rowsRef.current.map((row) =>
-          row.clientId === owner
-            ? { ...clearOutcome(row), proofPhotos: [...row.proofPhotos, photo] }
-            : row,
-        ),
-      );
-      return true;
-    },
-  });
+  const ownProof = useDraftProofUploads(setAllRows);
+  const { uploads: proofUploads, session: proofSession } = draft?.proof ?? ownProof;
   const proofUploadsRef = useRef(proofUploads);
   proofUploadsRef.current = proofUploads;
+  // Foto baru untuk sebuah baris = isinya berubah: kiriman laporan yang menggantung tak boleh diulang apa adanya.
   const uploadFiles = useCallback(
-    (owner: string, files: Parameters<OwnerUploads['add']>[0]) =>
-      proofUploadsRef.current.forOwner(owner).add(files),
-    [],
+    (owner: string, files: Parameters<OwnerUploads['add']>[0]) => {
+      dropAmbiguousFor(new Set([owner]));
+      proofUploadsRef.current.forOwner(owner).add(files);
+    },
+    [dropAmbiguousFor],
   );
   const retryUpload = useCallback(
-    (key: string) => proofUploadsRef.current.forOwner('').retry(key),
-    [],
+    (key: string) => {
+      const entry = proofUploadsRef.current.entries.find((item) => item.key === key);
+      if (entry) dropAmbiguousFor(new Set([entry.owner]));
+      proofUploadsRef.current.forOwner('').retry(key);
+    },
+    [dropAmbiguousFor],
   );
   const cancelUpload = useCallback(
     (key: string) => proofUploadsRef.current.forOwner('').remove(key),
@@ -481,10 +477,7 @@ function RecordPageInner({
   }, []);
   // Foto yang belum selesai (berjalan, menunggu, atau gagal) menahan Simpan; yang berjalan juga menahan keluar halaman.
   const uploadsPending = proofUploads.entries.length;
-  const proofSession = useMemo<ProofSession>(
-    () => ({ uploads: proofUploads, attach: proofSinks.attach }),
-    [proofUploads, proofSinks],
-  );
+
   const uploadsBlocked = proofUploads.busy || proofUploads.hasFailed;
 
   // Cadangan definisi Form QC dari `serials.lookupMany` untuk cek ulang item nonaktif / di luar BU pengguna.
@@ -580,10 +573,12 @@ function RecordPageInner({
                 lookedUpRef.current.add(lookupKeyOf(row));
               }
             }
-            const before = rowsRef.current;
-            const outcome = applyLookupCounted(before, chunk, data.found);
+            let outcome = { rows: rowsRef.current, changed: 0 };
+            setAllRows((current) => {
+              outcome = applyLookupCounted(current, chunk, data.found);
+              return outcome.rows;
+            });
             changed += outcome.changed;
-            if (outcome.rows !== before) setAllRows(outcome.rows);
             for (const row of outcome.rows) {
               if (!warnOnLookupRef.current.has(row.clientId)) continue;
               if (!serialsOf(row).every((number) => answered.has(number))) continue;
@@ -628,11 +623,16 @@ function RecordPageInner({
       lookedUpRef.current.clear();
       return;
     }
+    if (!active) return;
     const timer = setTimeout(() => void runLookup(false), LOOKUP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [serialsKey, runLookup]);
+  }, [serialsKey, runLookup, active]);
   // Baris yang ditambahkan saat offline diperiksa begitu koneksi atau halaman kembali (yang gagal belum ditandai).
   useEffect(() => {
+    if (!active) {
+      clearTimeout(retryTimerRef.current);
+      return;
+    }
     const recheck = () => {
       if (document.visibilityState !== 'hidden') void runLookup(false);
     };
@@ -644,7 +644,7 @@ function RecordPageInner({
       window.removeEventListener('focus', recheck);
       document.removeEventListener('visibilitychange', recheck);
     };
-  }, [runLookup]);
+  }, [runLookup, active]);
 
   // Definisi Form QC terbaru per `itemId`: `itemQcForms` (dari `serials.itemOptions`) selalu menang bila ada;
   // `lookupQcForms` (dari `serials.lookupMany`) dipakai sebagai cadangan bagi item nonaktif / di luar BU pengguna.
@@ -717,9 +717,7 @@ function RecordPageInner({
       void fetchProofMins(missing, findItemLookups)
         .then((mins) => {
           if (!mountedRef.current) return;
-          const latest = rowsRef.current;
-          const next = applyProofMins(latest, mins);
-          if (next !== latest) setAllRows(next);
+          setAllRows((current) => applyProofMins(current, mins));
         })
         .finally(() => {
           for (const id of missing) inFlightItemIdsRef.current.delete(id);
@@ -731,9 +729,9 @@ function RecordPageInner({
   // Form QC untuk item yang belum berhasil ditanyakan di sesi ini (satu permintaan per kumpulan item unik).
   const rowItemIdsKey = useMemo(() => uniqueItemIds(rows).join(','), [rows]);
   useEffect(() => {
-    if (rowItemIdsKey === '') return;
+    if (rowItemIdsKey === '' || !active) return;
     refreshItemIds(uniqueItemIds(rowsRef.current));
-  }, [rowItemIdsKey, refreshItemIds]);
+  }, [rowItemIdsKey, refreshItemIds, active]);
 
   const [item, setItem] = useState<ItemBuValue>(EMPTY_ITEM_BU);
   const pair = usePairMode(ownerKey);
@@ -781,9 +779,11 @@ function RecordPageInner({
   const flushPendingRef = useRef<() => void>(() => undefined);
   flushPendingRef.current = () => {
     if (pendingRef.current.length === 0) return;
-    const next = projectedRows();
+    const waiting = pendingRef.current;
     pendingRef.current = [];
-    setAllRows(next);
+    setAllRows((current) =>
+      waiting.reduce((acc: StagingRow[], entry) => applyAdd(acc, entry).rows, current),
+    );
   };
   const desktop = useIsDesktop();
   const modeName = useId();
@@ -824,10 +824,6 @@ function RecordPageInner({
   }, [onDirtyChange, rows.length, checking]);
   // Draft terkontrol (Country Lock) disimpan pemiliknya sendiri.
   useUnsavedChanges(!draft && (rows.length > 0 || checking > 0));
-  const uploadsPendingNow = proofUploads.blocking;
-  useEffect(() => {
-    onUploadsPendingChange?.(uploadsPendingNow);
-  }, [onUploadsPendingChange, uploadsPendingNow]);
   const withProof = hasProofPhotos(rows, proofUploads.blocking);
   useEffect(() => {
     onProofChange?.(withProof);
@@ -851,7 +847,7 @@ function RecordPageInner({
   // Simpan; daftarnya dimuat per pasangan (item, BU) lewat cache query yang sama dengan `prepareSave`.
   const defaultStickerPairs = useMemo(() => {
     const pairs = new Map<string, ReturnType<typeof stickerPairOf>>();
-    for (const row of rows) {
+    for (const row of active ? rows : []) {
       if (row.stickers !== null || isDuplicateNew(row) || row.itemId === '' || row.buId === '') {
         continue;
       }
@@ -859,7 +855,7 @@ function RecordPageInner({
       pairs.set(pair.key, pair);
     }
     return [...pairs];
-  }, [rows]);
+  }, [rows, active]);
   const defaultStickers = useQueries({
     queries: defaultStickerPairs.map(([, pair]) =>
       serialStickerOptionsQueryOptions(pair.itemId, pair.buId, pair.serialId),
@@ -1079,10 +1075,10 @@ function RecordPageInner({
       // BU dapat diganti di langkah Verifikasi dialog scan (hanya berlaku untuk baris ini).
       ...(result.buId !== undefined ? { buId: result.buId, buLabel: result.buLabel ?? '' } : {}),
     };
-    const { rows: next, report } =
+    const add = (current: StagingRow[]) =>
       item.serialCount === 2 && result.serial2 !== undefined
         ? addSerialsPair(
-            rowsRef.current,
+            current,
             `${result.serial}\t${result.serial2}`,
             rowDefaults,
             2,
@@ -1091,27 +1087,34 @@ function RecordPageInner({
             () => result.clientId,
             nowIso,
           )
-        : addSerials(rowsRef.current, result.serial, rowDefaults, () => result.clientId, nowIso);
-    const added = report.added === 1 ? next[next.length - 1] : undefined;
+        : addSerials(current, result.serial, rowDefaults, () => result.clientId, nowIso);
+    let report = add(rowsRef.current).report;
+    let added: StagingRow | undefined;
+    setAllRows((current) => {
+      const outcome = add(current);
+      report = outcome.report;
+      const last = outcome.rows[outcome.rows.length - 1];
+      if (report.added !== 1 || !last) return current;
+      added = {
+        ...last,
+        ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
+        proofPhotos: result.photos,
+        ...(result.qcForm ? { qcForm: result.qcForm } : {}),
+        // Hasil baris tanpa Form QC (tombol Lolos/Tidak lolos di dialog); berform memakai `qcForm.verdict`.
+        ...(!result.qcForm && result.verdict === 'fail'
+          ? { verdict: 'fail' as const, failNote: result.failNote ?? '' }
+          : {}),
+        // Pilihan stiker dari dialog Form QC; `null` = bawaan semua yang berlaku (diselesaikan saat Simpan).
+        ...(result.stickers !== undefined ? { stickers: result.stickers } : {}),
+      };
+      return [...outcome.rows.slice(0, -1), added];
+    });
     if (!added) {
       proofUploads.cancelOwner(result.clientId);
       void discardProofPhotos(result.photos.map((photo) => photo.id));
       announceAdd(describeAdd(report));
       return;
     }
-    next[next.length - 1] = {
-      ...added,
-      ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
-      proofPhotos: result.photos,
-      ...(result.qcForm ? { qcForm: result.qcForm } : {}),
-      // Hasil baris tanpa Form QC (tombol Lolos/Tidak lolos di dialog); berform memakai `qcForm.verdict`.
-      ...(!result.qcForm && result.verdict === 'fail'
-        ? { verdict: 'fail' as const, failNote: result.failNote ?? '' }
-        : {}),
-      // Pilihan stiker dari dialog Form QC; `null` = bawaan semua yang berlaku (diselesaikan saat Simpan).
-      ...(result.stickers !== undefined ? { stickers: result.stickers } : {}),
-    };
-    setAllRows(next);
     announceAdd(describeAdd(report));
     setSummary(null);
     if (added.mode === 'recheck') warnOnLookupRef.current.add(added.clientId);
@@ -1210,45 +1213,48 @@ function RecordPageInner({
     const taken = pendingRef.current.filter((entry) => !checked || batch.includes(entry));
     if (taken.length === 0) return;
     pendingRef.current = pendingRef.current.filter((entry) => !taken.includes(entry));
-    const current = rowsRef.current;
     const tally = tallyRef.current;
-    let added = current;
     let count = 0;
-    for (const entry of taken) {
-      const { rows: next, report } = applyAdd(added, entry);
-      added = next;
-      count += report.added;
-      tally.duplicates += report.duplicates;
-      tally.rejected.push(...report.rejected);
-      tally.truncated ||= report.truncated;
-      tally.warnings.push(...(report.warnings ?? []));
-    }
-    const known = new Set(current.map((row) => row.clientId));
-    const asked = new Set(numbers);
-    const next = checked ? applyLookupCounted(added, asked, found).rows : added;
     const dropped = new Set<string>();
-    for (const row of touchedRows(current, next)) {
-      const fresh = !known.has(row.clientId);
-      const message = serialsOf(row)
-        .map((serial) => rejectedByArrival.get(`${row.itemId}|${serial}`))
-        .find((text) => text !== undefined);
-      if (fresh && message !== undefined) {
-        dropped.add(row.clientId);
-        tally.arrival.push(message);
-      } else if (fresh && isDuplicateNew(row)) {
-        dropped.add(row.clientId);
-        tally.recorded.push(row.serial);
-      } else {
-        const differences = storedDifferences(row);
-        if (differences.length > 0) {
-          tally.differences.push(`${row.serial} (${differences.join(', ')})`);
-        }
-        if (checked && serialsOf(row).every((serial) => asked.has(serial))) {
-          lookedUpRef.current.add(lookupKeyOf(row));
+    // Dijalankan atas daftar terbaru: baris yang di-inject selagi menunggu server tetap ada.
+    const merge = (current: StagingRow[]): StagingRow[] => {
+      let added = current;
+      for (const entry of taken) {
+        const { rows: next, report } = applyAdd(added, entry);
+        added = next;
+        count += report.added;
+        tally.duplicates += report.duplicates;
+        tally.rejected.push(...report.rejected);
+        tally.truncated ||= report.truncated;
+        tally.warnings.push(...(report.warnings ?? []));
+      }
+      const known = new Set(current.map((row) => row.clientId));
+      const asked = new Set(numbers);
+      const next = checked ? applyLookupCounted(added, asked, found).rows : added;
+      for (const row of touchedRows(current, next)) {
+        const fresh = !known.has(row.clientId);
+        const message = serialsOf(row)
+          .map((serial) => rejectedByArrival.get(`${row.itemId}|${serial}`))
+          .find((text) => text !== undefined);
+        if (fresh && message !== undefined) {
+          dropped.add(row.clientId);
+          tally.arrival.push(message);
+        } else if (fresh && isDuplicateNew(row)) {
+          dropped.add(row.clientId);
+          tally.recorded.push(row.serial);
+        } else {
+          const differences = storedDifferences(row);
+          if (differences.length > 0) {
+            tally.differences.push(`${row.serial} (${differences.join(', ')})`);
+          }
+          if (checked && serialsOf(row).every((serial) => asked.has(serial))) {
+            lookedUpRef.current.add(lookupKeyOf(row));
+          }
         }
       }
-    }
-    setAllRows(dropped.size > 0 ? next.filter((row) => !dropped.has(row.clientId)) : next);
+      return dropped.size > 0 ? next.filter((row) => !dropped.has(row.clientId)) : next;
+    };
+    setAllRows(merge);
     tally.added += Math.max(0, count - dropped.size);
     if (!mountedRef.current) return;
     setChecking(pendingRef.current.length);
@@ -1279,7 +1285,7 @@ function RecordPageInner({
       return described.feedback;
     }
     if (!busy && !navigator.onLine) {
-      setAllRows(next);
+      setAllRows((current) => applyAdd(current, entry).rows);
       announceAdd(described);
       return described.feedback;
     }
@@ -1294,7 +1300,9 @@ function RecordPageInner({
   // Handler baris stabil (hanya membaca `rowsRef`) agar `memo(RowView)` mencegah render ulang ribuan sel.
   const patchRow = useCallback(
     (clientId: string, change: (row: StagingRow) => StagingRow) =>
-      setAllRows(rowsRef.current.map((row) => (row.clientId === clientId ? change(row) : row))),
+      setAllRows((current) =>
+        current.map((row) => (row.clientId === clientId ? change(row) : row)),
+      ),
     [setAllRows],
   );
   const select = useCallback(
@@ -1303,14 +1311,14 @@ function RecordPageInner({
     [patchRow],
   );
   const selectAll = useCallback(
-    (selected: boolean) => setAllRows(rowsRef.current.map((row) => ({ ...row, selected }))),
+    (selected: boolean) => setAllRows((current) => current.map((row) => ({ ...row, selected }))),
     [setAllRows],
   );
   const selectMany = useCallback(
     (clientIds: readonly string[], selected: boolean) => {
       const target = new Set(clientIds);
-      setAllRows(
-        rowsRef.current.map((row) =>
+      setAllRows((current) =>
+        current.map((row) =>
           target.has(row.clientId) && row.selected !== selected ? { ...row, selected } : row,
         ),
       );
@@ -1384,10 +1392,13 @@ function RecordPageInner({
   const dropRows = useCallback(
     (ids: ReadonlySet<string>) => {
       dropAmbiguousFor(ids);
-      const dropped = rowsRef.current.filter((row) => ids.has(row.clientId));
       cancelRowUploads(ids);
+      let dropped: StagingRow[] = [];
+      setAllRows((current) => {
+        dropped = current.filter((row) => ids.has(row.clientId));
+        return removeRows(current, ids);
+      });
       void discardProofPhotos(proofIdsOf(dropped));
-      setAllRows(removeRows(rowsRef.current, ids));
     },
     [setAllRows, cancelRowUploads, dropAmbiguousFor],
   );
@@ -1472,7 +1483,7 @@ function RecordPageInner({
       attemptedItemIdsRef.current.add(patch.itemId);
       mergeItemQcForms([{ id: patch.itemId, qcForm: itemQcForm }]);
     }
-    setAllRows(applyBulk(rowsRef.current, ids, patch).map(clearSelectedOutcome));
+    setAllRows((current) => applyBulk(current, ids, patch).map(clearSelectedOutcome));
     setNotice({ tone: 'info', text: `${selectedCount} baris diubah` });
     setBulkOpen(false);
   }
@@ -1598,23 +1609,25 @@ function RecordPageInner({
       const snapshot = rowsRef.current;
       const first = fromQcsnRows(snapshot, result.rows, modeRef.current);
       const verified = await verifyImported(first.rows.slice(snapshot.length), deps);
-      const latest = rowsRef.current;
-      const knownSerials = new Set(latest.map((row) => normalizeSerial(row.serial)));
-      const knownIds = new Set(latest.map((row) => row.clientId));
       const additions: StagingRow[] = [];
       let skipped = first.skipped;
       let truncated = first.truncated;
-      for (const row of verified.rows) {
-        if (knownSerials.has(row.serial) || knownIds.has(row.clientId)) {
-          skipped++;
-        } else if (latest.length + additions.length >= SERIAL_LIMITS.tableRows) {
-          skipped++;
-          truncated = true;
-        } else {
-          additions.push(row);
+      const merge = (latest: StagingRow[]): StagingRow[] => {
+        const knownSerials = new Set(latest.map((row) => normalizeSerial(row.serial)));
+        const knownIds = new Set(latest.map((row) => row.clientId));
+        for (const row of verified.rows) {
+          if (knownSerials.has(row.serial) || knownIds.has(row.clientId)) {
+            skipped++;
+          } else if (latest.length + additions.length >= SERIAL_LIMITS.tableRows) {
+            skipped++;
+            truncated = true;
+          } else {
+            additions.push(row);
+          }
         }
-      }
-      setAllRows([...latest, ...additions]);
+        return [...latest, ...additions];
+      };
+      setAllRows(merge);
       // Serial yang sudah tercatat diperiksa sekarang: Catat Baru menolaknya, Cek Ulang menjadikannya baris cek ulang.
       await runLookup();
       const addedIds = new Set(additions.map((row) => row.clientId));
@@ -1818,7 +1831,7 @@ function RecordPageInner({
             priorTally.rechecked += counted.rechecked;
             priorReports += 1;
             const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-            setAllRows(rowsRef.current.filter((row) => !savedIds.has(row.clientId)));
+            setAllRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
           } catch (error) {
             if (!isAmbiguousReportError(error)) {
               ambiguousReportChunksRef.current.delete(chunk.key);
@@ -1830,8 +1843,8 @@ function RecordPageInner({
             if (isChunkScopedReportError(error)) {
               const failedChunkIds = new Set(chunk.rows.map((row) => row.clientId));
               for (const id of failedChunkIds) replayFailedIds.add(id);
-              setAllRows(
-                rowsRef.current.map((row) =>
+              setAllRows((current) =>
+                current.map((row) =>
                   failedChunkIds.has(row.clientId) ? { ...row, result: 'invalid', message } : row,
                 ),
               );
@@ -1839,13 +1852,14 @@ function RecordPageInner({
               sentRows += chunk.rows.length;
               continue;
             }
+            // Hanya baris yang ada saat Simpan ditekan: yang di-inject sesudahnya belum dikirim.
             const remaining = new Set(
               rowsRef.current
-                .filter((row) => !replayFailedIds.has(row.clientId))
+                .filter((row) => presentIds.has(row.clientId) && !replayFailedIds.has(row.clientId))
                 .map((row) => row.clientId),
             );
-            setAllRows(
-              rowsRef.current.map((row) =>
+            setAllRows((current) =>
+              current.map((row) =>
                 remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
               ),
             );
@@ -2025,8 +2039,8 @@ function RecordPageInner({
         return null;
       }
     }
-    setAllRows(
-      rowsRef.current.map((row) => {
+    setAllRows((current) =>
+      current.map((row) => {
         if (!sendIds.has(row.clientId) || row.stickers !== null) return row;
         const { key } = stickerPairOf(row);
         if (badPairs.has(key)) {
@@ -2058,8 +2072,8 @@ function RecordPageInner({
     // Catat Baru yang ternyata sudah tercatat: dilewati (tetap di tabel), baris lain tetap disimpan.
     const duplicateIds = new Set(current.filter(isDuplicateNew).map((row) => row.clientId));
     if (duplicateIds.size > 0) {
-      setAllRows(
-        rowsRef.current.map((row) =>
+      setAllRows((current) =>
+        current.map((row) =>
           duplicateIds.has(row.clientId)
             ? { ...row, result: 'duplicate', message: `Serial sudah tercatat. ${RECORDED_HINT}` }
             : row,
@@ -2070,8 +2084,8 @@ function RecordPageInner({
       (row) => !unreportableReasons.has(row.clientId) && !duplicateIds.has(row.clientId),
     );
     if (unreportableReasons.size > 0) {
-      setAllRows(
-        rowsRef.current.map((row) => {
+      setAllRows((current) =>
+        current.map((row) => {
           const problem = unreportableReasons.get(row.clientId);
           return problem !== undefined ? { ...row, result: 'invalid', message: problem } : row;
         }),
@@ -2224,7 +2238,7 @@ function RecordPageInner({
           tally.rechecked += counted.rechecked;
           reportsCreated += 1;
           const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-          setAllRows(rowsRef.current.filter((row) => !savedIds.has(row.clientId)));
+          setAllRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
         } catch (error) {
           if (isAmbiguousReportError(error)) {
             ambiguousReportChunksRef.current.set(chunk.key, chunk);
@@ -2237,8 +2251,8 @@ function RecordPageInner({
           const message = describeError(error);
           if (isChunkScopedReportError(error)) {
             const failedChunkIds = new Set(chunk.rows.map((row) => row.clientId));
-            setAllRows(
-              rowsRef.current.map((row) =>
+            setAllRows((current) =>
+              current.map((row) =>
                 failedChunkIds.has(row.clientId) ? { ...row, result: 'invalid', message } : row,
               ),
             );
@@ -2251,8 +2265,8 @@ function RecordPageInner({
             ...reportChunks.slice(index).flatMap((rest) => rest.rows.map((row) => row.clientId)),
             ...batchRows.map((row) => row.clientId),
           ]);
-          setAllRows(
-            rowsRef.current.map((row) =>
+          setAllRows((current) =>
+            current.map((row) =>
               remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
             ),
           );
@@ -2280,7 +2294,7 @@ function RecordPageInner({
               else if (result.result === 'duplicate') tally.duplicate++;
               else tally.failed++;
             }
-            setAllRows(applyResults(rowsRef.current, output.results));
+            setAllRows((current) => applyResults(current, output.results));
           } catch (error) {
             const message = describeError(error);
             const remaining = new Set(
@@ -2290,8 +2304,8 @@ function RecordPageInner({
             const inFlight = new Set(
               isAmbiguousReportError(error) ? batch.map((row) => row.clientId) : [],
             );
-            setAllRows(
-              rowsRef.current.map((row) =>
+            setAllRows((current) =>
+              current.map((row) =>
                 remaining.has(row.clientId)
                   ? {
                       ...row,
@@ -2343,7 +2357,7 @@ function RecordPageInner({
     reportClientIdsRef.current.clear();
     ambiguousReportChunksRef.current.clear();
     lastReportDraftRef.current = null;
-    setAllRows([]);
+    setAllRows(() => []);
     if (!draftRef.current) clearDraft(ownerKey);
     setNotice(null);
     setSummary(null);
@@ -2368,14 +2382,14 @@ function RecordPageInner({
   );
   const arrivalTargets = useMemo(
     () =>
-      rows.flatMap((row) =>
+      (active ? rows : []).flatMap((row) =>
         row.itemId === ''
           ? []
           : [row.serial, row.serial2 ?? '']
               .filter((serial) => serial.trim() !== '')
               .map((serial) => ({ serial, itemId: row.itemId })),
       ),
-    [rows],
+    [rows, active],
   );
   const arrival = useArrivalSerialCheck(arrivalTargets);
   const { messageOf: arrivalMessageOf } = arrival;
@@ -2402,6 +2416,7 @@ function RecordPageInner({
   // alasannya ditampilkan sebagai toast (berlaku untuk semua jalur tambah: scan, ketik, tempel, kamera). Baris asal
   // Country Lock (serial terkunci) dibiarkan dan tetap ditandai di tabel.
   useEffect(() => {
+    if (!active) return;
     const ids = new Set<string>();
     let first: string | null = null;
     for (const row of rowsRef.current) {
@@ -2576,6 +2591,7 @@ function RecordPageInner({
     <DraftList
       desktop={desktop}
       {...(listOnly ? { pageSize: 100 } : {})}
+      active={active}
       rows={rows}
       disabled={saving}
       onSelect={select}

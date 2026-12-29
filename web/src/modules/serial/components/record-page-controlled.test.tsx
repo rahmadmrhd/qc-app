@@ -2,7 +2,7 @@ import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { mockMatchMedia } from '@/test/match-media';
 import { addSerials, type DraftControl, type StagingRow } from '../lib/draft';
@@ -74,9 +74,14 @@ function Harness({
   hideTitle?: boolean;
 }) {
   const [rows, setRows] = useState(initial);
+  const latest = useRef(rows);
+  latest.current = rows;
   const draft: DraftControl = {
     rows,
-    replace: (next) => {
+    replace: (change) => {
+      const next = typeof change === 'function' ? change(latest.current) : change;
+      if (next === latest.current) return;
+      latest.current = next;
       onReplace(next);
       setRows(next);
     },

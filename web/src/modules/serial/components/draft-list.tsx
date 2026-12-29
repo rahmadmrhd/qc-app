@@ -23,12 +23,15 @@ function matches(row: StagingRow, query: string): boolean {
 export function DraftList({
   desktop,
   pageSize = Number.POSITIVE_INFINITY,
+  active = true,
   ...props
 }: StagingTableProps &
   StagingCardsProps & {
     desktop: boolean;
     /** Baris yang dirender sekaligus (tab Draft Serial: halaman di sekitarnya dirender ulang terus). */
     pageSize?: number;
+    /** `false` = daftar ini tak sedang dipakai: pilihan di draft bersama milik tampilan lain. */
+    active?: boolean;
   }) {
   const { rows, onSelectMany } = props;
   const [query, setQuery] = useState('');
@@ -38,7 +41,7 @@ export function DraftList({
   const positions = useMemo(() => new Map(rows.map((row, i) => [row.clientId, i + 1])), [rows]);
   // Aksi massal hanya atas baris yang tampil: baris yang tersaring keluar dilepas dari pilihan.
   useEffect(() => {
-    if (shown.length === rows.length) return;
+    if (!active || shown.length === rows.length) return;
     const visible = new Set(shown.map((row) => row.clientId));
     const hidden = rows.filter((row) => row.selected && !visible.has(row.clientId));
     if (hidden.length > 0) {
@@ -47,7 +50,7 @@ export function DraftList({
         false,
       );
     }
-  }, [rows, shown, onSelectMany]);
+  }, [active, rows, shown, onSelectMany]);
   // "Pilih semua" = semua yang tampil; "kosongkan" tetap mengosongkan semuanya.
   const onSelectAll = (selected: boolean) =>
     selected && shown.length < rows.length

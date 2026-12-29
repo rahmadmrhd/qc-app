@@ -4,7 +4,7 @@ import { normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/seria
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginBusy } from '@/app/pwa/busy';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
-import type { StagingRow } from '@/modules/serial/lib/draft';
+import type { RowsUpdate, StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
 import { injectNeedsRecheck } from './lib/device-records';
@@ -41,7 +41,7 @@ export interface DraftRows {
   /** Serial (bentuk web: MAC tanpa pemisah) sudah ada di draft. */
   isRegistered(serial: string): boolean;
   /** Mengganti seluruh tabel (dipakai `RecordPage` mode terkontrol); tersimpan tertunda. */
-  replace(next: StagingRow[]): void;
+  replace(next: StagingRow[] | RowsUpdate): void;
   /**
    * Menambah baris hasil inject lalu menyimpannya seketika; serial yang sudah ada tidak digandakan. Hasil `unsaved`
    * (penyimpanan gagal) menjaga peristiwa Multi tetap tertunda di proses utama sampai penyimpanan berhasil.
@@ -177,8 +177,10 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   );
 
   const replace = useCallback(
-    (next: StagingRow[]) => {
+    (change: StagingRow[] | RowsUpdate) => {
       if (!readyRef.current) return;
+      const next = typeof change === 'function' ? change(rowsRef.current) : change;
+      if (next === rowsRef.current) return;
       setNow(next);
       dirtyRef.current = true;
       pendingRef.current ??= beginBusy();

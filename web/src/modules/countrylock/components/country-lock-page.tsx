@@ -31,8 +31,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
-import type { StagingRow } from '@/modules/serial/lib/draft';
-import { discardProofPhotos } from '@/modules/serial/queries';
+import { useDraftProofUploads } from '@/modules/serial/lib/use-draft-proof-uploads';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
 import { firmwaresOf, profileChoices, profileOf } from '../lib/bundle-profile';
@@ -160,6 +159,8 @@ export function CountryLockPage({
 }) {
   const workbenchHeight = useWorkbenchHeight();
   const draft = useDraftRows(bridge);
+  // Antrean foto bukti milik draft (bukan milik tab atau dialog): melepas tampilan tak membatalkan unggahan.
+  const draftProof = useDraftProofUploads(draft.replace);
   const network = useNetwork(bridge);
   const networkHold = network.status?.held ?? null;
   const router = useRouter(bridge);
@@ -873,7 +874,13 @@ export function CountryLockPage({
       log={<LogPanel lines={logLines} colored />}
       draft={
         <DraftPanel
-          draft={draft}
+          draft={{
+            rows: draft.rows,
+            replace: draft.replace,
+            saveFailed: draft.saveFailed,
+            proof: draftProof,
+          }}
+          active={layout.prefs.showBottom && layout.prefs.bottomTab === 'draft' && !recordOpen}
           catalog={catalog.snapshot?.catalog ?? null}
           canRecord={canRecord}
           note={draftNote}
@@ -1181,7 +1188,12 @@ export function CountryLockPage({
         <RecordDialog
           open={recordOpen}
           onOpenChange={setRecordOpen}
-          draft={{ rows: draft.rows, replace: draft.replace, saveFailed: draft.saveFailed }}
+          draft={{
+            rows: draft.rows,
+            replace: draft.replace,
+            saveFailed: draft.saveFailed,
+            proof: draftProof,
+          }}
           catalog={catalog.snapshot?.catalog ?? null}
         />
       ) : null}

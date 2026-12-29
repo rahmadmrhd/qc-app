@@ -24,6 +24,7 @@ export function DraftPanel({
   canRecord,
   note,
   onRecord,
+  active = true,
 }: {
   draft: DraftControl;
   catalog: DesktopCatalogDto | null;
@@ -31,8 +32,10 @@ export function DraftPanel({
   /** Alasan singkat di bawah judul (`country-lock-page.tsx`, `draftNote`). */
   note: string;
   onRecord: () => void;
+  /** `false` = tab tak terlihat atau dialog Catat terbuka: tanpa pengecekan dan tanpa melepas pilihan. */
+  active?: boolean;
 }) {
-  const { rows, replace, saveFailed } = draft;
+  const { rows, replace, saveFailed, proof } = draft;
   return (
     <section
       aria-label="Draft Serial"
@@ -53,7 +56,14 @@ export function DraftPanel({
         {note}
       </p>
       {canRecord ? (
-        <DraftRecordList rows={rows} replace={replace} saveFailed={saveFailed} catalog={catalog} />
+        <DraftRecordList
+          rows={rows}
+          replace={replace}
+          saveFailed={saveFailed}
+          proof={proof}
+          catalog={catalog}
+          active={active}
+        />
       ) : (
         <ReadOnlyDraft rows={rows} replace={replace} catalog={catalog} />
       )}
@@ -104,8 +114,8 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
   const selectMany = useCallback(
     (ids: readonly string[], selected: boolean) => {
       const target = new Set(ids);
-      replace(
-        rowsRef.current.map((row) => (target.has(row.clientId) ? { ...row, selected } : row)),
+      replace((current) =>
+        current.map((row) => (target.has(row.clientId) ? { ...row, selected } : row)),
       );
     },
     [replace],
@@ -115,7 +125,7 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
   function remove(removing: readonly StagingRow[]) {
     const ids = new Set(removing.map((row) => row.clientId));
     void discardProofPhotos(removing.flatMap((row) => row.proofPhotos.map((photo) => photo.id)));
-    replace(rowsRef.current.filter((row) => !ids.has(row.clientId)));
+    replace((current) => current.filter((row) => !ids.has(row.clientId)));
     toast.success(
       removing.length === 1
         ? `Serial ${removing[0]?.serial} dihapus dari draft`
