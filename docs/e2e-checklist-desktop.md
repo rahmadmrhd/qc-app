@@ -615,7 +615,7 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AD2 | Selagi inject berjalan di halaman lain | Butir Country Lock di sidebar bertanda; status bar menampilkan interface, SN, IP, tipe, dan progres | |
 | AD3 | Klik butir status bar (juga dengan Tab lalu Enter); sorot dengan tetikus | Panel rincian terbuka dengan tombol Buka Country Lock; sorot menampilkan ringkasan | |
 | AD4 | Mode Multi berjalan dengan Auto Inject, pindah halaman, colok perangkat | Perangkat tetap diproses; hitungan aktif/antre/selesai/gagal di status bar berubah | |
-| AD5 | Saat inject berjalan, lakukan serah-terima akun dari peramban (satu-satunya muat ulang yang tak ditahan) | Inject tetap tampil berjalan, tombol Inject terkunci, hasil tercatat tepat sekali | |
+| AD5 | Saat belum masuk akun, mulai inject Tunggal, lalu selesaikan login desktop selagi inject berjalan (jendela dimuat ulang) | Inject tetap tampil berjalan, tombol Inject terkunci, hasil tercatat tepat sekali | |
 | AD6 | Saat inject berjalan, tutup aplikasi paksa lalu buka lagi | Serial tercatat di draft bertanda perlu dicek ulang | |
 | AD7 | Buka terminal dan penampil web, lalu pindah halaman | Keduanya tertutup, inject tetap jalan | |
 | AD8 | Di halaman lain dengan status bar tampil, lihat tabel, papan Serah Terima, tombol mengambang, dan bar aksi bawah (jendela sempit) | Tak ada yang tertutup status bar | |

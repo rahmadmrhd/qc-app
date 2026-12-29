@@ -56,7 +56,7 @@ import { type DeviceRef, logLine, useDeviceRecords } from './use-device-records'
 import type { AddInjectedResult, DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
 import { type UseRouterRotation, useRouterRotation } from './use-router-rotation';
-import { supportsSingleEvents, useSingleEvents } from './use-single-events';
+import { singleClientId, supportsSingleEvents, useSingleEvents } from './use-single-events';
 
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
 export const AUTO_CLOSE_MS = 1000;
@@ -532,6 +532,7 @@ export function useCountryLock(
             at: Date.now(),
             info,
             promise: draftRef.current.addInjected({
+              clientId: singleClientId(event.id),
               serial: info.serial,
               itemId: picked?.id ?? '',
               itemLabel: picked?.name ?? '',
@@ -1000,7 +1001,9 @@ export function useCountryLock(
         added === 'duplicate'
           ? 'Serial sudah ada di draft'
           : added === 'full'
-            ? 'Draft penuh, serial tidak dicatat'
+            ? supportsSingleEvents(bridge)
+              ? 'Draft penuh, serial dicatat setelah ada tempat'
+              : 'Draft penuh, serial tidak dicatat'
             : 'Serial belum tersimpan ke draft (penyimpanan gagal)';
       noteDevice(deviceRef(), text, added === 'duplicate' ? 'warning' : 'error');
       if (added === 'duplicate') toast.info(`SN ${normalizeSerial(serial)} sudah ada di draft`);
@@ -1085,6 +1088,7 @@ export function useCountryLock(
         // Jalur lama (jembatan tanpa tahap `verifying`+`info`, mis. fake bridge di tes): catat sekarang seperti semula.
         try {
           const recorded = await draftRef.current.addInjected({
+            clientId: singleClientId(id),
             serial,
             itemId: picked?.id ?? '',
             itemLabel: picked?.name ?? '',
@@ -1339,6 +1343,7 @@ export function useCountryLock(
         interface: injectText(event.interface),
       };
       const added = await draftRef.current.addInjected({
+        clientId: singleClientId(event.eventId),
         serial: event.serial,
         itemId: event.itemId,
         itemLabel: event.itemLabel,

@@ -8,6 +8,9 @@ import type { DraftRows } from './use-draft-rows';
 export const supportsSingleEvents = (bridge: QcBridge): boolean =>
   bridge.version >= SINGLE_EVENT_BRIDGE_VERSION && bridge.inject.pending !== undefined;
 
+/** `clientId` baris draft dari id inject: sama untuk pencatatan langsung dan yang diulang, jadi server menerimanya sekali. */
+export const singleClientId = (injectId: string): string => `inj-evt-${injectId}`.slice(0, 100);
+
 export interface SingleEventsOptions {
   bridge: QcBridge;
   draft: DraftRows;
@@ -55,10 +58,16 @@ export function useSingleEvents({
     return off;
   }, [bridge, supported, liveIdRef]);
 
-  const ready = supported && known && draft.status === 'ready' && !injecting && active === null;
+  // Selama simpan gagal, baris di memori belum ada di disk: peristiwanya tidak boleh dibuang.
+  const ready =
+    supported &&
+    known &&
+    draft.status === 'ready' &&
+    !draft.saveFailed &&
+    !injecting &&
+    active === null;
   const rowCount = draft.rows.length;
-  const { saveFailed } = draft;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: jumlah baris dan gagal simpan memicu percobaan ulang
+  // biome-ignore lint/correctness/useExhaustiveDependencies: jumlah baris memicu percobaan ulang
   useEffect(() => {
     if (!ready) return;
     again.current = true;
@@ -77,7 +86,7 @@ export function useSingleEvents({
       .finally(() => {
         running.current = false;
       });
-  }, [bridge, ready, rowCount, saveFailed, liveIdRef]);
+  }, [bridge, ready, rowCount, liveIdRef]);
 
   return active;
 }

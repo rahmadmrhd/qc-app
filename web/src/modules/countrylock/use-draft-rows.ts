@@ -210,7 +210,12 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       if (!readyRef.current) throw new Error('Draft belum siap');
       const current = rowsRef.current;
       // Peristiwa Multi yang dikirim ulang (muat ulang renderer atau percobaan ulang) membawa `clientId` yang sama.
-      if (input.clientId !== undefined && current.some((row) => row.clientId === input.clientId)) {
+      // Yang membawa hasil inject diteruskan ke bawah: hasil pada baris itu mungkin belum ada atau lebih lama.
+      if (
+        input.clientId !== undefined &&
+        current.some((row) => row.clientId === input.clientId) &&
+        (input.inject === undefined || !isRegistered(input.serial))
+      ) {
         // Baris sudah di memori tetapi belum tersimpan: coba simpan lagi; aman di-ack hanya bila berhasil.
         if (unsavedRef.current.has(input.clientId)) {
           return (await persist()) ? 'duplicate' : 'unsaved';

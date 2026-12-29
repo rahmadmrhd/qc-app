@@ -23,6 +23,23 @@ vi.mock('@tanstack/react-router', async (original) => ({
   Link: ({ to, ...props }: { to: string }) => <a href={to} {...props} />,
 }));
 
+vi.mock('../lib/terminal-xterm', () => ({
+  createXterm: () => ({
+    term: {
+      cols: 80,
+      rows: 24,
+      open: () => {},
+      onData: () => {},
+      onResize: () => {},
+      write: () => {},
+      reset: () => {},
+      focus: () => {},
+      dispose: () => {},
+    },
+    fit: { fit: () => {} },
+  }),
+}));
+
 beforeEach(() => {
   path.current = '/country-lock';
   localStorage.clear();
@@ -100,6 +117,7 @@ test('inject selesai di halaman lain: toast sekali dan draft tersimpan', async (
   const { run, finish } = deferredRun();
   const { bridge, show } = await startInject({ inject: { run } });
   show(false);
+  bridge.singleEvents.push({ ...finished, eventId: bridge.injectRequests[0]?.id ?? '' });
   await finish(DONE);
   await waitFor(async () => expect(await bridge.draft.load()).toHaveLength(1));
   // Sudah tercatat: peristiwa proses utama di-ack, tidak dicatat dua kali sesudah dimuat ulang.
@@ -185,8 +203,14 @@ test('pindah halaman menutup terminal dan penampil web, inject tetap jalan', asy
   const { run, finish } = deferredRun();
   const { bridge, show } = await startInject({ inject: { run } });
   const close = vi.spyOn(bridge.deviceWeb, 'close');
+  await userEvent.click(await screen.findByRole('button', { name: /^Router/ }));
+  const terminals = await screen.findAllByRole('button', { name: 'Terminal' });
+  const enabled = terminals.find((button) => !(button as HTMLButtonElement).disabled);
+  await userEvent.click(enabled as HTMLElement);
+  await waitFor(() => expect(bridge.terminalCalls.some((c) => c.name === 'open')).toBe(true));
   show(false);
   expect(close).toHaveBeenCalled();
+  expect(bridge.terminalCalls.some((c) => c.name === 'close')).toBe(true);
   expect(currentCountryLock()?.lock.state.injecting).toBe(true);
   await finish(DONE);
   await waitFor(async () => expect(await bridge.draft.load()).toHaveLength(1));
@@ -207,4 +231,41 @@ test('status bar di halaman lain: tampil saat inject, panel detail lewat klik, h
   expect(panel).toHaveAttribute('data-close-safe');
   expect(within(panel).getByRole('link', { name: 'Buka Country Lock' })).toBeInTheDocument();
   await finish(DONE);
+});
+
+test('simpan hasil akhir gagal: peristiwa tidak di-ack sampai hasilnya benar-benar tersimpan', async () => {
+  let stored: unknown[] = [];
+  let broken = false;
+  const { run, finish } = deferredRun();
+  const { bridge, show } = await startInject({
+    inject: { run },
+    draft: {
+      load: async () => structuredClone(stored),
+      save: async (next) => {
+        if (broken) throw new Error('disk');
+        stored = structuredClone([...next]);
+      },
+    },
+  });
+  show(false);
+  const id = bridge.injectRequests[0]?.id ?? '';
+  act(() =>
+    bridge.emitProgress({
+      stage: 'verifying',
+      message: 'x',
+      info: { model: 'RB941', serial: 'ABC123', country: 'united states' },
+    }),
+  );
+  await waitFor(() => expect(stored).toHaveLength(1));
+  broken = true;
+  bridge.singleEvents.push({ ...finished, eventId: id });
+  await finish(DONE);
+  await waitFor(() => expect(currentCountryLock()?.draft.saveFailed).toBe(true));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(bridge.singleEvents).toHaveLength(1);
+
+  broken = false;
+  act(() => currentCountryLock()?.draft.replace((current) => [...current]));
+  await waitFor(() => expect(bridge.singleEvents).toHaveLength(0));
+  expect(stored).toMatchObject([{ clientId: `inj-evt-${id}`, inject: { outcome: 'success' } }]);
 });

@@ -51,6 +51,9 @@ const OVERLAY_SUB_CLASS =
 
 const GUIDE_DOT_CLASS =
   'ml-auto size-2 shrink-0 rounded-full bg-primary group-data-[collapsible=icon]:hidden';
+/** Penanda inject berjalan: tetap tampil di mode ikon dan tak sama dengan titik panduan. */
+const INJECTING_DOT_CLASS =
+  'ml-auto size-2 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-1 group-data-[collapsible=icon]:right-1';
 
 /** Butir aktif di popover mode ikon: samakan dengan butir aktif sidebar terbuka (latar aksen + tebal). */
 const POPOVER_ACTIVE_CLASS = 'data-[active]:bg-accent data-[active]:font-medium';
@@ -130,7 +133,7 @@ export function AppSidebar() {
         <item.icon />
         <span>{item.label}</span>
         {injecting && item.to === '/country-lock' && (
-          <span role="img" aria-label="Sedang inject" className={GUIDE_DOT_CLASS} />
+          <span role="img" aria-label="Sedang inject" className={INJECTING_DOT_CLASS} />
         )}
         {hasPendingGuide(offers, item.to as string) && (
           <span role="img" aria-label="Ada panduan" className={GUIDE_DOT_CLASS} />
