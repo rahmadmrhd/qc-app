@@ -451,7 +451,7 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U3c | Buka tab Log sesudah inject gagal dan berhasil, di tema terang dan gelap | Baris berwarna menurut jenis dan tetap terbaca | |
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
 | U5 | Draft Serial: cari MAC dengan pemisah (juga cari Tipe, BU, lokasi), ubah satu baris, hapus satu baris, pilih semua saat tersaring | Tabel sama dengan form Catat; pencarian cocok; hanya dialog "Ubah baris" yang terbuka dan menutup sendiri; hapus satu baris langsung; pilih semua hanya atas baris yang tampil | |
-| U5a2 | Selagi foto draft diunggah atau gagal, pindah ke halaman lain lewat sidebar; lalu ulangi dengan Keluar akun | Pindah halaman ditanya dulu (Batal tetap di halaman); Keluar akun tidak ditanya | |
+| U5a2 | Selagi foto draft diunggah, pindah ke halaman lain lewat sidebar lalu kembali; kemudian ulangi dengan Keluar akun | Pindah halaman tidak ditanya dan unggahan tetap berjalan; Keluar akun membatalkan unggahan | |
 | U5a3 | Di dialog tekan Simpan, konfirmasi, lalu segera tutup dialog; buka lagi | Tab dan dialog terkunci sampai selesai; tidak ada kiriman kedua | |
 | U5a4 | Selagi foto diunggah atau gagal, klik notifikasi Windows, tekan F5/Ctrl+R | Halaman tidak dimuat ulang | |
 | U5b | Country Lock mode Tunggal dan Multi, termasuk jendela sempit dan baris perangkat terpilih | Garis bawah bar "Panel kontrol", bar alat tengah, dan "Penampil perangkat" satu garis lurus | |
@@ -607,3 +607,15 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AC12 | Layar "Perlu pembaruan" > Perbarui sekarang | Bilah kemajuan, lalu mulai ulang otomatis | |
 | AC13 | Ulang AC12 dengan inject/terminal/Auto Inject aktif di Country Lock | "Menunggu kegiatan selesai"; baru mulai ulang sesudah semuanya selesai | |
 
+## AD. Country Lock berjalan di halaman lain (2026-12-30; BELUM diuji)
+
+| No | Langkah | Yang diharapkan | Hasil |
+|---|---|---|---|
+| AD1 | Mulai inject Tunggal, pindah ke Daftar Tipe, tunggu selesai | Toast hasil muncul di halaman itu; baris draft ada tepat satu | |
+| AD2 | Selagi inject berjalan di halaman lain | Butir Country Lock di sidebar bertanda; status bar menampilkan interface, SN, IP, tipe, dan progres | |
+| AD3 | Klik butir status bar (juga dengan Tab lalu Enter); sorot dengan tetikus | Panel rincian terbuka dengan tombol Buka Country Lock; sorot menampilkan ringkasan | |
+| AD4 | Mode Multi berjalan dengan Auto Inject, pindah halaman, colok perangkat | Perangkat tetap diproses; hitungan aktif/antre/selesai/gagal di status bar berubah | |
+| AD5 | Saat inject berjalan, muat ulang tampilan (Ctrl+R ditahan; pakai "Muat ulang" pemulihan UI) | Inject tetap tampil berjalan, tombol Inject terkunci, hasil tercatat tepat sekali | |
+| AD6 | Saat inject berjalan, tutup aplikasi paksa lalu buka lagi | Serial tercatat di draft bertanda perlu dicek ulang | |
+| AD7 | Buka terminal dan penampil web, lalu pindah halaman | Keduanya tertutup, inject tetap jalan | |
+| AD8 | Di halaman lain dengan status bar tampil, lihat tabel, papan Serah Terima, tombol mengambang, dan bar aksi bawah (jendela sempit) | Tak ada yang tertutup status bar | |

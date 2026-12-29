@@ -21,3 +21,13 @@ Disetujui pemilik produk 2026-12-30. Dikerjakan SESUDAH cabang terminal (+ revis
 - Inject selesai di halaman lain: toast sekali, draft tersimpan.
 - UI dimuat ulang di tengah inject: hasil tercatat sekali.
 - Pindah halaman menutup terminal dan penampil web, inject tetap jalan.
+
+## Keputusan pelaksanaan (2026-12-30, implementer; BELUM dikonfirmasi pemilik)
+- Runtime (`country-lock-runtime.tsx`) dipasang di root sebagai saudara halaman, bukan pembungkus. Berlaku di SEMUA versi jembatan desktop karena hanya kode renderer, jadi desktop lama pun tetap menjalankan inject saat pindah halaman; yang butuh v31 hanya pemulihan sesudah UI dimuat ulang. Di peramban tidak ada perubahan.
+- Antrean unggahan foto draft ikut pindah ke runtime, jadi pindah halaman tidak lagi membatalkannya. Penjaga pindah halaman `upload-leave-guard.tsx` dihapus. Keluar atau ganti akun membatalkan unggahan, tetapi tidak menghentikan inject atau Auto Inject.
+- Jembatan v31: proses utama menyimpan hasil inject Tunggal sejak serial diketahui (tabel `single_injected` di `draft.db`) sampai di-ack. Hasil sementara bernilai gagal tanpa negara, sehingga aplikasi yang mati di tengah inject tetap menghasilkan baris "perlu dicek ulang". Gagal menyimpan tidak menggagalkan inject. Kunci idempoten barisnya adalah serial.
+- Sesudah UI dimuat ulang di tengah inject: inject ditahan, Cancel tetap berfungsi, dan hasilnya dicatat sekali. Rotasi interface otomatis TIDAK dijalankan untuk inject yang dilanjutkan, dan log SSH sebelum muat ulang tidak dipulihkan.
+- Status bar menempel di dasar area isi (juga halaman login), diukur ke `--status-bar-h`; disembunyikan di `/country-lock`.
+
+## Belum diuji
+Belum dicoba di aplikasi desktop terpasang maupun dengan perangkat nyata (checklist `docs/e2e-checklist-desktop.md` bagian AD).
