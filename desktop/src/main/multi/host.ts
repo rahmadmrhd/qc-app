@@ -88,6 +88,8 @@ export interface MultiHost {
   webTarget(mac: string): { ip: string; brandId: string } | null;
   /** Perangkat Multi itu sedang di-inject (penampil tak dibuka padanya). */
   isDeviceInjecting(mac: string): boolean;
+  /** Sesi inject perangkat itu belum tertutup (juga yang sudah dibatalkan dan tak lagi `injecting`). */
+  hasOpenSession(mac: string): boolean;
   /**
    * Alasan inject ditahan oleh proses utama sendiri (bundel sedang diunduh) atau `null`. Sumber kedua pada penahan yang
    * sama dengan `multiSetBlocked` milik renderer; dilepas oleh status sinkron, bukan oleh renderer.
@@ -296,6 +298,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     webTarget,
     isDeviceInjecting: (mac) =>
       engine.snapshot().devices.some((d) => d.mac === mac && d.status === 'injecting'),
+    hasOpenSession: (mac) => engine.hasOpenSession(mac),
     setBundleHold(reason) {
       if (!disposed) engine.setHold(reason);
     },

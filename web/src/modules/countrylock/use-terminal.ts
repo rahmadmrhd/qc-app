@@ -50,7 +50,9 @@ export function useTerminal(bridge: QcBridge) {
   const current = useRef<TerminalSessionState | null>(null);
   const xterm = useRef<Xterm | null>(null);
   const started = useRef('');
-  const testing = useRef(false);
+  /** Nomor uji kredensial yang berjalan (0 = tak ada); hasil uji yang sudah dibatalkan diabaikan. */
+  const testing = useRef(0);
+  const tries = useRef(0);
   const [element] = useState(() => {
     const host = document.createElement('div');
     host.className = 'h-full w-full';
@@ -64,6 +66,24 @@ export function useTerminal(bridge: QcBridge) {
     setSession(next);
   }, []);
 
+  /** Fokus ke terminal, kecuali operator sudah pindah mengetik di isian lain (ketikan + Enter masuk shell). */
+  const focusIfFree = useCallback(() => {
+    const active = document.activeElement;
+    if (
+      active &&
+      !element.contains(active) &&
+      active.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+    ) {
+      return;
+    }
+    xterm.current?.term.focus();
+  }, [element]);
+
+  /** Panel hanya `refit` saat terlihat: elemen tersembunyi tak punya ukuran. */
+  const refit = useCallback(() => {
+    if (element.clientWidth > 0 && element.clientHeight > 0) xterm.current?.fit.fit();
+  }, [element]);
+
   useEffect(() => {
     if (!api) return;
     const offData = api.onData((event) => {
@@ -73,7 +93,7 @@ export function useTerminal(bridge: QcBridge) {
       const now = current.current;
       if (status.id !== now?.id) return;
       put({ ...now, state: status.state, reason: status.reason });
-      if (status.state === 'connected') xterm.current?.term.focus();
+      if (status.state === 'connected') focusIfFree();
       if (status.reason === 'auth-failed' && now.spec.device) {
         setPrompt({
           key: now.id,
@@ -94,12 +114,12 @@ export function useTerminal(bridge: QcBridge) {
       xterm.current = null;
       element.replaceChildren();
     };
-  }, [api, element, put]);
+  }, [api, element, put, focusIfFree]);
 
   const open = useCallback(
     (spec: TerminalSpec) => {
       setPrompt(null);
-      testing.current = false;
+      testing.current = 0;
       put({ id: newUuid(), spec, state: 'connecting' });
     },
     [put],
@@ -128,28 +148,31 @@ export function useTerminal(bridge: QcBridge) {
           });
           xterm.current = created;
         }
-        xterm.current.fit.fit();
-        const now = current.current;
-        if (started.current === id || !now) return;
-        started.current = id;
+        refit();
+        if (started.current === id) return;
         const { term } = xterm.current;
         term.reset();
+        // Diputuskan selagi xterm masih dimuat: sesi tidak pernah dimulai.
+        const now = current.current;
+        if (!now || now.state === 'closed') return;
+        started.current = id;
+        focusIfFree();
         await api.open({ id, target: now.spec.target, cols: term.cols, rows: term.rows });
       } catch {
         const now = current.current;
-        if (now?.id === id) put({ ...now, state: 'closed', reason: 'unavailable' });
+        if (now?.id === id && now.state !== 'closed')
+          put({ ...now, state: 'closed', reason: 'unavailable' });
       }
     },
-    [api, element, put],
+    [api, element, put, refit, focusIfFree],
   );
 
-  /** Panel hanya `refit` saat terlihat: elemen tersembunyi tak punya ukuran. */
-  const refit = useCallback(() => {
-    if (element.clientWidth > 0 && element.clientHeight > 0) xterm.current?.fit.fit();
-  }, [element]);
-
   const close = () => {
-    if (api && current.current) void api.close(current.current.id);
+    const now = current.current;
+    if (!api || !now) return;
+    // `open` belum terkirim: tak ada yang ditutup di proses utama, cukup tandai di sini.
+    if (started.current !== now.id) put({ ...now, state: 'closed', reason: 'closed' });
+    else void api.close(now.id);
   };
 
   return {
@@ -165,6 +188,7 @@ export function useTerminal(bridge: QcBridge) {
     },
     /** Mode berganti: sesi ditutup dan dilupakan. */
     end() {
+      testing.current = 0;
       close();
       setPrompt(null);
       put(null);
@@ -177,14 +201,16 @@ export function useTerminal(bridge: QcBridge) {
         setPrompt({ ...prompt, username, reason: 'Password wajib diisi.' });
         return;
       }
-      testing.current = true;
+      tries.current += 1;
+      const attempt = tries.current;
+      testing.current = attempt;
       void bridge.credentials
         .tryDevice({ brand: device.brand, host: device.host, username, password })
         .catch(() => ({ ok: false as const, error: 'UNAVAILABLE' as const }))
         .then((result) => {
-          // Sudah ditutup atau diganti sasaran lain.
-          if (current.current?.id !== now.id) return;
-          testing.current = false;
+          // Dibatalkan, ditutup, atau diganti sasaran lain.
+          if (testing.current !== attempt || current.current?.id !== now.id) return;
+          testing.current = 0;
           if (result.ok) return open(now.spec);
           const reason =
             result.error === 'PERMISSION_DENIED'
@@ -194,7 +220,7 @@ export function useTerminal(bridge: QcBridge) {
         });
     },
     dismissCredentials() {
-      testing.current = false;
+      testing.current = 0;
       setPrompt(null);
     },
   };

@@ -436,9 +436,13 @@ export function CountryLockPage({
     }
   }
 
-  function openTerminal(spec: TerminalSpec) {
+  function showTerminal() {
     layout.setBottomTab('terminal');
     if (!layout.prefs.showBottom) layout.setFlag('showBottom', true);
+  }
+
+  function openTerminal(spec: TerminalSpec) {
+    showTerminal();
     terminal.open(spec);
   }
 
@@ -1214,7 +1218,11 @@ export function CountryLockPage({
         }
         onSubmit={
           terminal.prompt
-            ? terminal.submitCredentials
+            ? (username: string, password: string) => {
+                // Sambung ulang hanya berjalan bila panel terminal terpasang.
+                showTerminal();
+                terminal.submitCredentials(username, password);
+              }
             : activeMode === 'multi'
               ? multiCredential.submit
               : actions.submitCredentials

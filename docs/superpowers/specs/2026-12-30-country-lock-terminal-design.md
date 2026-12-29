@@ -13,12 +13,15 @@ Operator mengetik perintah sendiri ke router jump atau ke perangkat, langsung di
 - Tab **Terminal** di panel bawah ruang kerja. Tab itu hanya ada di jembatan >= 29 (`TERMINAL_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tetap 12.
 - Tombol pembuka: info Router, data perangkat (Tunggal), aksi baris perangkat (Multi).
 - **Satu sesi pada satu waktu.** Membuka sasaran lain menutup sesi sebelumnya. Keluaran sesi lama dibuang menurut id sesi.
-- Sesi tetap hidup saat tab lain dibuka. Ada tombol Putuskan dan Sambungkan lagi.
+- Sesi tetap hidup saat tab lain dibuka. Ada tombol Putuskan dan Sambungkan lagi. Putuskan sebelum sesi sempat terkirim membatalkannya.
+- Fokus pindah ke terminal saat operator membukanya, dan saat tersambung, kecuali operator sudah mengetik di isian lain.
+- Sambung ulang dari dialog kredensial membuka tab Terminal. Batal pada dialog itu juga membatalkan sambung ulang yang masih diuji.
+- Sambungan yang mati diam-diam (juga RouterOS, tanpa keepalive SSH) diketahui lewat TCP keepalive pada soket terminal.
 - **Login otomatis**, sandi tidak pernah sampai ke renderer, log, atau galat:
   - Router: sandi yang terbukti (simpanan router), jika tidak ada sandi bundel.
   - Perangkat: kredensial yang diingat (MAC/alamat), antrean tambahan, lalu bawaan profil Merk. Semua ditolak = dialog kredensial yang sudah ada, lalu sambung lagi.
   - Alamat perangkat: Tunggal = `profile.modes.single.ip`; Multi = IP perangkat menurut snapshot (MAC). Renderer tidak pernah mengirim alamat.
-- **Inject:** terminal perangkat tidak bisa dibuka selama perangkat itu di-inject, dan sesinya diputus saat inject dimulai. Terminal router tidak ditahan.
+- **Inject:** terminal perangkat tidak bisa dibuka selama perangkat itu di-inject (termasuk sesi inject yang dibatalkan tetapi belum tertutup), dan sesinya diputus saat inject dimulai. Terminal router tidak ditahan.
 - Sesi ditutup saat UI dimuat ulang atau crash, aplikasi keluar, bundel berganti, mode berganti, dan IP perangkat Multi berubah.
 - Ketikan di terminal tidak memicu pintasan halaman (Ctrl+Enter, Ctrl+B, palet perintah). Ctrl+C dengan teks terpilih menyalin; Ctrl+V menempel.
 

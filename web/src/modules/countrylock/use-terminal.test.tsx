@@ -11,6 +11,8 @@ import { type UseTerminal, useTerminal, writeChunks } from './use-terminal';
 const xterm = vi.hoisted(() => ({
   written: [] as unknown[],
   type: (_data: string) => {},
+  focus: vi.fn(),
+  fit: vi.fn(),
 }));
 
 // jsdom tak punya kanvas: xterm diganti tiruan yang memasang satu `textarea` seperti aslinya.
@@ -26,10 +28,10 @@ vi.mock('./lib/terminal-xterm', () => ({
       onResize: () => {},
       write: (data: unknown) => xterm.written.push(data),
       reset: () => {},
-      focus: () => {},
+      focus: xterm.focus,
       dispose: () => {},
     },
-    fit: { fit: () => {} },
+    fit: { fit: xterm.fit },
   }),
 }));
 
@@ -132,6 +134,62 @@ describe('terminal', () => {
     });
     await waitFor(() => expect(calls(t.bridge, 'open')).toHaveLength(2));
     expect(t.terminal.prompt).toBeNull();
+  });
+
+  test('elemen tersembunyi tidak di-fit; terlihat di-fit', async () => {
+    xterm.fit.mockClear();
+    const t = setup();
+    await connect(t);
+    expect(xterm.fit).not.toHaveBeenCalled();
+    const host = screen.getByRole('textbox').parentElement as HTMLElement;
+    Object.defineProperty(host, 'clientWidth', { value: 500 });
+    Object.defineProperty(host, 'clientHeight', { value: 200 });
+    act(() => t.terminal.refit());
+    expect(xterm.fit).toHaveBeenCalled();
+  });
+
+  test('saat tersambung tidak merebut fokus dari isian lain', async () => {
+    const t = setup();
+    const id = await connect(t);
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    xterm.focus.mockClear();
+    act(() => t.bridge.emitTerminalStatus({ id, state: 'connected' }));
+    expect(xterm.focus).not.toHaveBeenCalled();
+    field.remove();
+    act(() => t.bridge.emitTerminalStatus({ id, state: 'connected' }));
+    expect(xterm.focus).toHaveBeenCalled();
+  });
+
+  test('Putuskan sebelum open terkirim membatalkan sesi', async () => {
+    const t = setup();
+    // Tanpa menunggu: xterm masih dimuat.
+    act(() => {
+      t.terminal.open(spec);
+    });
+    act(() => t.terminal.disconnect());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(calls(t.bridge, 'open')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Sambungkan lagi' })).toBeInTheDocument();
+  });
+
+  test('batal dialog kredensial membatalkan sambung ulang yang masih diuji', async () => {
+    let answer!: (value: { ok: true; info: never }) => void;
+    const tryDevice = vi.fn(
+      () =>
+        new Promise<{ ok: true; info: never }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const t = setup(createFakeBridge({ credentials: { tryDevice } }));
+    const id = await connect(t);
+    act(() => t.bridge.emitTerminalStatus({ id, state: 'closed', reason: 'auth-failed' }));
+    act(() => t.terminal.submitCredentials('ubnt', 'baru'));
+    act(() => t.terminal.dismissCredentials());
+    await act(async () => answer({ ok: true, info: undefined as never }));
+    expect(calls(t.bridge, 'open')).toHaveLength(1);
   });
 
   test('halaman dilepas menutup sesi; jembatan lama tidak didukung', async () => {

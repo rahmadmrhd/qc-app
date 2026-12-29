@@ -570,3 +570,4 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | AB7 | Mulai inject pada perangkat yang terminalnya terbuka | Sesi diputus; terminal perangkat itu tak bisa dibuka sampai selesai; terminal router tetap | |
 | AB8 | Ganti mode, IP perangkat Multi berubah, atau muat ulang UI | Sesi ditutup | |
 | AB9 | Buka terminal di aplikasi desktop lama (jembatan < 29) | Tab dan tombol Terminal tidak tampil | |
+| AB10 | Cabut kabel atau matikan router selagi terminal tersambung | Dalam kira-kira 30 detik status berubah menjadi terputus | |
