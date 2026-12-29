@@ -37,6 +37,6 @@ nsis:
   # `always` = shortcut Desktop dibuat lagi saat pasang ulang, walau pernah dihapus.
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  # Tulis ulang shortcut Start Menu dan tampilkan keterangan saat pembaruan senyap.
+  # Tulis ulang shortcut Start Menu dan Desktop, dan tampilkan keterangan saat pembaruan senyap.
   include: assets/installer.nsh
   artifactName: QC-App-Setup-${version}-${arch}.${ext}
