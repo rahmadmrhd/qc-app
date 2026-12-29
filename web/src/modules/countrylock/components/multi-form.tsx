@@ -268,29 +268,28 @@ export function MultiForm({
         </p>
       ) : null}
 
-      <div className="space-y-1.5">
-        <Label htmlFor="multi-concurrency">Concurrent</Label>
-        <Input
-          id="multi-concurrency"
-          type="number"
-          inputMode="numeric"
-          min={MULTI_CONCURRENCY_MIN}
-          max={MULTI_CONCURRENCY_MAX}
-          value={concurrencyText}
-          aria-invalid={concurrency === null}
-          onChange={(event) => changeConcurrency(event.target.value)}
-        />
-        {concurrency === null ? (
-          <p className="text-xs text-destructive-text">
-            Concurrent harus {MULTI_CONCURRENCY_MIN} sampai {MULTI_CONCURRENCY_MAX}.
-          </p>
-        ) : null}
-      </div>
-
       {actionSlot === null
         ? null
         : createPortal(
             <div className="space-y-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="multi-concurrency">Concurrent</Label>
+                <Input
+                  id="multi-concurrency"
+                  type="number"
+                  inputMode="numeric"
+                  min={MULTI_CONCURRENCY_MIN}
+                  max={MULTI_CONCURRENCY_MAX}
+                  value={concurrencyText}
+                  aria-invalid={concurrency === null}
+                  onChange={(event) => changeConcurrency(event.target.value)}
+                />
+                {concurrency === null ? (
+                  <p className="text-xs text-destructive-text">
+                    Concurrent harus {MULTI_CONCURRENCY_MIN} sampai {MULTI_CONCURRENCY_MAX}.
+                  </p>
+                ) : null}
+              </div>
               <div className="flex flex-wrap items-center gap-4">
                 <div className="flex items-center gap-2">
                   <Checkbox

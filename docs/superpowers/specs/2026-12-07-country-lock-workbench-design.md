@@ -239,7 +239,7 @@ Pilihan perancang BARU (dapat diubah pemilik): (g) keadaan kosong Tunggal (Panel
 
 - **Baris perangkat Multi tanpa tombol mata** ("Buka di peramban" dipindah ke panel web).
 - **Panel web punya tombol "Buka di peramban"** di kepalanya, untuk Tunggal dan Multi (jembatan v28 `deviceWeb.openExternal`, tanpa argumen: alamat yang dibuka adalah alamat penampil yang dihitung proses utama). Desktop lama memakai jalur `multi.openWeb` (Multi saja).
-- **Footer panel kontrol Multi = Auto Inject + Mulai/Hentikan** (sama dengan Tunggal) beserta petunjuk isian; Concurrent tetap di form.
+- **Footer panel kontrol Multi = Concurrent + Auto Inject + Mulai/Hentikan** (mengikuti gambar pemilik) beserta petunjuk isian; melipat "Konfigurasi batch" tidak menghilangkannya.
 - **Scan, Inject All, Stop Antrean, Cancel All di atas tabel perangkat**, di bar alat kolom tengah; di Multi bar itu hanya selebar kolom tabel (tombol panel web di ujung kanannya, mengikuti gambar pemilik), kecuali rentang `small`.
 - **Tabel perangkat tanpa bingkai dan tanpa jarak** ke pembungkusnya.
 
