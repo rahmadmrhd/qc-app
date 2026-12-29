@@ -15,6 +15,7 @@ import type { UploadEntry } from '@/components/file-dialog/use-background-upload
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { injectNeedsRecheck } from '@/modules/countrylock/lib/device-records';
 import {
   existingBuProblem,
   existingProblem,
@@ -55,6 +56,10 @@ export interface StagingTableProps {
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
   disabled?: boolean;
+  /** Tanpa masuk atau izin mencatat: isi tak dapat diubah, tetapi baris tetap dapat dipilih dan dihapus. */
+  readOnly?: boolean;
+  /** Nomor baris di draft utuh (daftar yang tersaring pencarian); tanpa ini = urutan tampil. */
+  positions?: ReadonlyMap<string, number>;
   /** Tampilkan pratinjau cap di kamera foto. */
   showStamp?: boolean;
   /** Unggahan foto bukti yang berjalan/gagal (semua baris; dikelompokkan per `clientId` baris di sini). */
@@ -237,12 +242,25 @@ export function RowBadges({
   const note = noteSummary(row.note);
   const existing = isRecheck(row) ? row.existing : undefined;
   const difference = storedDifferences(row).join(', ');
-  if (!existing && !row.sample && !noSticker && stickerChips.length === 0 && note === '') {
+  const recheck = injectNeedsRecheck(row.inject);
+  if (
+    !recheck &&
+    !existing &&
+    !row.sample &&
+    !noSticker &&
+    stickerChips.length === 0 &&
+    note === ''
+  ) {
     return null;
   }
   const moving = existing && row.buId !== '' && row.buId !== existing.buId;
   return (
     <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
+      {recheck ? (
+        <Badge variant="soft" color="warning">
+          Perlu dicek ulang
+        </Badge>
+      ) : null}
       {difference ? (
         <Badge variant="soft" color="warning" className="h-auto whitespace-normal">
           Beda dari data tersimpan: {difference}
@@ -323,7 +341,13 @@ export function QcState({ row, formRequired }: { row: StagingRow; formRequired: 
 interface RowViewProps
   extends Omit<
     StagingTableProps,
-    'rows' | 'onSelectAll' | 'onSelectMany' | 'disabled' | 'showStamp' | 'uploadEntries'
+    | 'rows'
+    | 'onSelectAll'
+    | 'onSelectMany'
+    | 'disabled'
+    | 'showStamp'
+    | 'uploadEntries'
+    | 'positions'
   > {
   checkboxProps: (id: string) => {
     onClick: (event: MouseEvent<HTMLElement>) => void;
@@ -360,6 +384,7 @@ const RowView = memo(function RowView({
   onVerdict,
   onRemove,
   disabled,
+  readOnly = false,
   showStamp,
   uploads,
   onUploadFiles,
@@ -454,13 +479,15 @@ const RowView = memo(function RowView({
         />
       </td>
       <td className="whitespace-nowrap px-2 py-1" data-tour="serial-row-actions">
-        <ActionButton
-          action="edit"
-          compact
-          label={`Detail ${row.serial}`}
-          disabled={disabled}
-          onClick={() => onOpenDetail(row.clientId)}
-        />
+        {readOnly ? null : (
+          <ActionButton
+            action="edit"
+            compact
+            label={`Detail ${row.serial}`}
+            disabled={disabled}
+            onClick={() => onOpenDetail(row.clientId)}
+          />
+        )}
         <ActionButton
           action="delete"
           compact
@@ -476,7 +503,7 @@ const RowView = memo(function RowView({
             serial={row.serial}
             serial2={row.serial2 ?? ''}
             label={`baris ${index + 1}`}
-            disabled={disabled}
+            disabled={disabled || readOnly}
             lockedFirst={row.source === 'countrylock'}
             {...(activeSlot ? { activeSlot: activeSlot.slot } : {})}
             onChange={(next) => onCommitPair(row.clientId, next)}
@@ -487,7 +514,7 @@ const RowView = memo(function RowView({
             serial={row.serial}
             onCommitSerial={onCommitSerial}
             disabled={disabled}
-            locked={row.source === 'countrylock'}
+            locked={readOnly || row.source === 'countrylock'}
           />
         )}
       </td>
@@ -504,7 +531,7 @@ const RowView = memo(function RowView({
           <RowVerdictControl
             row={row}
             formPending={formRequired && row.qcForm === undefined}
-            disabled={disabled}
+            disabled={disabled || readOnly}
             onChange={(verdict, failNote) => onVerdict(row.clientId, verdict, failNote)}
           />
         </td>
@@ -518,7 +545,7 @@ const RowView = memo(function RowView({
           aria-label={`Tanggal uji ${row.serial}`}
           className="mt-1 h-8 w-36"
           value={row.testDate}
-          disabled={disabled}
+          disabled={disabled || readOnly}
           onChange={(event) => onEdit(row.clientId, { testDate: event.target.value })}
         />
       </td>
@@ -527,7 +554,7 @@ const RowView = memo(function RowView({
           value={row.proofPhotos}
           uploads={rowUploads}
           max={SERIAL_PROOF_LIMITS.perEntryMax}
-          disabled={disabled}
+          disabled={disabled || readOnly}
           label={row.serial}
           stamp={stamp}
           onChange={(proofPhotos) => onEdit(row.clientId, { proofPhotos })}
@@ -554,6 +581,8 @@ export function StagingTable({
   onVerdict,
   onRemove,
   disabled = false,
+  readOnly = false,
+  positions,
   showStamp = false,
   uploadEntries,
   onUploadFiles,
@@ -651,7 +680,7 @@ export function StagingTable({
             <RowView
               key={row.clientId}
               row={row}
-              index={index}
+              index={(positions?.get(row.clientId) ?? index + 1) - 1}
               showQc={showQc}
               formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
               failReportProblem={failReportProblems?.get(row.clientId) ?? null}
@@ -665,6 +694,7 @@ export function StagingTable({
               {...(onVerdict ? { onVerdict } : {})}
               onRemove={onRemove}
               disabled={disabled}
+              readOnly={readOnly}
               showStamp={showStamp}
               uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}
               onUploadFiles={onUploadFiles}

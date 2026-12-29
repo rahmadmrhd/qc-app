@@ -30,6 +30,8 @@ export type StagingCardsProps = Pick<
   | 'onSelectMany'
   | 'onOpenDetail'
   | 'disabled'
+  | 'readOnly'
+  | 'positions'
   | 'defaultStickers'
   | 'qcFormByItem'
   | 'failReportProblems'
@@ -55,6 +57,7 @@ interface CardViewProps {
   onOpenDetail: StagingTableProps['onOpenDetail'];
   onVerdict?: StagingTableProps['onVerdict'];
   disabled: boolean;
+  readOnly: boolean;
   /** Mode pilih (tekan lama): kotak centang tampil dan ketukan kartu mengubah pilihan. */
   selecting: boolean;
   bind: (id: string) => object;
@@ -75,6 +78,7 @@ const CardView = memo(function CardView({
   onOpenDetail,
   onVerdict,
   disabled,
+  readOnly,
   selecting,
   bind,
   uploads,
@@ -142,7 +146,9 @@ const CardView = memo(function CardView({
           aria-describedby={status.tone === 'ok' ? undefined : `row-status-${row.clientId}`}
           disabled={disabled}
           className="block w-full min-w-0 space-y-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-70"
-          onClick={() => onOpenDetail(row.clientId)}
+          onClick={() => {
+            if (!readOnly) onOpenDetail(row.clientId);
+          }}
         >
           <span className="flex items-baseline gap-2">
             <span className="text-xs text-muted-foreground tabular-nums">{index + 1}</span>
@@ -217,7 +223,7 @@ const CardView = memo(function CardView({
                 <RowVerdictControl
                   row={row}
                   formPending={formRequired && row.qcForm === undefined}
-                  disabled={disabled || selecting}
+                  disabled={disabled || selecting || readOnly}
                   onChange={(verdict, failNote) => onVerdict(row.clientId, verdict, failNote)}
                 />
                 {rowVerdict(row) === 'fail' ? (
@@ -225,7 +231,7 @@ const CardView = memo(function CardView({
                 ) : null}
               </div>
             ) : null}
-            {onUploadFiles ? (
+            {onUploadFiles && !readOnly ? (
               <ProofPhotoAdder
                 room={room}
                 disabled={disabled || selecting}
@@ -272,6 +278,8 @@ export function StagingCards({
   onOpenDetail,
   onVerdict,
   disabled = false,
+  readOnly = false,
+  positions,
   uploadEntries,
   onRetryUpload,
   onCancelUpload,
@@ -331,11 +339,12 @@ export function StagingCards({
           <CardView
             key={row.clientId}
             row={row}
-            index={index}
+            index={(positions?.get(row.clientId) ?? index + 1) - 1}
             onSelect={onSelect}
             onOpenDetail={onOpenDetail}
             {...(onVerdict ? { onVerdict } : {})}
             disabled={disabled}
+            readOnly={readOnly}
             selecting={selecting}
             bind={bind}
             uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}

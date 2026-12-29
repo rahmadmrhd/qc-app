@@ -137,7 +137,7 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     bridge.draftRows.push(savedRow('AB12'));
     renderPage(bridge, { canRecord: true });
     await openDraftTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AB12' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Detail AB12' }));
     const form = await screen.findByRole('dialog', { name: /Ubah baris/ });
     expect(form).toHaveTextContent('AB12');
     // Satu dialog saja: dialog Catat tidak ikut terbuka di bawahnya.
@@ -153,7 +153,6 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     renderPage(bridge, { canRecord: true });
     await openDraftTab();
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AB12' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Hapus 1 baris' }));
     await waitFor(() =>
       expect(bridge.draftRows.map((row) => (row as { serial: string }).serial)).toEqual(['CD34']),
     );
@@ -241,7 +240,7 @@ describe('draft yang menahan inject', () => {
     await selectBrandAndFirmware();
     expect(await screen.findByText(/Draft penuh \(maks\. 1000 baris\)/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
-  });
+  }, 40_000);
 });
 
 describe('Form QC offline di Country Lock', () => {

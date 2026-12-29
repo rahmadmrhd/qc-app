@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 
 export interface SelectionBarProps {
   count: number;
-  onEdit(): void;
+  /** Tanpa ini tak ada tombol Edit (daftar hanya-baca). */
+  onEdit?(): void;
   onRemove(): void;
   onClear(): void;
 }
@@ -49,9 +50,11 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
             <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
               Hapus
             </Button>
-            <Button type="button" size="sm" onClick={onEdit}>
-              Edit
-            </Button>
+            {onEdit ? (
+              <Button type="button" size="sm" onClick={onEdit}>
+                Edit
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </section>
@@ -74,9 +77,11 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
         <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
           Hapus
         </Button>
-        <Button type="button" size="sm" onClick={onEdit}>
-          Edit
-        </Button>
+        {onEdit ? (
+          <Button type="button" size="sm" onClick={onEdit}>
+            Edit
+          </Button>
+        ) : null}
       </div>
     </section>
   );

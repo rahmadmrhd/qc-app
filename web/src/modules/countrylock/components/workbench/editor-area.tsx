@@ -91,15 +91,16 @@ export function EditorArea(p: EditorAreaProps) {
           maxSize={String(100 - tableMinPct)}
         >
           <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+            <div className="min-h-0 flex-1 overflow-auto">{p.web}</div>
+            {/* Di BAWAH penampil: di atasnya ia menggeser bar penampil dari garis bar kolom lain. */}
             {p.selected !== undefined ? (
               <div
                 data-slot="workbench-editor-selected"
-                className="shrink-0 border-b p-2 text-xs text-muted-foreground"
+                className="shrink-0 border-t p-2 text-xs text-muted-foreground"
               >
                 {p.selected}
               </div>
             ) : null}
-            <div className="min-h-0 flex-1 overflow-auto">{p.web}</div>
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>

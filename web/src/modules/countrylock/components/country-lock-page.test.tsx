@@ -1926,3 +1926,28 @@ test('catatan lama per interface: perangkat yang pindah port tetap menampilkan h
   expect(screen.getByRole('log', { name: 'Log SSH' })).toHaveTextContent('> perintah lama');
   expect(screen.queryByText('Belum ada inject.')).toBeNull();
 });
+
+describe('tab Terminal di panel bawah', () => {
+  test('tanpa sesi tak ada tabnya; tombol Terminal router memunculkan dan membuka tab itu', async () => {
+    setup();
+    await userEvent.click(await screen.findByRole('button', { name: /^Router/ }));
+    expect(screen.queryByRole('tab', { name: 'Terminal' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Terminal' }));
+    const tab = await screen.findByRole('tab', { name: 'Terminal' });
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+test('bar atas panel kontrol, alat editor, dan penampil setinggi sama (Tunggal dan Multi)', async () => {
+  setup();
+  const heights = () =>
+    [
+      ...document.querySelectorAll(
+        '[data-slot="workbench-bar"], [data-slot="workbench-editor-toolbar"]',
+      ),
+    ].map((bar) => bar.classList.contains('h-12'));
+  await screen.findByRole('combobox', { name: 'Merk' });
+  expect(heights()).toEqual([true, true, true]);
+  await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+  expect(heights()).toEqual([true, true, true]);
+});

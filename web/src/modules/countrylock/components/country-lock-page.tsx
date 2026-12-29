@@ -97,7 +97,7 @@ import { CredentialSection } from './workbench/credential-section';
 import { deviceDataFromMulti, deviceDataFromRecord } from './workbench/device-data';
 import { DeviceDataPanel } from './workbench/device-data-panel';
 import { DeviceStamp } from './workbench/device-stamp';
-import { DraftTable } from './workbench/draft-table';
+import { DraftPanel } from './workbench/draft-panel';
 import { EditorArea } from './workbench/editor-area';
 import { EmptyWorkbench } from './workbench/empty-workbench';
 import { LogPanel } from './workbench/log-panel';
@@ -193,8 +193,6 @@ export function CountryLockPage({
   const [recordOpen, setRecordOpen] = useState(false);
   /** Tempat di footer panel kontrol untuk Auto Inject + Mulai milik `MultiForm`. */
   const [multiActionSlot, setMultiActionSlot] = useState<HTMLElement | null>(null);
-  /** Baris draft yang sedang diubah: hanya form ubahnya yang tampil, tanpa dialog Catat. */
-  const [editDraftId, setEditDraftId] = useState<string | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
@@ -518,10 +516,6 @@ export function CountryLockPage({
     held: followHeld(network.status, router.status?.verdict.kind ?? null),
     select: (id) => actions.select(id, null),
   });
-  const draftNeedsRecheck = useCallback(
-    (row: StagingRow) => draft.needsRecheck.has(normalizeSerial(row.serial)),
-    [draft.needsRecheck],
-  );
   // Tampilan baru menunggu batch Multi dan port yang masih harus menyusul.
   // Ketikan di terminal tak sampai ke penghitung diam `useAutoUiReload`, jadi sesi hidup ikut menahan muat ulang.
   const terminalLive = terminal.session !== null && terminal.session.state !== 'closed';
@@ -824,7 +818,7 @@ export function CountryLockPage({
             ? [{ ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] }]
             : [],
         );
-  // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
+  // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftPanel`): membedakan belum masuk dari sudah masuk tanpa
   // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
   // `DraftSummary` lama di HEAD punya teks yang sama, lihat `git show HEAD:.../draft-summary.tsx`).
   const draftNote = canRecord
@@ -834,13 +828,6 @@ export function CountryLockPage({
           ? 'Akun ini tidak punya izin mencatat Serial Number'
           : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
       }. Hasil inject disimpan di komputer ini.`;
-  function removeDraftRow(id: string) {
-    const row = draft.rows.find((r) => r.clientId === id);
-    if (!row) return;
-    void discardProofPhotos(row.proofPhotos.map((photo) => photo.id));
-    draft.replace(draft.rows.filter((r) => r.clientId !== id));
-    toast.success(`Serial ${row.serial} dihapus dari draft`);
-  }
   const singleInDraft =
     device !== null &&
     draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(device.serial));
@@ -870,13 +857,11 @@ export function CountryLockPage({
           })
         : [];
 
+  // Tab Terminal hanya ada selama ada sesi (yang sudah putus tetap tampil agar alasannya terbaca).
+  const hasTerminal = terminal.session !== null;
   const bottomPanel = (
     <BottomPanel
-      tab={
-        layout.prefs.bottomTab === 'terminal' && !terminal.supported
-          ? 'hasil'
-          : layout.prefs.bottomTab
-      }
+      tab={layout.prefs.bottomTab === 'terminal' && !hasTerminal ? 'hasil' : layout.prefs.bottomTab}
       onTab={(tab: BottomTab) => layout.setBottomTab(tab)}
       counts={{ log: logLines.length, draft: draft.rows.length }}
       maximized={bottomMaxed}
@@ -887,18 +872,12 @@ export function CountryLockPage({
       ssh={<LogPanel lines={sshLines} label="Log SSH" empty="Belum ada log SSH." />}
       log={<LogPanel lines={logLines} colored />}
       draft={
-        <DraftTable
-          rows={draft.rows}
-          needsRecheck={draftNeedsRecheck}
-          catalogItems={catalog.snapshot?.catalog.items}
+        <DraftPanel
+          draft={draft}
+          catalog={catalog.snapshot?.catalog ?? null}
           canRecord={canRecord}
           note={draftNote}
           onRecord={() => setRecordOpen(true)}
-          onEdit={(id) => {
-            setEditDraftId(id);
-            setRecordOpen(true);
-          }}
-          onRemove={removeDraftRow}
         />
       }
       data={
@@ -930,7 +909,7 @@ export function CountryLockPage({
           <DeviceDataPanel rows={dataRows} />
         </>
       }
-      terminal={terminal.supported ? <TerminalPanel terminal={terminal} /> : undefined}
+      terminal={hasTerminal ? <TerminalPanel terminal={terminal} /> : undefined}
     />
   );
 
@@ -1201,11 +1180,7 @@ export function CountryLockPage({
       {canRecord && draft.status === 'ready' ? (
         <RecordDialog
           open={recordOpen}
-          onOpenChange={(open) => {
-            setRecordOpen(open);
-            if (!open) setEditDraftId(null);
-          }}
-          editId={editDraftId}
+          onOpenChange={setRecordOpen}
           draft={{ rows: draft.rows, replace: draft.replace, saveFailed: draft.saveFailed }}
           catalog={catalog.snapshot?.catalog ?? null}
         />

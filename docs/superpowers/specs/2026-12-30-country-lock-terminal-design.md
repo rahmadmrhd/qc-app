@@ -10,7 +10,8 @@ Operator mengetik perintah sendiri ke router jump atau ke perangkat, langsung di
 - Ditolak: meluncurkan PuTTY (jendela di luar aplikasi, sandi lewat argumen).
 
 ## Perilaku
-- Tab **Terminal** di panel bawah ruang kerja. Tab itu hanya ada di jembatan >= 29 (`TERMINAL_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tetap 12.
+- Tab **Terminal** di panel bawah ruang kerja. Tab itu hanya ada selama ada sesi (sesi yang sudah terputus masih tampil agar alasannya terbaca); tanpa sesi, tab yang tersimpan jatuh ke "Hasil inject". Pindah halaman atau ganti mode menutup sesi beserta tabnya (keputusan pemilik 2026-12-30). Hanya di jembatan >= 29 (`TERMINAL_BRIDGE_VERSION`); `UI_MIN_BRIDGE_VERSION` tetap 12.
+- Pembaruan UI otomatis ditahan selama sesi terminal hidup (disetujui pemilik 2026-12-30).
 - Tombol pembuka: info Router, data perangkat (Tunggal), aksi baris perangkat (Multi).
 - **Satu sesi pada satu waktu.** Membuka sasaran lain menutup sesi sebelumnya. Keluaran sesi lama dibuang menurut id sesi.
 - Sesi tetap hidup saat tab lain dibuka. Ada tombol Putuskan dan Sambungkan lagi. Putuskan sebelum sesi sempat terkirim membatalkannya.

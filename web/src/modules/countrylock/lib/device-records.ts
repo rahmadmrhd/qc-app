@@ -3,7 +3,7 @@
 // dari muat ulang tampilan. Tidak pernah memuat sandi: baris log sudah disamarkan `safeLine` sebelum sampai ke sini.
 
 import type { DeviceInfo } from '@countrylock/device-info';
-import { normalizeSerial } from '@shared/serials';
+import { normalizeSerial, type SerialInject } from '@shared/serials';
 import type { InjectLastResult } from '../use-country-lock';
 
 export type LogKind = 'error' | 'warning' | 'success' | 'info';
@@ -220,6 +220,10 @@ export function saveRecords(records: DeviceRecords): void {
 /** Keputusan pemilik 2026-12-27: inject baru terverifikasi bila perangkat terbaca lagi dengan negara Indonesia. */
 export const isIndonesia = (country: string): boolean =>
   country.trim().toLowerCase().startsWith('indonesia');
+
+/** Hasil inject pada baris draft yang belum terbukti: gagal, atau negaranya belum Indonesia. */
+export const injectNeedsRecheck = (inject: SerialInject | undefined): boolean =>
+  inject !== undefined && (inject.outcome !== 'success' || !isIndonesia(inject.country));
 
 /** Nama negara dari perangkat ("indonesia", "united states") untuk ditampilkan. */
 export function countryLabel(country: string): string {

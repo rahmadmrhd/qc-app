@@ -30,13 +30,7 @@ export function TerminalPanel({ terminal }: { terminal: UseTerminal }) {
     return () => observer.disconnect();
   }, [id, attach, refit]);
 
-  if (!session) {
-    return (
-      <p className="p-3 text-sm text-muted-foreground">
-        Belum ada sesi. Buka lewat tombol Terminal di info Router atau data perangkat.
-      </p>
-    );
-  }
+  if (!session) return null;
   const status =
     session.state === 'connecting'
       ? 'Menghubungkan…'
