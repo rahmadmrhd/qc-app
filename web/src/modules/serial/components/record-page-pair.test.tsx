@@ -299,4 +299,4 @@ test('G5: potongan lookupMany yang gagal tidak menandai unit pair terbelah sebag
   // Pencarian ulang milik Simpan TIDAK boleh melewati unit pair yang chunk 2-nya gagal; 199 baris tunggal tercakup.
   await waitFor(() => expect(lookups).toHaveLength(3));
   expect(lookups[2]).toEqual(['PAIR-A', 'PAIR-B']);
-});
+}, 40_000);

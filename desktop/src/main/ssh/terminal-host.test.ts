@@ -1,5 +1,6 @@
 // Host + sesi terminal terhadap server SSH palsu: tidak ada perangkat nyata yang disentuh.
 
+import { Socket } from 'node:net';
 import type { TerminalStatusDto, TerminalTarget } from '@countrylock/bridge-contract';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { type FakeSshServer, startFakeSshServer } from '../../../test-support/fake-ssh-server';
@@ -47,6 +48,15 @@ async function setup(passwords: string[] = [PASSWORD]) {
 }
 
 describe('terminal', () => {
+  test('soket terminal memakai TCP keepalive (RouterOS tanpa keepalive SSH)', async () => {
+    const keepalive = vi.spyOn(Socket.prototype, 'setKeepAlive');
+    const t = await setup();
+    t.open('k');
+    await t.until('k', 'connected');
+    expect(keepalive).toHaveBeenCalledWith(true, 10_000);
+    keepalive.mockRestore();
+  });
+
   test('data dua arah, pty xterm, ubah ukuran, dan exit menutup sesi', async () => {
     const t = await setup();
     t.open('a');

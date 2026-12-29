@@ -14,6 +14,7 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { PANEL_BAR_CLASS } from './bar';
 
 export interface ControlSectionProps {
   id: string;
@@ -96,7 +97,7 @@ export function ControlPanel({ sections, footer, onHide }: ControlPanelProps) {
   const [targetOpen, setTargetOpen] = useState(true);
   return (
     <div data-slot="workbench-control-panel" className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
+      <div data-slot="workbench-bar" className={cn(PANEL_BAR_CLASS, 'justify-between')}>
         <span className="text-sm font-medium">Panel kontrol</span>
         <Tooltip>
           <TooltipTrigger asChild>

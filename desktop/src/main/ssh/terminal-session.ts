@@ -2,6 +2,7 @@
 // `no-interactive-shell.test.ts`); jalur inject tetap `exec` tanpa terminal (spek 2026-12-05). Opsi sambungan
 // sama dengan `inject-session.ts` agar perangkat lama tersambung.
 
+import { Socket } from 'node:net';
 import { isPermissionDenied } from '@countrylock/device-info';
 import { Client, type ClientChannel } from 'ssh2';
 import { answerLoginPrompts } from './login-prompt';
@@ -41,6 +42,9 @@ export function openTerminalSession(opts: TerminalSessionOptions): Promise<Termi
   const connectMs = opts.connectMs ?? 10_000;
   return new Promise((resolve) => {
     const client = new Client();
+    // TCP keepalive: RouterOS tak membalas keepalive SSH, jadi sambungan yang mati diam-diam ketahuan dari soketnya.
+    const sock = new Socket();
+    sock.once('connect', () => sock.setKeepAlive(true, 10_000));
     let channel: ClientChannel | null = null;
     let settled = false;
     let closedByUs = false;
@@ -51,6 +55,7 @@ export function openTerminalSession(opts: TerminalSessionOptions): Promise<Termi
       clearTimeout(timer);
       opts.signal.removeEventListener('abort', onAbort);
       client.destroy();
+      sock.destroy();
       resolve({ ok: false, reason });
     };
     const ended = (): void => {
@@ -127,7 +132,10 @@ export function openTerminalSession(opts: TerminalSessionOptions): Promise<Termi
     }
     opts.signal.addEventListener('abort', onAbort, { once: true });
     try {
+      // ssh2 tidak menyambungkan soket titipan; ia hanya menunggu `connect` dari soket yang sedang menyambung.
+      sock.connect({ host: opts.host, port: opts.port ?? 22 });
       client.connect({
+        sock,
         host: opts.host,
         port: opts.port ?? 22,
         username: opts.username,

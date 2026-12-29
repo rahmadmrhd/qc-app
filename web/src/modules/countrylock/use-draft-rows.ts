@@ -7,7 +7,7 @@ import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import type { StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
-import { isIndonesia } from './lib/device-records';
+import { injectNeedsRecheck } from './lib/device-records';
 import { buildInjectedRow, type InjectedRowInput } from './lib/injected-row';
 import { mergePending } from './lib/pending-migration';
 
@@ -237,16 +237,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   );
 
   const needsRecheck = useMemo(
-    () =>
-      new Set(
-        rows
-          .filter(
-            (row) =>
-              row.inject !== undefined &&
-              (row.inject.outcome !== 'success' || !isIndonesia(row.inject.country)),
-          )
-          .map((row) => row.serial),
-      ),
+    () => new Set(rows.filter((row) => injectNeedsRecheck(row.inject)).map((row) => row.serial)),
     [rows],
   );
 

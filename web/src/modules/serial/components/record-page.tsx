@@ -117,6 +117,7 @@ import { BulkEditDialog } from './bulk-edit-dialog';
 import type { StrictScan } from './camera-scan-button';
 import { ConfirmClearDraftDialog } from './confirm-clear-draft-dialog';
 import { ConfirmRemoveDialog } from './confirm-remove-dialog';
+import { DraftList } from './draft-list';
 import { ImportExportBar } from './import-export-bar';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
 import { QcFormDialog } from './qc-form-dialog';
@@ -127,8 +128,7 @@ import { SELECTION_BAR_SPACE_CLASS, SelectionBar } from './selection-bar';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
 import { type ScanFeedback, SerialScanInput } from './serial-scan-input';
-import { StagingCards } from './staging-cards';
-import { rowStatus, StagingTable } from './staging-table';
+import { rowStatus } from './staging-table';
 import { defaultStickerChoice, StickerChecklist, useApplicableStickers } from './sticker-checklist';
 import type { StrictScanResult } from './strict-scan-dialog';
 
@@ -182,11 +182,8 @@ export interface RecordPageProps {
    * Tanpa ini (dialog Country Lock) `RecordPage` memakai bar Simpannya sendiri.
    */
   frame?: RecordPageFrame;
-  /** Baris yang form ubahnya langsung dibuka saat halaman dipasang; `onInitialEditDone` dipanggil sesudah form itu ditutup. */
-  initialEditId?: string;
-  onInitialEditDone?: () => void;
-  /** Hanya form ubah baris `initialEditId`, tanpa halaman Catat (tab Draft Serial desktop: satu dialog saja). */
-  editOnly?: boolean;
+  /** Hanya daftar draft beserta aksinya, tanpa form tambah dan Simpan (tab Draft Serial Country Lock). */
+  listOnly?: boolean;
 }
 
 export interface RecordPageFrame {
@@ -390,9 +387,7 @@ function RecordPageInner({
   draft,
   hideTitle,
   frame,
-  initialEditId,
-  onInitialEditDone,
-  editOnly = false,
+  listOnly = false,
 }: RecordPageProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -1428,24 +1423,6 @@ function RecordPageInner({
     },
     [refreshItemIds],
   );
-
-  // Ubah satu baris dari ringkasan draft (Country Lock): sekali saat dipasang, bukan tiap baris berubah.
-  const initialEditRef = useRef(initialEditId ?? null);
-  const initialEditOpenRef = useRef(false);
-  // Baris yang dibuang selagi formnya terbuka (mis. gerbang Barang Masuk) juga dihitung tertutup.
-  const rowFormOpen = detailRow !== undefined || qcRow !== undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: hanya saat halaman dipasang
-  useEffect(() => {
-    if (initialEditRef.current !== null) openDetail(initialEditRef.current);
-  }, []);
-  useEffect(() => {
-    if (initialEditRef.current === null) return;
-    if (rowFormOpen) initialEditOpenRef.current = true;
-    else if (initialEditOpenRef.current) {
-      initialEditRef.current = null;
-      onInitialEditDone?.();
-    }
-  }, [rowFormOpen, onInitialEditDone]);
 
   function selectedIds(): Set<string> {
     return new Set(rowsRef.current.filter((row) => row.selected).map((row) => row.clientId));
@@ -2587,6 +2564,63 @@ function RecordPageInner({
     </>
   );
 
+  const selectionBar = !saving ? (
+    <SelectionBar
+      count={selectedCount}
+      onEdit={() => setBulkOpen(true)}
+      onRemove={() => setRemoveOpen(true)}
+      onClear={() => selectAll(false)}
+    />
+  ) : null;
+  const draftList = (
+    <DraftList
+      desktop={desktop}
+      {...(listOnly ? { pageSize: 100 } : {})}
+      rows={rows}
+      disabled={saving}
+      onSelect={select}
+      onSelectAll={selectAll}
+      onSelectMany={selectMany}
+      onEdit={edit}
+      onVerdict={changeVerdict}
+      onCommitSerial={commitSerial}
+      onCommitPair={commitPair}
+      activeSlot={activeSlot}
+      onOpenDetail={openDetail}
+      onRemove={removeOne}
+      showStamp
+      defaultStickers={defaultStickers}
+      qcFormByItem={effectiveQcForms}
+      failReportProblems={failReportProblems}
+      uploadEntries={proofUploads.entries}
+      onUploadFiles={uploadFiles}
+      onRetryUpload={retryUpload}
+      onCancelUpload={cancelUpload}
+    />
+  );
+  const bulkDialog =
+    bulkOpen && selectedCount > 0 && !saving ? (
+      <BulkEditDialog
+        open
+        count={selectedCount}
+        serial2Count={serial2HolderCount(
+          rows,
+          new Set(rows.filter((row) => row.selected).map((row) => row.clientId)),
+        )}
+        onApply={applyBulkEdit}
+        onClose={() => setBulkOpen(false)}
+      />
+    ) : null;
+  const removeDialog = (
+    <ConfirmRemoveDialog
+      open={removeOpen && selectedCount > 0 && !saving}
+      count={selectedCount}
+      photoCount={selectedPhotoCount}
+      onConfirm={removeSelected}
+      onCancel={() => setRemoveOpen(false)}
+    />
+  );
+
   const body = (
     <div
       className={cn('space-y-5', barVisible && SELECTION_BAR_SPACE_CLASS)}
@@ -2810,14 +2844,7 @@ function RecordPageInner({
         </p>
       ) : null}
 
-      {!saving ? (
-        <SelectionBar
-          count={selectedCount}
-          onEdit={() => setBulkOpen(true)}
-          onRemove={() => setRemoveOpen(true)}
-          onClear={() => selectAll(false)}
-        />
-      ) : null}
+      {selectionBar}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Draft ({rows.length} baris)</h2>
@@ -2845,47 +2872,8 @@ function RecordPageInner({
           <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
             Belum ada serial. Scan, ketik lalu Enter, tempel, atau impor berkas .qcsn.
           </p>
-        ) : desktop ? (
-          <StagingTable
-            rows={rows}
-            disabled={saving}
-            onSelect={select}
-            onSelectAll={selectAll}
-            onSelectMany={selectMany}
-            onEdit={edit}
-            onVerdict={changeVerdict}
-            onCommitSerial={commitSerial}
-            onCommitPair={commitPair}
-            activeSlot={activeSlot}
-            onOpenDetail={openDetail}
-            onRemove={removeOne}
-            showStamp
-            defaultStickers={defaultStickers}
-            qcFormByItem={effectiveQcForms}
-            failReportProblems={failReportProblems}
-            uploadEntries={proofUploads.entries}
-            onUploadFiles={uploadFiles}
-            onRetryUpload={retryUpload}
-            onCancelUpload={cancelUpload}
-          />
         ) : (
-          <StagingCards
-            rows={rows}
-            disabled={saving}
-            onSelect={select}
-            onSelectAll={selectAll}
-            onSelectMany={selectMany}
-            onOpenDetail={openDetail}
-            onVerdict={changeVerdict}
-            showStamp
-            defaultStickers={defaultStickers}
-            qcFormByItem={effectiveQcForms}
-            failReportProblems={failReportProblems}
-            uploadEntries={proofUploads.entries}
-            onUploadFiles={uploadFiles}
-            onRetryUpload={retryUpload}
-            onCancelUpload={cancelUpload}
-          />
+          draftList
         )}
       </div>
 
@@ -2998,18 +2986,7 @@ function RecordPageInner({
       )}
 
       {rowDialogs}
-      {bulkOpen && selectedCount > 0 && !saving ? (
-        <BulkEditDialog
-          open
-          count={selectedCount}
-          serial2Count={serial2HolderCount(
-            rows,
-            new Set(rows.filter((row) => row.selected).map((row) => row.clientId)),
-          )}
-          onApply={applyBulkEdit}
-          onClose={() => setBulkOpen(false)}
-        />
-      ) : null}
+      {bulkDialog}
       {reportAsk ? (
         <QcReportDialog
           units={reportAsk.units}
@@ -3032,17 +3009,33 @@ function RecordPageInner({
         onConfirm={clearDraftRows}
         onCancel={() => setClearOpen(false)}
       />
-      <ConfirmRemoveDialog
-        open={removeOpen && selectedCount > 0 && !saving}
-        count={selectedCount}
-        photoCount={selectedPhotoCount}
-        onConfirm={removeSelected}
-        onCancel={() => setRemoveOpen(false)}
-      />
+      {removeDialog}
     </div>
   );
 
-  if (editOnly) return rowDialogs;
+  if (listOnly) {
+    return (
+      <div className={cn('space-y-2', barVisible && SELECTION_BAR_SPACE_CLASS)}>
+        {notice ? (
+          <p
+            role="status"
+            className={`rounded-md border px-3 py-2 text-sm ${NOTICE_CLASS[notice.tone]}`}
+          >
+            {notice.text}
+          </p>
+        ) : null}
+        {selectionBar}
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Belum ada serial di draft.</p>
+        ) : (
+          draftList
+        )}
+        {rowDialogs}
+        {bulkDialog}
+        {removeDialog}
+      </div>
+    );
+  }
   if (!frame) return body;
   // Ponsel: bar bawah `FormPage` = Batal + (kamera, Impor/Ekspor) + Simpan; saat mode pilih bar itu diganti bar aksi pilihan.
   const mobileExtra = (

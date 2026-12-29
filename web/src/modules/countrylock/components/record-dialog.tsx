@@ -1,6 +1,6 @@
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -22,6 +22,39 @@ import { RecordPage } from '@/modules/serial/components/record-page';
 import type { DraftControl } from '@/modules/serial/lib/draft';
 import { OfflineCatalogQueryClient } from '../lib/catalog-options';
 
+/** Klien query yang jatuh ke katalog offline tersinkron saat server tak terjangkau. */
+function useCatalogClient(catalog: DesktopCatalogDto | null) {
+  const parentClient = useQueryClient();
+  const catalogRef = useRef<DesktopCatalogDto | null>(catalog);
+  catalogRef.current = catalog;
+  const hasCatalog = catalog !== null;
+  return useMemo(
+    () =>
+      hasCatalog
+        ? new OfflineCatalogQueryClient(parentClient, () => catalogRef.current)
+        : parentClient,
+    [parentClient, hasCatalog],
+  );
+}
+
+/**
+ * Daftar draft dari form Catat Serial (komponen dan aksi yang sama) untuk tab Draft Serial. Di-`memo`: halaman Country
+ * Lock dirender ulang tiap ping.
+ */
+export const DraftRecordList = memo(function DraftRecordList({
+  rows,
+  replace,
+  saveFailed,
+  catalog,
+}: DraftControl & { catalog: DesktopCatalogDto | null }) {
+  const client = useCatalogClient(catalog);
+  return (
+    <QueryClientProvider client={client}>
+      <RecordPage listOnly hideTitle draft={{ rows, replace, saveFailed }} />
+    </QueryClientProvider>
+  );
+});
+
 /**
  * Form Catat Serial Number dalam dialog (keputusan pemilik 2026-11-19): komponen yang sama dengan halaman web, tetapi tabel
  * miliknya adalah draft desktop (`draft`), jadi menutup dialog tidak membuang apa pun. Halaman Country Lock hanya
@@ -35,27 +68,14 @@ export function RecordDialog({
   onOpenChange,
   draft,
   catalog = null,
-  editId = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   draft: DraftControl;
   /** Potret katalog offline tersinkron (termasuk definisi Form QC); `null` = belum tersinkron, tanpa fallback offline. */
   catalog?: DesktopCatalogDto | null;
-  /** Baris yang diubah: hanya form ubah baris itu yang tampil (tanpa dialog Catat), dan selesai = tertutup. */
-  editId?: string | null;
 }) {
-  const parentClient = useQueryClient();
-  const catalogRef = useRef<DesktopCatalogDto | null>(catalog);
-  catalogRef.current = catalog;
-  const hasCatalog = catalog !== null;
-  const client = useMemo(
-    () =>
-      hasCatalog
-        ? new OfflineCatalogQueryClient(parentClient, () => catalogRef.current)
-        : parentClient,
-    [parentClient, hasCatalog],
-  );
+  const client = useCatalogClient(catalog);
   const [uploadsPending, setUploadsPending] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -76,21 +96,6 @@ export function RecordDialog({
     },
     [uploadsPending, onOpenChange],
   );
-
-  // Ubah dari tab Draft Serial: satu dialog. Unggahan foto milik form itu; Terapkan ditahan sampai selesai.
-  if (editId !== null) {
-    return open ? (
-      <QueryClientProvider client={client}>
-        <RecordPage
-          key={editId}
-          editOnly
-          draft={draft}
-          initialEditId={editId}
-          onInitialEditDone={() => onOpenChange(false)}
-        />
-      </QueryClientProvider>
-    ) : null;
-  }
 
   return (
     <>

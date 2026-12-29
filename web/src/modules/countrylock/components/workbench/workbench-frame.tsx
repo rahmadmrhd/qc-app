@@ -12,6 +12,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { DEFAULT_LAYOUT, SIZE_LIMITS } from '../../lib/layout-prefs';
 import type { useWorkbenchLayout } from '../../use-workbench-layout';
+import { PANEL_BAR_CLASS } from './bar';
 import { useWorkbenchRange, type WorkbenchRange } from './use-workbench-range';
 
 /** Tinggi maksimal panel bawah pada rentang `small` (px). */
@@ -58,7 +59,7 @@ function CenterToolbar(p: {
       role="toolbar"
       aria-label="Editor"
       data-slot="workbench-editor-toolbar"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/40 px-2 py-1"
+      className={cn(PANEL_BAR_CLASS, 'bg-muted/40 px-2')}
     >
       {p.showPanelButton ? (
         <Button type="button" size="sm" variant="outline" color="secondary" onClick={p.onShowPanel}>

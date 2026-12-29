@@ -544,3 +544,12 @@ async function clickSaveRow(namePattern: RegExp) {
     );
   }
 }
+
+test('pencarian draft hanya menyaring tampilan: Simpan tetap membawa semua baris', async () => {
+  saveDraft('a@gmail.com', stagingRows(['AAA1', 'BBB2']));
+  renderPage();
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Cari di draft' }), 'bbb');
+  expect(serialValues()).toEqual(['BBB2']);
+  await clickSaveRow(/^Simpan/);
+  await waitFor(() => expect(saveCalls.at(-1)?.rows).toHaveLength(2));
+});

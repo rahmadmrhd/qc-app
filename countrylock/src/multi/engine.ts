@@ -170,6 +170,8 @@ export interface MultiEngine {
   isBusy(): boolean;
   /** Jumlah sesi inject yang belum tertutup, lintas batch; `serial` = yang dibuka batch tak paralel. */
   openSessions(): { total: number; serial: number };
+  /** Perangkat masih punya sesi inject yang belum tertutup (juga yang sudah dibatalkan). */
+  hasOpenSession(mac: string): boolean;
   /**
    * `isBusy` menjadi salah SETELAH snapshot sudah tak sibuk (sesi tertinggal akhirnya tertutup, atau `stop()` selesai
    * menunggu inject), jadi `onChange` tak memberitahunya.
@@ -1839,6 +1841,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       return false;
     },
+
+    hasOpenSession,
 
     openSessions() {
       let serial = 0;

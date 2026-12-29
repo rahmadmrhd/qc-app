@@ -1125,7 +1125,8 @@ function runApp(): void {
       blocked: (target) =>
         target.kind === 'single'
           ? (ipcHandle?.isSingleInjecting() ?? false)
-          : target.kind === 'multi' && multiHost.isDeviceInjecting(target.mac),
+          : target.kind === 'multi' &&
+            (multiHost.isDeviceInjecting(target.mac) || multiHost.hasOpenSession(target.mac)),
       emitData: (id, data) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(TERMINAL_DATA_EVENT, { id, data });

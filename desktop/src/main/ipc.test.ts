@@ -82,6 +82,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     isInjecting: vi.fn(() => false),
     webTarget: vi.fn((): { ip: string; brandId: string } | null => null),
     isDeviceInjecting: vi.fn(() => false),
+    hasOpenSession: vi.fn(() => false),
     setBundleHold: vi.fn(),
     setNetworkHold: vi.fn(),
     addCredential: vi.fn(),

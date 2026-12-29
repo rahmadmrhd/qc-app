@@ -155,7 +155,7 @@ Prasyarat: server (staging) sudah memuat rute katalog dengan `DESKTOP_CATALOG_TO
 | I16 | Munculkan dialog Kredensial perangkat (tombol Kredensial) | Password tampil apa adanya, tidak tersamar | |
 | I17 | Biarkan salah satu dari Merk/Tipe/Firmware/BU/Lokasi kosong, sambungkan perangkat | Tombol Inject nonaktif; petunjuk "Wajib diisi sebelum inject: ..." menyebut yang kurang; dengan Auto Inject menyala perangkat TIDAK diinject sampai form lengkap, lalu jalan sendiri | |
 | I18 | Hapus folder `<userData>/catalog`, buka aplikasi tanpa jaringan | Inject nonaktif dengan petunjuk "Katalog belum tersinkron: tekan tombol sinkron di halaman Country Lock" | |
-| I19 | Inject beberapa perangkat dengan Tipe, BU, dan Lokasi terpilih (sudah login, akun ber-`serial: edit`) | Tiap serial muncul sebagai baris di ringkasan "Draft Serial Number" di halaman (form Catat tidak ada di halaman); setelah tombol "Catat Serial Number" ditekan, dialog menampilkan baris yang sama dengan kolom Serial berupa teks terkunci (tooltip "Serial dari perangkat, tidak dapat diubah"); Item = Tipe, BU dan Lokasi sesuai form | |
+| I19 | Inject beberapa perangkat dengan Tipe, BU, dan Lokasi terpilih (sudah login, akun ber-`serial: edit`) | Tiap serial muncul sebagai baris di tab "Draft Serial" di halaman (form Catat tidak ada di halaman); setelah tombol "Catat Serial Number" ditekan, dialog menampilkan baris yang sama dengan kolom Serial berupa teks terkunci (tooltip "Serial dari perangkat, tidak dapat diubah"); Item = Tipe, BU dan Lokasi sesuai form | |
 | I20 | Di dialog Catat Serial Number: tambah serial manual lewat Default (Item, BU, Lokasi) + kolom scan/tempel; ubah massal dan Ubah baris pada baris campuran | Baris manual masuk ke tabel yang sama dan serialnya dapat diubah; baris hasil inject tetap terkunci di tabel dan dialog Ubah baris | |
 | I21 | Item wajib foto bukti: tambah foto lewat Ubah baris (kamera atau berkas) lalu Simpan ke staging | Foto terunggah lewat proksi Bearer (tidak gagal multipart), Simpan sukses, serial muncul di halaman Serial Number web dengan asal Country Lock dan foto bukti | |
 | I22 | Tutup aplikasi dengan baris di draft, buka lagi; juga coba tanpa login dan dengan akun tanpa izin `serial: edit` | Draft utuh setelah dibuka lagi; tanpa login/izin: ringkasan hanya-baca dengan alasan, inject tetap jalan dan menambah baris; entri pending lama (jika ada) pindah ke draft | |
@@ -169,7 +169,7 @@ Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), bundel aktif yang memua
 | # | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|
 | J1 | Buka Country Lock, pilih mode Multi-Device, isi Merk (Ubiquiti), Tipe, Firmware, BU, Lokasi, tekan Mulai | Tabel perangkat terisi dari DHCP lease (MAC, IP, status); field yang kosong membuat Mulai nonaktif dengan petunjuk | |
-| J2 | Satu perangkat pabrikan terhubung, Inject All | Perangkat berstatus Berjalan lalu Sukses; satu baris baru di ringkasan "Draft Serial Number" dengan Tipe/BU/Lokasi batch | |
+| J2 | Satu perangkat pabrikan terhubung, Inject All | Perangkat berstatus Berjalan lalu Sukses; satu baris baru di tab "Draft Serial" dengan Tipe/BU/Lokasi batch | |
 | J3 | Pilih Tipe yang dicentang "Boleh inject paralel"; banyak perangkat (>= 6) sekaligus, concurrency bawaan 4 | Paling banyak 4 inject berjalan bersamaan, sisanya antre; semua akhirnya Sukses atau Gagal dengan alasan | |
 | J4 | Masih dengan Tipe ber-"Boleh inject paralel": ubah concurrency di tengah batch (mis. 4 menjadi 2 lalu 8) | Tidak ada galat; inject yang berjalan tidak terputus; batas baru berlaku untuk antrean berikutnya | |
 | J5 | Perangkat Sukses lalu dicabut dan dipasang lagi, atau lease berganti IP (IP berpindah ke perangkat lain) | MAC dikenali walau IP berpindah; perangkat yang sudah Sukses tidak diinject ulang otomatis; IP diambil alih perangkat lain terdeteksi | |
@@ -450,7 +450,8 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U3b | Tarik panel kontrol sesempit mungkin; lihat halaman di jendela maksimal dan 1280×720 | Field tetap rapi (lebar minimal 300px); tidak ada scrollbar di luar ruang kerja | |
 | U3c | Buka tab Log sesudah inject gagal dan berhasil, di tema terang dan gelap | Baris berwarna menurut jenis dan tetap terbaca | |
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
-| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; hanya dialog "Ubah baris" yang terbuka (tanpa dialog Catat di belakangnya) dan menutup sendiri; hapus meminta konfirmasi | |
+| U5 | Draft Serial: cari MAC dengan pemisah (juga cari Tipe, BU, lokasi), ubah satu baris, hapus satu baris, pilih semua saat tersaring | Tabel sama dengan form Catat; pencarian cocok; hanya dialog "Ubah baris" yang terbuka dan menutup sendiri; hapus satu baris langsung; pilih semua hanya atas baris yang tampil | |
+| U5b | Country Lock mode Tunggal dan Multi, termasuk jendela sempit dan baris perangkat terpilih | Garis bawah bar "Panel kontrol", bar alat tengah, dan "Penampil perangkat" satu garis lurus | |
 | U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
 | U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
@@ -570,6 +571,8 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | AB7 | Mulai inject pada perangkat yang terminalnya terbuka | Sesi diputus; terminal perangkat itu tak bisa dibuka sampai selesai; terminal router tetap | |
 | AB8 | Ganti mode, IP perangkat Multi berubah, atau muat ulang UI | Sesi ditutup | |
 | AB9 | Buka terminal di aplikasi desktop lama (jembatan < 29) | Tab dan tombol Terminal tidak tampil | |
+| AB10 | Cabut kabel atau matikan router selagi terminal tersambung | Dalam kira-kira 30 detik status berubah menjadi terputus | |
+| AB11 | Buka Country Lock tanpa sesi terminal; lalu buka terminal, pindah halaman, dan kembali | Tab Terminal hanya ada selama ada sesi; sesudah kembali tidak ada dan panel menampilkan Hasil inject | |
 
 ## AC. Progres pembaruan dan pasang saat ditutup (2026-12-30; spek `2026-12-30-desktop-progres-pembaruan-design.md`; BELUM diuji)
 
