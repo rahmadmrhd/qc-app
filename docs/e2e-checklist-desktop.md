@@ -196,7 +196,7 @@ Prasyarat: environment `desktop-release`, folder Drive, dan `DESKTOP_RELEASES_FO
 | K2 | Terbitkan N+1; buka aplikasi N, tunggu sekitar 90 detik (cek pertama) | Dialog bawaan OS "QC App versi N+1 tersedia" berisi catatan rilis dan tombol "Perbarui sekarang" / "Nanti" | |
 | K3 | Pilih "Nanti"; biarkan aplikasi terbuka | Tidak ada dialog lagi untuk versi yang sama pada sesi itu; cek berikutnya 6 jam kemudian | |
 | K4 | Tutup dan buka lagi aplikasi, tunggu dialog, pilih "Perbarui sekarang" | Unduhan berjalan tanpa login; muncul dialog "Pembaruan siap dipasang" | |
-| K5 | Pilih "Nanti saat keluar", tutup aplikasi sepenuhnya (keluar dari tray), buka lagi | Aplikasi sudah versi N+1 (periksa Properti > Detail pada `QC App.exe`) tanpa wizard | |
+| K5 | Pilih "Nanti saat ditutup", tutup aplikasi sepenuhnya (keluar dari tray), buka lagi | Aplikasi sudah versi N+1 (periksa Properti > Detail pada `QC App.exe`) tanpa wizard | |
 | K6 | Ulangi J2-J4 lalu pilih "Mulai ulang sekarang" | Aplikasi tertutup, terpasang senyap, dan terbuka lagi sebagai N+1 | |
 | K7 | Mulai inject Country Lock (perangkat uji), biarkan berjalan saat cek pembaruan jatuh tempo | Tidak ada dialog dan tidak ada restart selama inject; dialog muncul setelah inject selesai | |
 | K8 | Tarik N+1 (`tarik` = N+1) lalu buka aplikasi N | Tidak ada tawaran pembaruan ke N+1 (server hanya menyajikan versi bertanda tangan terbaru yang tersisa) | |
@@ -228,7 +228,7 @@ Pembaruan paksa dan layar penahan (fase 3 versi API, 2026-11-20; spek `2026-11-2
 | K24 | Di staging jadikan sebuah versi API klien `deprecated` (build server uji), buka tab web lama | Spanduk "Aplikasi ini perlu diperbarui biar tetap bisa dipakai." dengan tombol "Muat ulang"; tidak memuat ulang sendiri. Di aplikasi desktop spanduk ini tidak tampil | |
 | K25 | Hapus rute yang dipakai tab web lama (catat di `RETIRED_ROUTES`, build server uji), lakukan aksi yang memanggilnya di tab itu | Server menjawab 426 `CLIENT_OUTDATED`; tab memuat ulang sendiri bila tak ada ketikan belum tersimpan, selain itu menunggu sampai tersimpan atau dibuang | |
 | K26 | Matikan koneksi, isi centang/komentar di PWA hingga masuk antrean offline, hapus rute yang dipakai entri itu di server uji, sambungkan kembali | Entri ditolak 426 dibuang ke jalur "ditolak" dengan alasan jelas (diumumkan sekali), tidak dicoba ulang tanpa henti dan tidak hilang tanpa jejak; berlaku untuk pengirim halaman DAN Background Sync (Chrome/Edge) | |
-| K27 | Di aplikasi terpasang buka menu akun > Tentang aplikasi, tekan "Periksa pembaruan" saat ada versi lebih baru | Dialog menampilkan versi dan catatan rilis; "Nanti" tak mengunduh apa pun; "Unduh dan pasang" mengunduh lalu aplikasi mulai ulang di versi baru | |
+| K27 | Di aplikasi terpasang buka menu akun > Tentang aplikasi, tekan "Periksa pembaruan" saat ada versi lebih baru | Dialog menampilkan versi dan catatan rilis; "Nanti" tak mengunduh apa pun; aplikasi lama (jembatan 27-29): "Unduh dan pasang" mengunduh lalu aplikasi mulai ulang di versi baru. Jembatan 30: lihat bagian AC | |
 | K28 | Ulangi saat sudah versi terbaru, lalu saat ada form terisi belum disimpan | Pesan "Tidak ada pembaruan yang ditemukan"; dengan isian belum tersimpan muncul "Simpan isian dulu" dan tak ada unduhan | |
 | K29 | Buka halaman login dari aplikasi desktop | Footer memuat versi server dan versi desktop | |
 | K30 | Putuskan jaringan, tekan "Periksa pembaruan" | Pesan "Gagal memeriksa pembaruan", bukan "Tidak ada pembaruan yang ditemukan" | |
@@ -570,3 +570,23 @@ V10-V14 butuh router yang di-reset ke pabrik: cadangkan konfigurasinya dulu.
 | AB7 | Mulai inject pada perangkat yang terminalnya terbuka | Sesi diputus; terminal perangkat itu tak bisa dibuka sampai selesai; terminal router tetap | |
 | AB8 | Ganti mode, IP perangkat Multi berubah, atau muat ulang UI | Sesi ditutup | |
 | AB9 | Buka terminal di aplikasi desktop lama (jembatan < 29) | Tab dan tombol Terminal tidak tampil | |
+
+## AC. Progres pembaruan dan pasang saat ditutup (2026-12-30; spek `2026-12-30-desktop-progres-pembaruan-design.md`; BELUM diuji)
+
+Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komputer kerja.
+
+| No | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| AC1 | Tentang aplikasi > Periksa pembaruan > Unduh | Bilah kemajuan naik (persen dan MB); dialog bisa ditutup | |
+| AC2 | Tutup dialog selagi mengunduh | Indikator header menampilkan persen, lalu "Siap dipasang"; diklik = dialog Tentang terbuka | |
+| AC3 | Putus jaringan di tengah unduhan | Pesan gagal di dialog dan indikator; bisa diunduh ulang | |
+| AC4 | "Pasang sekarang" | Aplikasi mulai ulang di N+1 dengan jendela tampil | |
+| AC5 | Sudah login, sudah terunduh: tekan tutup jendela | Terpasang senyap; aplikasi jalan lagi tersembunyi di tray; notifikasi tetap masuk; dibuka dari tray = N+1 | |
+| AC6 | Sesudah AC5, periksa shortcut Start Menu dan desktop, serta pin taskbar | Masih ada, ikon benar, membuka aplikasi | |
+| AC7 | Ulang AC5 dengan form terisi belum disimpan, dengan dialog terbuka, lalu dengan terminal tersambung | Jendela hanya tersembunyi; isian dan sesi utuh | |
+| AC8 | Ulang AC5 saat inject dan saat Multi berjalan | Jendela hanya tersembunyi; inject selesai normal | |
+| AC9 | Sesudah AC5, buka ikon aplikasi (instans kedua) dan tautan `qc://country-lock` | Jendela tampil | |
+| AC10 | Belum login, sudah terunduh: tutup jendela | Aplikasi keluar, terpasang, tidak jalan lagi sendiri | |
+| AC11 | Beta: ulangi AC5 | Tidak muncul dialog pilih server; server tetap yang dipakai sebelumnya | |
+| AC12 | Layar "Perlu pembaruan" > Perbarui sekarang | Bilah kemajuan, lalu mulai ulang otomatis | |
+
