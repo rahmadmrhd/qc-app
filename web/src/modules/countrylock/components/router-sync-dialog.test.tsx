@@ -421,6 +421,8 @@ describe('RouterSyncDialog: Selesai', () => {
     expect(summaryRows[2]).toHaveTextContent('1 belum dikerjakan');
 
     expect(readDiff).toHaveBeenCalledTimes(1);
+    // Gagal sebagian: galat dan lokasi cadangan tak boleh hilang oleh penutupan otomatis.
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-close-safe');
     await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
     await waitFor(() => expect(readDiff).toHaveBeenCalledTimes(2));
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -454,6 +456,15 @@ describe('RouterSyncDialog: Selesai', () => {
     // apply manual yang gagal berulang (mis. kredensial masih salah di tengah jalan) memicu rotasi tambahan
     // tiap kali dialog ditutup.
     expect(bridge.routerCheckManual).toEqual([false]);
+  });
+
+  test('penerapan yang melempar galat tidak ditandai aman ditutup', async () => {
+    const backupAndApply = vi.fn().mockRejectedValue(new Error('putus'));
+    const bridge = createFakeBridge({ routerSync: { ...okDiff(), backupAndApply } });
+    render(<RouterSyncDialog open onOpenChange={vi.fn()} bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/putus/);
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-close-safe');
   });
 
   test('I1: penerapan SEBAGIAN gagal (ada failedAt) TIDAK memicu router.check()', async () => {
