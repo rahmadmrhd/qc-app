@@ -161,7 +161,7 @@ Dihapus 2026-11-25: Serial dicatat (number), posisi serial (pie kustodi), dan da
 | `st.postel` | number | Stiker Postel yang aktif (kondisi saat ini) | ✗ |
 | `st.movement` | bar kelompok | Masuk vs keluar per periode | `ts` entri (kolom waktu `sticker_stock_entries`, bukan `created_at`) |
 | `st.stickersByType` | donut | Jumlah stiker aktif per jenis, total di tengah | ✗ |
-| `st.stockBySticker` | bar (gulir horizontal) | Total stok SEMUA stiker dalam cakupan, urut jenis lalu nama stiker; di ponsel digulir ke samping di dalam grafik | ✗ |
+| `st.stockBySticker` | bar (gulir horizontal) | Total stok SEMUA stiker dalam cakupan, urut stok terkecil lebih dulu, seri = jenis lalu nama stiker (keputusan pemilik 2026-12-29); di ponsel digulir ke samping di dalam grafik | ✗ |
 | `st.attention` | list | Per baris satu pasangan stiker×lokasi habis/menipis: nama stiker, jenis, lokasi, stok di lokasi itu, minimum; baris membuka detail stiker bagi `sticker: view` | ✗ |
 
 Dihapus 2026-11-25: Total stok per jenis (diganti Jumlah stiker per jenis dan Total stok per stiker) dan seluruh grup Postel (`pt.condition`, `pt.expiring`; peringatan Postel lewat surel tetap di modul Postel).
