@@ -240,7 +240,7 @@ describe('draft yang menahan inject', () => {
     await selectBrandAndFirmware();
     expect(await screen.findByText(/Draft penuh \(maks\. 1000 baris\)/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
-  }, 40_000);
+  });
 });
 
 describe('Form QC offline di Country Lock', () => {

@@ -6,7 +6,7 @@ import type { SerialItemQcFormDto } from '@shared/contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { proofMinimumOf } from '@shared/serials';
 import { ClipboardList } from 'lucide-react';
-import { type CSSProperties, useCallback, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
@@ -64,7 +64,8 @@ export function DraftPanel({
 const noop = () => undefined;
 const reject = () => null;
 
-function ReadOnlyDraft({
+// memo: halaman dirender ulang tiap ping, sedangkan tab ini tetap terpasang.
+const ReadOnlyDraft = memo(function ReadOnlyDraft({
   rows,
   replace,
   catalog,
@@ -172,4 +173,4 @@ function ReadOnlyDraft({
       />
     </>
   );
-}
+});

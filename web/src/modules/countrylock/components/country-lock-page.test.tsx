@@ -24,9 +24,28 @@ import {
   FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
 } from '../fake-bridge';
+import { LAYOUT_KEY_PREFIX } from '../lib/layout-prefs';
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
 import { CountryLockPage } from './country-lock-page';
+
+// jsdom tak punya kanvas: xterm diganti tiruan kosong.
+vi.mock('../lib/terminal-xterm', () => ({
+  createXterm: () => ({
+    term: {
+      cols: 80,
+      rows: 24,
+      open: () => {},
+      onData: () => {},
+      onResize: () => {},
+      write: () => {},
+      reset: () => {},
+      focus: () => {},
+      dispose: () => {},
+    },
+    fit: { fit: () => {} },
+  }),
+}));
 
 // Dibersihkan SEBELUM tes: catatan perangkat ditulis saat halaman dilepas, sesudah `afterEach` berkas ini.
 beforeEach(() => {
@@ -1935,6 +1954,29 @@ describe('tab Terminal di panel bawah', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Terminal' }));
     const tab = await screen.findByRole('tab', { name: 'Terminal' });
     expect(tab).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('tab tersimpan Terminal tanpa sesi jatuh ke Hasil inject', async () => {
+    localStorage.setItem(`${LAYOUT_KEY_PREFIX}anon`, JSON.stringify({ bottomTab: 'terminal' }));
+    setup();
+    expect(await screen.findByRole('tab', { name: 'Hasil inject' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('tab', { name: 'Terminal' })).toBeNull();
+  });
+
+  test('sesi yang sudah putus tetap punya tab dengan alasannya', async () => {
+    const { bridge } = setup();
+    await userEvent.click(await screen.findByRole('button', { name: /^Router/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Terminal' }));
+    await screen.findByRole('tab', { name: 'Terminal' });
+    await waitFor(() => expect(bridge.terminalCalls.some((c) => c.name === 'open')).toBe(true));
+    const args = bridge.terminalCalls.filter((c) => c.name === 'open').flatMap((c) => c.args);
+    const { id } = args[0] as { id: string };
+    act(() => bridge.emitTerminalStatus({ id, state: 'closed', reason: 'ended' }));
+    expect(screen.getByRole('tab', { name: 'Terminal' })).toBeInTheDocument();
+    expect(await screen.findByText(/Sesi ditutup perangkat/)).toBeInTheDocument();
   });
 });
 

@@ -451,7 +451,7 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U3c | Buka tab Log sesudah inject gagal dan berhasil, di tema terang dan gelap | Baris berwarna menurut jenis dan tetap terbaca | |
 | U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
 | U5 | Draft Serial: cari MAC dengan pemisah (juga cari Tipe, BU, lokasi), ubah satu baris, hapus satu baris, pilih semua saat tersaring | Tabel sama dengan form Catat; pencarian cocok; hanya dialog "Ubah baris" yang terbuka dan menutup sendiri; hapus satu baris langsung; pilih semua hanya atas baris yang tampil | |
-| U6 | Country Lock mode Tunggal dan Multi, termasuk jendela sempit dan baris perangkat terpilih | Garis bawah bar "Panel kontrol", bar alat tengah, dan "Penampil perangkat" satu garis lurus | |
+| U5b | Country Lock mode Tunggal dan Multi, termasuk jendela sempit dan baris perangkat terpilih | Garis bawah bar "Panel kontrol", bar alat tengah, dan "Penampil perangkat" satu garis lurus | |
 | U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
 | U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
