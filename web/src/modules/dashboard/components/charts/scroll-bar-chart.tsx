@@ -11,7 +11,8 @@ import { AXIS_TICK, ChartFrame, EmptyChart } from './chart-frame';
 import { LINE_HEIGHT, VALUE_LABEL, valueAxisWidth, wrapLabel, wrappedTick } from './chart-values';
 
 /** Lebar minimal tiap batang; bila total melebihi lebar kartu, grafik digulir ke samping (keputusan pemilik 2026-11-25). */
-const COLUMN_WIDTH = 80;
+// Cukup untuk LABEL_MAX huruf besar (±9 px per huruf).
+const COLUMN_WIDTH = 104;
 const LABEL_MAX = 11;
 const CHART_HEIGHT = 230;
 
@@ -23,10 +24,11 @@ export function ScrollBarChart({ data, label }: { data: PartsData; label: string
     Math.max(...data.slices.map((slice) => wrapLabel(slice.label, LABEL_MAX).length)) *
       LINE_HEIGHT +
     10;
+  const axisWidth = valueAxisWidth(data.slices.map((slice) => slice.value));
   return (
     <ChartFrame
       label={label}
-      scrollWidth={data.slices.length * COLUMN_WIDTH}
+      scrollWidth={data.slices.length * COLUMN_WIDTH + axisWidth + 8}
       head={['Kategori', 'Jumlah']}
       rows={data.slices.map((slice) => [slice.label, slice.value])}
     >
@@ -49,7 +51,7 @@ export function ScrollBarChart({ data, label }: { data: PartsData; label: string
             allowDecimals={false}
             tickLine={false}
             axisLine={false}
-            width={valueAxisWidth(data.slices.map((slice) => slice.value))}
+            width={axisWidth}
             padding={{ bottom: data.slices.some((slice) => slice.value < 0) ? 16 : 0 }}
             tick={AXIS_TICK}
           />

@@ -25,10 +25,12 @@ export function LineChart({ data, label }: { data: SeriesData; label: string }) 
     axisWidth,
     labelWidth(data.series.flatMap((item) => item.values)),
   );
+  const valueWidth = valueAxisWidth(data.series.flatMap((item) => item.values));
   return (
     <ChartFrame
       label={label}
-      scrollWidth={data.points.length * slot}
+      // Area titik + sumbu angka + margin kanan + padding sumbu tanggal.
+      scrollWidth={data.points.length * slot + valueWidth + 16 + axisWidth}
       head={['Periode', ...data.series.map((item) => item.label)]}
       rows={seriesTable(data)}
       legend={data.series.map((item, index) => ({
@@ -52,7 +54,9 @@ export function LineChart({ data, label }: { data: SeriesData; label: string }) 
             allowDecimals={false}
             tickLine={false}
             axisLine={false}
-            width={valueAxisWidth(data.series.flatMap((item) => item.values))}
+            width={valueWidth}
+            // Ruang bagi angka di bawah titik agar tak menimpa label tanggal.
+            padding={{ bottom: data.series.length > 1 ? 20 : 0 }}
             tick={AXIS_TICK}
           />
           <ChartTooltip content={<ChartTooltipContent />} />
@@ -70,7 +74,7 @@ export function LineChart({ data, label }: { data: SeriesData; label: string }) 
                 dataKey={`s${index}`}
                 // Seri selang-seling di atas dan bawah titik agar angka yang berdekatan tak bertumpuk.
                 position={index % 2 === 0 ? 'top' : 'bottom'}
-                offset={8}
+                offset={8 + Math.floor(index / 2) * 14}
                 {...SERIES_LABEL}
               />
             </Line>

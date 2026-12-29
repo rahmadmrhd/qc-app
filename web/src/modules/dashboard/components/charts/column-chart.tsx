@@ -22,10 +22,11 @@ export function ColumnChart({ data, label }: { data: SeriesData; label: string }
     slot * data.series.length,
     textWidth(data.points.map((p) => p.label)),
   );
+  const axisWidth = valueAxisWidth(data.series.flatMap((item) => item.values));
   return (
     <ChartFrame
       label={label}
-      scrollWidth={data.points.length * pointWidth}
+      scrollWidth={data.points.length * pointWidth + axisWidth + 8}
       head={['Periode', ...data.series.map((item) => item.label)]}
       rows={seriesTable(data)}
       legend={data.series.map((item, index) => ({
@@ -42,7 +43,7 @@ export function ColumnChart({ data, label }: { data: SeriesData; label: string }
             allowDecimals={false}
             tickLine={false}
             axisLine={false}
-            width={valueAxisWidth(data.series.flatMap((item) => item.values))}
+            width={axisWidth}
             tick={AXIS_TICK}
           />
           <ChartTooltip content={<ChartTooltipContent />} />

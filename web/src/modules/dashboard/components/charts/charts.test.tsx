@@ -10,7 +10,7 @@ import {
 } from '../../lib/colors';
 import { BarListChart } from './bar-list-chart';
 import { ChartFrame } from './chart-frame';
-import { wrapLabel } from './chart-values';
+import { valueAxisWidth, wrapLabel } from './chart-values';
 import { ColumnChart } from './column-chart';
 import { DonutChart } from './donut-chart';
 import { LineChart } from './line-chart';
@@ -46,6 +46,15 @@ describe('wrapLabel', () => {
     expect(wrapLabel('Postel - SKW92', 11)).toEqual(['Postel -', 'SKW92']);
     expect(wrapLabel('ABCDEFGHIJKLMN', 11)).toEqual(['ABCDEFGHIJK', 'LMN']);
     expect(wrapLabel('', 11)).toEqual(['']);
+  });
+
+  test('kata panjang diutamakan pecah setelah - + /', () => {
+    expect(wrapLabel('MB - CRS326-24G-2S+RM', 11)).toEqual(['MB -', 'CRS326-24G-', '2S+RM']);
+  });
+
+  test('lebar sumbu angka muat tick teratas dan tanda minus', () => {
+    expect(valueAxisWidth([3])).toBe(36);
+    expect(valueAxisWidth([-30000, 10])).toBe(56);
   });
 });
 
@@ -209,14 +218,34 @@ describe('angka tampil tanpa hover', () => {
     );
     expect(printed().filter(Boolean)).toEqual(['5']);
     const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
-    expect((chart as HTMLElement).style.width).toBe('992px');
+    expect((chart as HTMLElement).style.width).toBe('1066px');
   });
 
   test('angka panjang melebarkan slot agar tidak bertumpuk', () => {
     render(<ColumnChart data={series({ a: [125000, 1] })} label="Besar" />);
     const chart = document.querySelector('[data-slot="chart-scroller"] > [role="img"]');
-    // "125.000" = 7 karakter: ceil((7 x 7 + 6) x 1,15) = 64 px x 2 titik.
-    expect((chart as HTMLElement).style.width).toBe('128px');
+    // "125.000" = 7 karakter: ceil((7 x 7 + 6) x 1,15) = 64 px x 2 titik, ditambah sumbu 63 dan margin 8.
+    expect((chart as HTMLElement).style.width).toBe('199px');
+  });
+
+  test('semua label sumbu tampil utuh di SVG; wilayah gambar tak membungkus elemen berfokus', () => {
+    // jsdom mengukur teks 0 px; tanpa ukuran palsu recharts tak pernah membuang label yang berdesakan.
+    const measure = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 200, height: 14 } as DOMRect);
+    const names = Array.from({ length: 24 }, (_, i) => `MB - CCR2004-16G-${i}S+`);
+    render(
+      <ScrollBarChart
+        data={{ kind: 'parts', slices: names.map((n) => ({ key: n, label: n, value: 1 })) }}
+        label="Nama"
+      />,
+    );
+    const ticks = [...document.querySelectorAll('.recharts-xAxis-tick-labels text')];
+    expect(ticks.map((tick) => tick.textContent?.replaceAll(' ', ''))).toEqual(
+      names.map((name) => name.replaceAll(' ', '')),
+    );
+    expect(screen.getByRole('img').querySelector('section')).toBeNull();
+    measure.mockRestore();
   });
 });
 

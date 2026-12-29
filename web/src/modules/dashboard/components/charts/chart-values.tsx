@@ -4,17 +4,20 @@ import { AXIS_TICK } from './chart-frame';
 /** Tinggi satu baris label sumbu (px). */
 export const LINE_HEIGHT = 14;
 
-/** Memecah label per kata menjadi baris maks. `max` karakter; teksnya tidak pernah dipotong. */
+/** Memecah label menjadi baris maks. `max` karakter, utamakan di spasi lalu setelah - + /; teks tak pernah dibuang. */
 export function wrapLabel(text: string, max: number): string[] {
   const lines: string[] = [];
-  const parts = text.match(new RegExp(`[^\\s]{1,${max}}`, 'gu')) ?? [text];
-  for (const part of parts) {
+  const pattern = new RegExp(`[^\\s]{0,${max - 1}}[-+/](?=\\S)|\\S{1,${max}}`, 'gu');
+  let end = 0;
+  for (const { 0: part, index } of text.matchAll(pattern)) {
+    const glue = index > end ? ' ' : '';
+    end = index + part.length;
     const line = lines.at(-1);
-    if (line !== undefined && line.length + part.length < max)
-      lines[lines.length - 1] = `${line} ${part}`;
+    if (line !== undefined && line.length + glue.length + part.length <= max)
+      lines[lines.length - 1] = `${line}${glue}${part}`;
     else lines.push(part);
   }
-  return lines;
+  return lines.length > 0 ? lines : [text];
 }
 
 /** Label sumbu kategori utuh dalam beberapa baris; `middle` = dipusatkan tegak (sumbu kiri). */
