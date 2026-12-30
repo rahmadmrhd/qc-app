@@ -225,6 +225,12 @@ function attemptOf(sent: StagingRow | undefined): Partial<StagingRow> {
   return sent ? { attempted: true, sentKey: sendKeyOf(sent) } : {};
 }
 
+/** Penolakan pasti: tak ada yang tersimpan, jadi penanda kiriman itu dibuang (`maybeSaved` milik kiriman lain tetap). */
+function rejectedRow(row: StagingRow, sent: StagingRow | undefined, reason: string): StagingRow {
+  const { attempted: _sent, sentKey: _key, ...rest } = row;
+  return { ...rest, result: 'invalid', message: rejectionFor(sent, row, reason) };
+}
+
 const nowIso = () => new Date().toISOString();
 
 /**
@@ -1924,11 +1930,7 @@ function RecordPageInner({
               setAllRows((current) =>
                 current.map((row) =>
                   failedChunkIds.has(row.clientId)
-                    ? {
-                        ...row,
-                        result: 'invalid',
-                        message: rejectionFor(sent.get(row.clientId), row, message),
-                      }
+                    ? rejectedRow(row, sent.get(row.clientId), message)
                     : row,
                 ),
               );
@@ -2375,11 +2377,7 @@ function RecordPageInner({
             setAllRows((current) =>
               current.map((row) =>
                 failedChunkIds.has(row.clientId)
-                  ? {
-                      ...row,
-                      result: 'invalid',
-                      message: rejectionFor(sent.get(row.clientId), row, message),
-                    }
+                  ? rejectedRow(row, sent.get(row.clientId), message)
                   : row,
               ),
             );

@@ -1365,3 +1365,45 @@ test('galat tak pasti lalu target baris diganti inject ulang -> laporan lama tid
   await waitFor(() => expect(reports).toHaveLength(2));
   expect(reports[1]?.clientId).not.toBe(reports[0]?.clientId);
 });
+
+test.each([
+  ['saat kirim ulang chunk', false],
+  ['sesudah halaman dimuat ulang', true],
+])('laporan ditolak pasti %s: penanda kiriman lama dibuang', async (_name, reload) => {
+  let attempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id !== 'serialReports.create') return baseImpl?.(id, input);
+    reports.push(input);
+    attempt += 1;
+    return Promise.reject(
+      attempt === 1
+        ? new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-')
+        : new ApiError('FORBIDDEN', 'Akses ditolak', '-'),
+    );
+  });
+  const page = renderPage();
+  await pickFormDefaults();
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Layar retak');
+  const send = async () => {
+    const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+    await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'x');
+    await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+  };
+  await clickSave(/^Simpan 1 serial/);
+  await send();
+  await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.sentKey).toBeDefined());
+  if (reload) {
+    page.unmount();
+    renderPage();
+    await clickSave(/^(Simpan 1 serial|Coba lagi)/);
+    await send();
+  } else {
+    await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
+  }
+  await waitFor(() => expect(reports).toHaveLength(2));
+  await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.result).toBe('invalid'));
+  expect(loadDraft('a@gmail.com')[0]).not.toHaveProperty('sentKey');
+  expect(loadDraft('a@gmail.com')[0]).not.toHaveProperty('attempted');
+});
