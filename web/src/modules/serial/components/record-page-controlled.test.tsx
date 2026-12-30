@@ -251,7 +251,7 @@ function Outside({ initial }: { initial: StagingRow[] }) {
 const moveRows = () =>
   act(() => outside.replace((rows) => rows.map((row) => ({ ...row, locationId: 'l2' }))));
 
-async function startSave() {
+async function startSave(shape: (row: StagingRow) => StagingRow = (row) => row) {
   let settle: { ok: (value: unknown) => void; fail: (error: unknown) => void } | undefined;
   const sent: { rows: { clientId: string }[] }[] = [];
   apiMock.mockImplementation((id: string, input: never) => {
@@ -264,7 +264,7 @@ async function startSave() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <Outside initial={seedRows(['AAA111'])} />
+      <Outside initial={seedRows(['AAA111']).map(shape)} />
     </QueryClientProvider>,
   );
   await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
@@ -308,6 +308,30 @@ test.each([
     expect(toast.success).not.toHaveBeenCalled();
   },
 );
+
+test('Item berganti selagi stiker bawaan dimuat: stiker tidak diisi kosong', async () => {
+  let release: (() => void) | undefined;
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id !== 'serials.stickerOptions') return optionsApi(id, input);
+    return new Promise((ok) => {
+      release ??= () => ok(optionsApi(id, input));
+    });
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Outside initial={seedRows(['AAA111']).map((row) => ({ ...row, stickers: null }))} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  await waitFor(() => expect(release).toBeDefined());
+  act(() => outside.replace((rows) => rows.map((row) => ({ ...row, itemId: 'i2' }))));
+  await act(async () => release?.());
+  const dialog = await screen.findByRole('alertdialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }));
+  expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
+  expect(outside.rows[0]?.stickers).toBeNull();
+});
 
 test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
   const [row] = seedRows(['AAA111']);

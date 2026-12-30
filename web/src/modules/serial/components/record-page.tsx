@@ -2107,7 +2107,9 @@ function RecordPageInner({
             unresolved: ['item'] as ('item' | 'location' | 'stickers')[],
           };
         }
-        return { ...row, stickers: defaultsByPair.get(key) ?? [] };
+        // Item/BU berganti selagi dimuat: pasangan barunya belum ditanyakan, jadi tetap `null` (bukan tanpa stiker).
+        const defaults = defaultsByPair.get(key);
+        return defaults ? { ...row, stickers: defaults } : row;
       }),
     );
 
