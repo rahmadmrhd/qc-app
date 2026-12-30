@@ -619,3 +619,10 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AD6 | Saat inject berjalan, tutup aplikasi paksa lalu buka lagi | Serial tercatat di draft bertanda perlu dicek ulang | |
 | AD7 | Buka terminal dan penampil web, lalu pindah halaman | Keduanya tertutup, inject tetap jalan | |
 | AD8 | Di halaman lain dengan status bar tampil, lihat tabel, papan Serah Terima, tombol mengambang, dan bar aksi bawah (jendela sempit) | Tak ada yang tertutup status bar | |
+| AD9 | Tutup paksa aplikasi saat log masih menampilkan baris skrip (sebelum verifikasi), buka lagi | Satu baris draft bertanda perlu dicek ulang; toast menyebut hasil inject tidak diketahui | |
+| AD10 | Inject dengan sandi salah, lalu inject yang skripnya gagal, lalu muat ulang UI | Tak ada baris draft pulihan | |
+| AD11 | Auto Inject Tunggal menyala, lalu ada bundel UI baru; matikan Auto Inject | UI tidak dimuat ulang selama menyala; dimuat ulang sesudah dimatikan | |
+| AD12 | Auto Inject Tunggal menyala, klik notifikasi Windows (atau login desktop) | Sesudah dimuat ulang muncul satu toast Auto Inject dimatikan | |
+| AD13 | Multi berjalan dengan Auto Inject dan antrean berisi, keluar akun | Auto Inject mati, yang berjalan selesai, antrean tidak dimulai, satu toast | |
+| AD14 | Multi menunggu perangkat, buka Country Lock dari peramban dengan akun lain lalu pilih ganti | Auto Inject Multi mati dan antrean dijeda | |
+| AD15 | Hapus satu baris draft di tab Draft Serial dan di form Catat (juga dalam dialog); coba Batal lalu Hapus | Konfirmasi muncul; Batal mempertahankan baris; Hapus membuangnya | |
