@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -231,6 +231,80 @@ test.each([
     expect(sent[0]?.rows[0]?.clientId).not.toBe('id-00000001');
   }
 });
+
+let outside: DraftControl;
+/** Seperti `Harness`, dengan jalan mengganti target baris dari luar halaman (inject ulang selagi Simpan berjalan). */
+function Outside({ initial }: { initial: StagingRow[] }) {
+  const [rows, setRows] = useState(initial);
+  const latest = useRef(rows);
+  latest.current = rows;
+  outside = {
+    rows,
+    replace: (change) => {
+      latest.current = typeof change === 'function' ? change(latest.current) : change;
+      setRows(latest.current);
+    },
+  };
+  return <RecordPage draft={outside} />;
+}
+const moveRows = () =>
+  act(() => outside.replace((rows) => rows.map((row) => ({ ...row, locationId: 'l2' }))));
+
+async function startSave() {
+  let settle: { ok: (value: unknown) => void; fail: (error: unknown) => void } | undefined;
+  const sent: { rows: { clientId: string }[] }[] = [];
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id, input);
+    sent.push(input);
+    return new Promise((ok, fail) => {
+      settle = { ok, fail };
+    });
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Outside initial={seedRows(['AAA111'])} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  const confirm = () =>
+    userEvent.click(within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }));
+  return { sent, confirm, settle: () => settle };
+}
+
+test('target baris berganti selagi konfirmasi terbuka: Simpan dibatalkan dengan pesan', async () => {
+  const save = await startSave();
+  moveRows();
+  await save.confirm();
+  expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
+  expect(save.sent).toHaveLength(0);
+});
+
+test.each([
+  ['jawaban tersimpan', false],
+  ['jawaban putus', true],
+])(
+  'target baris berganti selagi kiriman berjalan, %s: baris tetap dengan clientId baru',
+  async (_name, broken) => {
+    const save = await startSave();
+    await save.confirm();
+    await waitFor(() => expect(save.settle()).toBeDefined());
+    moveRows();
+    await act(async () => {
+      if (broken) save.settle()?.fail(new TypeError('Failed to fetch'));
+      else {
+        save.settle()?.ok({
+          results: [{ clientId: 'id-00000001', result: 'created', id: 's1', serial: 'AAA111' }],
+        });
+      }
+    });
+    await waitFor(() => expect(outside.rows[0]?.clientId).not.toBe('id-00000001'));
+    expect(outside.rows).toHaveLength(1);
+    expect(outside.rows[0]).toMatchObject({ locationId: 'l2' });
+    expect(outside.rows[0]).not.toHaveProperty('attempted');
+  },
+);
 
 test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
   const [row] = seedRows(['AAA111']);

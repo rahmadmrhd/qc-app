@@ -898,6 +898,45 @@ export function detachSentRow(row: StagingRow): StagingRow {
   return { ...rest, clientId: newUuid() };
 }
 
+/** Isian yang menentukan apa yang disimpan server dan dapat diganti dari luar halaman (inject ulang Country Lock). */
+export function sameSendTarget(a: StagingRow, b: StagingRow): boolean {
+  return (
+    a.itemId === b.itemId &&
+    a.buId === b.buId &&
+    a.locationId === b.locationId &&
+    (a.serialCount ?? 1) === (b.serialCount ?? 1) &&
+    a.verdict === b.verdict &&
+    a.failNote === b.failNote &&
+    JSON.stringify(a.qcForm) === JSON.stringify(b.qcForm)
+  );
+}
+
+export const RETARGETED_SAVED_MESSAGE =
+  'Baris berubah selagi disimpan: yang tersimpan isi lama. Periksa di daftar Serial.';
+
+/**
+ * Baris yang targetnya berganti selagi `sent` dikirim dilepas dari kiriman itu (tetap di tabel). `saved`: server sudah
+ * memakai foto buktinya.
+ */
+export function detachRetargeted(
+  rows: readonly StagingRow[],
+  sent: readonly StagingRow[],
+  message: string,
+  saved: boolean,
+): StagingRow[] {
+  const before = new Map(sent.map((row) => [row.clientId, row]));
+  return rows.map((row) => {
+    const was = before.get(row.clientId);
+    if (!was || sameSendTarget(was, row)) return row;
+    return {
+      ...detachSentRow(row),
+      result: 'error',
+      message,
+      ...(saved ? { proofPhotos: [] } : {}),
+    };
+  });
+}
+
 /** Baris tanpa hasil Simpan sebelumnya (isinya berubah). */
 export function clearOutcome(row: StagingRow): StagingRow {
   const { result: _result, message: _message, ...rest } = row;

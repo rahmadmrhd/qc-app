@@ -43,6 +43,7 @@ import {
   clearOutcome,
   type Defaults,
   type DraftControl,
+  detachRetargeted,
   existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
@@ -55,6 +56,7 @@ import {
   modeProblem,
   pairSlotTarget,
   proofIdsOf,
+  RETARGETED_SAVED_MESSAGE,
   type RowsUpdate,
   removeRows,
   rowsToLookup,
@@ -62,6 +64,7 @@ import {
   SAVE_BATCH_MAX_BYTES,
   type StagingRow,
   type StagingSticker,
+  sameSendTarget,
   serial2HolderCount,
   stickerPairOf,
   storedDifferences,
@@ -1875,7 +1878,11 @@ function RecordPageInner({
             priorTally.rechecked += counted.rechecked;
             priorReports += 1;
             const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-            removeSavedRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
+            removeSavedRows((current) =>
+              detachRetargeted(current, chunk.rows, RETARGETED_SAVED_MESSAGE, true).filter(
+                (row) => !savedIds.has(row.clientId),
+              ),
+            );
           } catch (error) {
             if (!isAmbiguousReportError(error)) {
               ambiguousReportChunksRef.current.delete(chunk.key);
@@ -2228,6 +2235,20 @@ function RecordPageInner({
       if (rejectPendingUploads()) return false;
       lastReportDraftRef.current = reportData;
     }
+    // Inject ulang Country Lock dapat mengganti baris selagi stiker dimuat atau dialog terbuka: ringkasan sudah basi.
+    const latest = new Map(rowsRef.current.map((row) => [row.clientId, row]));
+    const changed = eligible.some((was) => {
+      if (!sendIds.has(was.clientId)) return false;
+      const now = latest.get(was.clientId);
+      return !now || !sameSendTarget(was, now);
+    });
+    if (changed) {
+      setNotice({
+        tone: 'error',
+        text: 'Baris berubah selagi menunggu konfirmasi. Periksa lalu Simpan lagi.',
+      });
+      return false;
+    }
     setSaving(true);
     setNotice(null);
     setSummary(null);
@@ -2284,7 +2305,11 @@ function RecordPageInner({
           tally.rechecked += counted.rechecked;
           reportsCreated += 1;
           const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-          removeSavedRows((current) => current.filter((row) => !savedIds.has(row.clientId)));
+          removeSavedRows((current) =>
+            detachRetargeted(current, chunk.rows, RETARGETED_SAVED_MESSAGE, true).filter(
+              (row) => !savedIds.has(row.clientId),
+            ),
+          );
         } catch (error) {
           if (isAmbiguousReportError(error)) {
             ambiguousReportChunksRef.current.set(chunk.key, chunk);
@@ -2340,7 +2365,12 @@ function RecordPageInner({
               else if (result.result === 'duplicate') tally.duplicate++;
               else tally.failed++;
             }
-            removeSavedRows((current) => applyResults(current, output.results));
+            removeSavedRows((current) =>
+              applyResults(
+                detachRetargeted(current, batch, RETARGETED_SAVED_MESSAGE, true),
+                output.results,
+              ),
+            );
           } catch (error) {
             const message = describeError(error);
             const remaining = new Set(
@@ -2351,7 +2381,7 @@ function RecordPageInner({
               isAmbiguousReportError(error) ? batch.map((row) => row.clientId) : [],
             );
             setAllRows((current) =>
-              current.map((row) =>
+              detachRetargeted(current, batch, message, false).map((row) =>
                 remaining.has(row.clientId)
                   ? {
                       ...row,
