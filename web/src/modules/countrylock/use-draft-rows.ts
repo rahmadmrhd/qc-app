@@ -8,7 +8,12 @@ import type { RowsUpdate, StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
 import { injectNeedsRecheck } from './lib/device-records';
-import { buildInjectedRow, type InjectedRowInput, retargetRow } from './lib/injected-row';
+import {
+  buildInjectedRow,
+  type InjectedRowInput,
+  retargetRow,
+  stampTargetEdits,
+} from './lib/injected-row';
 import { mergePending } from './lib/pending-migration';
 
 /** Pesan galat dari proses utama: awalan "Error invoking remote method ..." milik Electron dibuang. */
@@ -179,8 +184,9 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const replace = useCallback(
     (change: StagingRow[] | RowsUpdate) => {
       if (!readyRef.current) return;
-      const next = typeof change === 'function' ? change(rowsRef.current) : change;
-      if (next === rowsRef.current) return;
+      const changed = typeof change === 'function' ? change(rowsRef.current) : change;
+      if (changed === rowsRef.current) return;
+      const next = stampTargetEdits(rowsRef.current, changed, new Date().toISOString());
       setNow(next);
       dirtyRef.current = true;
       pendingRef.current ??= beginBusy();

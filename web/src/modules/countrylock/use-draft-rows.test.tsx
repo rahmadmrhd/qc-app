@@ -602,4 +602,16 @@ describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
     expect(result.current.rows[0]).not.toHaveProperty('result');
   });
 
+  test('peristiwa tertahan tidak menimpa suntingan operator sesudah percobaan itu', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result } = await ready(bridge);
+    act(() =>
+      result.current.replace((rows) => rows.map((row) => ({ ...row, locationId: 'loc-3' }))),
+    );
+    await act(async () => {
+      await result.current.addInjected(second);
+    });
+    expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', locationId: 'loc-3' });
+  });
 });

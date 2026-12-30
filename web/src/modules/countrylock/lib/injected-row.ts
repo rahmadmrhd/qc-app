@@ -63,6 +63,25 @@ export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRo
 }
 
 /**
+ * Suntingan Item, BU, atau lokasi oleh operator dicap waktunya: peristiwa inject yang terjadi sebelumnya (mis. tertahan
+ * karena draft gagal disimpan) tidak boleh menimpanya.
+ */
+export function stampTargetEdits(
+  previous: readonly StagingRow[],
+  next: StagingRow[],
+  at: string,
+): StagingRow[] {
+  const before = new Map(previous.map((row) => [row.clientId, row]));
+  return next.map((row) => {
+    const old = before.get(row.clientId);
+    const edited =
+      old !== undefined &&
+      (old.itemId !== row.itemId || old.buId !== row.buId || old.locationId !== row.locationId);
+    return edited ? { ...row, injectTarget: { id: old.injectTarget?.id ?? '', at } } : row;
+  });
+}
+
+/**
  * Baris draft untuk serial yang baru di-inject (`source: 'countrylock'`, serial terkunci di tabel). Serial dinormalisasi
  * seperti di web (MAC `aa:bb:..` menjadi heksadesimal polos). Serial tak sah tetap dibuat sebagai baris bermasalah:
  * perangkat sudah ter-inject, jadi catatannya tak boleh hilang. Item atau lokasi kosong (katalog tak aktif) ditandai
