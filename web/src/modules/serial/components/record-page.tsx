@@ -44,6 +44,7 @@ import {
   type Defaults,
   type DraftControl,
   detachRetargeted,
+  detachSentRow,
   existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
@@ -1836,17 +1837,18 @@ function RecordPageInner({
       chunk.rows
         .filter((sent) => {
           const now = byId.get(sent.clientId);
-          return (
-            now !== undefined &&
-            (now.itemId !== sent.itemId ||
-              now.buId !== sent.buId ||
-              now.locationId !== sent.locationId ||
-              now.serialCount !== sent.serialCount)
-          );
+          return now !== undefined && !sameSendTarget(sent, now);
         })
         .map((sent) => sent.clientId),
     );
-    if (retargeted.length > 0) dropAmbiguousFor(new Set(retargeted));
+    if (retargeted.length > 0) {
+      const ids = new Set(retargeted);
+      dropAmbiguousFor(ids);
+      // Server mungkin sudah menyimpan isi lama di bawah `clientId` ini: kiriman berikutnya bukan kiriman ulangnya.
+      setAllRows((current) =>
+        current.map((row) => (ids.has(row.clientId) ? detachSentRow(row) : row)),
+      );
+    }
     const toReplay = [...ambiguousReportChunksRef.current.values()].filter((chunk) =>
       chunk.rows.every((row) => presentIds.has(row.clientId)),
     );

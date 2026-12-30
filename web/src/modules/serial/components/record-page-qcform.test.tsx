@@ -1195,6 +1195,20 @@ function Retargetable() {
       >
         retarget
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          setRows(
+            // Jejak inject A → B → A: Item, BU, dan lokasi kembali sama, hasil Form QC tak lagi "Tidak lolos".
+            latest.current.map(({ result: _r, message: _m, qcForm, ...row }) => ({
+              ...row,
+              ...(qcForm ? { qcForm: { ...qcForm, verdict: 'pass' as const, failNote: '' } } : {}),
+            })),
+          )
+        }
+      >
+        jadi lolos
+      </button>
       <RecordPage
         draft={{
           rows,
@@ -1207,6 +1221,52 @@ function Retargetable() {
     </>
   );
 }
+
+test.each([
+  ['jadi lolos', 0],
+  ['tanpa perubahan', 1],
+])('galat tak pasti lalu %s -> laporan lama dikirim ulang %i kali', async (change, resent) => {
+  let attempt = 0;
+  const saved: { rows: { clientId: string }[] }[] = [];
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create' && attempt++ === 0) {
+      reports.push(input);
+      return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+    }
+    if (id === 'serials.saveBatch') saved.push(input as never);
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <Retargetable />
+    </QueryClientProvider>,
+  );
+  await pickFormDefaults();
+  await typeSerial('S2-LAMA');
+  await completeForm('Tidak lolos', 'Layar retak');
+  await clickSave(/^Simpan 1 serial/);
+  const first = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(first).getByLabelText(/Catatan laporan/), 'Batch');
+  await userEvent.click(within(first).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+
+  if (resent === 0) {
+    await userEvent.click(screen.getByRole('button', { name: change }));
+    await clickSave(/^Simpan 1 serial/);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(reports).toHaveLength(1);
+    const unit = (reports[0] as { units: { clientId: string }[] }).units[0];
+    expect(unit?.clientId).toBeDefined();
+    expect(saved[0]?.rows[0]?.clientId).not.toBe(unit?.clientId);
+  } else {
+    await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(reports).toHaveLength(2));
+    expect(reports[1]).toEqual(reports[0]);
+  }
+});
 
 test('galat tak pasti lalu target baris diganti inject ulang -> laporan lama tidak dikirim ulang', async () => {
   let attempt = 0;
