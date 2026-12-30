@@ -43,6 +43,7 @@ import {
   clearOutcome,
   type Defaults,
   type DraftControl,
+  detachEditedRow,
   detachRetargeted,
   detachSentRow,
   existingFailReportProblem,
@@ -68,6 +69,7 @@ import {
   type StagingRow,
   type StagingSticker,
   sameSendTarget,
+  sendKeyOf,
   serial2HolderCount,
   stickerPairOf,
   storedDifferences,
@@ -217,6 +219,11 @@ const LOOKUP_DELAY_MS = 250;
 
 function newClientId(): string {
   return newUuid();
+}
+
+/** Penanda baris yang mungkin sudah tersimpan oleh kiriman `sent`. */
+function attemptOf(sent: StagingRow | undefined): Partial<StagingRow> {
+  return sent ? { attempted: true, sentKey: sendKeyOf(sent) } : {};
 }
 
 const nowIso = () => new Date().toISOString();
@@ -1832,32 +1839,18 @@ function RecordPageInner({
     };
     let priorReports = 0;
     const replayFailedIds = new Set<string>();
-    const presentIds = new Set(rowsRef.current.map((row) => row.clientId));
-    // Target baris dapat berganti dari luar halaman (inject ulang Country Lock): laporan bertarget lama tak dikirim ulang.
-    const byId = new Map(rowsRef.current.map((row) => [row.clientId, row]));
-    const retargeted = [...ambiguousReportChunksRef.current.values()].flatMap((chunk) =>
-      chunk.rows
-        .filter((sent) => {
-          const now = byId.get(sent.clientId);
-          return now !== undefined && !sameSendTarget(sent, now);
-        })
-        .map((sent) => sent.clientId),
+    // Satu titik untuk semua jalur ubah (dialog, massal, sel, foto, inject ulang): baris yang disunting sesudah terkirim
+    // tidak dikirim sebagai kiriman ulang, dan laporan yang menunggu kirim ulang untuknya dibuang.
+    const edited = new Set(
+      rowsRef.current.filter((row) => detachEditedRow(row) !== row).map((row) => row.clientId),
     );
-    if (retargeted.length > 0) {
-      const ids = new Set(retargeted);
-      const sent = new Map(
-        [...ambiguousReportChunksRef.current.values()]
-          .flatMap((chunk) => chunk.rows)
-          .map((row) => [row.clientId, row]),
-      );
-      dropAmbiguousFor(ids);
-      // Server mungkin sudah menyimpan isi lama di bawah `clientId` ini: kiriman berikutnya bukan kiriman ulangnya.
+    if (edited.size > 0) {
+      dropAmbiguousFor(edited);
       setAllRows((current) =>
-        current.map((row) =>
-          ids.has(row.clientId) ? detachSentRow(row, sent.get(row.clientId)) : row,
-        ),
+        current.map((row) => (edited.has(row.clientId) ? detachEditedRow(row) : row)),
       );
     }
+    const presentIds = new Set(rowsRef.current.map((row) => row.clientId));
     const toReplay = [...ambiguousReportChunksRef.current.values()].filter((chunk) =>
       chunk.rows.every((row) => presentIds.has(row.clientId)),
     );
@@ -2373,10 +2366,20 @@ function RecordPageInner({
             ...reportChunks.slice(index).flatMap((rest) => rest.rows.map((row) => row.clientId)),
             ...batchRows.map((row) => row.clientId),
           ]);
+          const inFlight = new Map(
+            isAmbiguousReportError(error) ? chunk.rows.map((row) => [row.clientId, row]) : [],
+          );
           setAllRows((current) =>
-            current.map((row) =>
-              remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
-            ),
+            current.map((row) => {
+              if (!remaining.has(row.clientId)) return row;
+              const sent = inFlight.get(row.clientId);
+              return {
+                ...row,
+                result: 'error',
+                message,
+                ...(sent ? { sentKey: sendKeyOf(sent) } : {}),
+              };
+            }),
           );
           tally.failed += remaining.size;
           setNotice({ tone: 'error', text: `Penyimpanan terhenti: ${message}` });
@@ -2430,8 +2433,8 @@ function RecordPageInner({
               batches.slice(index).flatMap((rest) => rest.rows.map((row) => row.clientId)),
             );
             // Hanya potongan yang sedang dikirim yang mungkin sudah tersimpan di server.
-            const inFlight = new Set(
-              isAmbiguousReportError(error) ? batch.map((row) => row.clientId) : [],
+            const inFlight = new Map(
+              isAmbiguousReportError(error) ? batch.map((row) => [row.clientId, row]) : [],
             );
             setAllRows((current) =>
               detachRetargeted(current, batch, message, false, isAmbiguousReportError(error)).map(
@@ -2441,7 +2444,7 @@ function RecordPageInner({
                         ...row,
                         result: 'error',
                         message,
-                        ...(inFlight.has(row.clientId) ? { attempted: true as const } : {}),
+                        ...attemptOf(inFlight.get(row.clientId)),
                       }
                     : row,
               ),

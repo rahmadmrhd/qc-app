@@ -358,6 +358,95 @@ test('galat jaringan menandai baris tersisa sebagai error dan menawarkan Coba la
   expect(dataRows()[0]).toHaveAttribute('data-result', 'error');
 });
 
+async function bulkLocation(label: string) {
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih baris A1' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await pickLink(screen, 'Lokasi (ubah massal)', label);
+  await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 1 baris' }));
+}
+
+async function editRow(change?: () => Promise<void>) {
+  await userEvent.click(screen.getByRole('button', { name: 'Detail A1' }));
+  const dialog = await screen.findByRole('dialog', { name: /A1/ });
+  await change?.();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }));
+}
+
+test.each([
+  ['Ubah massal mengganti lokasi', () => bulkLocation('Surabaya (SBY)'), true],
+  ['Ubah massal dengan lokasi yang sama', () => bulkLocation('Jakarta (JKT)'), false],
+  ['Ubah baris tanpa perubahan', () => editRow(), false],
+  [
+    'Ubah baris mengisi catatan',
+    () => editRow(() => userEvent.type(screen.getByLabelText('Catatan baris'), 'lecet')),
+    true,
+  ],
+])(
+  'kiriman putus lalu %s: clientId baru hanya bila isi berubah',
+  async (_name, change, renewed) => {
+    renderPage();
+    await pickDefaults();
+    await paste('A1');
+    const original = apiMock.getMockImplementation();
+    const sent: string[] = [];
+    apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+      if (id !== 'serials.saveBatch') return original?.(id, input);
+      sent.push((input.rows as { clientId: string }[])[0]?.clientId ?? '');
+      return sent.length === 1 ? Promise.reject(new Error('putus')) : original?.(id, input);
+    });
+    await clickSaveRow(/^Simpan/);
+    await screen.findByRole('button', { name: 'Coba lagi' });
+    await change();
+    await clickSaveRow(/^(Simpan|Coba lagi)/);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1] !== sent[0]).toBe(renewed);
+  },
+);
+
+test.each([
+  ['diubah lokasinya', true],
+  ['dikirim ulang apa adanya', false],
+])('cek ulang putus lalu %s: konfirmasi dobel %s', async (_name, edited) => {
+  const [row] = stagingRows(['A1']);
+  saveDraft('a@gmail.com', [{ ...(row as StagingRow), mode: 'recheck' }]);
+  const original = apiMock.getMockImplementation();
+  let looked = false;
+  let attempts = 0;
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      looked = true;
+      return Promise.resolve({
+        found: [
+          {
+            serial: 'A1',
+            id: 's1',
+            itemId: 'i1',
+            itemLabel: 'Cisco C9200',
+            buId: 'b1',
+            buCode: 'BU1',
+            status: 'good',
+            hasOpenCase: false,
+            recheckBuIds: ['b1'],
+            proofRequired: false,
+            proofMin: 0,
+          },
+        ],
+      });
+    }
+    if (id === 'serials.saveBatch' && attempts++ === 0) return Promise.reject(new Error('putus'));
+    return original?.(id, input);
+  });
+  renderPage();
+  await waitFor(() => expect(looked).toBe(true));
+  await clickSaveRow(/^Simpan/);
+  await screen.findByRole('button', { name: 'Coba lagi' });
+  if (edited) await bulkLocation('Surabaya (SBY)');
+  await userEvent.click(screen.getByRole('button', { name: /^(Simpan 1|Coba lagi)/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  const text = within(dialog).queryByText(/Cek ulang baris ini mungkin sudah tersimpan/);
+  expect(text !== null).toBe(edited);
+});
+
 test('simpan ditolak bila ada baris tanpa item atau lokasi', async () => {
   // Gerbang Default mencegah baris baru tanpa item; baris tak lengkap datang dari draft lama atau impor.
   const [row] = stagingRows(['A1']);

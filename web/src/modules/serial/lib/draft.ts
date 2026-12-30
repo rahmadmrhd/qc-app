@@ -149,6 +149,8 @@ export interface StagingRow {
    * baris tidak ditanyakan "sudah tercatat?" supaya dikirim ulang apa adanya dan dikenali server lewat `clientId`.
    */
   attempted?: true;
+  /** `sendKeyOf` isi yang terkirim saat server mungkin menyimpannya; beda saat Simpan = baris sudah disunting. */
+  sentKey?: string;
   /**
    * Baris dilepas dari kiriman yang mungkin sudah disimpan server (`recheck`: cek ulang; `new`: Catat Baru berstiker).
    * Cek ulang berikutnya mencatat lagi dan memotong stok lagi, jadi Simpan meminta konfirmasi.
@@ -895,12 +897,48 @@ export function applyLookupCounted(
 }
 
 /**
+ * Isi baris yang menentukan apa yang disimpan server. `mode` dan stiker sengaja paling depan (dibaca
+ * `detachEditedRow`).
+ */
+export function sendKeyOf(row: StagingRow): string {
+  return JSON.stringify([
+    row.mode ?? 'new',
+    row.stickers?.map((sticker) => `${sticker.stickerId}×${sticker.qty}`).sort() ?? null,
+    row.serial,
+    row.serial2 ?? '',
+    row.itemId,
+    row.buId,
+    row.testDate,
+    row.locationId,
+    row.sample,
+    row.note,
+    row.proofPhotos.map((photo) => photo.id),
+    row.qcForm ? toRowQcForm(row.qcForm) : null,
+    row.verdict ?? 'pass',
+    row.verdict === 'fail' ? (row.failNote ?? '') : '',
+  ]);
+}
+
+/** Baris yang disunting (jalur apa pun) sesudah terkirim: dilepas dari kiriman itu; selain itu apa adanya. */
+export function detachEditedRow(row: StagingRow): StagingRow {
+  const key = row.sentKey;
+  if (key === undefined || key === sendKeyOf(row)) return row;
+  return detachSentRow(row, {
+    mode: key.startsWith('["recheck"') ? 'recheck' : 'new',
+    stickers: key.startsWith('["new",["') ? [true] : [],
+  });
+}
+
+/**
  * Baris yang tak lagi sama dengan kiriman sebelumnya. `clientId` baru: server hanya membandingkan serial dan BU, jadi
  * `clientId` lama dianggap kiriman ulang dan isi barunya terbuang diam-diam.
  * `sent`: isi yang terkirim bila server mungkin sudah menyimpannya.
  */
-export function detachSentRow(row: StagingRow, sent?: StagingRow): StagingRow {
-  const { attempted: _sent, ...rest } = clearOutcome(row);
+export function detachSentRow(
+  row: StagingRow,
+  sent?: { mode?: StagingRow['mode']; stickers?: readonly unknown[] | null },
+): StagingRow {
+  const { attempted: _sent, sentKey: _key, ...rest } = clearOutcome(row);
   const maybeSaved =
     sent?.mode === 'recheck'
       ? 'recheck'
@@ -1064,7 +1102,7 @@ export function applyResults(
     }
     if (entry.result === 'created' || entry.result === 'rechecked') continue;
     // Server sudah menjawab pasti: baris tak lagi "mungkin tersimpan".
-    const { attempted: _answered, ...kept } = row;
+    const { attempted: _answered, sentKey: _key, ...kept } = row;
     next.push({
       ...kept,
       result: entry.result,

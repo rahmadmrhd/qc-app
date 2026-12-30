@@ -257,3 +257,5 @@ Rute (id di `ApiContract`, entri di `API_ROUTES`, validator dan handler di `serv
 - Pertanyaan terbuka: tidak ada.
 
 **Keputusan pemilik produk 2026-12-24: hasil inject Country Lock tercatat di Serial Number.** `serials.saveBatch` menerima `rows[].inject` opsional (`SerialInject`, divalidasi `readSerialInject` di `shared/serials.ts`; bentuk rusak = baris `invalid`), disimpan di `data.inject` kejadian `recorded` atau `recheck`, dan tampil sebagai rincian di Riwayat. Tanpa migrasi dan tanpa log SSH; tidak ikut halaman publik laporan maupun berkas `.qcsn`.
+
+**Keputusan pemilik produk 2026-12-31: baris draft yang disunting sesudah terkirim bukan kiriman ulang.** Melengkapi butir 5 (idempoten lewat `clientId`): idempotensi hanya berlaku untuk isi yang sama. Bila jawaban Simpan putus lalu baris disunting, klien memakai `clientId` baru; bila server ternyata sudah menyimpan, baris tertahan sebagai serial tercatat (Catat Baru) atau meminta konfirmasi cek ulang dobel (Cek Ulang). Alasan: server menilai kiriman ulang dari serial dan BU saja, sehingga isi baru terbuang diam-diam. Server tidak berubah. Rincian: `2026-12-30-country-lock-latar-design.md`.
