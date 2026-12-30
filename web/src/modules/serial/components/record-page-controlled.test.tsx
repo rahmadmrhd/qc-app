@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
@@ -303,6 +304,8 @@ test.each([
     expect(outside.rows).toHaveLength(1);
     expect(outside.rows[0]).toMatchObject({ locationId: 'l2' });
     expect(outside.rows[0]).not.toHaveProperty('attempted');
+    // Baris tersisa = belum selesai: tak ada toast sukses dan dialog pemanggil tak ditutup.
+    expect(toast.success).not.toHaveBeenCalled();
   },
 );
 

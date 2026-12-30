@@ -12,6 +12,7 @@ import { useCatalog } from './use-catalog';
 import { routerSyncBlockerOf, useCountryLock } from './use-country-lock';
 import { useDismissMultiToast, useMultiToasts } from './use-country-lock-toasts';
 import { useDraftRows } from './use-draft-rows';
+import { useDropDetachedUploads } from './use-drop-detached-uploads';
 import { useInjectTarget } from './use-inject-target';
 import { useMulti } from './use-multi';
 import { multiChoices, useMultiBrand } from './use-multi-brand';
@@ -24,6 +25,7 @@ export function useCountryLockCore(bridge: QcBridge) {
   const draft = useDraftRows(bridge);
   // Antrean foto bukti milik draft (bukan milik tab, dialog, atau halaman): melepas tampilan tak membatalkan unggahan.
   const draftProof = useDraftProofUploads(draft.replace);
+  useDropDetachedUploads(draft.rows, draftProof.uploads);
   const network = useNetwork(bridge);
   const router = useRouter(bridge);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
