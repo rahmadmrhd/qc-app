@@ -320,6 +320,9 @@ function readRow(raw: unknown): StagingRow | null {
   if (raw.attempted === true) row.attempted = true;
   if (typeof raw.sentKey === 'string') row.sentKey = raw.sentKey;
   if (raw.maybeSaved === 'new' || raw.maybeSaved === 'recheck') row.maybeSaved = raw.maybeSaved;
+  if (Array.isArray(raw.maybeSavedUnit)) {
+    row.maybeSavedUnit = raw.maybeSavedUnit.filter((n): n is string => typeof n === 'string');
+  }
   const result = text(raw, 'result');
   if (notGood) {
     row.result = 'invalid';

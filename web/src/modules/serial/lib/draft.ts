@@ -156,6 +156,8 @@ export interface StagingRow {
    * Cek ulang berikutnya mencatat lagi dan memotong stok lagi, jadi Simpan meminta konfirmasi.
    */
   maybeSaved?: 'new' | 'recheck';
+  /** Nomor unit milik `maybeSaved`. */
+  maybeSavedUnit?: string[];
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -902,8 +904,8 @@ export function applyLookupCounted(
 }
 
 /**
- * Isi baris yang menentukan apa yang disimpan server. `mode` dan stiker sengaja paling depan (dibaca
- * `detachEditedRow`).
+ * Isi baris yang menentukan apa yang disimpan server. Urutan `mode`, stiker, serial, SN 2 di depan dibaca
+ * `sentPartsOf`; jangan digeser.
  */
 export function sendKeyOf(row: StagingRow): string {
   return JSON.stringify([
@@ -927,29 +929,15 @@ export function sendKeyOf(row: StagingRow): string {
 /** Baris yang disunting (jalur apa pun) sesudah terkirim: dilepas dari kiriman itu; selain itu apa adanya. */
 export function detachEditedRow(row: StagingRow): StagingRow {
   if (row.sentKey === undefined || row.sentKey === sendKeyOf(row)) return row;
-  const sent = sentPartsOf(row.sentKey);
-  // Unit lain sama sekali: penanda milik serial lama tak ikut ke `clientId` baru.
-  if (!sharesNumber(sent.numbers, serialsOf(row))) {
-    const { maybeSaved: _marker, ...other } = row;
-    return detachSentRow(other);
-  }
-  return detachSentRow(row, sent);
-}
-
-const sharesNumber = (a: readonly string[], b: readonly string[]) => a.some((n) => b.includes(n));
-
-/** Serial baris diganti: bila tak ada nomor yang sama, penanda "mungkin tersimpan" milik unit lama dibuang. */
-export function forgetOtherUnit(before: StagingRow, after: StagingRow): StagingRow {
-  if (sharesNumber(serialsOf(before), serialsOf(after))) return after;
-  const { maybeSaved: _marker, ...rest } = after;
-  return rest;
+  return detachSentRow(row, sentPartsOf(row.sentKey));
 }
 
 /** Mode, stiker, dan nomor isi yang terkirim, dibaca dari `sendKeyOf`: baris kini mungkin sudah disunting. */
 export function sentPartsOf(key: string): {
   mode: 'new' | 'recheck';
   stickers: true[];
-  numbers: string[];
+  serial: string;
+  serial2: string;
 } {
   let parts: unknown[] = [];
   try {
@@ -958,11 +946,12 @@ export function sentPartsOf(key: string): {
   } catch {
     // Kunci dari penyimpanan yang rusak: dianggap tanpa isi.
   }
-  const [mode, stickers, ...rest] = parts;
+  const [mode, stickers, serial, serial2] = parts;
   return {
     mode: mode === 'recheck' ? 'recheck' : 'new',
     stickers: mode !== 'recheck' && Array.isArray(stickers) && stickers.length > 0 ? [true] : [],
-    numbers: rest.slice(0, 2).filter((n): n is string => typeof n === 'string' && n !== ''),
+    serial: typeof serial === 'string' ? serial : '',
+    serial2: typeof serial2 === 'string' ? serial2 : '',
   };
 }
 
@@ -973,14 +962,31 @@ export function sentPartsOf(key: string): {
  */
 export function detachSentRow(
   row: StagingRow,
-  sent?: { mode?: StagingRow['mode']; stickers?: readonly unknown[] | null },
+  sent?: {
+    mode?: StagingRow['mode'];
+    stickers?: readonly unknown[] | null;
+    serial: string;
+    serial2?: string;
+  },
 ): StagingRow {
   const { attempted: _sent, sentKey: _key, ...rest } = clearOutcome(row);
   const maybeSaved =
     sent?.mode === 'recheck'
       ? 'recheck'
       : (row.maybeSaved ?? (sent?.stickers?.length ? 'new' : undefined));
-  return { ...rest, clientId: newUuid(), ...(maybeSaved ? { maybeSaved } : {}) };
+  // Unit yang mungkin tersimpan dicatat bersama penandanya: serial baris masih bisa diganti lalu dikembalikan.
+  const maybeSavedUnit =
+    sent && (sent.mode === 'recheck' || sent.stickers?.length)
+      ? [...new Set([...(row.maybeSavedUnit ?? []), sent.serial, sent.serial2 ?? ''])].filter(
+          Boolean,
+        )
+      : row.maybeSavedUnit;
+  return {
+    ...rest,
+    clientId: newUuid(),
+    ...(maybeSaved ? { maybeSaved } : {}),
+    ...(maybeSavedUnit ? { maybeSavedUnit } : {}),
+  };
 }
 
 /** Baris Cek ulang yang Simpan-nya dapat mencatat dan memotong stok dua kali. */
@@ -989,6 +995,11 @@ export function isRepeatRecheck(row: StagingRow): boolean {
     isRecheck(row) &&
     // Kirim ulang dengan `clientId` yang sama dikenali server, bukan cek ulang baru.
     !row.attempted &&
+    // Penanda tanpa catatan unit (draf lama) dianggap milik unit baris ini.
+    (row.maybeSavedUnit === undefined ||
+      [...serialsOf(row), ...(row.existing?.serials ?? [])].some((number) =>
+        row.maybeSavedUnit?.includes(number),
+      )) &&
     (row.maybeSaved === 'recheck' || (row.maybeSaved === 'new' && (row.stickers?.length ?? 0) > 0))
   );
 }

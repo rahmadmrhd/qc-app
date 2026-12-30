@@ -12,6 +12,7 @@ import {
   type DraftControl,
   detachEditedRow,
   detachRetargeted,
+  isRepeatRecheck,
   type StagingRow,
   sendKeyOf,
 } from '../lib/draft';
@@ -460,12 +461,42 @@ test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
   expect(apiMock.mock.calls.filter(([id]) => id === 'serials.saveBatch')).toHaveLength(0);
 });
 
-test.each([
-  ['SN 2 saja berganti', { serial2: 'SN9' }, 'new'],
-  ['kedua nomor berganti', { serial: 'B2', serial2: 'SN9' }, undefined],
-])('penanda mungkin tersimpan sesudah %s: %s', (_name, patch, marker) => {
-  const sent = { ...base, serial2: 'SN2', stickers: [sticker] };
-  const row = detachEditedRow({ ...sent, ...patch, sentKey: sendKeyOf(sent) });
+/** Baris Cek ulang atas unit dengan nomor `unit`, sebagaimana dikenali pencarian; dibaca ulang dari draft. */
+const rechecking = (row: StagingRow, serial: string, unit: string[]) =>
+  isRepeatRecheck(
+    parseDraftRows(
+      JSON.parse(
+        JSON.stringify([
+          {
+            ...row,
+            serial,
+            mode: 'recheck',
+            existing: {
+              id: 's1',
+              serials: unit,
+              itemId: 'i1',
+              itemLabel: 'Cisco C9200',
+              buId: 'b1',
+              buCode: 'BU1',
+              status: 'good',
+              hasOpenCase: false,
+              recheckBuIds: ['b1'],
+              proofRequired: false,
+              proofMin: 0,
+            },
+          },
+        ]),
+      ),
+    )[0] as StagingRow,
+  );
+
+test('penanda mungkin tersimpan mengikuti unitnya, bukan nomor yang sedang diketik', () => {
+  const sent = { ...base, serial: 'P1', stickers: [sticker] };
+  const row = detachEditedRow({ ...sent, serial: 'X9', sentKey: sendKeyOf(sent) });
   expect(row.clientId).not.toBe(sent.clientId);
-  expect(row.maybeSaved).toBe(marker);
+  // Unit lain: tanpa konfirmasi.
+  expect(rechecking(row, 'X9', ['X9'])).toBe(false);
+  // Kembali ke serial semula, atau nomor pasangan unit yang sama.
+  expect(rechecking(row, 'P1', ['P1'])).toBe(true);
+  expect(rechecking(row, 'P2', ['P1', 'P2'])).toBe(true);
 });
