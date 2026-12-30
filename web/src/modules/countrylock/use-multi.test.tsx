@@ -50,7 +50,7 @@ const START_CFG = {
 async function setup(
   bridge = createFakeBridge(),
   extraBlocker: string | null = null,
-  serialCountOf?: (itemId: string) => 1 | 2,
+  serialCountOf?: (itemId: string) => 1 | 2 | undefined,
 ) {
   const view = renderHook(() => {
     const draft = useDraftRows(bridge);
@@ -238,6 +238,15 @@ describe('useMulti: peristiwa injected ke draft', () => {
     const { result } = await setup(bridge, null, () => 1);
     await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
     expect(result.current.draft.rows[0]?.serialCount).toBeUndefined();
+  });
+
+  test('Tipe tak dikenal katalog: baris pair yang sudah ada tetap dua nomor', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push({ ...savedRow('PAIR1'), serialCount: 2, serial2: 'PAIR2' });
+    bridge.multiEvents.push(injected('evt-u', 'PAIR1'));
+    const { result } = await setup(bridge, null, () => undefined);
+    await waitFor(() => expect(bridge.multiEvents).toHaveLength(0));
+    expect(result.current.draft.rows[0]).toMatchObject({ serialCount: 2, serial2: 'PAIR2' });
   });
 
   test('peristiwa baru dari inject yang sukses (snapshot berubah) dicatat dan di-ack', async () => {

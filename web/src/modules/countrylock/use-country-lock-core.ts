@@ -46,11 +46,10 @@ export function useCountryLockCore(bridge: QcBridge) {
     bridge,
     draft,
     routerSyncBlockerOf(router.status) ?? routerModeBlocker,
-    useCallback(
-      (itemId: string) =>
-        catalogItemsRef.current?.find((item) => item.id === itemId)?.serialCount === 2 ? 2 : 1,
-      [],
-    ),
+    useCallback((itemId: string) => {
+      const item = catalogItemsRef.current?.find((entry) => entry.id === itemId);
+      return item ? (item.serialCount === 2 ? 2 : 1) : undefined;
+    }, []),
   );
   const multiRunning = multi.snapshot?.running === true;
   useMultiToasts(multi.snapshot);
