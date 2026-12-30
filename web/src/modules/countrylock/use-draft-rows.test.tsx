@@ -586,4 +586,20 @@ describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
     expect(result.current.rows[0]).toMatchObject({ serialCount: 2 });
   });
 
+  test('target berubah membuang pesan penolakan server lama', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result } = await ready(bridge);
+    act(() =>
+      result.current.replace((rows) =>
+        rows.map((row) => ({ ...row, result: 'invalid' as const, message: 'Tipe salah' })),
+      ),
+    );
+    await act(async () => {
+      await result.current.addInjected(second);
+    });
+    expect(result.current.rows[0]).not.toHaveProperty('message');
+    expect(result.current.rows[0]).not.toHaveProperty('result');
+  });
+
 });

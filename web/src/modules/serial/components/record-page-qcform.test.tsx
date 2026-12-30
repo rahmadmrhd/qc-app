@@ -2,9 +2,11 @@ import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { expectLinkValue, pickLink } from '@/test/link-field';
+import type { StagingRow } from '../lib/draft';
 import { loadDraft } from '../lib/draft-store';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -1172,4 +1174,71 @@ test('Catat Baru: serial yang sudah tercatat tidak membuka dialog Form QC dan ti
   );
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
+});
+
+function Retargetable() {
+  const [rows, setRows] = useState<StagingRow[]>([]);
+  const latest = useRef(rows);
+  latest.current = rows;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          setRows(
+            latest.current.map(({ result: _r, message: _m, ...row }) => ({
+              ...row,
+              locationId: 'l2',
+            })),
+          )
+        }
+      >
+        retarget
+      </button>
+      <RecordPage
+        draft={{
+          rows,
+          replace: (change) => {
+            latest.current = typeof change === 'function' ? change(latest.current) : change;
+            setRows(latest.current);
+          },
+        }}
+      />
+    </>
+  );
+}
+
+test('galat tak pasti lalu target baris diganti inject ulang -> laporan lama tidak dikirim ulang', async () => {
+  let attempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create' && attempt++ === 0) {
+      reports.push(input);
+      return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <Retargetable />
+    </QueryClientProvider>,
+  );
+  await pickFormDefaults();
+  await typeSerial('S2-LAMA');
+  await completeForm('Tidak lolos', 'Layar retak');
+  await clickSave(/^Simpan 1 serial/);
+  const first = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(first).getByLabelText(/Catatan laporan/), 'Batch');
+  await userEvent.click(within(first).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole('button', { name: 'retarget' }));
+  await clickSave(/^Simpan 1 serial/);
+  const second = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  expect(reports).toHaveLength(1);
+  await userEvent.click(within(second).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]?.clientId).not.toBe(reports[0]?.clientId);
 });

@@ -1827,6 +1827,23 @@ function RecordPageInner({
     let priorReports = 0;
     const replayFailedIds = new Set<string>();
     const presentIds = new Set(rowsRef.current.map((row) => row.clientId));
+    // Target baris dapat berganti dari luar halaman (inject ulang Country Lock): laporan bertarget lama tak dikirim ulang.
+    const byId = new Map(rowsRef.current.map((row) => [row.clientId, row]));
+    const retargeted = [...ambiguousReportChunksRef.current.values()].flatMap((chunk) =>
+      chunk.rows
+        .filter((sent) => {
+          const now = byId.get(sent.clientId);
+          return (
+            now !== undefined &&
+            (now.itemId !== sent.itemId ||
+              now.buId !== sent.buId ||
+              now.locationId !== sent.locationId ||
+              now.serialCount !== sent.serialCount)
+          );
+        })
+        .map((sent) => sent.clientId),
+    );
+    if (retargeted.length > 0) dropAmbiguousFor(new Set(retargeted));
     const toReplay = [...ambiguousReportChunksRef.current.values()].filter((chunk) =>
       chunk.rows.every((row) => presentIds.has(row.clientId)),
     );

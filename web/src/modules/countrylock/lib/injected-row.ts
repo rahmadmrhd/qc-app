@@ -2,6 +2,7 @@ import { normalizeSerial, type SerialInject, serialProblem } from '@shared/seria
 import {
   applyBulk,
   type BulkPatch,
+  clearOutcome,
   type StagingRow,
 } from '@/modules/serial/lib/draft';
 import { todayWib } from '@/modules/serial/lib/locations';
@@ -55,7 +56,8 @@ export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRo
   // Minimum foto milik Item lama; yang baru ditegakkan server.
   const { proofMin: _old, ...withoutProofMin } = next;
   return {
-    ...(itemChanged ? withoutProofMin : next),
+    // Pesan penolakan server milik target lama.
+    ...clearOutcome(itemChanged ? withoutProofMin : next),
     ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
   };
 }
