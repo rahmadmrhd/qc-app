@@ -1,6 +1,6 @@
 import type { MeDto, SerialRowResult } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { hasUnsavedChanges } from '@/app/pwa/unsaved-changes';
@@ -641,4 +641,52 @@ test('pencarian draft hanya menyaring tampilan: Simpan tetap membawa semua baris
   expect(serialValues()).toEqual(['BBB2']);
   await clickSaveRow(/^Simpan/);
   await waitFor(() => expect(saveCalls.at(-1)?.rows).toHaveLength(2));
+});
+
+/** Jawaban server untuk A1 yang sudah tercatat (baris Cek ulang). */
+const foundA1 = {
+  serial: 'A1',
+  id: 's1',
+  itemId: 'i1',
+  itemLabel: 'Cisco C9200',
+  buId: 'b1',
+  buCode: 'BU1',
+  status: 'good',
+  hasOpenCase: false,
+  recheckBuIds: ['b1'],
+  proofRequired: false,
+  proofMin: 0,
+};
+
+test('catatan disunting selagi Simpan ulang masih mencari: tidak dikirim dengan clientId lama', async () => {
+  const [row] = stagingRows(['A1']);
+  saveDraft('a@gmail.com', [{ ...(row as StagingRow), mode: 'recheck' }]);
+  const original = apiMock.getMockImplementation();
+  let lookups = 0;
+  let release: (() => void) | undefined;
+  const sent: string[] = [];
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      const answer = { found: [foundA1] };
+      if (++lookups !== 3) return Promise.resolve(answer);
+      return new Promise((resolve) => {
+        release = () => resolve(answer);
+      });
+    }
+    if (id !== 'serials.saveBatch') return original?.(id, input);
+    sent.push((input.rows as { clientId: string }[])[0]?.clientId ?? '');
+    return sent.length === 1 ? Promise.reject(new Error('putus')) : original?.(id, input);
+  });
+  renderPage();
+  await waitFor(() => expect(lookups).toBe(1));
+  await clickSaveRow(/^Simpan/);
+  await screen.findByRole('button', { name: 'Coba lagi' });
+  await userEvent.click(screen.getByRole('button', { name: /^(Simpan 1|Coba lagi)/ }));
+  await waitFor(() => expect(release).toBeDefined());
+  await editRow(() => userEvent.type(screen.getByLabelText('Catatan baris'), 'lecet'));
+  await act(async () => release?.());
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Simpan' }));
+  await screen.findByText(/Baris berubah selagi menunggu konfirmasi/);
+  expect(sent).toHaveLength(1);
 });

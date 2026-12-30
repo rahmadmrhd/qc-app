@@ -2262,7 +2262,9 @@ function RecordPageInner({
       if (!sendIds.has(was.clientId)) return false;
       const now = latest.get(was.clientId);
       // `stickers: null` di sini = baris berganti lalu kembali: `toRowInput` akan melempar.
-      return !now || now.stickers === null || !sameSendTarget(was, now);
+      // Suntingan selagi Simpan menunggu (pencarian atau konfirmasi) pada baris yang sudah pernah terkirim: batal, Simpan
+      // berikutnya melepas `clientId` lama.
+      return !now || now.stickers === null || !sameSendTarget(was, now) || detachEditedRow(now) !== now;
     });
     if (changed) {
       setNotice({
