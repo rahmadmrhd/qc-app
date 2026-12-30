@@ -2161,8 +2161,7 @@ function RecordPageInner({
         // menjaganya dalam satu permintaan); konflik lain ditolak server, jadi cukup tanda visual.
         row.message === SAME_UNIT_MESSAGE ||
         (!(isRecheck(row) && row.existing) &&
-          row.serialCount === 2 &&
-          (row.serial2 ?? '') === '') ||
+          (row.serialCount === 2) !== ((row.serial2 ?? '') !== '')) ||
         row.needsFormRefill === true ||
         rowFailNoteMissing(row) ||
         ((row.qcFormRequired === true || effectiveQcFormsRef.current.has(row.itemId)) &&

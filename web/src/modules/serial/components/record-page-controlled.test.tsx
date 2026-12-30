@@ -170,3 +170,12 @@ test('saveFailed menampilkan peringatan draft tidak tersimpan', async () => {
   renderHarness({ initial: seedRows(['AAA111']), onReplace: vi.fn(), saveFailed: true });
   expect(await screen.findByRole('alert')).toHaveTextContent('Draft tidak tersimpan otomatis');
 });
+
+test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
+  const [row] = seedRows(['AAA111']);
+  renderHarness({ initial: [{ ...(row as StagingRow), serial2: 'BBB222' }], onReplace: vi.fn() });
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  expect(await screen.findByText(/1 baris belum lengkap/)).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(apiMock.mock.calls.filter(([id]) => id === 'serials.saveBatch')).toHaveLength(0);
+});
