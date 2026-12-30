@@ -366,11 +366,12 @@ test('Gagal kirim laporan rusak (penolakan server): batch dihentikan sebelum sav
 });
 
 test.each([
-  ['', false],
-  [' sesudah Detail → Terapkan tanpa perubahan', true],
+  ['', false, false],
+  [' sesudah Detail → Terapkan tanpa perubahan', true, false],
+  [' sesudah serial diganti lalu dikembalikan', false, true],
 ])(
   'W6: jaringan putus SETELAH server menulis laporan%s — Coba lagi mengirim ulang chunk dengan clientId sama sebelum lookupMany sehingga baris tidak menyangkut',
-  async (_name, reopen) => {
+  async (_name, reopen, retype) => {
     let committedOnServer = false;
     let reportAttempt = 0;
     const baseImpl = apiMock.getMockImplementation();
@@ -446,6 +447,13 @@ test.each([
       window.dispatchEvent(new Event('pagehide'));
       expect(loadDraft('a@gmail.com')[1]?.sentKey).toBeDefined();
       expect(loadDraft('a@gmail.com')[1]).not.toHaveProperty('attempted');
+    }
+    if (retype) {
+      for (const serial of ['S3', 'S2']) {
+        const field = screen.getAllByRole('textbox', { name: /^Serial / })[1] as HTMLElement;
+        await userEvent.clear(field);
+        await userEvent.type(field, `${serial}{Enter}`);
+      }
     }
     await userEvent.click(
       await screen.findByRole('button', { name: /^(Coba lagi|Simpan 2 serial)$/ }),

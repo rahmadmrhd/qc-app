@@ -452,8 +452,8 @@ function RecordPageInner({
   }, []);
 
   // Chunk laporan yang gagal karena galat jaringan/server tak pasti (mungkin sudah tersimpan di server) &
-  // `clientId` laporan per kelompok baris Tidak lolos: dibuang setiap kali isi baris diubah (F4 & F5) agar
-  // payload usang atau `clientId` lama tidak dikirim ulang untuk serial/foto/jawaban yang sudah berubah.
+  // `clientId` laporan per kelompok baris Tidak lolos: dibuang di awal Simpan bila isi baris berbeda dari yang terkirim
+  // (F4 & F5; juga saat baris dihapus) agar payload usang tidak dikirim ulang. Suntingan yang dikembalikan tetap mengulang.
   const ambiguousReportChunksRef = useRef(new Map<string, NewReportChunk>());
   const reportClientIdsRef = useRef(new Map<string, string>());
   const dropAmbiguousFor = useCallback((clientIds: ReadonlySet<string>) => {
@@ -484,21 +484,14 @@ function RecordPageInner({
   const [saveToken] = useState(() => ({}));
   const proofUploadsRef = useRef(proofUploads);
   proofUploadsRef.current = proofUploads;
-  // Foto baru untuk sebuah baris = isinya berubah: kiriman laporan yang menggantung tak boleh diulang apa adanya.
   const uploadFiles = useCallback(
-    (owner: string, files: Parameters<OwnerUploads['add']>[0]) => {
-      dropAmbiguousFor(new Set([owner]));
-      proofUploadsRef.current.forOwner(owner).add(files);
-    },
-    [dropAmbiguousFor],
+    (owner: string, files: Parameters<OwnerUploads['add']>[0]) =>
+      proofUploadsRef.current.forOwner(owner).add(files),
+    [],
   );
   const retryUpload = useCallback(
-    (key: string) => {
-      const entry = proofUploadsRef.current.entries.find((item) => item.key === key);
-      if (entry) dropAmbiguousFor(new Set([entry.owner]));
-      proofUploadsRef.current.forOwner('').retry(key);
-    },
-    [dropAmbiguousFor],
+    (key: string) => proofUploadsRef.current.forOwner('').retry(key),
+    [],
   );
   const cancelUpload = useCallback(
     (key: string) => proofUploadsRef.current.forOwner('').remove(key),
@@ -1375,17 +1368,15 @@ function RecordPageInner({
 
   const edit = useCallback(
     (clientId: string, patch: Partial<StagingRow>) => {
-      dropAmbiguousFor(new Set([clientId]));
       patchRow(clientId, (row) => ({ ...clearOutcome(row), ...patch }));
     },
-    [patchRow, dropAmbiguousFor],
+    [patchRow],
   );
   const changeVerdict = useCallback(
     (clientId: string, verdict: QcVerdict, failNote: string) => {
-      dropAmbiguousFor(new Set([clientId]));
       patchRow(clientId, (row) => clearOutcome(applyRowVerdict(row, verdict, failNote)));
     },
-    [patchRow, dropAmbiguousFor],
+    [patchRow],
   );
   const takenProblem = useCallback(
     (clientId: string, serial: string, serial2?: string): string | null => {
@@ -1408,7 +1399,6 @@ function RecordPageInner({
       ) {
         return null;
       }
-      dropAmbiguousFor(new Set([clientId]));
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
@@ -1422,7 +1412,7 @@ function RecordPageInner({
       });
       return null;
     },
-    [takenProblem, patchRow, dropAmbiguousFor],
+    [takenProblem, patchRow],
   );
   // Dua nomor unit berpasangan diubah di tabel: slot yang tak berubah tak diperiksa terhadap dirinya sendiri.
   const commitPair = useCallback(
@@ -1433,7 +1423,6 @@ function RecordPageInner({
       if (taken(next.serial) || taken(next.serial2)) return 'Serial sudah ada di tabel';
       const current = rowsRef.current.find((row) => row.clientId === clientId);
       if (current?.serial === next.serial && (current.serial2 ?? '') === next.serial2) return null;
-      dropAmbiguousFor(new Set([clientId]));
       patchRow(clientId, (row) => {
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // SN 1 baris hasil inject Country Lock terkunci (perangkat sudah ter-inject): hanya SN 2 yang boleh berubah.
@@ -1442,7 +1431,7 @@ function RecordPageInner({
       });
       return null;
     },
-    [patchRow, dropAmbiguousFor],
+    [patchRow],
   );
   // Membuang baris = foto draft barisnya ikut dibuang di server (upaya terbaik; sisanya disapu penjadwal).
   const dropRows = useCallback(
@@ -1534,15 +1523,6 @@ function RecordPageInner({
         ]);
       if (await arrivalRejectsItemChange(pairs)) return;
     }
-    // Hanya baris yang isinya benar-benar berubah yang melepas kiriman laporan yang menggantung.
-    const before = new Map(rowsRef.current.map((row) => [row.clientId, sendKeyOf(row)]));
-    dropAmbiguousFor(
-      new Set(
-        applyBulk(rowsRef.current, ids, patch)
-          .filter((row) => sendKeyOf(row) !== before.get(row.clientId))
-          .map((row) => row.clientId),
-      ),
-    );
     if (patch.itemId !== undefined) {
       attemptedItemIdsRef.current.add(patch.itemId);
       mergeItemQcForms([{ id: patch.itemId, qcForm: itemQcForm }]);
@@ -1637,10 +1617,6 @@ function RecordPageInner({
           : {}),
       };
     };
-    const opened = rowsRef.current.find((row) => row.clientId === detailId);
-    if (opened && sendKeyOf(build(opened)) !== sendKeyOf(opened)) {
-      dropAmbiguousFor(new Set([detailId]));
-    }
     patchRow(detailId, (row) => {
       const next = build(row);
       // Penanda hanya dipertahankan, tak pernah dibuat: baris laporan menggantung cuma punya `sentKey`, dan `attempted`
@@ -2721,7 +2697,6 @@ function RecordPageInner({
           proofMin={qcRow.proofMin ?? 0}
           onCancel={() => setQcRowId(null)}
           onDone={(result) => {
-            dropAmbiguousFor(new Set([qcRow.clientId]));
             patchRow(qcRow.clientId, (row) => {
               const {
                 needsFormRefill: _done,
