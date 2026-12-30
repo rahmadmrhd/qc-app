@@ -52,6 +52,7 @@ import {
   isDuplicateNew,
   isExistingBlocked,
   isRecheck,
+  isRepeatRecheck,
   lookupKeyOf,
   missingDefaults,
   modeProblem,
@@ -1844,10 +1845,17 @@ function RecordPageInner({
     );
     if (retargeted.length > 0) {
       const ids = new Set(retargeted);
+      const sent = new Map(
+        [...ambiguousReportChunksRef.current.values()]
+          .flatMap((chunk) => chunk.rows)
+          .map((row) => [row.clientId, row]),
+      );
       dropAmbiguousFor(ids);
       // Server mungkin sudah menyimpan isi lama di bawah `clientId` ini: kiriman berikutnya bukan kiriman ulangnya.
       setAllRows((current) =>
-        current.map((row) => (ids.has(row.clientId) ? detachSentRow(row) : row)),
+        current.map((row) =>
+          ids.has(row.clientId) ? detachSentRow(row, sent.get(row.clientId)) : row,
+        ),
       );
     }
     const toReplay = [...ambiguousReportChunksRef.current.values()].filter((chunk) =>
@@ -1997,14 +2005,19 @@ function RecordPageInner({
   const [saveConfirm, setSaveConfirm] = useState<{
     summary: SaveConfirmSummary;
     warnings: RescanWarning[];
+    repeats: StagingRow[];
   } | null>(null);
   const rescanResolveRef = useRef<((proceed: boolean) => void) | null>(null);
-  function confirmSave(summary: SaveConfirmSummary, warnings: RescanWarning[]): Promise<boolean> {
+  function confirmSave(
+    summary: SaveConfirmSummary,
+    warnings: RescanWarning[],
+    repeats: StagingRow[],
+  ): Promise<boolean> {
     // Sudah dilepas: tak ada yang menjawab, dan kunci simpan draft tak boleh tertahan.
     if (!mountedRef.current) return Promise.resolve(false);
     return new Promise((resolve) => {
       rescanResolveRef.current = resolve;
-      setSaveConfirm({ summary, warnings });
+      setSaveConfirm({ summary, warnings, repeats });
     });
   }
   function answerRescan(proceed: boolean) {
@@ -2221,7 +2234,11 @@ function RecordPageInner({
       preparingRef.current = true;
       let proceed: boolean;
       try {
-        proceed = await confirmSave(saveConfirmSummaryOf(sendRows), rescans);
+        proceed = await confirmSave(
+          saveConfirmSummaryOf(sendRows),
+          rescans,
+          sendRows.filter(isRepeatRecheck),
+        );
       } finally {
         preparingRef.current = false;
       }
@@ -2417,15 +2434,16 @@ function RecordPageInner({
               isAmbiguousReportError(error) ? batch.map((row) => row.clientId) : [],
             );
             setAllRows((current) =>
-              detachRetargeted(current, batch, message, false).map((row) =>
-                remaining.has(row.clientId)
-                  ? {
-                      ...row,
-                      result: 'error',
-                      message,
-                      ...(inFlight.has(row.clientId) ? { attempted: true as const } : {}),
-                    }
-                  : row,
+              detachRetargeted(current, batch, message, false, isAmbiguousReportError(error)).map(
+                (row) =>
+                  remaining.has(row.clientId)
+                    ? {
+                        ...row,
+                        result: 'error',
+                        message,
+                        ...(inFlight.has(row.clientId) ? { attempted: true as const } : {}),
+                      }
+                    : row,
               ),
             );
             tally.failed += remaining.size;
@@ -3127,6 +3145,7 @@ function RecordPageInner({
         open={saveConfirm !== null}
         warnings={saveConfirm?.warnings ?? []}
         summary={saveConfirm?.summary}
+        repeats={saveConfirm?.repeats ?? []}
         onContinue={() => answerRescan(true)}
         onCancel={() => answerRescan(false)}
       />

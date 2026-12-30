@@ -61,7 +61,7 @@ export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRo
     ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
   };
   // Pesan penolakan server milik target lama; baris yang mungkin sudah tersimpan juga melepas kiriman lamanya.
-  return row.attempted ? detachSentRow(retargeted) : clearOutcome(retargeted);
+  return row.attempted ? detachSentRow(retargeted, row) : clearOutcome(retargeted);
 }
 
 /**

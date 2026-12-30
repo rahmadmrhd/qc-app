@@ -149,6 +149,11 @@ export interface StagingRow {
    * baris tidak ditanyakan "sudah tercatat?" supaya dikirim ulang apa adanya dan dikenali server lewat `clientId`.
    */
   attempted?: true;
+  /**
+   * Baris dilepas dari kiriman yang mungkin sudah disimpan server (`recheck`: cek ulang; `new`: Catat Baru berstiker).
+   * Cek ulang berikutnya mencatat lagi dan memotong stok lagi, jadi Simpan meminta konfirmasi.
+   */
+  maybeSaved?: 'new' | 'recheck';
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -892,10 +897,25 @@ export function applyLookupCounted(
 /**
  * Baris yang tak lagi sama dengan kiriman sebelumnya. `clientId` baru: server hanya membandingkan serial dan BU, jadi
  * `clientId` lama dianggap kiriman ulang dan isi barunya terbuang diam-diam.
+ * `sent`: isi yang terkirim bila server mungkin sudah menyimpannya.
  */
-export function detachSentRow(row: StagingRow): StagingRow {
+export function detachSentRow(row: StagingRow, sent?: StagingRow): StagingRow {
   const { attempted: _sent, ...rest } = clearOutcome(row);
-  return { ...rest, clientId: newUuid() };
+  const maybeSaved =
+    sent?.mode === 'recheck'
+      ? 'recheck'
+      : (row.maybeSaved ?? (sent?.stickers?.length ? 'new' : undefined));
+  return { ...rest, clientId: newUuid(), ...(maybeSaved ? { maybeSaved } : {}) };
+}
+
+/** Baris Cek ulang yang Simpan-nya dapat mencatat dan memotong stok dua kali. */
+export function isRepeatRecheck(row: StagingRow): boolean {
+  return (
+    isRecheck(row) &&
+    // Kirim ulang dengan `clientId` yang sama dikenali server, bukan cek ulang baru.
+    !row.attempted &&
+    (row.maybeSaved === 'recheck' || (row.maybeSaved === 'new' && (row.stickers?.length ?? 0) > 0))
+  );
 }
 
 /** Isian yang menentukan apa yang disimpan server dan dapat diganti dari luar halaman (inject ulang Country Lock). */
@@ -934,13 +954,14 @@ export function detachRetargeted(
   sent: readonly StagingRow[],
   message: string,
   saved: boolean,
+  mayBeStored = saved,
 ): StagingRow[] {
   const before = new Map(sent.map((row) => [row.clientId, row]));
   return rows.map((row) => {
     const was = before.get(row.clientId);
     if (!was || sameSendTarget(was, row)) return row;
     return {
-      ...detachSentRow(row),
+      ...detachSentRow(row, mayBeStored ? was : undefined),
       result: 'error',
       message,
       ...(saved ? { proofPhotos: [] } : {}),

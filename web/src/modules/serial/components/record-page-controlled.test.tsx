@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
-import { addSerials, type DraftControl, type StagingRow } from '../lib/draft';
+import { addSerials, type DraftControl, detachRetargeted, type StagingRow } from '../lib/draft';
+import { parseDraftRows } from '../lib/draft-store';
 import { optionsApi, testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -359,6 +360,78 @@ test('baris berganti lalu ditolak server: alasan dan foto bertahan, tidak disebu
     'Baris berubah selagi dikirim. Isi lama ditolak: Lokasi tidak aktif',
   );
   expect(outside.rows[0]?.proofPhotos).toHaveLength(1);
+});
+
+const REPEAT_TEXT = /Cek ulang baris ini mungkin sudah tersimpan/;
+const sticker = { stickerId: 's-1', name: 'Segel', qty: 1 };
+const [base] = seedRows(['AAA111']) as [StagingRow];
+const target = {
+  serial: 'AAA111',
+  itemId: 'i1',
+  itemLabel: 'Cisco C9200',
+  buId: 'b1',
+  buLabel: 'BU1',
+  locationId: 'l2',
+  locationLabel: 'Bandung (BDG)',
+};
+const attempted = (patch: Partial<StagingRow>) =>
+  retargetRow({ ...base, ...patch, attempted: true }, target);
+const succeeded = (patch: Partial<StagingRow>) => {
+  const sent = { ...base, ...patch };
+  const [row] = detachRetargeted([{ ...sent, locationId: 'l2' }], [sent], 'pesan', true);
+  return row as StagingRow;
+};
+/** Muat ulang draft: penanda harus ikut tersimpan. */
+const reloaded = (row: StagingRow) =>
+  parseDraftRows(JSON.parse(JSON.stringify([{ ...row, mode: 'recheck' }])))[0] as StagingRow;
+
+test.each([
+  ['cek ulang putus lalu di-inject ulang', attempted({ mode: 'recheck' }), true],
+  ['cek ulang sukses saat target berganti', succeeded({ mode: 'recheck' }), true],
+  ['catat baru berstiker putus, lalu jadi cek ulang', attempted({ stickers: [sticker] }), true],
+  ['catat baru tanpa stiker', attempted({ stickers: [] }), false],
+  ['cek ulang biasa', { ...base }, false],
+])('konfirmasi cek ulang dobel: %s', async (_name, row, asked) => {
+  const sent: unknown[] = [];
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({
+        found: [
+          {
+            serial: 'AAA111',
+            id: 's1',
+            itemId: 'i1',
+            itemLabel: 'Cisco C9200',
+            buId: 'b1',
+            buCode: 'BU1',
+            status: 'good',
+            hasOpenCase: false,
+            recheckBuIds: ['b1'],
+            proofRequired: false,
+            proofMin: 0,
+          },
+        ],
+      });
+    }
+    if (id === 'serials.saveBatch') sent.push(input);
+    return optionsApi(id, input);
+  });
+  const stickers = row.stickers?.length ? row.stickers : row.maybeSaved ? [sticker] : [];
+  const replace = vi.fn();
+  renderHarness({ initial: [reloaded({ ...row, stickers })], onReplace: replace });
+  await waitFor(() => expect(replace.mock.calls.at(-1)?.[0]?.[0]?.existing).toBeDefined());
+  await userEvent.click(screen.getByRole('button', { name: /^(Simpan 1 serial|Coba lagi)/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  if (!asked) {
+    expect(within(dialog).queryByText(REPEAT_TEXT)).not.toBeInTheDocument();
+    return;
+  }
+  expect(within(dialog).getByText(REPEAT_TEXT)).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('list', { name: 'Cek ulang yang mungkin dobel' }),
+  ).toHaveTextContent('AAA111');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  expect(sent).toHaveLength(0);
 });
 
 test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {

@@ -318,6 +318,7 @@ function readRow(raw: unknown): StagingRow | null {
     row.qcFormRequired = true;
   }
   if (raw.attempted === true) row.attempted = true;
+  if (raw.maybeSaved === 'new' || raw.maybeSaved === 'recheck') row.maybeSaved = raw.maybeSaved;
   const result = text(raw, 'result');
   if (notGood) {
     row.result = 'invalid';
