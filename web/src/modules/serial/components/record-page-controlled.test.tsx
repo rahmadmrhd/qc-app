@@ -7,7 +7,13 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
-import { addSerials, type DraftControl, detachRetargeted, sendKeyOf, type StagingRow } from '../lib/draft';
+import {
+  addSerials,
+  type DraftControl,
+  detachRetargeted,
+  type StagingRow,
+  sendKeyOf,
+} from '../lib/draft';
 import { parseDraftRows } from '../lib/draft-store';
 import { optionsApi, testMe } from '../test-support';
 

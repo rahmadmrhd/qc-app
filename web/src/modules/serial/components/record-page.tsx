@@ -1385,6 +1385,10 @@ function RecordPageInner({
     (clientId: string, serial: string, serial2?: string): string | null => {
       const problem = takenProblem(clientId, serial, serial2);
       if (problem !== null) return problem;
+      const current = rowsRef.current.find((row) => row.clientId === clientId);
+      if (current?.serial === serial && (serial2 === undefined || serial2 === current.serial2)) {
+        return null;
+      }
       dropAmbiguousFor(new Set([clientId]));
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
@@ -1408,6 +1412,8 @@ function RecordPageInner({
         number !== '' &&
         rowsRef.current.some((row) => row.clientId !== clientId && serialsOf(row).includes(number));
       if (taken(next.serial) || taken(next.serial2)) return 'Serial sudah ada di tabel';
+      const current = rowsRef.current.find((row) => row.clientId === clientId);
+      if (current?.serial === next.serial && (current.serial2 ?? '') === next.serial2) return null;
       dropAmbiguousFor(new Set([clientId]));
       patchRow(clientId, (row) => {
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
@@ -1509,7 +1515,15 @@ function RecordPageInner({
         ]);
       if (await arrivalRejectsItemChange(pairs)) return;
     }
-    dropAmbiguousFor(ids);
+    // Hanya baris yang isinya benar-benar berubah yang melepas kiriman laporan yang menggantung.
+    const before = new Map(rowsRef.current.map((row) => [row.clientId, sendKeyOf(row)]));
+    dropAmbiguousFor(
+      new Set(
+        applyBulk(rowsRef.current, ids, patch)
+          .filter((row) => sendKeyOf(row) !== before.get(row.clientId))
+          .map((row) => row.clientId),
+      ),
+    );
     if (patch.itemId !== undefined) {
       attemptedItemIdsRef.current.add(patch.itemId);
       mergeItemQcForms([{ id: patch.itemId, qcForm: itemQcForm }]);
@@ -1538,13 +1552,12 @@ function RecordPageInner({
       return;
     }
     if (!accept()) return;
-    dropAmbiguousFor(new Set([detailId]));
     if (result.item.itemId !== '' && result.item.qcForm !== undefined) {
       attemptedItemIdsRef.current.add(result.item.itemId);
       mergeItemQcForms([{ id: result.item.itemId, qcForm: result.item.qcForm }]);
     }
     // Serial, SN 2, dan Item ditulis dalam SATU patch, setelah gerbang Barang Masuk menerima Item barunya.
-    patchRow(detailId, (row) => {
+    const build = (row: StagingRow): StagingRow => {
       // Serial diganti: penanda Cek ulang milik serial lama dibuang. Mengisi SN 2 saja pada unit bernomor satu tidak
       // mengganti unit, jadi data tersimpan dipertahankan.
       const renumbered =
@@ -1604,6 +1617,16 @@ function RecordPageInner({
           ? { verdict: 'fail' as const, failNote: result.failNote ?? '' }
           : {}),
       };
+    };
+    const opened = rowsRef.current.find((row) => row.clientId === detailId);
+    if (opened && sendKeyOf(build(opened)) !== sendKeyOf(opened)) {
+      dropAmbiguousFor(new Set([detailId]));
+    }
+    patchRow(detailId, (row) => {
+      const next = build(row);
+      // Isi sama dengan yang terkirim (tanpa perubahan, atau dikembalikan) = masih kiriman yang sama.
+      const sent = row.sentKey ?? (row.attempted ? sendKeyOf(row) : undefined);
+      return sendKeyOf(next) === sent ? { ...next, attempted: true } : next;
     });
     setDetailId(null);
   }
@@ -2264,7 +2287,9 @@ function RecordPageInner({
       // `stickers: null` di sini = baris berganti lalu kembali: `toRowInput` akan melempar.
       // Suntingan selagi Simpan menunggu (pencarian atau konfirmasi) pada baris yang sudah pernah terkirim: batal, Simpan
       // berikutnya melepas `clientId` lama.
-      return !now || now.stickers === null || !sameSendTarget(was, now) || detachEditedRow(now) !== now;
+      return (
+        !now || now.stickers === null || !sameSendTarget(was, now) || detachEditedRow(now) !== now
+      );
     });
     if (changed) {
       setNotice({

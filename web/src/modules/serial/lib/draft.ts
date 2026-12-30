@@ -525,7 +525,12 @@ export function applyBulk(
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14). Baris
     // Cek ulang atas unit dua nomor dikecualikan: nomor unitnya dari catatan.
     const dropSerial2 = !(isRecheck(row) && unitHasTwo(row.existing)) && losesSerial2(effective);
-    const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
+    // Item/BU yang sama dipilih ulang bukan perubahan, kecuali untuk melunasi pilihan stiker yang belum jelas.
+    const resetStickers =
+      (effective.itemId !== undefined && effective.itemId !== row.itemId) ||
+      (effective.buId !== undefined && effective.buId !== row.buId) ||
+      ((effective.itemId !== undefined || effective.buId !== undefined) &&
+        row.unresolved?.includes('stickers') === true);
     const unresolved = row.unresolved?.filter(
       (key) =>
         !(

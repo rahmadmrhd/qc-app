@@ -365,6 +365,13 @@ async function bulkLocation(label: string) {
   await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 1 baris' }));
 }
 
+async function bulkItem(label: string) {
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih baris A1' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await pickLink(screen, 'Tipe (ubah massal)', label);
+  await userEvent.click(screen.getByRole('button', { name: 'Terapkan ke 1 baris' }));
+}
+
 async function editRow(change?: () => Promise<void>) {
   await userEvent.click(screen.getByRole('button', { name: 'Detail A1' }));
   const dialog = await screen.findByRole('dialog', { name: /A1/ });
@@ -375,6 +382,7 @@ async function editRow(change?: () => Promise<void>) {
 test.each([
   ['Ubah massal mengganti lokasi', () => bulkLocation('Surabaya (SBY)'), true],
   ['Ubah massal dengan lokasi yang sama', () => bulkLocation('Jakarta (JKT)'), false],
+  ['Ubah massal dengan Tipe yang sama', () => bulkItem('Cisco C9200'), false],
   ['Ubah baris tanpa perubahan', () => editRow(), false],
   [
     'Ubah baris mengisi catatan',
@@ -390,6 +398,10 @@ test.each([
     const original = apiMock.getMockImplementation();
     const sent: string[] = [];
     apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+      // Suntingan tanpa perubahan: server boleh sudah menyimpan A1; baris kiriman kita tidak boleh ditanyakan lagi.
+      if (id === 'serials.lookupMany' && !renewed && sent.length > 0) {
+        return Promise.resolve({ found: [foundA1] });
+      }
       if (id !== 'serials.saveBatch') return original?.(id, input);
       sent.push((input.rows as { clientId: string }[])[0]?.clientId ?? '');
       return sent.length === 1 ? Promise.reject(new Error('putus')) : original?.(id, input);
