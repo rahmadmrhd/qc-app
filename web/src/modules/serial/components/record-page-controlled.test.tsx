@@ -341,6 +341,24 @@ test('stiker baris kembali kosong selagi konfirmasi terbuka: Simpan dibatalkan d
   expect(save.sent).toHaveLength(0);
 });
 
+test('baris berganti lalu ditolak server: alasan dan foto bertahan, tidak disebut tersimpan', async () => {
+  const photo = { id: 'p-1', capturedAt: '2026-11-12T10:00:00.000Z' };
+  const save = await startSave((row) => ({ ...row, proofPhotos: [photo] }));
+  await save.confirm();
+  await waitFor(() => expect(save.settle()).toBeDefined());
+  moveRows();
+  await act(async () => {
+    save.settle()?.ok({
+      results: [{ clientId: 'id-00000001', result: 'invalid', message: 'Lokasi tidak aktif' }],
+    });
+  });
+  await waitFor(() => expect(outside.rows[0]?.result).toBe('invalid'));
+  expect(outside.rows[0]?.message).toBe(
+    'Baris berubah selagi dikirim. Isi lama ditolak: Lokasi tidak aktif',
+  );
+  expect(outside.rows[0]?.proofPhotos).toHaveLength(1);
+});
+
 test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
   const [row] = seedRows(['AAA111']);
   renderHarness({ initial: [{ ...(row as StagingRow), serial2: 'BBB222' }], onReplace: vi.fn() });

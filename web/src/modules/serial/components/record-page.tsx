@@ -45,6 +45,7 @@ import {
   type DraftControl,
   detachRetargeted,
   detachSentRow,
+  rejectionFor,
   existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
@@ -2370,11 +2371,27 @@ function RecordPageInner({
               else if (result.result === 'duplicate') tally.duplicate++;
               else tally.failed++;
             }
+            const saved = new Set(
+              output.results
+                .filter((entry) => entry.result === 'created' || entry.result === 'rechecked')
+                .map((entry) => entry.clientId),
+            );
+            const sent = new Map(batch.map((row) => [row.clientId, row]));
             removeSavedRows((current) =>
               applyResults(
-                detachRetargeted(current, batch, RETARGETED_SAVED_MESSAGE, true),
+                detachRetargeted(
+                  current,
+                  batch.filter((row) => saved.has(row.clientId)),
+                  RETARGETED_SAVED_MESSAGE,
+                  true,
+                ),
                 output.results,
-              ),
+              ).map((row) => {
+                const was = sent.get(row.clientId);
+                return was && row.message !== undefined
+                  ? { ...row, message: rejectionFor(was, row, row.message) }
+                  : row;
+              }),
             );
           } catch (error) {
             const message = describeError(error);
