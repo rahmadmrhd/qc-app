@@ -227,8 +227,18 @@ function attemptOf(sent: StagingRow | undefined): Partial<StagingRow> {
 
 /** Penolakan pasti: tak ada yang tersimpan, jadi penanda kiriman itu dibuang (`maybeSaved` milik kiriman lain tetap). */
 function rejectedRow(row: StagingRow, sent: StagingRow | undefined, reason: string): StagingRow {
+  return { ...unsent(row), result: 'invalid', message: rejectionFor(sent, row, reason) };
+}
+
+function unsent(row: StagingRow): StagingRow {
   const { attempted: _sent, sentKey: _key, ...rest } = row;
-  return { ...rest, result: 'invalid', message: rejectionFor(sent, row, reason) };
+  return rest;
+}
+
+/** Baris kelompok yang ditolak `VALIDATION` (pasti tak tersimpan); galat lain seperti sesi atau batas laju tidak. */
+function refusedIds(error: unknown, rows: readonly StagingRow[]): Set<string> {
+  const refused = error instanceof ApiError && error.code === 'VALIDATION';
+  return new Set(refused ? rows.map((row) => row.clientId) : []);
 }
 
 const nowIso = () => new Date().toISOString();
@@ -1953,9 +1963,12 @@ function RecordPageInner({
                 .filter((row) => presentIds.has(row.clientId) && !replayFailedIds.has(row.clientId))
                 .map((row) => row.clientId),
             );
+            const refused = refusedIds(error, chunk.rows);
             setAllRows((current) =>
               current.map((row) =>
-                remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
+                remaining.has(row.clientId)
+                  ? { ...(refused.has(row.clientId) ? unsent(row) : row), result: 'error', message }
+                  : row,
               ),
             );
             priorTally.failed += remaining.size;
@@ -2402,12 +2415,13 @@ function RecordPageInner({
           const inFlight = new Map(
             isAmbiguousReportError(error) ? chunk.rows.map((row) => [row.clientId, row]) : [],
           );
+          const refused = refusedIds(error, chunk.rows);
           setAllRows((current) =>
             current.map((row) => {
               if (!remaining.has(row.clientId)) return row;
               const sent = inFlight.get(row.clientId);
               return {
-                ...row,
+                ...(refused.has(row.clientId) ? unsent(row) : row),
                 result: 'error',
                 message,
                 ...(sent ? { sentKey: sendKeyOf(sent) } : {}),
