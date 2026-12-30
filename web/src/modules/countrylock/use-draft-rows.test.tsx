@@ -614,4 +614,28 @@ describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
     });
     expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', locationId: 'loc-3' });
   });
+
+  test.each([
+    ['stiker', { stickers: [{ stickerId: 's-1', name: 'S', qty: 1 }] }],
+    ['hasil Tidak lolos', { verdict: 'fail' as const, failNote: 'lecet' }],
+  ])(
+    '%s diisi operator: peristiwa tertahan tidak membuangnya, juga sesudah dimuat ulang',
+    async (_name, patch) => {
+      const bridge = createFakeBridge();
+      bridge.draftRows.push(savedRow('AB12'));
+      const first = await ready(bridge);
+      vi.useFakeTimers();
+      act(() => first.result.current.replace((rows) => rows.map((row) => ({ ...row, ...patch }))));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+      });
+      vi.useRealTimers();
+      first.unmount();
+      const { result } = await ready(bridge);
+      await act(async () => {
+        await result.current.addInjected(second);
+      });
+      expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', ...patch });
+    },
+  );
 });

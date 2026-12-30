@@ -63,8 +63,9 @@ export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRo
 }
 
 /**
- * Suntingan Item, BU, atau lokasi oleh operator dicap waktunya: peristiwa inject yang terjadi sebelumnya (mis. tertahan
- * karena draft gagal disimpan) tidak boleh menimpanya.
+ * Suntingan operator atas isian yang dapat dibuang `retargetRow` (Item, BU, lokasi, stiker, hasil Form QC, Lolos/Tidak
+ * lolos) dicap waktunya: peristiwa inject yang terjadi sebelumnya (mis. tertahan karena draft gagal disimpan) tidak boleh
+ * menimpanya.
  */
 export function stampTargetEdits(
   previous: readonly StagingRow[],
@@ -76,7 +77,14 @@ export function stampTargetEdits(
     const old = before.get(row.clientId);
     const edited =
       old !== undefined &&
-      (old.itemId !== row.itemId || old.buId !== row.buId || old.locationId !== row.locationId);
+      (old.itemId !== row.itemId ||
+        old.buId !== row.buId ||
+        old.locationId !== row.locationId ||
+        // `null` = stiker bawaan (belum dipilih): kembali ke sana bukan isian yang bisa hilang.
+        (row.stickers !== null && old.stickers !== row.stickers) ||
+        old.qcForm !== row.qcForm ||
+        old.verdict !== row.verdict ||
+        old.failNote !== row.failNote);
     return edited ? { ...row, injectTarget: { id: old.injectTarget?.id ?? '', at } } : row;
   });
 }
