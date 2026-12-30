@@ -915,7 +915,11 @@ export const RETARGETED_SAVED_MESSAGE =
   'Baris berubah selagi disimpan: yang tersimpan isi lama. Periksa di daftar Serial.';
 
 /** Penolakan server atas `sent`; bila baris sudah berganti, disebut milik isi lama. */
-export function rejectionFor(sent: StagingRow | undefined, row: StagingRow, reason: string): string {
+export function rejectionFor(
+  sent: StagingRow | undefined,
+  row: StagingRow,
+  reason: string,
+): string {
   return sent && !sameSendTarget(sent, row)
     ? `Baris berubah selagi dikirim. Isi lama ditolak: ${reason}`
     : reason;

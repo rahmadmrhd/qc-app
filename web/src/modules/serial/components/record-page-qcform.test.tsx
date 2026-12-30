@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -1267,6 +1267,55 @@ test.each([
     expect(reports[1]).toEqual(reports[0]);
   }
 });
+
+test.each([
+  ['kiriman pertama', false],
+  ['kiriman ulang', true],
+])(
+  'baris berganti selagi laporan dikirim lalu ditolak (%s): alasan ditandai milik isi lama',
+  async (_name, replay) => {
+    let reject: ((error: unknown) => void) | undefined;
+    let attempt = 0;
+    const baseImpl = apiMock.getMockImplementation();
+    apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+      if (id !== 'serialReports.create') {
+        return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+      }
+      if (replay && attempt++ === 0) {
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+      }
+      return new Promise((_ok, fail) => {
+        reject = fail;
+      });
+    });
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <Retargetable />
+      </QueryClientProvider>,
+    );
+    await pickFormDefaults();
+    await typeSerial('S2-LAMA');
+    await completeForm('Tidak lolos', 'Layar retak');
+    await clickSave(/^Simpan 1 serial/);
+    const first = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+    await userEvent.type(within(first).getByLabelText(/Catatan laporan/), 'Batch');
+    await userEvent.click(within(first).getByRole('button', { name: 'Buat laporan & simpan' }));
+    if (replay) {
+      await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    }
+    await waitFor(() => expect(reject).toBeDefined());
+    fireEvent.click(screen.getByText('retarget'));
+    await act(async () => reject?.(new ApiError('CONFLICT', 'Sudah ada laporan aktif', '-')));
+    expect(
+      await screen.findAllByText(
+        'Baris berubah selagi dikirim. Isi lama ditolak: Sudah ada laporan aktif',
+      ),
+    ).not.toHaveLength(0);
+  },
+);
 
 test('galat tak pasti lalu target baris diganti inject ulang -> laporan lama tidak dikirim ulang', async () => {
   let attempt = 0;

@@ -328,7 +328,9 @@ test('Item berganti selagi stiker bawaan dimuat: stiker tidak diisi kosong', asy
   act(() => outside.replace((rows) => rows.map((row) => ({ ...row, itemId: 'i2' }))));
   await act(async () => release?.());
   const dialog = await screen.findByRole('alertdialog');
-  await userEvent.click(within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }));
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
   expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
   expect(outside.rows[0]?.stickers).toBeNull();
 });

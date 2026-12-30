@@ -45,7 +45,6 @@ import {
   type DraftControl,
   detachRetargeted,
   detachSentRow,
-  rejectionFor,
   existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
@@ -60,6 +59,7 @@ import {
   proofIdsOf,
   RETARGETED_SAVED_MESSAGE,
   type RowsUpdate,
+  rejectionFor,
   removeRows,
   rowsToLookup,
   SAME_UNIT_MESSAGE,
@@ -1896,10 +1896,17 @@ function RecordPageInner({
             const message = describeError(error);
             if (isChunkScopedReportError(error)) {
               const failedChunkIds = new Set(chunk.rows.map((row) => row.clientId));
+              const sent = new Map(chunk.rows.map((row) => [row.clientId, row]));
               for (const id of failedChunkIds) replayFailedIds.add(id);
               setAllRows((current) =>
                 current.map((row) =>
-                  failedChunkIds.has(row.clientId) ? { ...row, result: 'invalid', message } : row,
+                  failedChunkIds.has(row.clientId)
+                    ? {
+                        ...row,
+                        result: 'invalid',
+                        message: rejectionFor(sent.get(row.clientId), row, message),
+                      }
+                    : row,
                 ),
               );
               priorTally.failed += chunk.rows.length;
@@ -2328,9 +2335,16 @@ function RecordPageInner({
           const message = describeError(error);
           if (isChunkScopedReportError(error)) {
             const failedChunkIds = new Set(chunk.rows.map((row) => row.clientId));
+            const sent = new Map(chunk.rows.map((row) => [row.clientId, row]));
             setAllRows((current) =>
               current.map((row) =>
-                failedChunkIds.has(row.clientId) ? { ...row, result: 'invalid', message } : row,
+                failedChunkIds.has(row.clientId)
+                  ? {
+                      ...row,
+                      result: 'invalid',
+                      message: rejectionFor(sent.get(row.clientId), row, message),
+                    }
+                  : row,
               ),
             );
             tally.failed += chunk.rows.length;
