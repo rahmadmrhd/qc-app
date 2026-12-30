@@ -151,6 +151,7 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     renderPage(bridge, { canRecord: true });
     await openDraftTab();
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AB12' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
     await waitFor(() =>
       expect(bridge.draftRows.map((row) => (row as { serial: string }).serial)).toEqual(['CD34']),
     );

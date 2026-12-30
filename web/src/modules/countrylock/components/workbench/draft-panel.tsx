@@ -167,7 +167,6 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
         onVerdict={noop}
         onCommitSerial={reject}
         onOpenDetail={noop}
-        // Sama dengan form Catat: hapus satu baris langsung, hapus massal dikonfirmasi.
         onRemove={(id) => remove(rowsRef.current.filter((row) => row.clientId === id))}
         uploadEntries={[]}
         onUploadFiles={noop}

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { StagingRow } from '../lib/draft';
+import { ConfirmRemoveDialog } from './confirm-remove-dialog';
 import { StagingCards, type StagingCardsProps } from './staging-cards';
 import { StagingTable, type StagingTableProps } from './staging-table';
 
@@ -59,7 +60,10 @@ export function DraftList({
           true,
         )
       : props.onSelectAll(selected);
-  const list = { ...props, rows: shown, onSelectAll, positions };
+  // Hapus satu baris dikonfirmasi di sini, jadi berlaku di semua pemakai daftar ini (hapus massal punya dialognya sendiri).
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const removing = rows.find((row) => row.clientId === removingId);
+  const list = { ...props, rows: shown, onSelectAll, positions, onRemove: setRemovingId };
   return (
     <div className="space-y-2">
       <Input
@@ -77,6 +81,16 @@ export function DraftList({
       ) : (
         <StagingCards {...list} />
       )}
+      <ConfirmRemoveDialog
+        open={removing !== undefined && !props.disabled}
+        count={1}
+        photoCount={removing?.proofPhotos.length ?? 0}
+        onConfirm={() => {
+          setRemovingId(null);
+          if (removing) props.onRemove(removing.clientId);
+        }}
+        onCancel={() => setRemovingId(null)}
+      />
       {found.length > shown.length ? (
         <Button
           type="button"

@@ -237,6 +237,7 @@ test('menghapus baris membatalkan unggahannya; hasil yang tetap tiba dibuang di 
   await addPhoto('AAA111');
   await waitFor(() => expect(uploads).toHaveLength(1));
   await userEvent.click(screen.getByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   await waitFor(() => expect(aborted).toBe(1));
   expect(screen.queryByTestId('attachment-pending')).not.toBeInTheDocument();
   // Simpan tidak lagi ditahan (entri dibuang bersama barisnya).

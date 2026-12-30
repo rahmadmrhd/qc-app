@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -133,10 +133,22 @@ test('menambah serial lewat kolom scan memanggil replace dengan baris baru (tanp
   expect(localStorage.length).toBe(0);
 });
 
+test('batal pada konfirmasi hapus satu baris tidak membuang apa pun', async () => {
+  const replace = vi.fn();
+  renderHarness({ initial: seedRows(['AAA111', 'BBB222']), onReplace: replace });
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByText('Hapus 1 baris?')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(replace).not.toHaveBeenCalled();
+});
+
 test('hapus satu baris memanggil replace dengan sisanya', async () => {
   const replace = vi.fn();
   renderHarness({ initial: seedRows(['AAA111', 'BBB222']), onReplace: replace });
   await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   expect(replace).toHaveBeenLastCalledWith([expect.objectContaining({ serial: 'BBB222' })]);
   expect(localStorage.length).toBe(0);
 });
