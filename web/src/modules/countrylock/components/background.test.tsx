@@ -282,25 +282,12 @@ async function enableAuto() {
   await waitFor(() => expect(currentCountryLock()?.lock.state.autoInject).toBe(true));
 }
 
-test('muat ulang saat Auto Inject menyala: toast muncul sesudah dimuat ulang, sekali', async () => {
-  const info = vi.spyOn(toast, 'info');
-  const bridge = createFakeBridge();
-  const first = render(<App bridge={bridge} page />);
+test('muat ulang saat Auto Inject menyala menandainya untuk diberitahukan sesudahnya', async () => {
+  render(<App bridge={createFakeBridge()} page />);
   await screen.findByRole('combobox', { name: 'Merk' });
   await enableAuto();
   act(() => void window.dispatchEvent(new Event('pagehide')));
-  first.unmount();
-  expect(autoToasts(info)).toHaveLength(0);
-  const second = render(<App bridge={bridge} page={false} />);
-  await waitFor(() =>
-    expect(info).toHaveBeenCalledWith(
-      'Auto Inject dimatikan karena tampilan dimuat ulang',
-      expect.anything(),
-    ),
-  );
-  second.unmount();
-  render(<App bridge={bridge} page={false} />);
-  expect(autoToasts(info)).toHaveLength(1);
+  expect(sessionStorage.getItem('qc.countrylock.autoOff')).toBe('reload');
 });
 
 test.each([
@@ -361,4 +348,55 @@ test('sesi yang baru selesai dimuat bukan pergantian akun: Auto Inject tetap men
   await enableAuto();
   act(() => markAuthenticated('a@qc.test'));
   expect(currentCountryLock()?.lock.state.autoInject).toBe(true);
+});
+
+test('keluar saat inject ditahan: tidak dicoba lagi sesudah jeda 10 dtk', async () => {
+  markAuthenticated('a@qc.test');
+  const run = vi.fn(
+    async (): Promise<InjectResult> => ({
+      ok: false,
+      stage: 'failed',
+      message: 'Router tidak terbaca',
+      held: true,
+    }),
+  );
+  const bridge = createFakeBridge({ inject: { run } });
+  const router = bridge.routerState.router;
+  if (router) bridge.emitRouter({ router: { ...router, marker: 'in-sync' } });
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await pickSelect(screen, 'Merk', 'Mikrotik');
+  await pickSelect(screen, 'Firmware', 'AC 6.x');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Inject' })).toBeEnabled());
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    act(() => currentCountryLock()?.lock.actions.toggleAuto(true));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    act(() => clearSession());
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('ganti akun saat Multi berjalan dengan Auto Inject: penanda toast ditulis', async () => {
+  markAuthenticated('a@qc.test');
+  const listeners = new Set<(status: AuthStatus) => void>();
+  const bridge = createFakeBridge({
+    auth: {
+      onChange: (cb) => {
+        listeners.add(cb);
+        return () => void listeners.delete(cb);
+      },
+    },
+  });
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  act(() => bridge.emitMulti({ running: true, autoInject: true }));
+  await waitFor(() => expect(currentCountryLock()?.multi.snapshot?.autoInject).toBe(true));
+  act(() => {
+    for (const cb of listeners) cb({ signedIn: true, email: 'b@qc.test', serverUrl: 'x' });
+  });
+  expect(sessionStorage.getItem('qc.countrylock.autoOff')).toBe('account');
 });

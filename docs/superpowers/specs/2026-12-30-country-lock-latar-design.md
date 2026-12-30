@@ -35,7 +35,6 @@ Disetujui pemilik produk 2026-12-30. Dikerjakan SESUDAH cabang terminal (+ revis
 
 ## Batas yang diketahui (2026-12-30)
 - Antrean Multi yang dijeda karena akun berganti tetap membawa target batch lama: menyalakan Auto Inject lagi, Inject All, atau Retry pada batch yang sama memakai target itu. Untuk target baru, hentikan lalu mulai Multi lagi.
-- Ganti akun lewat serah-terima peramban selagi Multi berjalan tidak memunculkan toast untuk Auto Inject Multi (tampilan dimuat ulang; keadaannya terlihat di halaman Country Lock).
 
 ## Belum diuji
 Belum dicoba di aplikasi desktop terpasang maupun dengan perangkat nyata (checklist `docs/e2e-checklist-desktop.md` bagian AD).

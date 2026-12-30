@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { Toaster, toast } from 'sonner';
 import { expect, test, vi } from 'vitest';
 import { createFakeBridge } from '@/modules/countrylock/fake-bridge';
 import { wantCountryLock } from '@/modules/countrylock/lib/runtime-store';
@@ -32,4 +32,26 @@ test('runtime yang gagal tidak menjatuhkan halaman lain, dan operator diberi tah
     expect(error).toHaveBeenCalledWith('Country Lock gagal dimuat', expect.anything()),
   );
   expect(screen.getByText('halaman lain')).toBeInTheDocument();
+});
+
+test('toast Auto Inject mati muncul sesudah muat ulang di halaman mana pun, sekali saja', async () => {
+  sessionStorage.setItem('qc.countrylock.autoOff', 'reload');
+  // Urutan sama dengan `__root.tsx`: aktivator sebelum Toaster.
+  const page = () => (
+    <>
+      <p>halaman lain</p>
+      <CountryLockActivator />
+      <Toaster />
+    </>
+  );
+  const first = render(page());
+  expect(
+    await screen.findByText('Auto Inject dimatikan karena tampilan dimuat ulang'),
+  ).toBeInTheDocument();
+  first.unmount();
+  toast.dismiss();
+  const info = vi.spyOn(toast, 'info');
+  render(page());
+  await new Promise((done) => setTimeout(done, 20));
+  expect(info).not.toHaveBeenCalled();
 });

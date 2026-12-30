@@ -4,6 +4,7 @@ import { MULTI_BRIDGE_VERSION, SINGLE_EVENT_BRIDGE_VERSION } from '@countrylock/
 import { lazy, Suspense, useEffect } from 'react';
 import { toast } from 'sonner';
 import { getBridge } from '@/lib/platform';
+import { autoInjectOffMessage, takeAutoInjectOff } from '@/modules/countrylock/lib/auto-inject-off';
 import { useCountryLockWanted, wantCountryLock } from '@/modules/countrylock/lib/runtime-store';
 import { SilentBoundary } from '@/modules/guide/components/tour/silent-boundary';
 
@@ -18,6 +19,13 @@ const reportRuntimeFailure = () =>
 export function CountryLockActivator() {
   const bridge = getBridge();
   const wanted = useCountryLockWanted();
+  useEffect(() => {
+    const reason = takeAutoInjectOff();
+    // Ditunda satu tik: `Toaster` (sesudah komponen ini) belum berlangganan saat efek ini jalan.
+    if (reason !== null) {
+      setTimeout(() => toast.info(autoInjectOffMessage(reason), { duration: 10_000 }));
+    }
+  }, []);
   useEffect(() => {
     if (!bridge || bridge.version < MULTI_BRIDGE_VERSION || !bridge.multi) return;
     void Promise.all([bridge.multi.snapshot(), bridge.multi.pendingEvents()])

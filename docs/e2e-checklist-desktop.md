@@ -624,5 +624,5 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AD11 | Auto Inject Tunggal menyala, lalu ada bundel UI baru; matikan Auto Inject | UI tidak dimuat ulang selama menyala; dimuat ulang sesudah dimatikan | |
 | AD12 | Auto Inject Tunggal menyala, klik notifikasi Windows (atau login desktop) | Sesudah dimuat ulang muncul satu toast Auto Inject dimatikan | |
 | AD13 | Multi berjalan dengan Auto Inject dan antrean berisi, keluar akun | Auto Inject mati, yang berjalan selesai, antrean tidak dimulai, satu toast | |
-| AD14 | Multi menunggu perangkat, buka Country Lock dari peramban dengan akun lain lalu pilih ganti | Auto Inject Multi mati dan antrean dijeda | |
+| AD14 | Multi menunggu perangkat, buka Country Lock dari peramban dengan akun lain lalu pilih ganti | Auto Inject Multi mati, antrean dijeda, dan sesudah dimuat ulang muncul satu toast akun berganti | |
 | AD15 | Hapus satu baris draft di tab Draft Serial dan di form Catat (juga dalam dialog); coba Batal lalu Hapus | Konfirmasi muncul; Batal mempertahankan baris; Hapus membuangnya | |
