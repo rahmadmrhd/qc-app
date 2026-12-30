@@ -20,3 +20,15 @@ test('muat ulang otomatis ditahan selama Auto Inject menyala, lalu jalan sesudah
   await act(() => vi.advanceTimersByTimeAsync(1_000));
   expect(reload).toHaveBeenCalledTimes(1);
 });
+
+test('versi ditandai sudah dicoba hanya bila hook ini sendiri yang memuat ulang', async () => {
+  const reload = vi.fn(async () => true);
+  renderHook(() => useAutoUiReload('v2', reload));
+  // Muat ulang lain (klik notifikasi, login) sebelum hook bertindak.
+  window.dispatchEvent(new Event('pagehide'));
+  expect(sessionStorage.getItem('qc.ui.autoReload')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(reload).toHaveBeenCalled();
+  window.dispatchEvent(new Event('pagehide'));
+  expect(sessionStorage.getItem('qc.ui.autoReload')).toBe('v2');
+});

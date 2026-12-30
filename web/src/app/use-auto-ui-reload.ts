@@ -11,6 +11,8 @@ const CHECK_MS = 1_000;
 const QUIET_MS = 2_000;
 /** Versi yang sudah dicoba di jendela ini: UI yang gagal berganti tidak boleh membuat muat ulang tanpa akhir. */
 const TRIED_KEY = 'qc.ui.autoReload';
+/** `pagehide` dalam jeda ini sejak hook memanggil muat ulang = muat ulang milik hook, bukan klik notifikasi atau login. */
+const OWN_RELOAD_MS = 10_000;
 
 function readTried(): string | null {
   try {
@@ -42,7 +44,10 @@ export function useAutoUiReload(version: string | null, reload: () => Promise<bo
     const touched = () => {
       lastInput = Date.now();
     };
-    const leaving = () => markTried(version);
+    let reloadedAt = Number.NEGATIVE_INFINITY;
+    const leaving = () => {
+      if (Date.now() - reloadedAt < OWN_RELOAD_MS) markTried(version);
+    };
     const inputs = ['keydown', 'pointerdown', 'input'] as const;
     for (const type of inputs) window.addEventListener(type, touched, true);
     window.addEventListener('pagehide', leaving);
@@ -51,6 +56,7 @@ export function useAutoUiReload(version: string | null, reload: () => Promise<bo
       // Muat ulang mematikan Auto Inject Tunggal: ditunda sampai dimatikan operator.
       if (isAutoInjectOn()) return;
       running = true;
+      reloadedAt = Date.now();
       void reloadRef.current().then((ok) => {
         running = false;
         // Galat: berhenti mencoba sendiri, spanduk menampilkan pesannya.
