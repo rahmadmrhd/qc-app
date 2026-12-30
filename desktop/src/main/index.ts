@@ -1278,9 +1278,10 @@ function runApp(): void {
           // Tidak berbuat apa-apa saat inject ATAU apply router (K13, perbaikan final putaran whole-branch, nama
           // eksplisit "ui.reload" pada keputusan): memuat ulang akan memutus tampilan sesi (dan membuang dialog
           // "Terapkan konfigurasi router" bila sedang terbuka) persis seperti saat inject berjalan.
-          if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return;
+          if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return false;
           bundles.applyReady();
           mainWindow?.webContents.reloadIgnoringCache();
+          return true;
         },
       },
       app: {

@@ -287,7 +287,7 @@ export interface IpcDeps {
     refresh(): Promise<CatalogStatus>;
   };
   /** Menerapkan bundel UI siap dan memuat ulang jendela (proses utama yang memutuskan boleh/tidaknya). */
-  ui: { reload(): Promise<void> };
+  ui: { reload(): Promise<boolean | void> };
   /**
    * Pembaruan aplikasi untuk layar penahan (jembatan v10). `update()` mengembalikan hasil terkontrol (tanpa dialog);
    * `openDownloads()` membuka halaman unduhan di peramban sistem dengan alamat dari pengaturan (bukan dari renderer).
@@ -1359,7 +1359,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.uiReload, async (_event, ...args) => {
     parseArgs(BRIDGE_ARGS.uiReload, args);
-    await deps.ui.reload();
+    return deps.ui.reload();
   });
 
   handle(BRIDGE_CHANNELS.appVersion, async (_event, ...args): Promise<string> => {

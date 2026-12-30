@@ -1169,7 +1169,9 @@ describe('registerIpc', () => {
   describe('ui', () => {
     test('ui.reload meneruskan ke proses utama; argumen apa pun ditolak; pengirim tak dipercaya ditolak', async () => {
       const { deps, call, store } = setup();
-      await call(BRIDGE_CHANNELS.uiReload);
+      deps.ui.reload = vi.fn(async () => false);
+      // `false` = ditunda; harus sampai ke tampilan.
+      expect(await call(BRIDGE_CHANNELS.uiReload)).toBe(false);
       expect(deps.ui.reload).toHaveBeenCalledOnce();
       await expect(call(BRIDGE_CHANNELS.uiReload, 'jalur-apa-saja')).rejects.toThrow(
         /Argumen tidak valid/,

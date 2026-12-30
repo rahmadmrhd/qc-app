@@ -32,3 +32,13 @@ test('versi ditandai sudah dicoba hanya bila hook ini sendiri yang memuat ulang'
   window.dispatchEvent(new Event('pagehide'));
   expect(sessionStorage.getItem('qc.ui.autoReload')).toBe('v2');
 });
+
+test('muat ulang yang ditunda proses utama tidak menandai versi dan dicoba lagi', async () => {
+  const reload = vi.fn(async () => 'deferred' as const);
+  renderHook(() => useAutoUiReload('v2', reload));
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(reload.mock.calls.length).toBeGreaterThan(1);
+  // Muat ulang lain (klik notifikasi, login) sesudah penundaan.
+  window.dispatchEvent(new Event('pagehide'));
+  expect(sessionStorage.getItem('qc.ui.autoReload')).toBeNull();
+});

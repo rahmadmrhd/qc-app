@@ -614,8 +614,11 @@ export interface QcBridge {
   ui: {
     /** Bundel UI baru siap; diterapkan pada peluncuran berikutnya atau lewat `reload()`. */
     onUpdateReady(cb: (info: UiUpdateInfo) => void): () => void;
-    /** Menerapkan bundel siap (bila tak ada inject berjalan) lalu memuat ulang jendela. */
-    reload(): Promise<void>;
+    /**
+     * Menerapkan bundel siap lalu memuat ulang jendela. `false` = ditunda (inject atau penerapan router berjalan);
+     * desktop lama mengembalikan `undefined`.
+     */
+    reload(): Promise<boolean | void>;
   };
   /** Jembatan v10 (`APP_BRIDGE_VERSION`): pembaruan aplikasi untuk layar penahan; pemakai memeriksa versinya. */
   app: {

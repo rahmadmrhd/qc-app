@@ -31,7 +31,10 @@ function markTried(version: string): void {
 }
 
 /** `true` = versi ini akan dipasang sendiri; `false` = hanya lewat tombol. */
-export function useAutoUiReload(version: string | null, reload: () => Promise<boolean>): boolean {
+export function useAutoUiReload(
+  version: string | null,
+  reload: () => Promise<boolean | 'deferred'>,
+): boolean {
   const auto = version !== null && readTried() !== version;
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
@@ -59,6 +62,8 @@ export function useAutoUiReload(version: string | null, reload: () => Promise<bo
       reloadedAt = Date.now();
       void reloadRef.current().then((ok) => {
         running = false;
+        // Ditunda: jendela tidak dimuat ulang, jadi `pagehide` berikutnya milik orang lain.
+        if (ok === 'deferred') reloadedAt = Number.NEGATIVE_INFINITY;
         // Galat: berhenti mencoba sendiri, spanduk menampilkan pesannya.
         if (!ok) stopped = true;
       });
