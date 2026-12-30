@@ -913,3 +913,25 @@ describe('baris reboot target (spek 2026-12-05 §5.3, uji perangkat G1)', () => 
     await idle(server);
   });
 });
+
+describe('penolakan kanal', () => {
+  // `untouched` = skrip pasti belum jalan sama sekali (catatan inject boleh dibuang).
+  test.each([
+    ['baris pertama', 1, true],
+    ['baris kedua', 2, false],
+  ])('kanal ditolak pada %s', async (_name, refuseAt, untouched) => {
+    let opened = 0;
+    const server = await fake('routeros', { rejectSession: () => ++opened === refuseAt });
+    const { outcome } = start(server, 'mikrotik', '/ip print\n/ip print');
+    const result = await outcome;
+    expect(result).toMatchObject({ ok: false, reason: 'error' });
+    expect(result.untouched === true).toBe(untouched);
+  });
+
+  test('putus saat baris pertama bukan penolakan', async () => {
+    const server = await fake('routeros', { exec: () => ({ end: 'drop' }) });
+    const result = await start(server, 'mikrotik', '/ip print\n/ip print').outcome;
+    expect(result.ok).toBe(false);
+    expect(result.untouched).toBeUndefined();
+  });
+});

@@ -41,6 +41,8 @@ export interface FakeSshServerOptions {
   hostKeyType?: FakeHostKeyType;
   /** RouterOS: keluaran `/system device-mode print` dan apakah `/import` diblokir (spike T9). */
   deviceMode?: { mode: string; importBlocked?: boolean };
+  /** `true` = pembukaan kanal sesi ditolak. */
+  rejectSession?(): boolean;
   /** Perintah exec-channel (kunci = teks perintah persis) -> keluaran; didahulukan dari bawaan. */
   execMap?: Record<string, string>;
   /** Hasil buatan untuk satu `exec`; didahulukan dari `execMap` dan emulasi bawaan. */
@@ -420,7 +422,11 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
     conn.on('close', () => connections.delete(conn));
     conn.on('authentication', (ctx) => authenticate(opts, ctx));
     conn.on('ready', () => {
-      conn.on('session', (acceptSession) => {
+      conn.on('session', (acceptSession, rejectSession) => {
+        if (opts.rejectSession?.()) {
+          rejectSession?.();
+          return;
+        }
         const session = acceptSession();
         let ptyRequested = false;
         session.on('window-change', (accept, _reject, info) => {

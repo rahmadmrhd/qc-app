@@ -166,6 +166,18 @@ describe('createInjectJournal', () => {
     events.close();
   });
 
+  test('baris pertama ditolak perangkat: catatan sementara dibuang dan hasil gagal tidak dicatat', () => {
+    const { events, journal } = setup();
+    journal.begin(request);
+    journal.scriptStarted('inj-1');
+    journal.scriptRefused('inj-lain');
+    expect(journal.pending()).toHaveLength(1);
+    journal.scriptRefused('inj-1');
+    fail(journal);
+    expect(journal.pending()).toEqual([]);
+    events.close();
+  });
+
   test('gagal menyimpan tidak menggagalkan inject', () => {
     const journal = createInjectJournal({
       events: {

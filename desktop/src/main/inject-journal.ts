@@ -16,6 +16,8 @@ export interface InjectJournal {
   begin(req: InjectRequest): void;
   /** Dipanggil SEBELUM baris skrip pertama dikirim ke perangkat. */
   scriptStarted(id: string): void;
+  /** Perangkat menolak baris pertama: skrip pasti belum jalan, jadi catatannya dibuang. */
+  scriptRefused(id: string): void;
   /** Dipanggil SEBELUM progres diteruskan ke renderer. */
   progress(event: { id: string } & InjectProgressDto): void;
   finish(req: InjectRequest, result: InjectResult): void;
@@ -85,6 +87,15 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
       if (!active || active.id !== id || active.serial === '') return;
       recorded = true;
       provisional(active);
+    },
+    scriptRefused(id) {
+      if (!active || active.id !== id) return;
+      recorded = false;
+      try {
+        deps.events.ack([id]);
+      } catch (error) {
+        console.error('Catatan inject gagal dibuang:', (error as Error).message);
+      }
     },
     progress(event) {
       if (!active || event.id !== active.id || event.stage !== 'verifying') return;

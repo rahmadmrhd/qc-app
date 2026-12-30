@@ -84,6 +84,8 @@ export interface InjectRunnerDeps {
   emitProgress?(event: { id: string } & InjectProgressDto): void;
   /** Sinkron, SEBELUM baris skrip pertama dikirim (catatan inject mode tunggal). */
   onScriptStart?(id: string): void;
+  /** Perangkat menolak baris pertama: skrip pasti belum jalan. */
+  onScriptRefused?(id: string): void;
   /**
    * Baca-ulang info perangkat setelah skrip SSH sukses (tahap `verifying`, butir 64; mode `single` SAJA — Multi tidak
    * disentuh, N2). Opsional: dep ini tidak pernah diteruskan ke runner mode Multi (`index.ts`), jadi hilangnya dep ini
@@ -206,6 +208,7 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
           },
         });
         if (!outcome.ok) {
+          if (outcome.untouched) deps.onScriptRefused?.(req.id);
           const stage = outcome.reason === 'cancelled' ? 'cancelled' : 'failed';
           return { ok: false, stage, message: outcomeMessage(outcome) };
         }

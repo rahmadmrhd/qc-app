@@ -529,6 +529,23 @@ describe('createInjectRunner: onScriptStart', () => {
   });
 });
 
+describe('createInjectRunner: onScriptRefused', () => {
+  test('dipanggil hanya bila sesi menyatakan perangkat tak tersentuh', async () => {
+    installBundle();
+    const onScriptRefused = vi.fn();
+    const { deps, runner } = setup({
+      onScriptRefused,
+      runInject: vi.fn(async () => ({ ok: false, reason: 'error' as const, untouched: true as const })),
+    });
+    await runner.run(input(), new AbortController().signal);
+    expect(onScriptRefused.mock.calls).toEqual([[input().id]]);
+    onScriptRefused.mockClear();
+    vi.mocked(deps.runInject).mockResolvedValueOnce({ ok: false, reason: 'error' });
+    await runner.run(input(), new AbortController().signal);
+    expect(onScriptRefused).not.toHaveBeenCalled();
+  });
+});
+
 describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () => {
   const KNOWN_INFO = { model: 'EdgeRouter', serial: 'SN123', country: 'ID' };
 
