@@ -42,3 +42,12 @@ test('muat ulang yang ditunda proses utama tidak menandai versi dan dicoba lagi'
   window.dispatchEvent(new Event('pagehide'));
   expect(sessionStorage.getItem('qc.ui.autoReload')).toBeNull();
 });
+
+test('muat ulang yang gagal tidak menandai versi dan tidak diulang', async () => {
+  const reload = vi.fn(async () => false);
+  renderHook(() => useAutoUiReload('v2', reload));
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  window.dispatchEvent(new Event('pagehide'));
+  expect(sessionStorage.getItem('qc.ui.autoReload')).toBeNull();
+  expect(reload).toHaveBeenCalledTimes(1);
+});

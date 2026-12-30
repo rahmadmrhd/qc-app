@@ -620,7 +620,7 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AD7 | Buka terminal dan penampil web, lalu pindah halaman | Keduanya tertutup, inject tetap jalan | |
 | AD8 | Di halaman lain dengan status bar tampil, lihat tabel, papan Serah Terima, tombol mengambang, dan bar aksi bawah (jendela sempit) | Tak ada yang tertutup status bar | |
 | AD9 | Tutup paksa aplikasi saat log masih menampilkan baris skrip (sebelum verifikasi), buka lagi | Satu baris draft bertanda perlu dicek ulang; toast menyebut hasil inject tidak diketahui | |
-| AD10 | Inject dengan sandi salah; lalu inject yang skripnya gagal atau dibatalkan di tengah jalan (juga lewat "Hentikan" saat menutup aplikasi, dan dengan UI dimuat ulang sebelum gagal) | Sandi salah: tak ada baris. Selebihnya: tepat satu baris draft bertanda perlu dicek ulang | |
+| AD10 | Inject dengan sandi salah; lalu inject yang skripnya gagal atau dibatalkan di tengah jalan (juga lewat "Hentikan" saat menutup aplikasi, dan dengan UI dimuat ulang sebelum gagal) | Sandi salah: tak ada baris. Selebihnya: tepat satu baris draft bertanda perlu dicek ulang. Perangkat yang menolak membuka kanal untuk baris pertama (sulit dibuat manual; dijaga tes) juga tanpa baris | |
 | AD11 | Auto Inject Tunggal menyala, lalu ada bundel UI baru; matikan Auto Inject | UI tidak dimuat ulang selama menyala; dimuat ulang sesudah dimatikan | |
 | AD12 | Auto Inject Tunggal menyala, klik notifikasi Windows (atau login desktop) | Sesudah dimuat ulang muncul satu toast Auto Inject dimatikan | |
 | AD13 | Multi berjalan dengan Auto Inject dan antrean berisi, keluar akun | Auto Inject mati, yang berjalan selesai, antrean tidak dimulai, satu toast | |

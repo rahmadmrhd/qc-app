@@ -62,8 +62,8 @@ export function useAutoUiReload(
       reloadedAt = Date.now();
       void reloadRef.current().then((ok) => {
         running = false;
-        // Ditunda: jendela tidak dimuat ulang, jadi `pagehide` berikutnya milik orang lain.
-        if (ok === 'deferred') reloadedAt = Number.NEGATIVE_INFINITY;
+        // Ditunda atau galat: jendela tidak dimuat ulang, jadi `pagehide` berikutnya milik orang lain.
+        if (ok !== true) reloadedAt = Number.NEGATIVE_INFINITY;
         // Galat: berhenti mencoba sendiri, spanduk menampilkan pesannya.
         if (!ok) stopped = true;
       });
