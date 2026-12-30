@@ -233,21 +233,28 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         // akhirnya) atau peristiwa lama yang diputar ulang tidak menimpa pilihan atau suntingan sesudahnya.
         const id = input.clientId;
         const at = inject?.at ?? new Date().toISOString();
-        const retarget =
-          known?.outcome !== 'success' &&
+        const newer =
           (id === undefined || (id !== row.clientId && id !== row.injectTarget?.id)) &&
           Date.parse(at) > Date.parse(row.injectTarget?.at ?? row.capturedAt);
-        if (retarget) {
+        // Percobaan dicatat juga pada baris sukses: sesudah hasilnya turun, putaran ulang peristiwa yang sama tidak
+        // boleh terbaca sebagai percobaan baru.
+        if (newer) {
           const next: StagingRow = {
-            ...retargetRow(row, input),
+            ...(known?.outcome === 'success' ? row : retargetRow(row, input)),
             ...(id === undefined ? {} : { injectTarget: { id, at } }),
           };
           setNow(current.map((entry) => (entry === row ? next : entry)));
         }
-        // Waktu yang sama = percobaan ulang peristiwa yang tadi gagal tersimpan: harus benar-benar disimpan dulu.
-        if (!inject || (known && Date.parse(known.at) > Date.parse(inject.at))) {
-          return !retarget || (await persist()) ? 'duplicate' : 'unsaved';
-        }
+        // Hasil yang lebih lama diabaikan; hasil sukses juga tidak diturunkan oleh yang berwaktu sama. Waktu yang sama
+        // selain itu = percobaan ulang peristiwa yang tadi gagal tersimpan: harus benar-benar disimpan dulu.
+        const stale =
+          inject !== undefined &&
+          known !== undefined &&
+          (Date.parse(known.at) > Date.parse(inject.at) ||
+            (known.outcome === 'success' &&
+              inject.outcome !== 'success' &&
+              known.at === inject.at));
+        if (!inject || stale) return !newer || (await persist()) ? 'duplicate' : 'unsaved';
         return (await recordInject(input.serial, inject)) ? 'duplicate' : 'unsaved';
       }
       if (current.length >= SERIAL_LIMITS.tableRows) return 'full';

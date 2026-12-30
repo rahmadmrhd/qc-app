@@ -1,5 +1,9 @@
 import { normalizeSerial, type SerialInject, serialProblem } from '@shared/serials';
-import { applyBulk, type BulkPatch, type StagingRow } from '@/modules/serial/lib/draft';
+import {
+  applyBulk,
+  type BulkPatch,
+  type StagingRow,
+} from '@/modules/serial/lib/draft';
 import { todayWib } from '@/modules/serial/lib/locations';
 
 /** Bahan satu baris draft dari hasil inject: Tipe katalog (= Item Serial Number), BU, dan lokasi dari form inject. */

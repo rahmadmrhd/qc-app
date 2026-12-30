@@ -523,3 +523,53 @@ describe('inject ulang memperbarui target baris yang belum sukses (keputusan pem
     expect(result.current.rows[0]).toMatchObject({ serial2: 'CD34', serialCount: 2 });
   });
 });
+
+describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
+  const inject = (outcome: 'success' | 'failed', at: string) =>
+    ({ outcome, at, model: 'RB', country: '', firmware: '', interface: '' }) as const;
+  // Baris sudah sukses oleh percobaan 1; percobaan 2 gagal dengan target lain.
+  const second: InjectedRowInput = {
+    ...input('AB12'),
+    clientId: 'inj-evt-2',
+    itemId: 'item-2',
+    itemLabel: 'RB-2',
+    locationId: 'loc-2',
+    inject: inject('failed', '2026-11-18T10:00:00.000Z'),
+  };
+  const seeded = async (bridge = createFakeBridge()) => {
+    bridge.draftRows.push({
+      ...savedRow('AB12'),
+      inject: inject('success', '2026-11-18T09:00:00.000Z'),
+    });
+    return ready(bridge);
+  };
+
+  test.each([
+    ['tersimpan', false],
+    ['belum tersimpan', true],
+  ])('%s: target baris yang tadinya sukses tidak berubah', async (_name, broken) => {
+    const bridge = createFakeBridge();
+    const { result } = await seeded(bridge);
+    const save = bridge.draft.save;
+    if (broken) bridge.draft.save = async () => Promise.reject(new Error('disk'));
+    await act(async () => {
+      expect(await result.current.addInjected(second)).toBe(broken ? 'unsaved' : 'duplicate');
+    });
+    bridge.draft.save = save;
+    await act(async () => {
+      expect(await result.current.addInjected(second)).toBe('duplicate');
+    });
+    expect(bridge.draftRows[0]).toMatchObject({ itemId: 'item-1', locationId: 'loc-1' });
+  });
+
+  test('percobaan yang lebih lama atau berwaktu sama tidak menurunkan hasil sukses', async () => {
+    const { result } = await seeded();
+    for (const at of ['2026-11-18T08:30:00.000Z', '2026-11-18T09:00:00.000Z']) {
+      await act(async () => {
+        await result.current.addInjected({ ...second, inject: inject('failed', at) });
+      });
+    }
+    expect(result.current.rows[0]?.inject?.outcome).toBe('success');
+  });
+
+});
