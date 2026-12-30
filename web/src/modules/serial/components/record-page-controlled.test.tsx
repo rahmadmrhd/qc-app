@@ -344,7 +344,7 @@ test('stiker baris kembali kosong selagi konfirmasi terbuka: Simpan dibatalkan d
 });
 
 test('baris berganti lalu ditolak server: alasan dan foto bertahan, tidak disebut tersimpan', async () => {
-  const photo = { id: 'p-1', capturedAt: '2026-11-12T10:00:00.000Z' };
+  const photo = { id: 'p-1', mime: 'image/jpeg', size: 1, thumbUrl: '' };
   const save = await startSave((row) => ({ ...row, proofPhotos: [photo] }));
   await save.confirm();
   await waitFor(() => expect(save.settle()).toBeDefined());
