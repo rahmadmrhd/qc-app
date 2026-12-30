@@ -1427,3 +1427,58 @@ test.each([
     expect(loadDraft('a@gmail.com')[0]).not.toHaveProperty('attempted');
   },
 );
+
+test.each([
+  ['galat tak pasti lalu isian Form QC diubah', []],
+  ['galat tak pasti lalu kirim ulang ditolak FORBIDDEN', ['FORBIDDEN']],
+  ['galat tak pasti lalu kirim ulang ditolak VALIDATION', ['VALIDATION']],
+] as const)('%s: Simpan berikutnya mengirim isi baru', async (_name, refusals) => {
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id !== 'serialReports.create') return baseImpl?.(id, input);
+    reports.push(input);
+    if (reports.length === 1) {
+      return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+    }
+    const refusal = refusals[reports.length - 2];
+    if (refusal) return Promise.reject(new ApiError(refusal, 'Ditolak', '-'));
+    return Promise.resolve({ id: 'r1', number: 'LP-1', activeUnitCount: 1, units: [] });
+  });
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Layar retak');
+  const send = async (button: RegExp) => {
+    await clickSave(button);
+    const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+    await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'x');
+    await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+  };
+  await send(/^Simpan 1 serial/);
+  await screen.findByText(/Penyimpanan terhenti/);
+  if (refusals.length > 0) {
+    await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
+    await waitFor(() => expect(reports).toHaveLength(2));
+  }
+
+  await userEvent.click(screen.getByRole('button', { name: 'Detail S2' }));
+  const edit = await screen.findByRole('dialog', { name: /Ubah baris S2/ });
+  await userEvent.click(within(edit).getByRole('button', { name: 'Ubah isian' }));
+  const qc = (await screen.findAllByRole('dialog')).find((el) =>
+    el.textContent?.includes('Catat Serial Number'),
+  ) as HTMLElement;
+  await userEvent.click(within(qc).getByRole('button', { name: 'Lanjut' }));
+  const failNote = within(qc).getByLabelText(/Catatan tidak lolos/);
+  await userEvent.clear(failNote);
+  await userEvent.type(failNote, 'Casing penyok');
+  await userEvent.click(within(qc).getByRole('button', { name: 'Simpan isian' }));
+  await userEvent.click(within(edit).getByRole('button', { name: 'Terapkan' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  const before = reports.length;
+  await send(/^(Simpan 1 serial|Coba lagi)/);
+  await waitFor(() => expect(reports).toHaveLength(before + 1));
+  expect(JSON.stringify(reports.at(-1)?.units)).toContain('Casing penyok');
+  // Sesudah penolakan pasti tak ada yang tersimpan, jadi `clientId` laporan boleh dipakai ulang.
+  if (refusals.length === 0) expect(reports.at(-1)?.clientId).not.toBe(reports[0]?.clientId);
+});
