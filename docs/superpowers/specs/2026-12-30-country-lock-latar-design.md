@@ -10,7 +10,7 @@ Disetujui pemilik produk 2026-12-30. Dikerjakan SESUDAH cabang terminal (+ revis
 - Status bar interaktif (keputusan 2026-12-30): tiap butir dapat di-hover (ringkasan tambahan) dan diklik (panel rincian: tahap, log ringkas, daftar perangkat Multi, alasan tertahan, tombol "Buka Country Lock"). Di perangkat sentuh dan lewat keyboard, klik/Enter membuka panel yang sama.
 - Auto Inject tetap berjalan saat operator di halaman lain.
 - **Muat ulang (keputusan pemilik produk 2026-12-30; alasan: muat ulang mematikan Auto Inject tanpa diketahui operator).** Muat ulang UI otomatis ditahan selama Auto Inject Tunggal menyala, dan jalan sendiri sesudah dimatikan. Muat ulang yang tidak ditahan (klik notifikasi, login, F5, tombol Muat ulang) tetap terjadi; sesudahnya muncul toast "Auto Inject dimatikan karena tampilan dimuat ulang" satu kali. Multi tidak terdampak: mesinnya di proses utama, Auto Inject-nya tetap menyala.
-- **Akun keluar atau berganti (keputusan pemilik produk 2026-12-30; alasan: antrean dan Auto Inject masih membawa target pengguna lama).** Auto Inject Tunggal dan Multi dimatikan, antrean Multi dijeda (yang antre atau menunggu coba ulang tidak dimulai), dan inject yang sedang berjalan diselesaikan. Pemicunya hanya akun A menjadi keluar atau menjadi B; status akun yang baru dimuat bukan pergantian, dan pemakaian tanpa login tetap boleh. Operator diberi satu toast (keluar: saat itu juga; ganti akun: sesudah tampilan dimuat ulang).
+- **Akun keluar atau berganti (keputusan pemilik produk 2026-12-30; alasan: antrean dan Auto Inject masih membawa target pengguna lama).** Auto Inject Tunggal dan Multi dimatikan, antrean Multi dijeda (yang antre, termasuk yang masih memeriksa lease, dan yang menunggu coba ulang tidak dimulai), dan inject yang sedang berjalan diselesaikan, termasuk yang masih di pemeriksaan awal sebelum skrip. Antrean yang dijeda dipertahankan beserta target batch lamanya, dan perangkat yang sudah di pemeriksaan awal tetap dilanjutkan (keputusan pemilik produk 2026-12-30): menyalakan Auto Inject lagi, Inject All, atau Retry pada batch yang sama memakai target itu; untuk target baru, hentikan lalu mulai Multi lagi. Bila pemeriksaan awal Tunggal menahan inject, coba ulang 10 dtik tidak terjadi karena Auto Inject sudah mati. Pemicunya hanya akun A menjadi keluar atau menjadi B; status akun yang baru dimuat bukan pergantian, dan pemakaian tanpa login tetap boleh. Operator diberi satu toast (keluar: saat itu juga; ganti akun: sesudah tampilan dimuat ulang).
 - Terminal dan penampil web perangkat tetap tertutup saat pindah halaman.
 
 ## Teknis
@@ -32,9 +32,6 @@ Disetujui pemilik produk 2026-12-30. Dikerjakan SESUDAH cabang terminal (+ revis
 - Status bar menempel di dasar area isi (juga halaman login), diukur ke `--status-bar-h`; disembunyikan di `/country-lock`.
 - Sesudah Country Lock dibuka sekali, runtime tetap hidup sampai aplikasi ditutup: ping perangkat dan login SSH dengan kredensial tersimpan tetap berjalan di halaman mana pun.
 - Galat runtime (render atau gagal memuat potongan) dibatasi error boundary sendiri: halaman lain tetap jalan dan operator diberi tahu lewat toast.
-
-## Batas yang diketahui (2026-12-30)
-- Antrean Multi yang dijeda karena akun berganti tetap membawa target batch lama: menyalakan Auto Inject lagi, Inject All, atau Retry pada batch yang sama memakai target itu. Untuk target baru, hentikan lalu mulai Multi lagi.
 
 ## Belum diuji
 Belum dicoba di aplikasi desktop terpasang maupun dengan perangkat nyata (checklist `docs/e2e-checklist-desktop.md` bagian AD).
