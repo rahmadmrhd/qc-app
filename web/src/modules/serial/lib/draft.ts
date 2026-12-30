@@ -921,12 +921,16 @@ export function sendKeyOf(row: StagingRow): string {
 
 /** Baris yang disunting (jalur apa pun) sesudah terkirim: dilepas dari kiriman itu; selain itu apa adanya. */
 export function detachEditedRow(row: StagingRow): StagingRow {
-  const key = row.sentKey;
-  if (key === undefined || key === sendKeyOf(row)) return row;
-  return detachSentRow(row, {
+  if (row.sentKey === undefined || row.sentKey === sendKeyOf(row)) return row;
+  return detachSentRow(row, sentPartsOf(row.sentKey));
+}
+
+/** Mode dan stiker isi yang terkirim, dibaca dari `sendKeyOf`: baris kini mungkin sudah disunting. */
+export function sentPartsOf(key: string): { mode: 'new' | 'recheck'; stickers: true[] } {
+  return {
     mode: key.startsWith('["recheck"') ? 'recheck' : 'new',
     stickers: key.startsWith('["new",["') ? [true] : [],
-  });
+  };
 }
 
 /**

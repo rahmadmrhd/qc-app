@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
-import { addSerials, type DraftControl, detachRetargeted, type StagingRow } from '../lib/draft';
+import { addSerials, type DraftControl, detachRetargeted, sendKeyOf, type StagingRow } from '../lib/draft';
 import { parseDraftRows } from '../lib/draft-store';
 import { optionsApi, testMe } from '../test-support';
 
@@ -390,6 +390,16 @@ test.each([
   ['cek ulang sukses saat target berganti', succeeded({ mode: 'recheck' }), true],
   ['catat baru berstiker putus, lalu jadi cek ulang', attempted({ stickers: [sticker] }), true],
   ['catat baru tanpa stiker', attempted({ stickers: [] }), false],
+  [
+    'catat baru berstiker putus, stikernya dikosongkan Ubah massal, lalu di-inject ulang',
+    attempted({ stickers: null, sentKey: sendKeyOf({ ...base, stickers: [sticker] }) }),
+    true,
+  ],
+  [
+    'cek ulang putus, mode baris berganti, lalu di-inject ulang',
+    attempted({ mode: 'new', sentKey: sendKeyOf({ ...base, mode: 'recheck' }) }),
+    true,
+  ],
   ['cek ulang biasa', { ...base }, false],
 ])('konfirmasi cek ulang dobel: %s', async (_name, row, asked) => {
   const sent: unknown[] = [];
