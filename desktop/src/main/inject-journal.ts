@@ -1,6 +1,6 @@
 // Catatan inject Tunggal di proses utama (jembatan v31): keadaan yang sedang berjalan dan hasil yang belum dicatat ke
 // draft, agar selamat dari muat ulang tampilan. Pola peristiwa Multi: ditulis sebelum renderer diberi tahu, dibuang
-// hanya lewat ack. Sesudah baris pertama terkirim catatannya tidak pernah dibuang di sini, apa pun akhir inject-nya. Gagal menulis TIDAK menggagalkan inject (renderer hidup tetap mencatatnya seperti biasa).
+// hanya lewat ack. Sesudah baris pertama terkirim catatannya hanya dibuang di sini bila perangkat menolak membuka kanal baris itu (`scriptRefused`). Gagal menulis TIDAK menggagalkan inject (renderer hidup tetap mencatatnya seperti biasa).
 
 import { UNKNOWN_INJECT_MESSAGE } from '@countrylock/bridge-channels';
 import type {
