@@ -105,6 +105,8 @@ export interface StagingRow {
   source: 'manual' | 'countrylock';
   /** Hasil inject Country Lock terakhir perangkat ini; ikut disimpan ke riwayat Serial Number. */
   inject?: SerialInject;
+  /** Percobaan inject yang terakhir menentukan Item/BU/lokasi baris; peristiwa yang lebih lama tidak boleh menimpanya. */
+  injectTarget?: { id: string; at: string };
   /** `null` = bawaan semua stiker yang berlaku; diisi klien saat opsi stiker dimuat. */
   stickers: StagingSticker[] | null;
   /**

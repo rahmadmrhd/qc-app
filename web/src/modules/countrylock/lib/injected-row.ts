@@ -1,5 +1,5 @@
 import { normalizeSerial, type SerialInject, serialProblem } from '@shared/serials';
-import type { StagingRow } from '@/modules/serial/lib/draft';
+import { applyBulk, type BulkPatch, type StagingRow } from '@/modules/serial/lib/draft';
 import { todayWib } from '@/modules/serial/lib/locations';
 
 /** Bahan satu baris draft dari hasil inject: Tipe katalog (= Item Serial Number), BU, dan lokasi dari form inject. */
@@ -19,6 +19,34 @@ export interface InjectedRowInput {
   serialCount?: 1 | 2;
   /** Hasil inject yang sudah final (mode Multi); mode Tunggal mengisinya belakangan lewat `recordInject`. */
   inject?: SerialInject;
+}
+
+/**
+ * Item, BU, dan lokasi baris yang belum sukses mengikuti percobaan inject terbaru (keputusan pemilik 2026-12-30). Nilai
+ * kosong tidak menghapus isian. SN 2 tidak pernah dibuang: baris yang menjadi bernomor satu menahan Simpan sampai
+ * operator mengosongkannya.
+ */
+export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRow {
+  const itemChanged = input.itemId !== '' && input.itemId !== row.itemId;
+  const patch: BulkPatch = {
+    ...(itemChanged
+      ? { itemId: input.itemId, itemLabel: input.itemLabel, serialCount: input.serialCount ?? 1 }
+      : {}),
+    ...(input.buId !== '' && input.buId !== row.buId
+      ? { buId: input.buId, buLabel: input.buLabel }
+      : {}),
+    ...(input.locationId !== '' && input.locationId !== row.locationId
+      ? { locationId: input.locationId, locationLabel: input.locationLabel }
+      : {}),
+  };
+  if (Object.keys(patch).length === 0) return row;
+  const [next = row] = applyBulk([row], new Set([row.clientId]), patch);
+  // Minimum foto milik Item lama; yang baru ditegakkan server.
+  const { proofMin: _old, ...withoutProofMin } = next;
+  return {
+    ...(itemChanged ? withoutProofMin : next),
+    ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
+  };
 }
 
 /**

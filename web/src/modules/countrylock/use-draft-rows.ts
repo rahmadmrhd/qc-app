@@ -8,7 +8,7 @@ import type { RowsUpdate, StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
 import { injectNeedsRecheck } from './lib/device-records';
-import { buildInjectedRow, type InjectedRowInput } from './lib/injected-row';
+import { buildInjectedRow, type InjectedRowInput, retargetRow } from './lib/injected-row';
 import { mergePending } from './lib/pending-migration';
 
 /** Pesan galat dari proses utama: awalan "Error invoking remote method ..." milik Electron dibuang. */
@@ -225,10 +225,29 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       if (isRegistered(input.serial)) {
         // Inject ulang serial yang sudah ada di draft: hasil terbarunya tetap dicatat pada baris itu.
         const key = normalizeSerial(input.serial);
-        const known = current.find((row) => row.serial === key)?.inject;
+        const row = current.find((entry) => entry.serial === key);
+        if (!row) return 'duplicate';
+        const known = row.inject;
         const { inject } = input;
+        // Target ikut percobaan terbaru selama baris belum sukses. Percobaan yang sama (tahap verifikasi lalu hasil
+        // akhirnya) atau peristiwa lama yang diputar ulang tidak menimpa pilihan atau suntingan sesudahnya.
+        const id = input.clientId;
+        const at = inject?.at ?? new Date().toISOString();
+        const retarget =
+          known?.outcome !== 'success' &&
+          (id === undefined || (id !== row.clientId && id !== row.injectTarget?.id)) &&
+          Date.parse(at) > Date.parse(row.injectTarget?.at ?? row.capturedAt);
+        if (retarget) {
+          const next: StagingRow = {
+            ...retargetRow(row, input),
+            ...(id === undefined ? {} : { injectTarget: { id, at } }),
+          };
+          setNow(current.map((entry) => (entry === row ? next : entry)));
+        }
         // Waktu yang sama = percobaan ulang peristiwa yang tadi gagal tersimpan: harus benar-benar disimpan dulu.
-        if (!inject || (known && Date.parse(known.at) > Date.parse(inject.at))) return 'duplicate';
+        if (!inject || (known && Date.parse(known.at) > Date.parse(inject.at))) {
+          return !retarget || (await persist()) ? 'duplicate' : 'unsaved';
+        }
         return (await recordInject(input.serial, inject)) ? 'duplicate' : 'unsaved';
       }
       if (current.length >= SERIAL_LIMITS.tableRows) return 'full';

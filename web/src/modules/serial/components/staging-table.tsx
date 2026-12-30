@@ -110,7 +110,10 @@ export function rowStatus(
   if (row.itemId === '') return { tone: 'warn', text: 'Tipe belum dipilih' };
   if (isIncomplete(row)) return { tone: 'warn', text: 'SN ke-2 belum diisi' };
   if ((row.serial2 ?? '') !== '' && row.serialCount !== 2) {
-    return { tone: 'error', text: 'Tipe ini bernomor satu: kosongkan SN 2 atau ganti tipe' };
+    return {
+      tone: 'error',
+      text: `Tipe ini bernomor satu: kosongkan SN 2 (${row.serial2}) atau ganti tipe`,
+    };
   }
   const buProblem = existingBuProblem(row);
   if (buProblem !== null) return { tone: 'error', text: buProblem };
