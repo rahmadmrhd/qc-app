@@ -1,8 +1,9 @@
 // Bundel UI baru di aplikasi desktop dipasang sendiri begitu siap (keputusan pemilik 2026-12-24), tidak menunggu aplikasi
 // ditutup atau tombol ditekan. Yang ditunggu hanya pekerjaan yang akan hilang: formulir atau dialog terbuka, penulisan yang
-// berjalan, dan ketikan terakhir. Inject dan penerapan router dijaga proses utama (`ui.reload` tidak berbuat apa-apa).
+// berjalan, ketikan terakhir, dan Auto Inject yang sedang menyala (keputusan pemilik 2026-12-30). Inject dan penerapan router dijaga proses utama (`ui.reload` tidak berbuat apa-apa).
 
 import { useEffect, useRef } from 'react';
+import { isAutoInjectOn } from './pwa/busy';
 import { isSafeToReload } from './pwa/safe-reload';
 
 const CHECK_MS = 1_000;
@@ -47,6 +48,8 @@ export function useAutoUiReload(version: string | null, reload: () => Promise<bo
     window.addEventListener('pagehide', leaving);
     const timer = setInterval(() => {
       if (running || stopped || Date.now() - lastInput < QUIET_MS || !isSafeToReload()) return;
+      // Muat ulang mematikan Auto Inject Tunggal: ditunda sampai dimatikan operator.
+      if (isAutoInjectOn()) return;
       running = true;
       void reloadRef.current().then((ok) => {
         running = false;

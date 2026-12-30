@@ -269,3 +269,35 @@ test('simpan hasil akhir gagal: peristiwa tidak di-ack sampai hasilnya benar-ben
   await waitFor(() => expect(bridge.singleEvents).toHaveLength(0));
   expect(stored).toMatchObject([{ clientId: `inj-evt-${id}`, inject: { outcome: 'success' } }]);
 });
+
+const autoToasts = (info: { mock: { calls: unknown[][] } }) =>
+  info.mock.calls.filter(([text]) => String(text).startsWith('Auto Inject dimatikan'));
+
+const autoBox = () => screen.getByRole('checkbox', { name: 'Auto Inject' });
+
+async function enableAuto() {
+  await userEvent.click(autoBox());
+  await userEvent.click(await screen.findByRole('button', { name: /lanjut/i }));
+  await waitFor(() => expect(currentCountryLock()?.lock.state.autoInject).toBe(true));
+}
+
+test('muat ulang saat Auto Inject menyala: toast muncul sesudah dimuat ulang, sekali', async () => {
+  const info = vi.spyOn(toast, 'info');
+  const bridge = createFakeBridge();
+  const first = render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await enableAuto();
+  act(() => void window.dispatchEvent(new Event('pagehide')));
+  first.unmount();
+  expect(autoToasts(info)).toHaveLength(0);
+  const second = render(<App bridge={bridge} page={false} />);
+  await waitFor(() =>
+    expect(info).toHaveBeenCalledWith(
+      'Auto Inject dimatikan karena tampilan dimuat ulang',
+      expect.anything(),
+    ),
+  );
+  second.unmount();
+  render(<App bridge={bridge} page={false} />);
+  expect(autoToasts(info)).toHaveLength(1);
+});

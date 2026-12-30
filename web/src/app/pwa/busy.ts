@@ -35,7 +35,10 @@ export function beginBusy(kind: 'write' | 'reload' = 'write'): () => void {
   return hold(kind === 'write' ? tokens : reloadHolds);
 }
 
-/** Auto Inject Tunggal menyala (dilaporkan ke proses utama desktop, tak menahan muat ulang). */
+/**
+ * Auto Inject Tunggal menyala: dilaporkan ke proses utama desktop dan menahan muat ulang UI otomatis. Bukan penulisan,
+ * jadi klik notifikasi tetap boleh memuat halaman.
+ */
 export function holdAutoInject(): () => void {
   return hold(autoInjects);
 }
