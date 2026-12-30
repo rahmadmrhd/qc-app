@@ -385,6 +385,14 @@ test.each([
   ['Ubah massal dengan Tipe yang sama', () => bulkItem('Cisco C9200'), false],
   ['Ubah baris tanpa perubahan', () => editRow(), false],
   [
+    'Ubah baris mengisi catatan lalu mengosongkannya lagi',
+    async () => {
+      await editRow(() => userEvent.type(screen.getByLabelText('Catatan baris'), 'lecet'));
+      await editRow(() => userEvent.clear(screen.getByLabelText('Catatan baris')));
+    },
+    false,
+  ],
+  [
     'Ubah baris mengisi catatan',
     () => editRow(() => userEvent.type(screen.getByLabelText('Catatan baris'), 'lecet')),
     true,

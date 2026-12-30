@@ -1393,7 +1393,10 @@ function RecordPageInner({
       const problem = takenProblem(clientId, serial, serial2);
       if (problem !== null) return problem;
       const current = rowsRef.current.find((row) => row.clientId === clientId);
-      if (current?.serial === serial && (serial2 === undefined || serial2 === current.serial2)) {
+      if (
+        current?.serial === serial &&
+        (serial2 === undefined || serial2 === (current.serial2 ?? ''))
+      ) {
         return null;
       }
       dropAmbiguousFor(new Set([clientId]));
@@ -1631,9 +1634,15 @@ function RecordPageInner({
     }
     patchRow(detailId, (row) => {
       const next = build(row);
-      // Isi sama dengan yang terkirim (tanpa perubahan, atau dikembalikan) = masih kiriman yang sama.
-      const sent = row.sentKey ?? (row.attempted ? sendKeyOf(row) : undefined);
-      return sendKeyOf(next) === sent ? { ...next, attempted: true } : next;
+      // Penanda hanya dipertahankan, tak pernah dibuat: baris laporan menggantung cuma punya `sentKey`, dan `attempted`
+      // membuatnya lolos dari pencarian sesudah halaman dimuat ulang. Isi yang berbeda dilepas saat Simpan (`sentKey`).
+      const keep =
+        row.attempted &&
+        (sendKeyOf(next) === (row.sentKey ?? sendKeyOf(row)) ||
+          (row.sentKey !== undefined &&
+            next.serial === row.serial &&
+            (next.serial2 ?? '') === (row.serial2 ?? '')));
+      return keep ? { ...next, attempted: true } : next;
     });
     setDetailId(null);
   }

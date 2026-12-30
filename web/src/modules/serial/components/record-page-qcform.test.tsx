@@ -442,6 +442,10 @@ test.each([
       const detail = await screen.findByRole('dialog', { name: /S2/ });
       await userEvent.click(within(detail).getByRole('button', { name: 'Terapkan' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // Terapkan tidak boleh MEMBUAT penanda: baris laporan menggantung hanya punya `sentKey`.
+      window.dispatchEvent(new Event('pagehide'));
+      expect(loadDraft('a@gmail.com')[1]?.sentKey).toBeDefined();
+      expect(loadDraft('a@gmail.com')[1]).not.toHaveProperty('attempted');
     }
     await userEvent.click(
       await screen.findByRole('button', { name: /^(Coba lagi|Simpan 2 serial)$/ }),
