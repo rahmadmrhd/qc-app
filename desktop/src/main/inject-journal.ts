@@ -1,7 +1,8 @@
 // Catatan inject Tunggal di proses utama (jembatan v31): keadaan yang sedang berjalan dan hasil yang belum dicatat ke
 // draft, agar selamat dari muat ulang tampilan. Pola peristiwa Multi: ditulis sebelum renderer diberi tahu, dibuang
-// hanya lewat ack. Gagal menulis TIDAK menggagalkan inject (renderer hidup tetap mencatatnya seperti biasa).
+// lewat ack, atau oleh catatan ini sendiri bila skrip gagal sebelum verifikasi selagi aplikasi masih hidup. Gagal menulis TIDAK menggagalkan inject (renderer hidup tetap mencatatnya seperti biasa).
 
+import { UNKNOWN_INJECT_MESSAGE } from '@countrylock/bridge-channels';
 import type {
   ActiveInject,
   InjectProgressDto,
@@ -13,6 +14,8 @@ import type { SingleEventStore } from './store/multi-event-store';
 
 export interface InjectJournal {
   begin(req: InjectRequest): void;
+  /** Dipanggil SEBELUM baris skrip pertama dikirim ke perangkat. */
+  scriptStarted(id: string): void;
   /** Dipanggil SEBELUM progres diteruskan ke renderer. */
   progress(event: { id: string } & InjectProgressDto): void;
   finish(req: InjectRequest, result: InjectResult): void;
@@ -30,8 +33,10 @@ export interface InjectJournalDeps {
 export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
   const now = deps.now ?? Date.now;
   let active: ActiveInject | null = null;
-  /** Serial inject berjalan sudah diketahui, jadi hasilnya wajib dicatat apa pun akhirnya. */
-  let recorded = false;
+  /** Skrip mulai dikirim: perangkat bisa setengah di-inject, jadi sudah ada catatan sementara. */
+  let started = false;
+  /** Skrip selesai (tahap `verifying`): renderer sudah punya barisnya, jadi hasil apa pun dicatat. */
+  let verified = false;
 
   const write = (
     current: ActiveInject,
@@ -54,9 +59,14 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
     }
   };
 
+  /** Hasil belum diketahui: bila aplikasi mati sekarang, barisnya tetap tercatat dan ditandai perlu dicek ulang. */
+  const provisional = (current: ActiveInject): void =>
+    write(current, 'failed', '', UNKNOWN_INJECT_MESSAGE);
+
   return {
     begin(req) {
-      recorded = false;
+      started = false;
+      verified = false;
       active = req.record
         ? {
             ...req.record,
@@ -70,20 +80,24 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
         : null;
       if (active) deps.emitActive(active);
     },
+    scriptStarted(id) {
+      if (!active || active.id !== id || active.serial === '') return;
+      started = true;
+      provisional(active);
+    },
     progress(event) {
       if (!active || event.id !== active.id || event.stage !== 'verifying' || !event.info) return;
       active = { ...active, serial: event.info.serial, model: event.info.model };
       if (active.serial === '') return;
-      recorded = true;
-      // Hasil belum diketahui: bila aplikasi mati di sini, barisnya tetap tercatat dan ditandai perlu dicek ulang.
-      write(active, 'failed', '', 'Hasil inject tidak diketahui');
+      verified = true;
+      provisional(active);
     },
     finish(req, result) {
       const current = active;
       if (!current || current.id !== req.id) return;
       active = null;
       const serial = result.info?.serial || current.serial;
-      if (serial !== '' && (recorded || result.ok)) {
+      if (serial !== '' && (verified || result.ok)) {
         const outcome = result.ok
           ? 'success'
           : result.stage === 'cancelled'
@@ -95,6 +109,13 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
           result.ok ? (result.info?.country ?? '') : '',
           result.message,
         );
+      } else if (started) {
+        // Skrip gagal biasa: tidak boleh muncul lagi sebagai hasil pulihan "tidak diketahui".
+        try {
+          deps.events.ack([current.id]);
+        } catch (error) {
+          console.error('Catatan inject gagal dibuang:', (error as Error).message);
+        }
       }
       deps.emitActive(null);
     },

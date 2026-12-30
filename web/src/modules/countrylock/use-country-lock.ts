@@ -4,7 +4,10 @@
 // `inject.run` sukses.
 // Semua efek samping ada di sini; aturan murninya di `@countrylock/*`.
 
-import { CREDENTIAL_TRY_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import {
+  CREDENTIAL_TRY_BRIDGE_VERSION,
+  UNKNOWN_INJECT_MESSAGE,
+} from '@countrylock/bridge-channels';
 import type {
   BundleDto,
   BundleStatus,
@@ -1373,7 +1376,9 @@ export function useCountryLock(
           ? successText(country)
           : event.outcome === 'cancelled'
             ? 'Inject dibatalkan'
-            : `Inject gagal: ${message}`;
+            : event.message === UNKNOWN_INJECT_MESSAGE
+              ? `${message}, perlu dicek ulang`
+              : `Inject gagal: ${message}`;
       if (event.outcome === 'success') injectedSerialsRef.current.add(key);
       const at = Date.parse(event.at);
       const info = { model: event.model, serial: event.serial, country: event.country };

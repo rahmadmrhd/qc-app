@@ -555,6 +555,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     ensureBundle: () => deps.bundles.ensure(),
     fetchHostKey: deps.fetchHostKey,
     runInject: deps.runInject,
+    onScriptStart: (id) => journal.scriptStarted(id),
     emitProgress: (event) => {
       journal.progress(event);
       deps.emitProgress(event);

@@ -89,6 +89,43 @@ describe('createInjectJournal', () => {
     events.close();
   });
 
+  test('aplikasi mati di tengah skrip: satu catatan "perlu dicek ulang" bertahan', () => {
+    const { events, journal } = setup();
+    journal.begin(request);
+    journal.scriptStarted('inj-1');
+    events.close();
+    const reopened = openSingleEventStore(join(dir, 'draft.db'));
+    expect(reopened.list()).toMatchObject([
+      { eventId: 'inj-1', serial: 'SERI1', outcome: 'failed', country: '' },
+    ]);
+    expect(reopened.list()).toHaveLength(1);
+    reopened.close();
+  });
+
+  test('tahap berikutnya memperbarui catatan yang sama, bukan baris baru', () => {
+    const { events, journal } = setup();
+    journal.begin(request);
+    journal.scriptStarted('inj-1');
+    journal.progress(verifying);
+    journal.finish(request, { ok: true, stage: 'completed', message: 'Inject selesai' });
+    expect(journal.pending()).toMatchObject([{ eventId: 'inj-1', outcome: 'success' }]);
+    expect(journal.pending()).toHaveLength(1);
+    events.close();
+  });
+
+  test.each(['failed', 'cancelled'] as const)(
+    'skrip %s biasa tidak tersisa sebagai hasil pulihan',
+    (stage) => {
+      const { events, journal } = setup();
+      journal.begin(request);
+      journal.scriptStarted('inj-1');
+      expect(journal.pending()).toHaveLength(1);
+      journal.finish(request, { ok: false, stage, message: 'x' });
+      expect(journal.pending()).toEqual([]);
+      events.close();
+    },
+  );
+
   test('gagal menyimpan tidak menggagalkan inject', () => {
     const journal = createInjectJournal({
       events: {

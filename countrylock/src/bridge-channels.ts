@@ -147,6 +147,8 @@ export const INJECT_PROGRESS_EVENT = 'qc:inject:progress';
  * dapat dibaca (`inject.active`), agar selamat dari muat ulang tampilan. `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
  */
 export const SINGLE_EVENT_BRIDGE_VERSION = 31;
+/** Pesan catatan yang dibuat saat skrip mulai dan belum diganti hasil (mis. aplikasi mati di tengahnya). */
+export const UNKNOWN_INJECT_MESSAGE = 'Hasil inject tidak diketahui';
 /** `ActiveInject | null` (proses utama -> renderer). */
 export const INJECT_ACTIVE_EVENT = 'qc:inject:activeState';
 /** Peristiwa status login berubah (proses utama -> renderer); isinya hanya `AuthStatus`, tanpa token. */
