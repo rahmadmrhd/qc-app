@@ -3,6 +3,7 @@ import {
   applyBulk,
   type BulkPatch,
   clearOutcome,
+  detachSentRow,
   type StagingRow,
 } from '@/modules/serial/lib/draft';
 import { todayWib } from '@/modules/serial/lib/locations';
@@ -55,11 +56,12 @@ export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRo
   const [next = row] = applyBulk([row], new Set([row.clientId]), patch);
   // Minimum foto milik Item lama; yang baru ditegakkan server.
   const { proofMin: _old, ...withoutProofMin } = next;
-  return {
-    // Pesan penolakan server milik target lama.
-    ...clearOutcome(itemChanged ? withoutProofMin : next),
+  const retargeted: StagingRow = {
+    ...(itemChanged ? withoutProofMin : next),
     ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
   };
+  // Pesan penolakan server milik target lama; baris yang mungkin sudah tersimpan juga melepas kiriman lamanya.
+  return row.attempted ? detachSentRow(retargeted) : clearOutcome(retargeted);
 }
 
 /**

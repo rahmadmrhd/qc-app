@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
 import { addSerials, type DraftControl, type StagingRow } from '../lib/draft';
 import { optionsApi, testMe } from '../test-support';
@@ -169,6 +170,66 @@ test('hideTitle menyembunyikan judul; tanpa itu judul tampil', async () => {
 test('saveFailed menampilkan peringatan draft tidak tersimpan', async () => {
   renderHarness({ initial: seedRows(['AAA111']), onReplace: vi.fn(), saveFailed: true });
   expect(await screen.findByRole('alert')).toHaveTextContent('Draft tidak tersimpan otomatis');
+});
+
+function reinjected(serial: string): StagingRow {
+  const [row] = seedRows([serial]);
+  return retargetRow(
+    { ...(row as StagingRow), attempted: true, result: 'error', message: 'Koneksi terputus' },
+    {
+      serial,
+      itemId: 'i1',
+      itemLabel: 'Cisco C9200',
+      buId: 'b1',
+      buLabel: 'BU1',
+      locationId: 'l2',
+      locationLabel: 'Bandung (BDG)',
+    },
+  );
+}
+
+test.each([
+  ['server sudah menyimpan: baris ditahan sebagai duplikat', true],
+  ['server belum menyimpan: baris tetap tersimpan', false],
+])('jawaban putus lalu inject ulang bertarget lain, %s', async (_name, stored) => {
+  const sent: { rows: { clientId: string; locationId: string }[] }[] = [];
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id === 'serials.lookupMany') {
+      const found = {
+        serial: 'AAA111',
+        id: 's1',
+        itemId: 'i1',
+        itemLabel: 'Cisco C9200',
+        buId: 'b1',
+        buCode: 'BU1',
+        status: 'good',
+        hasOpenCase: false,
+        recheckBuIds: ['b1'],
+        proofRequired: false,
+        proofMin: 0,
+      };
+      return Promise.resolve({ found: stored ? [found] : [] });
+    }
+    if (id === 'serials.saveBatch') sent.push(input);
+    return optionsApi(id, input);
+  });
+  renderHarness({ initial: [reinjected('AAA111')], onReplace: vi.fn() });
+  await userEvent.click(
+    await screen.findByRole('button', { name: /^(Simpan 1 serial|Coba lagi)/ }),
+  );
+  if (stored) {
+    expect(await screen.findAllByText(/Serial sudah tercatat/)).not.toHaveLength(0);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  } else {
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.rows[0]).toMatchObject({ locationId: 'l2' });
+    expect(sent[0]?.rows[0]?.clientId).not.toBe('id-00000001');
+  }
 });
 
 test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {

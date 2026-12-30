@@ -19,6 +19,7 @@ import {
   splitSerialInput,
   splitSerialPairInput,
 } from '@shared/serials';
+import { newUuid } from '@/lib/uuid';
 import type { ProofPhotoRef } from './proof-source';
 import { applyRowVerdict, rowVerdict, type StagingQcForm, toRowQcForm } from './qc-form';
 import type { DraftProofUploads } from './use-draft-proof-uploads';
@@ -886,6 +887,15 @@ export function applyLookupCounted(
   const marked = markSameUnit(next);
   const final = touched || marked !== next ? marked : (rows as StagingRow[]);
   return { rows: final, changed };
+}
+
+/**
+ * Baris yang tak lagi sama dengan kiriman sebelumnya. `clientId` baru: server hanya membandingkan serial dan BU, jadi
+ * `clientId` lama dianggap kiriman ulang dan isi barunya terbuang diam-diam.
+ */
+export function detachSentRow(row: StagingRow): StagingRow {
+  const { attempted: _sent, ...rest } = clearOutcome(row);
+  return { ...rest, clientId: newUuid() };
 }
 
 /** Baris tanpa hasil Simpan sebelumnya (isinya berubah). */
