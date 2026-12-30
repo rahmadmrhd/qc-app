@@ -572,4 +572,18 @@ describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
     expect(result.current.rows[0]?.inject?.outcome).toBe('success');
   });
 
+  test('Item sama: jumlah nomor per unit ikut percobaan terbaru', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result } = await ready(bridge);
+    await act(async () => {
+      await result.current.addInjected({
+        ...input('AB12'),
+        clientId: 'inj-evt-2',
+        serialCount: 2,
+      });
+    });
+    expect(result.current.rows[0]).toMatchObject({ serialCount: 2 });
+  });
+
 });

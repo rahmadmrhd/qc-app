@@ -32,10 +32,17 @@ export interface InjectedRowInput {
  */
 export function retargetRow(row: StagingRow, input: InjectedRowInput): StagingRow {
   const itemChanged = input.itemId !== '' && input.itemId !== row.itemId;
+  // Item yang sama pun dapat berganti jumlah nomor per unit.
+  const countChanged =
+    input.itemId !== '' &&
+    input.serialCount !== undefined &&
+    input.serialCount !== (row.serialCount ?? 1);
   const patch: BulkPatch = {
     ...(itemChanged
       ? { itemId: input.itemId, itemLabel: input.itemLabel, serialCount: input.serialCount ?? 1 }
-      : {}),
+      : countChanged
+        ? { serialCount: input.serialCount }
+        : {}),
     ...(input.buId !== '' && input.buId !== row.buId
       ? { buId: input.buId, buLabel: input.buLabel }
       : {}),
