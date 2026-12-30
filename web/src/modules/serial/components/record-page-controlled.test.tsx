@@ -10,6 +10,7 @@ import { mockMatchMedia } from '@/test/match-media';
 import {
   addSerials,
   type DraftControl,
+  detachEditedRow,
   detachRetargeted,
   type StagingRow,
   sendKeyOf,
@@ -457,4 +458,14 @@ test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
   expect(await screen.findByText(/1 baris belum lengkap/)).toBeInTheDocument();
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   expect(apiMock.mock.calls.filter(([id]) => id === 'serials.saveBatch')).toHaveLength(0);
+});
+
+test.each([
+  ['SN 2 saja berganti', { serial2: 'SN9' }, 'new'],
+  ['kedua nomor berganti', { serial: 'B2', serial2: 'SN9' }, undefined],
+])('penanda mungkin tersimpan sesudah %s: %s', (_name, patch, marker) => {
+  const sent = { ...base, serial2: 'SN2', stickers: [sticker] };
+  const row = detachEditedRow({ ...sent, ...patch, sentKey: sendKeyOf(sent) });
+  expect(row.clientId).not.toBe(sent.clientId);
+  expect(row.maybeSaved).toBe(marker);
 });

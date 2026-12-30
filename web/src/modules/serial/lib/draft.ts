@@ -927,14 +927,42 @@ export function sendKeyOf(row: StagingRow): string {
 /** Baris yang disunting (jalur apa pun) sesudah terkirim: dilepas dari kiriman itu; selain itu apa adanya. */
 export function detachEditedRow(row: StagingRow): StagingRow {
   if (row.sentKey === undefined || row.sentKey === sendKeyOf(row)) return row;
-  return detachSentRow(row, sentPartsOf(row.sentKey));
+  const sent = sentPartsOf(row.sentKey);
+  // Unit lain sama sekali: penanda milik serial lama tak ikut ke `clientId` baru.
+  if (!sharesNumber(sent.numbers, serialsOf(row))) {
+    const { maybeSaved: _marker, ...other } = row;
+    return detachSentRow(other);
+  }
+  return detachSentRow(row, sent);
 }
 
-/** Mode dan stiker isi yang terkirim, dibaca dari `sendKeyOf`: baris kini mungkin sudah disunting. */
-export function sentPartsOf(key: string): { mode: 'new' | 'recheck'; stickers: true[] } {
+const sharesNumber = (a: readonly string[], b: readonly string[]) => a.some((n) => b.includes(n));
+
+/** Serial baris diganti: bila tak ada nomor yang sama, penanda "mungkin tersimpan" milik unit lama dibuang. */
+export function forgetOtherUnit(before: StagingRow, after: StagingRow): StagingRow {
+  if (sharesNumber(serialsOf(before), serialsOf(after))) return after;
+  const { maybeSaved: _marker, ...rest } = after;
+  return rest;
+}
+
+/** Mode, stiker, dan nomor isi yang terkirim, dibaca dari `sendKeyOf`: baris kini mungkin sudah disunting. */
+export function sentPartsOf(key: string): {
+  mode: 'new' | 'recheck';
+  stickers: true[];
+  numbers: string[];
+} {
+  let parts: unknown[] = [];
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (Array.isArray(parsed)) parts = parsed;
+  } catch {
+    // Kunci dari penyimpanan yang rusak: dianggap tanpa isi.
+  }
+  const [mode, stickers, ...rest] = parts;
   return {
-    mode: key.startsWith('["recheck"') ? 'recheck' : 'new',
-    stickers: key.startsWith('["new",["') ? [true] : [],
+    mode: mode === 'recheck' ? 'recheck' : 'new',
+    stickers: mode !== 'recheck' && Array.isArray(stickers) && stickers.length > 0 ? [true] : [],
+    numbers: rest.slice(0, 2).filter((n): n is string => typeof n === 'string' && n !== ''),
   };
 }
 

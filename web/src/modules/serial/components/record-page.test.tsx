@@ -702,3 +702,39 @@ test('catatan disunting selagi Simpan ulang masih mencari: tidak dikirim dengan 
   await screen.findByText(/Baris berubah selagi menunggu konfirmasi/);
   expect(sent).toHaveLength(1);
 });
+
+test('cek ulang putus lalu serialnya diganti: clientId baru tanpa konfirmasi cek ulang dobel', async () => {
+  const [row] = stagingRows(['A1']);
+  saveDraft('a@gmail.com', [{ ...(row as StagingRow), mode: 'recheck' }]);
+  const original = apiMock.getMockImplementation();
+  const sent: string[] = [];
+  const asked = new Set<string>();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      const serials = input.serials as string[];
+      for (const serial of serials) asked.add(serial);
+      return Promise.resolve({
+        found: serials.map((serial) => ({ ...foundA1, serial, id: `s-${serial}` })),
+      });
+    }
+    if (id !== 'serials.saveBatch') return original?.(id, input);
+    sent.push((input.rows as { clientId: string }[])[0]?.clientId ?? '');
+    return sent.length === 1 ? Promise.reject(new Error('putus')) : original?.(id, input);
+  });
+  renderPage();
+  await waitFor(() => expect(asked).toContain('A1'));
+  await clickSaveRow(/^Simpan/);
+  await screen.findByRole('button', { name: 'Coba lagi' });
+  const field = screen.getByRole('textbox', { name: /^Serial / });
+  await userEvent.clear(field);
+  await userEvent.type(field, 'B2{Enter}');
+  await waitFor(() => expect(asked).toContain('B2'));
+  await userEvent.click(screen.getByRole('button', { name: /^(Simpan 1|Coba lagi)/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).queryByText(/Cek ulang baris ini mungkin sudah tersimpan/)).toBeNull();
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).not.toBe(sent[0]);
+});

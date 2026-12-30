@@ -47,6 +47,7 @@ import {
   detachRetargeted,
   existingFailReportProblem,
   existingProblem,
+  forgetOtherUnit,
   fromQcsnRows,
   incompleteCount,
   isDuplicateNew,
@@ -1400,12 +1401,12 @@ function RecordPageInner({
       patchRow(clientId, (row) => {
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
-        return {
+        return forgetOtherUnit(row, {
           ...rest,
           serial,
           ...(serial2 !== undefined ? { serial2 } : {}),
           ...(row.existing ? { stickers: null } : {}),
-        };
+        });
       });
       return null;
     },
@@ -1425,7 +1426,7 @@ function RecordPageInner({
         const { existing: _old, attempted: _sent, ...rest } = clearOutcome(row);
         // SN 1 baris hasil inject Country Lock terkunci (perangkat sudah ter-inject): hanya SN 2 yang boleh berubah.
         const serial = row.source === 'countrylock' ? row.serial : next.serial;
-        return { ...rest, serial, serial2: next.serial2 };
+        return forgetOtherUnit(row, { ...rest, serial, serial2: next.serial2 });
       });
       return null;
     },
@@ -1591,7 +1592,7 @@ function RecordPageInner({
           : result.item.serialCount !== 2);
       const { serial2: _dropped, ...withoutSerial2 } = cleared;
       const rest = singleNow ? withoutSerial2 : cleared;
-      return {
+      return forgetOtherUnit(row, {
         ...rest,
         serial: result.serial,
         ...(result.serial2 !== undefined ? { serial2: result.serial2 } : {}),
@@ -1622,7 +1623,7 @@ function RecordPageInner({
         ...(!result.qcForm && result.verdict === 'fail'
           ? { verdict: 'fail' as const, failNote: result.failNote ?? '' }
           : {}),
-      };
+      });
     };
     const opened = rowsRef.current.find((row) => row.clientId === detailId);
     if (opened && sendKeyOf(build(opened)) !== sendKeyOf(opened)) {
