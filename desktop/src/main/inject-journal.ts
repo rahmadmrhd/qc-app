@@ -1,6 +1,6 @@
 // Catatan inject Tunggal di proses utama (jembatan v31): keadaan yang sedang berjalan dan hasil yang belum dicatat ke
 // draft, agar selamat dari muat ulang tampilan. Pola peristiwa Multi: ditulis sebelum renderer diberi tahu, dibuang
-// lewat ack, atau oleh catatan ini sendiri bila skrip gagal sebelum verifikasi selagi aplikasi masih hidup. Gagal menulis TIDAK menggagalkan inject (renderer hidup tetap mencatatnya seperti biasa).
+// hanya lewat ack. Sesudah baris pertama terkirim catatannya tidak pernah dibuang di sini, apa pun akhir inject-nya. Gagal menulis TIDAK menggagalkan inject (renderer hidup tetap mencatatnya seperti biasa).
 
 import { UNKNOWN_INJECT_MESSAGE } from '@countrylock/bridge-channels';
 import type {
@@ -33,10 +33,8 @@ export interface InjectJournalDeps {
 export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
   const now = deps.now ?? Date.now;
   let active: ActiveInject | null = null;
-  /** Skrip mulai dikirim: perangkat bisa setengah di-inject, jadi sudah ada catatan sementara. */
-  let started = false;
-  /** Skrip selesai (tahap `verifying`): renderer sudah punya barisnya, jadi hasil apa pun dicatat. */
-  let verified = false;
+  /** Skrip mulai dikirim (perangkat bisa setengah di-inject), jadi hasilnya wajib dicatat apa pun akhirnya. */
+  let recorded = false;
 
   const write = (
     current: ActiveInject,
@@ -65,8 +63,7 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
 
   return {
     begin(req) {
-      started = false;
-      verified = false;
+      recorded = false;
       active = req.record
         ? {
             ...req.record,
@@ -82,14 +79,14 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
     },
     scriptStarted(id) {
       if (!active || active.id !== id || active.serial === '') return;
-      started = true;
+      recorded = true;
       provisional(active);
     },
     progress(event) {
       if (!active || event.id !== active.id || event.stage !== 'verifying' || !event.info) return;
       active = { ...active, serial: event.info.serial, model: event.info.model };
       if (active.serial === '') return;
-      verified = true;
+      recorded = true;
       provisional(active);
     },
     finish(req, result) {
@@ -97,7 +94,7 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
       if (!current || current.id !== req.id) return;
       active = null;
       const serial = result.info?.serial || current.serial;
-      if (serial !== '' && (verified || result.ok)) {
+      if (serial !== '' && (recorded || result.ok)) {
         const outcome = result.ok
           ? 'success'
           : result.stage === 'cancelled'
@@ -109,13 +106,6 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
           result.ok ? (result.info?.country ?? '') : '',
           result.message,
         );
-      } else if (started) {
-        // Skrip gagal biasa: tidak boleh muncul lagi sebagai hasil pulihan "tidak diketahui".
-        try {
-          deps.events.ack([current.id]);
-        } catch (error) {
-          console.error('Catatan inject gagal dibuang:', (error as Error).message);
-        }
       }
       deps.emitActive(null);
     },

@@ -114,14 +114,14 @@ describe('createInjectJournal', () => {
   });
 
   test.each(['failed', 'cancelled'] as const)(
-    'skrip %s biasa tidak tersisa sebagai hasil pulihan',
+    'skrip %s sesudah baris pertama tetap tercatat, satu catatan dengan hasilnya',
     (stage) => {
       const { events, journal } = setup();
       journal.begin(request);
       journal.scriptStarted('inj-1');
-      expect(journal.pending()).toHaveLength(1);
       journal.finish(request, { ok: false, stage, message: 'x' });
-      expect(journal.pending()).toEqual([]);
+      expect(journal.pending()).toMatchObject([{ eventId: 'inj-1', outcome: stage, message: 'x' }]);
+      expect(journal.pending()).toHaveLength(1);
       events.close();
     },
   );

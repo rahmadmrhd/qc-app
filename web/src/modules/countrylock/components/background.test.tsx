@@ -400,3 +400,26 @@ test('ganti akun saat Multi berjalan dengan Auto Inject: penanda toast ditulis',
   });
   expect(sessionStorage.getItem('qc.countrylock.autoOff')).toBe('account');
 });
+
+test('inject gagal dengan catatan di proses utama: satu baris draft perlu dicek ulang', async () => {
+  const warning = vi.spyOn(toast, 'warning');
+  const { run, finish } = deferredRun();
+  const { bridge } = await startInject({ inject: { run } });
+  bridge.singleEvents.push({
+    ...finished,
+    eventId: bridge.injectRequests[0]?.id ?? '',
+    outcome: 'failed',
+    country: '',
+    message: 'Sambungan terputus',
+  });
+  await finish({ ok: false, stage: 'failed', message: 'Sambungan terputus' });
+  await waitFor(() => expect(bridge.singleEvents).toHaveLength(0));
+  expect(await bridge.draft.load()).toMatchObject([
+    { serial: 'ABC123', inject: { outcome: 'failed' } },
+  ]);
+  expect(await bridge.draft.load()).toHaveLength(1);
+  expect(warning).toHaveBeenCalledWith(
+    expect.stringContaining('Sambungan terputus'),
+    expect.anything(),
+  );
+});
