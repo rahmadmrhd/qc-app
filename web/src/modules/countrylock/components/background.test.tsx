@@ -423,3 +423,60 @@ test('inject gagal dengan catatan di proses utama: satu baris draft perlu dicek 
     expect.anything(),
   );
 });
+
+// Server mati saat aplikasi dibuka: sesi tampilan kosong, akun hanya diketahui jembatan.
+test.each([
+  ['logout dari jembatan', 'auth'],
+  ['401 (sesi dibuang)', 'session'],
+])('pemilik dari bridge.auth.status: %s mematikan Auto Inject', async (_name, via) => {
+  clearSession();
+  const listeners = new Set<(status: AuthStatus) => void>();
+  const bridge = createFakeBridge({
+    auth: {
+      status: async () => ({ signedIn: true, email: 'a@qc.test', serverUrl: 'x' }),
+      onChange: (cb) => {
+        listeners.add(cb);
+        return () => void listeners.delete(cb);
+      },
+    },
+  });
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await enableAuto();
+  act(() => {
+    if (via === 'session') clearSession();
+    else for (const cb of listeners) cb({ signedIn: false, email: null, serverUrl: 'x' });
+  });
+  await waitFor(() => expect(currentCountryLock()?.lock.state.autoInject).toBe(false));
+});
+
+test('jawaban auth.status yang terlambat tidak menimpa onChange', async () => {
+  clearSession();
+  const info = vi.spyOn(toast, 'info');
+  let answer: (status: AuthStatus) => void = () => undefined;
+  const listeners = new Set<(status: AuthStatus) => void>();
+  const bridge = createFakeBridge({
+    auth: {
+      status: () =>
+        new Promise<AuthStatus>((resolve) => {
+          answer = resolve;
+        }),
+      onChange: (cb) => {
+        listeners.add(cb);
+        return () => void listeners.delete(cb);
+      },
+    },
+  });
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await enableAuto();
+  const emit = (email: string | null) =>
+    act(() => {
+      for (const cb of listeners) cb({ signedIn: email !== null, email, serverUrl: 'x' });
+    });
+  emit(null);
+  await act(async () => answer({ signedIn: true, email: 'a@qc.test', serverUrl: 'x' }));
+  emit(null);
+  expect(currentCountryLock()?.lock.state.autoInject).toBe(true);
+  expect(autoToasts(info)).toHaveLength(0);
+});

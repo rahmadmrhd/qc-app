@@ -29,20 +29,22 @@ export default function CountryLockRuntime({ bridge }: { bridge: QcBridge }) {
   coreRef.current = core;
   const ownerRef = useRef(getSession().email);
   useEffect(() => {
+    // Jawaban `auth.status` yang datang sesudah kabar lain sudah basi.
+    let heard = false;
     const leave = (next: string | null) => {
+      heard = true;
       const previous = ownerRef.current;
       ownerRef.current = next;
       // Status akun yang baru selesai dimuat bukan pergantian akun.
       if (previous === null || previous.toLowerCase() === next?.toLowerCase()) return;
       const { draftProof, lock, multi } = coreRef.current;
       draftProof.uploads.cancelAll();
-      const wasOn =
-        lock.state.autoInject ||
-        (multi.snapshot?.running === true && multi.snapshot.autoInject === true);
+      const running = multi.snapshot?.running === true;
+      const autoOn = lock.state.autoInject || (running && multi.snapshot?.autoInject === true);
       lock.actions.toggleAuto(false);
       multi.actions.setAutoInject(false);
       multi.actions.stopQueue();
-      if (!wasOn) return;
+      if (!autoOn) return;
       // Ganti akun memuat ulang tampilan: toastnya sesudah itu.
       if (next !== null) markAutoInjectOff('account');
       else toast.info(autoInjectOffMessage('signedOut'), { duration: 10_000 });
@@ -50,6 +52,13 @@ export default function CountryLockRuntime({ bridge }: { bridge: QcBridge }) {
     const offSession = onSessionChange(() => leave(getSession().email));
     // Ganti akun lewat serah-terima peramban tidak mengubah sesi tampilan ini: hanya jembatan yang mengabarkannya.
     const offAuth = bridge.auth.onChange((status) => leave(status.email));
+    // Server mati saat aplikasi dibuka = sesi tampilan kosong walau jembatan memegang akun.
+    void bridge.auth
+      .status()
+      .then((status) => {
+        if (!heard) ownerRef.current ??= status.email;
+      })
+      .catch(() => undefined);
     return () => {
       offSession();
       offAuth();
