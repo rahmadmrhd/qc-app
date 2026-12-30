@@ -535,7 +535,11 @@ describe('createInjectRunner: onScriptRefused', () => {
     const onScriptRefused = vi.fn();
     const { deps, runner } = setup({
       onScriptRefused,
-      runInject: vi.fn(async () => ({ ok: false, reason: 'error' as const, untouched: true as const })),
+      runInject: vi.fn(async () => ({
+        ok: false,
+        reason: 'error' as const,
+        untouched: true as const,
+      })),
     });
     await runner.run(input(), new AbortController().signal);
     expect(onScriptRefused.mock.calls).toEqual([[input().id]]);

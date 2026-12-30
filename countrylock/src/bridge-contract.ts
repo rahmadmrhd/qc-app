@@ -618,7 +618,7 @@ export interface QcBridge {
      * Menerapkan bundel siap lalu memuat ulang jendela. `false` = ditunda (inject atau penerapan router berjalan);
      * desktop lama mengembalikan `undefined`.
      */
-    reload(): Promise<boolean | void>;
+    reload(): Promise<boolean | undefined>;
   };
   /** Jembatan v10 (`APP_BRIDGE_VERSION`): pembaruan aplikasi untuk layar penahan; pemakai memeriksa versinya. */
   app: {

@@ -287,7 +287,7 @@ export interface IpcDeps {
     refresh(): Promise<CatalogStatus>;
   };
   /** Menerapkan bundel UI siap dan memuat ulang jendela (proses utama yang memutuskan boleh/tidaknya). */
-  ui: { reload(): Promise<boolean | void> };
+  ui: { reload(): Promise<boolean | undefined> };
   /**
    * Pembaruan aplikasi untuk layar penahan (jembatan v10). `update()` mengembalikan hasil terkontrol (tanpa dialog);
    * `openDownloads()` membuka halaman unduhan di peramban sistem dengan alamat dari pengaturan (bukan dari renderer).
