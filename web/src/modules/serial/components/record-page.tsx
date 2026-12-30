@@ -45,7 +45,6 @@ import {
   type DraftControl,
   detachEditedRow,
   detachRetargeted,
-  detachSentRow,
   existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
