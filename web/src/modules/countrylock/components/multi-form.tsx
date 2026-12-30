@@ -100,6 +100,12 @@ export function MultiForm({
     target.setLocation(batch.locationId);
   }, [batchKey, brandId]);
 
+  // Dimatikan mesin (mis. akun berganti): pilihan lokal ikut mati agar Mulai berikutnya tak menyalakannya lagi.
+  const engineOff = running && multi.snapshot?.autoInject === false;
+  useEffect(() => {
+    if (engineOff) setLocalAuto(false);
+  }, [engineOff]);
+
   const concurrency = parseConcurrency(concurrencyText);
   const autoInject = running ? multi.snapshot?.autoInject === true : localAuto;
 

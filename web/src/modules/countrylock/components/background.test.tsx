@@ -1,12 +1,13 @@
 // Country Lock tetap berjalan di halaman lain (keputusan pemilik 2026-12-30): runtime di root tetap terpasang, halaman
 // boleh dilepas dan dipasang lagi.
-import type { InjectResult } from '@countrylock/bridge-contract';
+import type { AuthStatus, InjectResult } from '@countrylock/bridge-contract';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetBusyForTests } from '@/app/pwa/busy';
 import { CountryLockStatusBar } from '@/app/shell/country-lock-status-bar';
+import { clearSession, markAuthenticated } from '@/modules/auth/session';
 import { pickSelect } from '@/test/link-field';
 import { createFakeBridge, type FakeBridge, type FakeOverrides } from '../fake-bridge';
 import { buildInjectedRow } from '../lib/injected-row';
@@ -300,4 +301,64 @@ test('muat ulang saat Auto Inject menyala: toast muncul sesudah dimuat ulang, se
   second.unmount();
   render(<App bridge={bridge} page={false} />);
   expect(autoToasts(info)).toHaveLength(1);
+});
+
+test.each([
+  ['keluar', null],
+  ['ganti akun', 'b@qc.test'],
+])(
+  '%s saat inject berjalan: Auto Inject mati, inject selesai, tanpa toast ganda',
+  async (_name, next) => {
+    const info = vi.spyOn(toast, 'info');
+    markAuthenticated('a@qc.test');
+    const listeners = new Set<(status: AuthStatus) => void>();
+    const { run, finish } = deferredRun();
+    const bridge = createFakeBridge({
+      inject: { run },
+      auth: {
+        onChange: (cb) => {
+          listeners.add(cb);
+          return () => void listeners.delete(cb);
+        },
+      },
+    });
+    const router = bridge.routerState.router;
+    if (router) bridge.emitRouter({ router: { ...router, marker: 'in-sync' } });
+    render(<App bridge={bridge} page />);
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pickSelect(screen, 'Merk', 'Mikrotik');
+    await pickSelect(screen, 'Firmware', 'AC 6.x');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Inject' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Inject' }));
+    act(() => currentCountryLock()?.lock.actions.toggleAuto(true));
+
+    act(() => {
+      for (const cb of listeners) cb({ signedIn: next !== null, email: next, serverUrl: 'x' });
+      if (next === null) clearSession();
+    });
+    await waitFor(() => expect(currentCountryLock()?.lock.state.autoInject).toBe(false));
+    expect(bridge.multiCalls.map((call) => call.name)).toEqual(
+      expect.arrayContaining(['setAutoInject', 'stopQueue']),
+    );
+    await finish(DONE);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(run).toHaveBeenCalledTimes(1);
+    if (next === null) {
+      expect(autoToasts(info)).toHaveLength(1);
+      expect(sessionStorage.getItem('qc.countrylock.autoOff')).toBeNull();
+    } else {
+      expect(autoToasts(info)).toHaveLength(0);
+      expect(sessionStorage.getItem('qc.countrylock.autoOff')).toBe('account');
+    }
+  },
+);
+
+test('sesi yang baru selesai dimuat bukan pergantian akun: Auto Inject tetap menyala', async () => {
+  clearSession();
+  const bridge = createFakeBridge();
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await enableAuto();
+  act(() => markAuthenticated('a@qc.test'));
+  expect(currentCountryLock()?.lock.state.autoInject).toBe(true);
 });

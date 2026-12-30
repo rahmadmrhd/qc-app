@@ -170,6 +170,18 @@ describe('engine: inject, antrean, dan peristiwa', () => {
     await engine.stop();
   });
 
+  test('akun berganti (Auto Inject mati + stopQueue): yang berjalan selesai, tak ada inject baru', async () => {
+    const { f, engine } = await withReady(3, { concurrency: 1, autoInject: true });
+    expect(engine.snapshot().counts).toMatchObject({ injecting: 1, queued: 2 });
+    engine.setAutoInject(false);
+    engine.stopQueue();
+    f.finishInject(IP1);
+    await f.advance(60_000);
+    expect(statusOf(engine, MAC1)).toBe('success');
+    expect(f.calls.inject).toHaveLength(1);
+    await engine.stop();
+  });
+
   test('(c) injectDevice saat antrean dihentikan ditolak dengan pesan; injectAll mencabut penghentian', async () => {
     const { f, engine } = await withReady(2);
     engine.stopQueue();

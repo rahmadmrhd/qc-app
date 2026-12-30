@@ -30,6 +30,7 @@ import {
   TERMINAL_STATUS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
+import type { AuthStatus } from '@countrylock/bridge-contract';
 // `createRotationService` (task 4) + `openRotationStore` (task 3): rotasi interface Mode Tunggal, fase 6
 // potongan. `macKey` (`@countrylock/network`, SUDAH ADA) dipakai `computerPort` di bawah -- cocokkan MAC
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
@@ -49,6 +50,7 @@ import {
 } from 'electron';
 import { createApiProxy } from './api-proxy';
 import { APP_ORIGIN, APP_SCHEME, createAppHandler, isAppUrl } from './app-protocol';
+import { createAccountWatch } from './auth/account-watch';
 import { createHandoffFlow, type HandoffFlow, type HandoffInput } from './auth/handoff-flow';
 import { createLoginFlow, LOGIN_MAX_AGE_MS, type LoginFlow } from './auth/login-flow';
 import { closeLoginWindow, openLoginWindow } from './auth/login-window';
@@ -499,10 +501,15 @@ function runApp(): void {
           }
         : null,
     );
+    // Diisi sesudah host Multi dibuat; akun yang keluar atau berganti mematikan Auto Inject dan menjeda antreannya.
+    let stopMultiAuto = (): void => undefined;
+    const accountWatch = createAccountWatch(tokens.get()?.email ?? null, () => stopMultiAuto());
     const emitAuth = (status: unknown): void => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(AUTH_CHANGE_EVENT, status);
       }
+      // Sesudah status dikirim: tampilan masih sempat membaca Auto Inject yang menyala untuk memberi tahu operator.
+      accountWatch((status as AuthStatus).email);
       syncBackground();
     };
     // Login lewat peramban sistem (PKCE); hanya satu login berjalan.
@@ -859,6 +866,11 @@ function runApp(): void {
         terminal?.closeWhere((target) => target.kind !== 'router');
       },
     });
+    // `stopQueue` membatalkan yang antre dan menunggu coba ulang; yang sedang di-inject diselesaikan.
+    stopMultiAuto = () => {
+      void multiHost.handle('multiSetAutoInject', [false]);
+      void multiHost.handle('multiStopQueue', []);
+    };
 
     // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
     // `injectRun` membaca layanan yang sama (ipc.ts).
