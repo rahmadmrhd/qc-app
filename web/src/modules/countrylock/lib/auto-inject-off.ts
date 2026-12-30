@@ -6,6 +6,8 @@ const MESSAGES = {
   reload: 'Auto Inject dimatikan karena tampilan dimuat ulang',
   account: 'Auto Inject dimatikan karena akun berganti',
   signedOut: 'Auto Inject dimatikan karena akun keluar',
+  accountQueue: 'Antrean Multi dijeda karena akun berganti',
+  signedOutQueue: 'Antrean Multi dijeda karena akun keluar',
 } as const;
 
 export type AutoInjectOffReason = keyof typeof MESSAGES;

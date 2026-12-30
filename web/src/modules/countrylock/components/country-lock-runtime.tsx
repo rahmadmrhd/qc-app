@@ -44,10 +44,13 @@ export default function CountryLockRuntime({ bridge }: { bridge: QcBridge }) {
       lock.actions.toggleAuto(false);
       multi.actions.setAutoInject(false);
       multi.actions.stopQueue();
-      if (!autoOn) return;
+      // Batch Multi yang berjalan ikut dijeda walau Auto Inject mati: tetap diberitahukan.
+      if (!autoOn && !running) return;
+      const reason = next === null ? 'signedOut' : 'account';
+      const notice = autoOn ? reason : (`${reason}Queue` as const);
       // Ganti akun memuat ulang tampilan: toastnya sesudah itu.
-      if (next !== null) markAutoInjectOff('account');
-      else toast.info(autoInjectOffMessage('signedOut'), { duration: 10_000 });
+      if (next !== null) markAutoInjectOff(notice);
+      else toast.info(autoInjectOffMessage(notice), { duration: 10_000 });
     };
     const offSession = onSessionChange(() => leave(getSession().email));
     // Ganti akun lewat serah-terima peramban tidak mengubah sesi tampilan ini: hanya jembatan yang mengabarkannya.

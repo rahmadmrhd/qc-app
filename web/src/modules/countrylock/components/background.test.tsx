@@ -480,3 +480,17 @@ test('jawaban auth.status yang terlambat tidak menimpa onChange', async () => {
   expect(currentCountryLock()?.lock.state.autoInject).toBe(true);
   expect(autoToasts(info)).toHaveLength(0);
 });
+
+test('keluar saat Multi berjalan tanpa Auto Inject: satu toast antrean dijeda', async () => {
+  markAuthenticated('a@qc.test');
+  const info = vi.spyOn(toast, 'info');
+  const bridge = createFakeBridge();
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  act(() => bridge.emitMulti({ running: true, autoInject: false }));
+  await waitFor(() => expect(currentCountryLock()?.multi.snapshot?.running).toBe(true));
+  act(() => clearSession());
+  expect(
+    info.mock.calls.filter(([text]) => String(text).includes('Antrean Multi dijeda')),
+  ).toHaveLength(1);
+});
