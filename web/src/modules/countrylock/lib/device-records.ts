@@ -117,7 +117,7 @@ export function withSerialHistory(records: DeviceRecords, record: DeviceRecord):
 }
 
 /**
- * Catatan yang menunggu verifikasi: skrip inject terakhirnya selesai (`last.info` terisi) tetapi negaranya belum terbaca
+ * Catatan yang menunggu verifikasi: skrip inject terakhirnya terbukti selesai (`last.info` terisi) tetapi negaranya belum terbaca
  * Indonesia. Hanya inject TERBARU serial itu yang dihitung, di interface mana pun ia dijalankan.
  */
 export function awaitingReboot(records: DeviceRecords, serial: string): DeviceRecord | null {

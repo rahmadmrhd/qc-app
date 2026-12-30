@@ -96,6 +96,7 @@ function parseSingleEvent(json: string, expectedId: string): SingleInjectEvent |
   if (!SINGLE_FIELDS.every((field) => isString(e[field]))) return null;
   if (e.outcome !== 'success' && e.outcome !== 'failed' && e.outcome !== 'cancelled') return null;
   if (e.serialCount !== 1 && e.serialCount !== 2) return null;
+  if (e.scriptDone !== undefined && typeof e.scriptDone !== 'boolean') return null;
   return e as unknown as SingleInjectEvent;
 }
 

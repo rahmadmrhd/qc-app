@@ -35,6 +35,8 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
   let active: ActiveInject | null = null;
   /** Skrip mulai dikirim (perangkat bisa setengah di-inject), jadi hasilnya wajib dicatat apa pun akhirnya. */
   let recorded = false;
+  /** Tahap verifikasi tercapai atau inject sukses: hanya hasil begini yang boleh naik menjadi berhasil kemudian. */
+  let scriptDone = false;
 
   const write = (
     current: ActiveInject,
@@ -51,6 +53,7 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
         country,
         message,
         at: new Date(now()).toISOString(),
+        ...(scriptDone ? { scriptDone } : {}),
       });
     } catch (error) {
       console.error('Hasil inject gagal disimpan:', (error as Error).message);
@@ -64,6 +67,7 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
   return {
     begin(req) {
       recorded = false;
+      scriptDone = false;
       active = req.record
         ? {
             ...req.record,
@@ -83,8 +87,10 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
       provisional(active);
     },
     progress(event) {
-      if (!active || event.id !== active.id || event.stage !== 'verifying' || !event.info) return;
-      active = { ...active, serial: event.info.serial, model: event.info.model };
+      if (!active || event.id !== active.id || event.stage !== 'verifying') return;
+      scriptDone = true;
+      // Runner tak mengirim `info` bila bacaan sebelumnya tanpa model; serial yang sudah ada tetap dipakai.
+      if (event.info) active = { ...active, serial: event.info.serial, model: event.info.model };
       if (active.serial === '') return;
       recorded = true;
       provisional(active);
@@ -93,6 +99,7 @@ export function createInjectJournal(deps: InjectJournalDeps): InjectJournal {
       const current = active;
       if (!current || current.id !== req.id) return;
       active = null;
+      if (result.ok) scriptDone = true;
       const serial = result.info?.serial || current.serial;
       if (serial !== '' && (recorded || result.ok)) {
         const outcome = result.ok

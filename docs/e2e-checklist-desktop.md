@@ -626,3 +626,4 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AD13 | Multi berjalan dengan Auto Inject dan antrean berisi, keluar akun | Auto Inject mati, yang berjalan selesai, antrean tidak dimulai, satu toast | |
 | AD14 | Multi menunggu perangkat, buka Country Lock dari peramban dengan akun lain lalu pilih ganti | Auto Inject Multi mati, antrean dijeda, dan sesudah dimuat ulang muncul satu toast akun berganti | |
 | AD15 | Hapus satu baris draft di tab Draft Serial dan di form Catat (juga dalam dialog); coba Batal lalu Hapus | Konfirmasi muncul; Batal mempertahankan baris; Hapus membuangnya | |
+| AD16 | Ulangi AD9, lalu sambungkan lagi perangkat yang sama setelah negaranya Indonesia; ulangi dengan menutup paksa saat tahap verifikasi | AD9 (sebelum verifikasi): baris tetap perlu dicek ulang. Saat verifikasi: menjadi berhasil | |

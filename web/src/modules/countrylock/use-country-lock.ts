@@ -1381,7 +1381,11 @@ export function useCountryLock(
               : `Inject gagal: ${message}`;
       if (event.outcome === 'success') injectedSerialsRef.current.add(key);
       const at = Date.parse(event.at);
-      const info = { model: event.model, serial: event.serial, country: event.country };
+      // `info` menandai skrip selesai (`awaitingReboot`): skrip yang putus di tengah tidak boleh naik menjadi berhasil.
+      const info =
+        event.outcome === 'success' || event.scriptDone
+          ? { model: event.model, serial: event.serial, country: event.country }
+          : undefined;
       updateDevice({ interface: event.interface, serial: event.serial }, (current) =>
         current.last && current.last.at >= at
           ? {}

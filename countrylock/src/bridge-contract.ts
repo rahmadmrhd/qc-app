@@ -197,6 +197,8 @@ export interface SingleInjectEvent extends InjectRecord {
   country: string;
   address: string;
   message: string;
+  /** Skrip terbukti selesai (tahap verifikasi tercapai atau inject sukses). Tanpa ini hasil gagal tidak pernah naik menjadi berhasil. */
+  scriptDone?: boolean;
 }
 
 /** Inject Tunggal yang sedang berjalan di proses utama. */

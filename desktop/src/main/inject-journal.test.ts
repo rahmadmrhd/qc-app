@@ -52,6 +52,10 @@ function setup() {
   return { events, emitted, journal };
 }
 
+type Journal = ReturnType<typeof setup>['journal'];
+const fail = (journal: Journal) =>
+  journal.finish(request, { ok: false, stage: 'failed', message: 'x' });
+
 describe('createInjectJournal', () => {
   test('tersimpan sejak serial diketahui, lalu diganti hasil akhir; negara hanya dari bacaan sesudah skrip', () => {
     const { events, emitted, journal } = setup();
@@ -125,6 +129,42 @@ describe('createInjectJournal', () => {
       events.close();
     },
   );
+
+  test.each([
+    ['mati di tengah skrip', () => undefined, undefined],
+    ['skrip gagal di tengah', (j: Journal) => fail(j), undefined],
+    ['mati di tahap verifikasi', (j: Journal) => j.progress(verifying), true],
+    [
+      'mati di tahap verifikasi tanpa bacaan',
+      (j: Journal) => j.progress({ id: 'inj-1', stage: 'verifying', message: 'x' }),
+      true,
+    ],
+    [
+      'skrip selesai',
+      (j: Journal) => j.finish(request, { ok: true, stage: 'completed', message: 'x' }),
+      true,
+    ],
+  ] as const)('penanda skrip selesai: %s', (_name, after, done) => {
+    const { events, journal } = setup();
+    journal.begin(request);
+    journal.scriptStarted('inj-1');
+    after(journal);
+    expect(journal.pending()).toHaveLength(1);
+    expect(journal.pending()[0]?.scriptDone).toBe(done);
+    events.close();
+  });
+
+  test('penanda skrip selesai tidak terbawa ke inject berikutnya', () => {
+    const { events, journal } = setup();
+    journal.begin(request);
+    journal.progress(verifying);
+    journal.finish(request, { ok: true, stage: 'completed', message: 'x' });
+    journal.ack(['inj-1']);
+    journal.begin(request);
+    journal.scriptStarted('inj-1');
+    expect(journal.pending()[0]?.scriptDone).toBeUndefined();
+    events.close();
+  });
 
   test('gagal menyimpan tidak menggagalkan inject', () => {
     const journal = createInjectJournal({

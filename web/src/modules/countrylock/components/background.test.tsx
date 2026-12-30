@@ -271,6 +271,36 @@ test('simpan hasil akhir gagal: peristiwa tidak di-ack sampai hasilnya benar-ben
   expect(stored).toMatchObject([{ clientId: `inj-evt-${id}`, inject: { outcome: 'success' } }]);
 });
 
+// Pulihan lalu perangkat yang sama terbaca bernegara Indonesia: hanya skrip yang terbukti selesai yang naik.
+test.each([
+  ['skrip tidak selesai', false, 'failed'],
+  ['aplikasi mati saat verifikasi', true, 'success'],
+] as const)('pulihan lalu terbaca Indonesia: %s', async (_name, scriptDone, outcome) => {
+  const bridge = createFakeBridge({
+    device: {
+      readInfo: async () => ({
+        ok: true,
+        info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+      }),
+    },
+  });
+  bridge.singleEvents.push({
+    ...finished,
+    outcome: 'failed',
+    country: '',
+    message: 'Hasil inject tidak diketahui',
+    ...(scriptDone ? { scriptDone: true } : {}),
+  });
+  render(<App bridge={bridge} page />);
+  await waitFor(() => expect(bridge.singleEvents).toHaveLength(0));
+  await pickSelect(screen, 'Merk', 'Mikrotik');
+  await waitFor(() => expect(currentCountryLock()?.lock.info?.serial).toBe('ABC123'), {
+    timeout: 5000,
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await waitFor(() => expect(rows()).toMatchObject([{ serial: 'ABC123', inject: { outcome } }]));
+});
+
 const autoToasts = (info: { mock: { calls: unknown[][] } }) =>
   info.mock.calls.filter(([text]) => String(text).startsWith('Auto Inject dimatikan'));
 
