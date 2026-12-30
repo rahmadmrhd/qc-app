@@ -333,6 +333,14 @@ test('Item berganti selagi stiker bawaan dimuat: stiker tidak diisi kosong', asy
   expect(outside.rows[0]?.stickers).toBeNull();
 });
 
+test('stiker baris kembali kosong selagi konfirmasi terbuka: Simpan dibatalkan dengan pesan', async () => {
+  const save = await startSave();
+  act(() => outside.replace((rows) => rows.map((row) => ({ ...row, stickers: null }))));
+  await save.confirm();
+  expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
+  expect(save.sent).toHaveLength(0);
+});
+
 test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
   const [row] = seedRows(['AAA111']);
   renderHarness({ initial: [{ ...(row as StagingRow), serial2: 'BBB222' }], onReplace: vi.fn() });

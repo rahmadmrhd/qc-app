@@ -2244,7 +2244,8 @@ function RecordPageInner({
     const changed = eligible.some((was) => {
       if (!sendIds.has(was.clientId)) return false;
       const now = latest.get(was.clientId);
-      return !now || !sameSendTarget(was, now);
+      // `stickers: null` di sini = baris berganti lalu kembali: `toRowInput` akan melempar.
+      return !now || now.stickers === null || !sameSendTarget(was, now);
     });
     if (changed) {
       setNotice({
