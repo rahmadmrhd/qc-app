@@ -119,7 +119,7 @@ describe('serials.updateInject', () => {
     const last = async () => {
       const res = await restCall(env, W, 'serials.lookupMany', { serials: ['AB12'] });
       if (!res.ok) throw new Error('lookupMany gagal');
-      return (res.data as Json)[0]?.lastEventAt;
+      return (res.data as Json).found[0]?.lastEventAt;
     };
     const before = await last();
     expect(before).toBeString();
