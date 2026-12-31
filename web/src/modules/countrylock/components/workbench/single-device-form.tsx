@@ -1,6 +1,5 @@
-// Kartu pilihan perangkat mode Tunggal (kolom kontrol), diekstrak dari `country-lock-page.tsx` (Task 5) TANPA ubah
-// perilaku: Merk -> Tipe -> Firmware, BU/Lokasi, status ping, Auto Inject, dan tombol Inject/
-// Kredensial. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
+// Form target di panel kontrol, SATU untuk mode Tunggal dan Multi: Merk -> Tipe -> Firmware, BU/Lokasi, Mode, lalu
+// bagian khusus Tunggal (status ping, Interface, Auto Inject, tombol Inject/Kredensial) dan pesan penahan. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
 // (pemanggil, untuk saat ini `country-lock-page.tsx`, tetap memegang `useCountryLock`/`useInjectTarget`).
 
 import type { DeviceInfo } from '@countrylock/device-info';
@@ -26,6 +25,7 @@ import { shiftCandidate } from '../../lib/rotation-nav';
 import type { TipeSelection } from '../../use-country-lock';
 import type { InjectTarget } from '../../use-inject-target';
 import type { UseRouterRotation } from '../../use-router-rotation';
+import { ModeSwitch } from './mode-switch';
 import { RotationCandidatesDialog } from './rotation-candidates-dialog';
 
 /** Pesan banner drift (rotasi interface, fase 6 potongan): satu sumber untuk `half`/`diverged`. */
@@ -81,11 +81,16 @@ export interface SingleDeviceFormProps {
   /** Interface yang sudah tercatat sukses diinject sesi ini (G6, task 8); kosong sampai task 8 memasang isinya. */
   completedInterfaces: ReadonlySet<string>;
   formComplete: boolean;
-  /** Nama field yang masih kosong (Merk, Tipe, dst.), untuk pesan "Wajib diisi sebelum inject". */
-  missing: readonly string[];
   injectBlocker: string | null;
-  /** `false` selama draft Serial Number BELUM termuat: pesan `injectBlocker` ditahan (sama dengan sebelum ekstraksi). */
-  draftNotLoading: boolean;
+  /** Pesan penahan di bawah form (kedua mode); `null` = tidak ada yang ditulis. */
+  holdMessage: string | null;
+  /** Bawaan `'single'`; `'multi'` menyembunyikan bagian khusus Tunggal. */
+  mode?: 'single' | 'multi';
+  /** Tipe terpilih boleh paralel (atau batch berjalan): pilihan Mode tampil. */
+  modeChoosable?: boolean;
+  /** Inject atau batch sedang berjalan: mode dan isian terkunci. */
+  modeLocked?: boolean;
+  onModeChange?(mode: 'single' | 'multi'): void;
   /** Jembatan bisa memindahkan port ke bridge Merk lain (v21); Merk beda bridge tidak perlu dikunci. */
   brandMoveSupported?: boolean;
   /** Router sedang dibaca untuk ganti Merk. */
@@ -126,9 +131,12 @@ export function SingleDeviceForm({
   routerRotation,
   completedInterfaces,
   formComplete,
-  missing,
   injectBlocker,
-  draftNotLoading,
+  holdMessage,
+  mode = 'single',
+  modeChoosable = false,
+  modeLocked = false,
+  onModeChange,
   brandMoveSupported = false,
   brandChecking = false,
   onSelectBrand,
@@ -144,6 +152,8 @@ export function SingleDeviceForm({
   // Dialog kandidat rotasi (G2, Task 7 Ruling): dipasang hanya saat dibuka, pola sama dengan `CredentialForm`.
   const [candidatesDialogOpen, setCandidatesDialogOpen] = useState(false);
   const currentBridgeName = profile?.modes.single.interfaceBridge ?? '';
+  const locked = modeLocked || state.injecting;
+  const single = mode === 'single';
   // TANPA chrome Card sendiri (Task 9): satu-satunya pemanggil adalah `ControlPanel.sections.target`, yang sudah
   // memberi judul bagian lewat `ControlSection`; kartu ganda "Perangkat" dua kali dihindari di sini (bukan di sana).
   return (
@@ -179,9 +189,7 @@ export function SingleDeviceForm({
           if (id !== null && id !== brandId) onSelectBrand(id);
         }}
         localFilter
-        disabled={
-          state.injecting || routerRotation.switching || brandChecking || brandChoices.length === 0
-        }
+        disabled={locked || routerRotation.switching || brandChecking || brandChoices.length === 0}
       />
       <div className={showTipe ? 'grid grid-cols-2 gap-4' : ''}>
         {showTipe ? (
@@ -190,17 +198,19 @@ export function SingleDeviceForm({
             required
             label="Tipe"
             placeholder={
-              !profile
-                ? 'Pilih merk dulu'
-                : tipeItems.length === 0
-                  ? 'Belum ada Tipe di katalog'
-                  : 'Pilih tipe'
+              !catalogReady
+                ? 'Belum tersinkron'
+                : !profile
+                  ? 'Pilih merk dulu'
+                  : tipeItems.length === 0
+                    ? 'Belum ada Tipe di katalog'
+                    : 'Pilih tipe'
             }
             value={tipe?.id ?? null}
             options={tipeItems.map((item) => ({ id: item.id, label: item.model }))}
             onChange={(id) => onSelectTipe(tipeItems.find((item) => item.id === id) ?? null)}
             localFilter
-            disabled={!profile || state.injecting || tipeItems.length === 0}
+            disabled={!profile || locked || tipeItems.length === 0}
           />
         ) : null}
         <Select
@@ -214,7 +224,7 @@ export function SingleDeviceForm({
             label: firmware.label || firmware.code,
           }))}
           onValueChange={onSelectFirmware}
-          disabled={!profile || state.injecting || firmwareLocked}
+          disabled={!profile || locked || firmwareLocked}
         />
       </div>
       {showTarget ? (
@@ -234,7 +244,7 @@ export function SingleDeviceForm({
             value={target.buId === '' ? null : target.buId}
             onChange={target.setBu}
             localFilter
-            disabled={state.injecting || target.buOptions.length === 0}
+            disabled={locked || target.buOptions.length === 0}
           />
           <LinkField
             id="country-lock-location"
@@ -251,7 +261,7 @@ export function SingleDeviceForm({
             value={target.locationId === '' ? null : target.locationId}
             onChange={target.setLocation}
             localFilter
-            disabled={state.injecting || target.locationOptions.length === 0}
+            disabled={locked || target.locationOptions.length === 0}
           />
         </div>
       ) : null}
@@ -259,22 +269,28 @@ export function SingleDeviceForm({
         <p className="text-sm text-warning-text">{tipe.application.message}</p>
       ) : null}
 
-      {missingDeviceIp ? (
+      {modeChoosable && onModeChange ? (
+        <ModeSwitch mode={mode} onModeChange={onModeChange} disabled={locked} />
+      ) : null}
+
+      {single && missingDeviceIp ? (
         <p className="text-sm text-destructive-text">
           IP perangkat mode tunggal belum diatur di bundel untuk merk ini.
         </p>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <StatusBadge label="Perangkat" up={state.devicePingable} />
-        {/* Dengan jembatan v15, keadaan router ada di bilah status (REST); chip ping hanya untuk jembatan lama,
-            supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
-        {routerSupported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
-      </div>
+      {single ? (
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge label="Perangkat" up={state.devicePingable} />
+          {/* Dengan jembatan v15, keadaan router ada di bilah status (REST); chip ping hanya untuk jembatan lama,
+              supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
+          {routerSupported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
+        </div>
+      ) : null}
 
       {/* Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): pindah port aktif router jump tanpa
           colok-cabut kabel; target `{deviceIp}` TETAP sama terlepas interface mana yang aktif. */}
-      {routerRotationSupported ? (
+      {single && routerRotationSupported ? (
         <div className="space-y-1 border-t pt-3">
           <div className="flex items-center justify-center gap-1">
             <Button
@@ -378,53 +394,47 @@ export function SingleDeviceForm({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-4">
-        <Button
-          type="button"
-          variant="outline"
-          color="primary"
-          onClick={onOpenCredentials}
-          disabled={!profile}
-        >
-          <KeyRound />
-          Kredensial
-        </Button>
-        {!hideInjectRow ? (
-          <>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="country-lock-auto"
-                checked={state.autoInject}
-                onCheckedChange={(checked) => onToggleAutoInject(checked === true)}
-              />
-              <Label htmlFor="country-lock-auto">Auto Inject</Label>
-            </div>
-            <Button
-              type="button"
-              onClick={onInject}
-              disabled={
-                !canInject(state) ||
-                !formComplete ||
-                injectBlocker !== null ||
-                routerRotation.switching
-              }
-            >
-              Inject
-            </Button>
-          </>
-        ) : null}
-      </div>
-      {injectBlocker !== null && draftNotLoading ? (
-        <p role="status" className="text-sm text-warning-text">
-          {injectBlocker}
-        </p>
+      {single ? (
+        <div className="flex flex-wrap items-center gap-4">
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            onClick={onOpenCredentials}
+            disabled={!profile}
+          >
+            <KeyRound />
+            Kredensial
+          </Button>
+          {!hideInjectRow ? (
+            <>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="country-lock-auto"
+                  checked={state.autoInject}
+                  onCheckedChange={(checked) => onToggleAutoInject(checked === true)}
+                />
+                <Label htmlFor="country-lock-auto">Auto Inject</Label>
+              </div>
+              <Button
+                type="button"
+                onClick={onInject}
+                disabled={
+                  !canInject(state) ||
+                  !formComplete ||
+                  injectBlocker !== null ||
+                  routerRotation.switching
+                }
+              >
+                Inject
+              </Button>
+            </>
+          ) : null}
+        </div>
       ) : null}
-      {!formComplete ? (
-        <p className="text-sm text-muted-foreground">
-          Wajib diisi sebelum inject: {missing.join(', ')}.
-          {showTipe && !catalogReady
-            ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
-            : ''}
+      {holdMessage !== null ? (
+        <p role="status" className="text-sm text-warning-text">
+          {holdMessage}
         </p>
       ) : null}
     </div>

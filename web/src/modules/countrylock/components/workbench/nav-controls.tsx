@@ -1,7 +1,7 @@
-// Kontrol ruang kerja yang menumpang di navbar web (lewat HeaderSlot): tombol ganda mode Tunggal | Multi, menu Layout,
-// dan tombol palet perintah. Dirender di dalam <HeaderSlot>. Menu Layout tidak pernah mengganti mode (butir 52).
+// Kontrol ruang kerja yang menumpang di navbar web (lewat HeaderSlot): menu Layout dan tombol palet perintah. Dirender
+// di dalam <HeaderSlot>. Pilihan mode ada di form panel kontrol (`mode-switch.tsx`), bukan di sini.
 
-import { Command, Cpu, Layers, LayoutPanelLeft } from 'lucide-react';
+import { Command, LayoutPanelLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,24 +21,11 @@ import type { WorkbenchLayout } from '../../use-workbench-layout';
 import type { WorkbenchRange } from './use-workbench-range';
 
 export interface NavControlsProps {
-  mode: 'single' | 'multi';
-  onModeChange(mode: 'single' | 'multi'): void;
-  /** Inject sedang berjalan: mode tidak boleh diganti. */
-  modeLocked: boolean;
-  lockedMessage: string;
   layout: WorkbenchLayout;
   range: WorkbenchRange;
   onOpenPalette(): void;
   /** "Simpan susunan saat ini…": susunan sudah tersimpan tiap berubah, jadi halaman cukup memberi konfirmasi. */
   onSaveLayout(): void;
-  notify(message: string): void;
-  /**
-   * Mode Multi tersedia di jembatan ini (Task 9: `bridge.version >= MULTI_BRIDGE_VERSION`, sama dengan
-   * `useMulti().supported`). Bawaan `true` supaya pemanggil lama/tes yang tidak mengisinya tidak berubah perilaku.
-   * `false` menyembunyikan tombol "Multi" dari saklar mode sama sekali (bukan menampilkannya nonaktif) — jembatan
-   * lama memang tak punya mesin Multi untuk dijalankan.
-   */
-  multiAvailable?: boolean;
 }
 
 const PRESET_NAMES: readonly NamedPreset[] = ['Standar', 'Fokus penampil', 'Ringkas'];
@@ -50,66 +37,6 @@ function Tip({ label, children }: { label: string; children: ReactNode }) {
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
-  );
-}
-
-function ModeSwitch({
-  mode,
-  onModeChange,
-  modeLocked,
-  lockedMessage,
-  notify,
-  compact,
-  multiAvailable,
-}: Pick<NavControlsProps, 'mode' | 'onModeChange' | 'modeLocked' | 'lockedMessage' | 'notify'> & {
-  compact: boolean;
-  multiAvailable: boolean;
-}) {
-  const options = (
-    [
-      { id: 'single', label: 'Tunggal', icon: <Cpu aria-hidden /> },
-      { id: 'multi', label: 'Multi', icon: <Layers aria-hidden /> },
-    ] as const
-  ).filter((option) => multiAvailable || option.id !== 'multi');
-  return (
-    <fieldset
-      aria-label="Mode inject"
-      data-slot="workbench-mode-switch"
-      className="m-0 inline-flex min-w-0 items-center rounded-lg border p-0.5"
-    >
-      {options.map((option) => {
-        const pressed = mode === option.id;
-        const button = (
-          <Button
-            key={option.id}
-            type="button"
-            size={compact ? 'icon-sm' : 'sm'}
-            variant={pressed ? 'soft' : 'ghost'}
-            color={pressed ? 'primary' : 'secondary'}
-            aria-pressed={pressed}
-            aria-label={option.label}
-            onClick={() => {
-              if (pressed) return;
-              if (modeLocked) {
-                notify(lockedMessage);
-                return;
-              }
-              onModeChange(option.id);
-            }}
-          >
-            {option.icon}
-            {compact ? null : option.label}
-          </Button>
-        );
-        return compact ? (
-          <Tip key={option.id} label={option.label}>
-            {button}
-          </Tip>
-        ) : (
-          button
-        );
-      })}
-    </fieldset>
   );
 }
 
@@ -186,15 +113,6 @@ export function NavControls(p: NavControlsProps) {
   return (
     <div data-slot="workbench-nav-controls" className="flex items-center gap-1.5">
       <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-      <ModeSwitch
-        mode={p.mode}
-        onModeChange={p.onModeChange}
-        modeLocked={p.modeLocked}
-        lockedMessage={p.lockedMessage}
-        notify={p.notify}
-        compact={compact}
-        multiAvailable={p.multiAvailable ?? true}
-      />
       <LayoutMenu layout={p.layout} compact={compact} onSaveLayout={p.onSaveLayout} />
       <Tip label="Palet perintah (Ctrl+Shift+P)">
         <Button

@@ -15,9 +15,8 @@ import { useDraftRows } from './use-draft-rows';
 import { useDropDetachedUploads } from './use-drop-detached-uploads';
 import { useInjectTarget } from './use-inject-target';
 import { useMulti } from './use-multi';
-import { multiChoices, useMultiBrand } from './use-multi-brand';
 import { useNetwork } from './use-network';
-import { useRestoreSelection } from './use-restore-selection';
+import { type SavedSelection, useRestoreSelection } from './use-restore-selection';
 import { useRouter } from './use-router';
 import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from './use-router-mode';
 
@@ -39,7 +38,7 @@ export function useCountryLockCore(bridge: QcBridge) {
     mode,
     routerModeBlocker,
   );
-  const { state, bundle, brandId, tipe, routerRotation, heldCount, actions } = lock;
+  const { state, bundle, brandId, profile, tipe, routerRotation, heldCount, actions } = lock;
   const catalog = useCatalog(bridge);
   const catalogItemsRef = useRef(catalog.snapshot?.catalog.items);
   catalogItemsRef.current = catalog.snapshot?.catalog.items;
@@ -67,31 +66,32 @@ export function useCountryLockCore(bridge: QcBridge) {
       at: connected || !seen ? Date.now() : seen.at,
     });
   }
-  const multiBrandChoices = multiChoices(
-    bundle,
-    catalog.snapshot?.catalog.items ?? [],
-    supportsRouterMode(bridge),
-  );
-  const multiAvailable = multi.supported && multiBrandChoices.length > 0;
-  const activeMode: 'single' | 'multi' = multiAvailable ? mode : 'single';
+  const catalogItems = catalog.snapshot?.catalog.items;
+  // Centang dibaca dari katalog terkini, bukan salinan Tipe saat dipilih: sinkron dapat mengubahnya.
+  const tipeItem = tipe ? catalogItems?.find((item) => item.id === tipe.id) : undefined;
+  const multiAvailable =
+    multi.supported &&
+    tipeItem?.parallelInject === true &&
+    (profile?.driver === 'ubiquiti' || supportsRouterMode(bridge));
+  // Batch yang berjalan selalu tampil sebagai Multi, apa pun Tipe di form, agar Hentikan tidak hilang.
+  const activeMode: 'single' | 'multi' =
+    multiRunning || (mode === 'multi' && multiAvailable) ? 'multi' : 'single';
   const modeLocked = multiRunning || state.injecting;
-  // Batch hidup di proses utama: tampilan yang dimuat ulang harus kembali ke Multi, kalau tidak operator terkunci di mode
-  // Tunggal tanpa cara menghentikannya.
+  // Batch hidup di proses utama: sesudah tampilan dimuat ulang pilihan mode ikut kembali ke Multi.
   useEffect(() => {
     if (multiRunning) setMode('multi');
   }, [multiRunning]);
-  const multiBrand = useMultiBrand(bundle, multiBrandChoices, activeMode === 'multi');
-  // Merk batch yang berjalan dipulihkan sesudah tampilan dimuat ulang.
-  const batchBrandId = multiRunning ? multi.snapshot?.batch?.brandId : undefined;
-  const pickMultiBrand = multiBrand.pick;
-  // Merk Mikrotik baru tersedia sesudah katalog termuat; memilihnya lebih awal malah mengosongkannya.
-  const batchBrandReady = multiBrandChoices.some((choice) => choice.brandId === batchBrandId);
+  // Tipe tak lagi boleh paralel: sungguh kembali ke Tunggal, jadi memilih Tipe paralel lagi tidak menghidupkan Multi.
   useEffect(() => {
-    if (batchBrandId !== undefined && batchBrandReady) pickMultiBrand(batchBrandId);
-  }, [batchBrandId, batchBrandReady, pickMultiBrand]);
+    if (!multiRunning && mode === 'multi' && !multiAvailable) setMode('single');
+  }, [multiRunning, mode, multiAvailable]);
+  // Auto Inject Tunggal tak pernah hidup tersembunyi selagi Multi, jadi juga mati saat kembali ke Tunggal.
+  useEffect(() => {
+    if (activeMode === 'multi' && state.autoInject) actions.toggleAuto(false);
+  }, [activeMode, state.autoInject, actions]);
   const routerMode = useRouterMode({
     bridge,
-    brandId: activeMode === 'multi' ? (multiBrand.brand?.brandId ?? null) : brandId,
+    brandId,
     mode: activeMode,
     bundleNumber: bundle?.number ?? null,
     ready: router.status?.verdict.kind === 'ok' && !router.status.busy,
@@ -103,31 +103,49 @@ export function useCountryLockCore(bridge: QcBridge) {
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
   const showTarget = showTipe;
+  /** Mengisi form dari isian tersimpan atau dari batch yang berjalan. */
+  const applySelection = (saved: SavedSelection) => {
+    actions.select(saved.brandId, saved.firmwareCode);
+    const item = catalogItems?.find((entry) => entry.id === saved.tipeId);
+    if (!item) return;
+    actions.selectTipe(item);
+    // Tipe tanpa firmware sendiri mengosongkan Firmware: kembalikan pilihan manualnya bila masih ada di bundel.
+    const brand = profileOf(bundle, saved.brandId);
+    const manual =
+      brand !== null &&
+      !resolveTypeApplication(item, bundle, saved.brandId).ok &&
+      firmwaresOf(bundle, brand.driver, saved.brandId).some((f) => f.code === saved.firmwareCode);
+    if (manual) actions.select(saved.brandId, saved.firmwareCode);
+  };
   useRestoreSelection({
     ready: bundle !== null && (!showTipe || catalog.snapshot !== null),
     selection: { brandId, tipeId: tipe?.id ?? null, firmwareCode: state.firmwareCode },
-    restore: (saved) => {
-      actions.select(saved.brandId, saved.firmwareCode);
-      const item = catalog.snapshot?.catalog.items.find((entry) => entry.id === saved.tipeId);
-      if (!item) return;
-      actions.selectTipe(item);
-      // Tipe tanpa firmware sendiri mengosongkan Firmware: kembalikan pilihan manualnya bila masih ada di bundel.
-      const brand = profileOf(bundle, saved.brandId);
-      const manual =
-        brand !== null &&
-        !resolveTypeApplication(item, bundle, saved.brandId).ok &&
-        firmwaresOf(bundle, brand.driver, saved.brandId).some((f) => f.code === saved.firmwareCode);
-      if (manual) actions.select(saved.brandId, saved.firmwareCode);
-    },
+    restore: applySelection,
   });
-  const missing = [
-    brandId === null ? 'Merk' : null,
-    showTipe && tipe === null ? 'Tipe' : null,
-    !state.firmwareCode ? 'Firmware' : null,
-    showTarget && target.buId === '' ? 'Business Unit' : null,
-    showTarget && target.locationId === '' ? 'Lokasi' : null,
-  ].filter((name): name is string => name !== null);
-  const formComplete = missing.length === 0;
+  // Isian batch yang berjalan dipulihkan sesudah tampilan dimuat ulang. Sesudah `useRestoreSelection` supaya menang;
+  // Merk pulih begitu bundelnya ada, Tipe menyusul saat katalog termuat.
+  const batch = multiRunning ? multi.snapshot?.batch : undefined;
+  const batchKey = batch ? JSON.stringify(batch) : null;
+  const batchItem = catalogItems?.find((item) => item.id === batch?.itemId);
+  const batchBrandId = batch?.brandId ?? batchItem?.brandId;
+  const batchBrandReady = profileOf(bundle, batchBrandId ?? null) !== null;
+  const batchItemReady = batchItem !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hanya saat isi batch, Merk, atau Tipe-nya baru tersedia
+  useEffect(() => {
+    if (!batch || !batchBrandReady || batchBrandId === undefined) return;
+    applySelection({
+      brandId: batchBrandId,
+      tipeId: batch.itemId,
+      firmwareCode: batch.firmwareCode,
+    });
+    target.setBu(batch.buId);
+    target.setLocation(batch.locationId);
+  }, [batchKey, batchBrandReady, batchItemReady]);
+  const formComplete =
+    brandId !== null &&
+    !!state.firmwareCode &&
+    (!showTipe || tipe !== null) &&
+    (!showTarget || (target.buId !== '' && target.locationId !== ''));
   const { setForm } = actions;
   const { pendingTarget } = target;
   // BU/lokasi terpilih dicatat di baris draft saat inject sukses, dan kelengkapan form menjaga inject (lewat ref di
@@ -164,16 +182,13 @@ export function useCountryLockCore(bridge: QcBridge) {
     multi,
     multiRunning,
     multiSeen,
-    multiBrandChoices,
     multiAvailable,
     activeMode,
     modeLocked,
-    multiBrand,
     routerMode,
     target,
     showTipe,
     showTarget,
-    missing,
     formComplete,
     brandChoices,
     brandSwitch,

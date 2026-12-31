@@ -161,6 +161,79 @@ const namedCatalog: FakeOverrides['catalog'] = {
   status: async () => ({ state: 'ok', itemCount: 2, syncedAt: CATALOG_AT, error: null }),
 };
 
+const BU = { id: 'bu1', code: 'BU', name: 'Satu' };
+
+/** Dua Tipe Mikrotik (`P-1` boleh paralel, `S-1` tidak), satu BU, satu lokasi (keduanya terisi sendiri). */
+function modeCatalog(parallel = true): DesktopCatalogDto {
+  const tipe = (id: string, model: string, parallelInject: boolean) =>
+    mikrotikTipe({
+      id,
+      model,
+      brandId: FAKE_MIKROTIK_BRAND_ID,
+      parallelInject,
+      businessUnits: [BU],
+    });
+  return {
+    ...NAMED,
+    items: [tipe('p1', 'P-1', parallel), tipe('s1', 'S-1', false)],
+    businessUnits: [BU],
+    locations: [{ id: 'loc1', code: 'G1', name: 'Gudang' }],
+  };
+}
+
+/** Katalog tiruan yang isinya dapat diganti tes; `null` = belum tersinkron. */
+function liveCatalog(initial: DesktopCatalogDto | null = modeCatalog()) {
+  let current = initial;
+  let listener: Parameters<QcBridge['catalog']['onChange']>[0] | undefined;
+  const status = {
+    state: 'ok' as const,
+    itemCount: 2,
+    syncedAt: CATALOG_AT,
+    error: null,
+  };
+  return {
+    overrides: {
+      get: async () => (current ? { catalog: current, syncedAt: CATALOG_AT } : null),
+      status: async () => status,
+      refresh: async () => status,
+      onChange: (cb) => {
+        listener = cb;
+        return () => undefined;
+      },
+    } satisfies FakeOverrides['catalog'],
+    publish(next: DesktopCatalogDto) {
+      current = next;
+      act(() => listener?.(status));
+    },
+  };
+}
+
+const combobox = (name: string) => screen.getByRole('combobox', { name });
+const modeButton = (name: 'Tunggal' | 'Multi') =>
+  within(screen.getByRole('group', { name: 'Mode' })).getByRole('button', { name });
+
+async function pickTipe(tipe: string) {
+  await waitFor(async () => expect(await linkOptionNames(screen, 'Tipe')).toContain(tipe));
+  await pickLink(screen, 'Tipe', tipe);
+}
+
+async function pickParallel() {
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await pickSelect(screen, 'Merk', 'Mikrotik');
+  await pickTipe('P-1');
+}
+
+/** Merk dan Tipe paralel dulu, baru Multi (urutan form, keputusan pemilik 2026-12-31). */
+async function openMulti() {
+  await pickParallel();
+  await userEvent.click(modeButton('Multi'));
+  await screen.findByText('Konfigurasi batch');
+}
+
+function setupParallel(overrides: FakeOverrides = {}) {
+  return setup({ catalog: liveCatalog().overrides, ...overrides });
+}
+
 /** Perangkat yang hanya terbaca dengan kredensial Merk pertama. */
 async function onlyAdminReads(request: DeviceRequest) {
   return request.username === 'admin'
@@ -864,21 +937,20 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
   });
 
   test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): pesan G4 didorong lewat setBlocked (mesin Multi, bukan hanya tampilan non-berjalan) DAN tampil di bar status, sama dengan mode Tunggal', async () => {
-    const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
+    const { bridge } = setupParallel();
+    await pickParallel();
 
     act(() => {
       const current = bridge.routerState.router;
       if (current) bridge.emitRouter({ router: { ...current, marker: 'out-of-sync' } });
     });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await userEvent.click(modeButton('Multi'));
     await screen.findByText('Konfigurasi batch');
 
     // Bukti UTAMA: pesan G4 sungguh didorong ke mesin Multi lewat `setBlocked` (`useMulti`'s `extraBlocker`),
-    // bukan hanya kebetulan tampil lewat jalur tampilan `MultiPanel` saat belum berjalan (`heldReason = running
-    // ? snapshot.blockedReason : injectBlocker` -- yang terakhir itu nilai MODE TUNGGAL dari `useCountryLock`,
-    // BUKAN bukti wiring `useMulti`). Pola sama dengan `use-multi.test.tsx`.
+    // bukan hanya kebetulan tampil lewat pesan di bawah form saat belum berjalan (nilai `injectBlocker` dari
+    // `useCountryLock`, BUKAN bukti wiring `useMulti`). Pola sama dengan `use-multi.test.tsx`.
     // Minor #10 (perbaikan final putaran whole-branch, review akhir): filter `bridge.multiCalls` DI DALAM
     // predikat `waitFor` (bukan snapshot dibekukan SEBELUM `waitFor`, seperti `callsOf()` di `use-multi.test.tsx`)
     // -- snapshot beku tak pernah melihat panggilan `setBlocked` yang baru masuk setelah dibekukan, sehingga
@@ -889,22 +961,15 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
       ),
     );
 
-    // Bukti SEKUNDER: pesan yang sama tampil di bar status Multi (tampilan pengguna), identik tekstual dengan
-    // mode Tunggal (G4 dari `routerSyncBlockerOf` yang SAMA).
-    await waitFor(() =>
-      expect(screen.getByText(/Inject ditahan:/)).toHaveTextContent(
-        'Inject ditahan: Router belum sinkron dengan konfigurasi terbaru',
-      ),
-    );
+    // Bukti SEKUNDER: pesan yang sama tampil di bawah form, identik dengan mode Tunggal (`routerSyncBlockerOf`).
+    expect(screen.getByText('Router belum sinkron dengan konfigurasi terbaru')).toBeInTheDocument();
   });
 });
 
 describe('mode Multi (Task 9)', () => {
   test('panel kontrol menampilkan "Konfigurasi batch"; tabel perangkat ber-checkbox pilihan', async () => {
-    const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
-    expect(await screen.findByText('Konfigurasi batch')).toBeInTheDocument();
+    const { bridge } = setupParallel();
+    await openMulti();
 
     act(() =>
       bridge.emitMulti({
@@ -922,10 +987,8 @@ describe('mode Multi (Task 9)', () => {
   // serta TANPA Negara/sumber kredensial walau datanya ADA di `MultiDeviceDto` (item 9). Tes ini membuktikan
   // kedua tab mengikuti baris yang DIPILIH saja, dan berganti isi saat baris lain dipilih.
   test('tab Log dan kolom Data perangkat mengikuti baris Multi yang dipilih, bukan gabungan semua perangkat (fix item 8, 9)', async () => {
-    const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
-    await screen.findByText('Konfigurasi batch');
+    const { bridge } = setupParallel();
+    await openMulti();
 
     act(() =>
       bridge.emitMulti({
@@ -1079,10 +1142,8 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
   });
 
   test('Multi: merah lalu hijau membuka ulang perangkat yang dilihat; sesudah Tutup tidak lagi', async () => {
-    const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
-    await screen.findByText('Konfigurasi batch');
+    const { bridge } = setupParallel();
+    await openMulti();
     const mac = 'AA:BB:CC:DD:EE:01';
     const ping = (pingable: boolean) =>
       act(() =>
@@ -1091,19 +1152,22 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
           devices: [createFakeMultiDevice({ mac, ip: '192.168.88.11', status: 'ready', pingable })],
         }),
       );
+    // Penampil mode Tunggal yang terbuka sebelum ganti mode tidak dihitung.
+    const multiOpens = () =>
+      openCalls(bridge).filter((entry) => JSON.stringify(entry).includes('"multi"'));
     ping(true);
     await userEvent.click(screen.getByText('192.168.88.11').closest('tr') as HTMLElement);
     const call = { name: 'open', target: { kind: 'multi', mac } };
-    await waitFor(() => expect(openCalls(bridge)).toEqual([call]));
+    await waitFor(() => expect(multiOpens()).toEqual([call]));
     ping(false);
     ping(true);
-    await waitFor(() => expect(openCalls(bridge)).toEqual([call, call]));
+    await waitFor(() => expect(multiOpens()).toEqual([call, call]));
     await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
     ping(false);
     ping(true);
     await act(async () => undefined);
-    expect(openCalls(bridge)).toHaveLength(2);
-  });
+    expect(multiOpens()).toHaveLength(2);
+  }, 30_000);
 
   test('halaman dilepas menutup penampil', async () => {
     const { bridge, unmount } = setup();
@@ -1116,15 +1180,17 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
 describe('inject Tunggal: penjaga mode dan progres (Task 9)', () => {
   test('mengganti mode saat inject Tunggal berjalan ditolak (mode tak berubah)', async () => {
     const gate = deferred<InjectResult>();
-    setup({ inject: { run: () => gate.promise } });
-    await selectBrandAndFirmware();
+    setupParallel({ inject: { run: () => gate.promise } });
+    await pickParallel();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(injectButton());
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Batalkan inject' })).toBeInTheDocument(),
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    expect(modeButton('Multi')).toBeDisabled();
+    expect(combobox('Tipe')).toBeDisabled();
+    await userEvent.keyboard('{Control>}{Alt>}m{/Alt}{/Control}');
     // Mode TETAP Tunggal: panel kontrol Multi ("Konfigurasi batch") tidak muncul.
     expect(screen.queryByText('Konfigurasi batch')).toBeNull();
     expect(screen.getByText('Perangkat target')).toBeInTheDocument();
@@ -1244,14 +1310,13 @@ describe('jendela kecil (rentang small, Task 9)', () => {
       toJSON: () => ({}),
     } as DOMRect);
     try {
-      setup();
+      const { bridge } = setup();
       // BUKAN combobox "Merk" (di dalam panel kontrol, yang hilang dari DOM pada rentang `small` kecuali dibuka
       // lewat "Tampilkan panel kontrol"): mock rect 800px di SEMUA elemen membuat `useWorkbenchRange` (yang juga
       // mengukur root ruang kerja, bukan hanya badan penampil) menilai lebar itu sebagai rentang `small` SEJAK
-      // mount, sehingga panel tak pernah dirender. Tombol Mode (`ModeSwitch`) ada di navbar lewat `HeaderSlot`,
-      // tak tergantung rentang, dan baru dirender setelah bundel selesai dimuat — penanda yang aman dipakai di sini.
-      await screen.findByRole('button', { name: 'Multi' });
-      await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+      // mount, sehingga panel (dan pilihan Mode) tak pernah dirender. Batch yang berjalan membawa halaman ke Multi.
+      await screen.findByRole('button', { name: 'Palet perintah' });
+      act(() => bridge.emitMulti({ running: true }));
       expect(await screen.findByRole('tab', { name: 'Perangkat' })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Penampil' })).toBeInTheDocument();
     } finally {
@@ -1584,7 +1649,7 @@ describe('Mode router di halaman', () => {
       applied = true;
       return { ok: true as const };
     });
-    setup({
+    setupParallel({
       routerMode: {
         status: async (_brandId, mode) => ({
           mode,
@@ -1598,9 +1663,9 @@ describe('Mode router di halaman', () => {
         apply,
       },
     });
-    await selectBrandAndFirmware();
+    await pickParallel();
     await waitFor(() => expect(injectButton()).toBeEnabled());
-    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await userEvent.click(modeButton('Multi'));
 
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -1768,14 +1833,14 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
   // sesuai mockup "REVISI 2": "Panel Koneksi dihapus; status ada di bilah status"). Isinya (NetworkCard/RouterCard)
   // tidak lagi selalu ada di DOM — baru terpasang setelah segmen bilah status yang berlabel pendek diklik.
   test('kartu jaringan tampil di mode tunggal dan Multi (lewat Popover bilah status)', async () => {
-    const bridge = createFakeBridge();
+    const bridge = createFakeBridge({ catalog: liveCatalog().overrides });
     renderPage(bridge);
     // Segmen bilah status Jaringan berlabel pendek ("Jaringan" atau "Jaringan <ip>/<prefix>"); tombol kartu Jaringan
     // (di dalam Popover) bernama persis "Periksa lagi"; tombol kartu Router bernama "Periksa lagi router".
     await userEvent.click(await screen.findByRole('button', { name: /^Jaringan/ }));
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(await screen.findByRole('button', { name: 'Multi' }));
+    await openMulti();
     await userEvent.click(await screen.findByRole('button', { name: /^Jaringan/ }));
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
   });
@@ -1909,7 +1974,6 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     expect(combo('Tipe')).toHaveValue('');
     expect(combo('Firmware')).toHaveValue('');
     expect(injectButton()).toBeDisabled();
-    expect(screen.getByText(/Wajib diisi sebelum inject: Merk/)).toBeInTheDocument();
   });
 
   test('inject mengirim brandId Merk terpilih, juga tanpa Tipe', async () => {
@@ -1981,15 +2045,137 @@ describe('tab Terminal di panel bawah', () => {
 });
 
 test('bar atas panel kontrol, alat editor, dan penampil setinggi sama (Tunggal dan Multi)', async () => {
-  setup();
+  setupParallel();
   const heights = () =>
     [
       ...document.querySelectorAll(
         '[data-slot="workbench-bar"], [data-slot="workbench-editor-toolbar"]',
       ),
     ].map((bar) => bar.classList.contains('h-12'));
-  await screen.findByRole('combobox', { name: 'Merk' });
+  await pickParallel();
   expect(heights()).toEqual([true, true, true]);
-  await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+  await userEvent.click(modeButton('Multi'));
   expect(heights()).toEqual([true, true, true]);
+});
+
+describe('satu form, mode dipilih terakhir (spek 2026-12-31 bagian A)', () => {
+  const BATCH = {
+    brandId: FAKE_MIKROTIK_BRAND_ID,
+    firmwareCode: 'AC',
+    itemId: 'p1',
+    itemLabel: 'P-1',
+    buId: 'bu1',
+    buLabel: 'BU - Satu',
+    locationId: 'loc1',
+    locationLabel: 'G1 - Gudang',
+  };
+  const running = (bridge: ReturnType<typeof createFakeBridge>) =>
+    act(() => bridge.emitMulti({ running: true, batch: BATCH }));
+  const saveSelection = () =>
+    sessionStorage.setItem(
+      'qc.countrylock.selection',
+      JSON.stringify({ brandId: FAKE_MIKROTIK_BRAND_ID, tipeId: 's1', firmwareCode: 'AC' }),
+    );
+  const expectBatchForm = () => {
+    expect(combobox('Merk')).toHaveValue('Mikrotik');
+    expect(combobox('Tipe')).toHaveValue('P-1');
+    expect(combobox('Firmware')).toHaveValue('AC 6.x');
+    expect(combobox('Business Unit')).toHaveValue('BU - Satu');
+    expect(combobox('Lokasi')).toHaveValue('G1 - Gudang');
+  };
+  beforeEach(() => sessionStorage.clear());
+
+  test('Mode hanya untuk Tipe paralel; ganti mode tak mengubah isian; tanpa pesan "Wajib diisi"', async () => {
+    setupParallel();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pickSelect(screen, 'Merk', 'Mikrotik');
+    expect(screen.queryByText(/Wajib diisi/)).toBeNull();
+    await pickTipe('S-1');
+    expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+    await pickTipe('P-1');
+    await userEvent.click(modeButton('Multi'));
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled();
+    await userEvent.click(modeButton('Tunggal'));
+    expectBatchForm();
+  });
+
+  test('pesan penahan di bawah form di kedua mode dan tetap menahan Mulai', async () => {
+    const { bridge } = setupParallel();
+    await openMulti();
+    const reason = 'Kabel Ethernet di adapter tidak tersambung';
+    act(() => bridge.emitNetwork({ held: reason }));
+    expect(
+      screen.getByText(reason).closest('[data-slot="workbench-control-panel"]'),
+    ).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
+    await userEvent.click(modeButton('Tunggal'));
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  test('batch berjalan sebelum katalog terbaca: Hentikan ada; isian dari batch menang atas pilihan tersimpan', async () => {
+    saveSelection();
+    const catalog = liveCatalog(null);
+    const bridge = createFakeBridge({ catalog: catalog.overrides });
+    bridge.emitMulti({ running: true, batch: BATCH });
+    renderPage(bridge);
+    expect(await screen.findByRole('button', { name: 'Hentikan' })).toBeInTheDocument();
+    expect(combobox('Tipe')).toHaveAttribute('placeholder', 'Belum tersinkron');
+    catalog.publish(modeCatalog());
+    await waitFor(expectBatchForm);
+    expect(modeButton('Tunggal')).toBeDisabled();
+    expect(combobox('Tipe')).toBeDisabled();
+  });
+
+  test('snapshot batch yang datang sesudah pilihan tersimpan dipulihkan tetap menang', async () => {
+    saveSelection();
+    const { bridge } = setupParallel();
+    await waitFor(() => expect(combobox('Tipe')).toHaveValue('S-1'));
+    running(bridge);
+    await waitFor(expectBatchForm);
+  });
+
+  test('jatuh ke Tunggal sungguhan: Tipe paralel lagi tetap Tunggal, Auto Inject mati, router tak ditulis', async () => {
+    const apply = vi.fn(async () => ({ ok: true as const }));
+    setupParallel({ routerMode: { apply } });
+    await pickParallel();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Auto Inject' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Lanjut' }));
+    await userEvent.click(modeButton('Multi'));
+    await pickTipe('S-1');
+    expect(screen.getByText('Perangkat target')).toBeInTheDocument();
+    await pickTipe('P-1');
+    expect(modeButton('Tunggal')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('checkbox', { name: 'Auto Inject' })).not.toBeChecked();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  test('centang dicabut lewat katalog baru: diam = Tunggal; batch berjalan = tetap Multi sampai berhenti', async () => {
+    const catalog = liveCatalog();
+    const { bridge } = setup({ catalog: catalog.overrides });
+    await openMulti();
+    catalog.publish(modeCatalog(false));
+    await waitFor(() => expect(screen.getByText('Perangkat target')).toBeInTheDocument());
+
+    catalog.publish(modeCatalog());
+    await userEvent.click(await screen.findByRole('button', { name: 'Multi' }));
+    running(bridge);
+    catalog.publish(modeCatalog(false));
+    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: 'Hentikan' })).toBeInTheDocument();
+    act(() => bridge.emitMulti({ running: false }));
+    await waitFor(() => expect(screen.getByText('Perangkat target')).toBeInTheDocument());
+  });
+
+  test('pintasan ganti mode hanya berlaku bila Mode dapat dipilih', async () => {
+    setupParallel();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pickSelect(screen, 'Merk', 'Mikrotik');
+    await pickTipe('S-1');
+    const shortcut = () => userEvent.keyboard('{Control>}{Alt>}m{/Alt}{/Control}');
+    await shortcut();
+    expect(screen.getByText('Perangkat target')).toBeInTheDocument();
+    await pickTipe('P-1');
+    await shortcut();
+    expect(await screen.findByText('Konfigurasi batch')).toBeInTheDocument();
+  });
 });

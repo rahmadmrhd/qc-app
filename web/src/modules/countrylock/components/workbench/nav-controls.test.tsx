@@ -18,44 +18,15 @@ function layoutOf(preset: WorkbenchLayout['prefs']['preset'] = 'Standar'): Workb
 
 function setup(patch: Partial<NavControlsProps> = {}) {
   const props: NavControlsProps = {
-    mode: 'single',
-    onModeChange: vi.fn(),
-    modeLocked: false,
-    lockedMessage: 'Inject sedang berjalan. Hentikan dulu sebelum ganti mode.',
     layout: layoutOf(),
     range: 'wide',
     onOpenPalette: vi.fn(),
     onSaveLayout: vi.fn(),
-    notify: vi.fn(),
     ...patch,
   };
   render(<NavControls {...props} />);
   return props;
 }
-
-test('tombol ganda mode: aria-pressed mengikuti mode dan klik Multi memanggil onModeChange', async () => {
-  const props = setup();
-  const group = screen.getByRole('group', { name: 'Mode inject' });
-  expect(group).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Tunggal' })).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByRole('button', { name: 'Multi' })).toHaveAttribute('aria-pressed', 'false');
-  await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
-  expect(props.onModeChange).toHaveBeenCalledWith('multi');
-});
-
-test('klik mode yang sedang aktif tidak memanggil apa pun', async () => {
-  const props = setup();
-  await userEvent.click(screen.getByRole('button', { name: 'Tunggal' }));
-  expect(props.onModeChange).not.toHaveBeenCalled();
-  expect(props.notify).not.toHaveBeenCalled();
-});
-
-test('modeLocked: klik Multi tidak mengganti mode dan memunculkan pesan', async () => {
-  const props = setup({ modeLocked: true });
-  await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
-  expect(props.onModeChange).not.toHaveBeenCalled();
-  expect(props.notify).toHaveBeenCalledWith(props.lockedMessage);
-});
 
 test('tombol Layout menampilkan nama preset dan menu memuat preset, kotak centang, simpan, dan atur ulang', async () => {
   const props = setup({ layout: layoutOf('Kustom') });
@@ -124,22 +95,7 @@ test('tombol palet memanggil onOpenPalette', async () => {
 
 test('rentang small: label teks disembunyikan, nama tetap ada di aria-label', () => {
   setup({ range: 'small' });
-  expect(screen.queryByText('Tunggal')).not.toBeInTheDocument();
-  expect(screen.queryByText('Multi')).not.toBeInTheDocument();
   expect(screen.queryByText(/^Layout:/)).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Tunggal' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Multi' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Layout: Standar' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Palet perintah' })).toBeInTheDocument();
-});
-
-test('multiAvailable tak diisi (bawaan true): tombol "Multi" tetap tampil (Task 9)', () => {
-  setup();
-  expect(screen.getByRole('button', { name: 'Multi' })).toBeInTheDocument();
-});
-
-test('multiAvailable=false (jembatan tanpa mesin Multi): tombol "Multi" tidak dirender sama sekali', () => {
-  setup({ multiAvailable: false });
-  expect(screen.getByRole('button', { name: 'Tunggal' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Multi' })).not.toBeInTheDocument();
 });

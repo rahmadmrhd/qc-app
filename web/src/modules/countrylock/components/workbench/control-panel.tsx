@@ -24,8 +24,6 @@ export interface ControlSectionProps {
   badge?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
-  /** Isi tetap terpasang (hanya disembunyikan) saat dilipat. */
-  keepMounted?: boolean;
 }
 
 /** Bagian berlabel yang dapat dilipat: tombol judul (Radix `Collapsible`, `aria-expanded` otomatis) + badge opsional
@@ -37,7 +35,6 @@ export function ControlSection({
   onToggle,
   badge,
   action,
-  keepMounted,
   children,
 }: ControlSectionProps) {
   const panelId = `${id}-panel`;
@@ -66,11 +63,7 @@ export function ControlSection({
         </CollapsibleTrigger>
         {action}
       </div>
-      <CollapsibleContent
-        id={panelId}
-        className="pt-3 data-[state=closed]:hidden"
-        {...(keepMounted ? { forceMount: true } : {})}
-      >
+      <CollapsibleContent id={panelId} className="pt-3">
         {children}
       </CollapsibleContent>
     </Collapsible>
@@ -121,8 +114,6 @@ export function ControlPanel({ sections, footer, onHide }: ControlPanelProps) {
           title={sections.targetTitle}
           open={targetOpen}
           onToggle={() => setTargetOpen((prev) => !prev)}
-          // Form Multi menaruh Auto Inject dan Mulai di footer: melipat bagian ini tak boleh melepasnya.
-          keepMounted
         >
           {sections.target}
         </ControlSection>

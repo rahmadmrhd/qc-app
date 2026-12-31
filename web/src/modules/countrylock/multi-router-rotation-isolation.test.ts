@@ -16,7 +16,6 @@ const DIR = dirname(fileURLToPath(import.meta.url));
 /** Semua berkas PRODUKSI (bukan tes) yang namanya menyebut Multi -- jalur inject Mode Multi. */
 const MULTI_FILES = [
   join(DIR, 'use-multi.ts'),
-  join(DIR, 'use-multi-brand.ts'),
   join(DIR, 'lib/multi-prefs.ts'),
   join(DIR, 'components/multi-panel.tsx'),
   join(DIR, 'components/multi-form.tsx'),

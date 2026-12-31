@@ -1,6 +1,5 @@
-// Potongan mode Multi-Device untuk ruang kerja gaya editor (Task 9): `MultiForm` apa adanya untuk
-// `ControlPanel.sections.target` (judul "Konfigurasi batch" dipasang pemanggil), tombol batch (Scan/Inject All/Stop
-// Antrean/Cancel All) + pesan status untuk footer panel kontrol yang selalu terlihat, dan tabel perangkat
+// Potongan mode Multi-Device untuk ruang kerja gaya editor (Task 9): footer panel kontrol (Mulai/Hentikan + pesan
+// status; form target-nya sama dengan mode Tunggal), tombol batch (Scan/Inject All/Stop Antrean/Cancel All), dan tabel perangkat
 // (`workbench/multi-device-table.tsx`, kit `DataTable`) untuk `EditorArea.deviceTable`/`editorLeft`.
 //
 // Kredensial TIDAK lagi lewat `MultiCredentialPanel`/`multi.actions.addCredential`: proses utama berbagi
@@ -16,9 +15,8 @@
 // diam-diam; jumlah pada toast `useBulkAction` mengikuti jumlah yang DIPILIH, bukan yang benar-benar diproses (sudah
 // begitu pada kit `DataTable`, tidak diubah di sini).
 
-import type { BundleDto, MultiDeviceDto } from '@countrylock/bridge-contract';
+import type { MultiDeviceDto } from '@countrylock/bridge-contract';
 import type { DeviceStatus } from '@countrylock/multi/types';
-import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { normalizeSerial } from '@shared/serials';
 import { Radar } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -27,9 +25,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { countryLabel, isIndonesia } from '../lib/device-records';
 import type { MultiActions, UseMulti } from '../use-multi';
-import type { UseMultiBrand } from '../use-multi-brand';
 import { needsCredential } from '../use-multi-credential';
-import { MultiForm } from './multi-form';
+import { type MultiBatchForm, MultiStartControls } from './multi-form';
 import { MultiDeviceTable, type MultiRow } from './workbench/multi-device-table';
 
 const STATUS_LABEL: Record<DeviceStatus, string> = {
@@ -186,9 +183,7 @@ function rowActionsOf(
 /** Potongan siap-tempel yang dihasilkan `MultiPanel` untuk disusun pemanggil (`ControlPanel.sections.target`,
  *  footer panel kontrol, dan `EditorArea.deviceTable`/`editorLeft`); lihat komentar berkas. */
 export interface MultiPanelParts {
-  /** Isi `ControlPanel.sections.target` (`MultiForm` apa adanya; judul "Konfigurasi batch" milik pemanggil). */
-  target: ReactNode;
-  /** Isi footer panel kontrol: Auto Inject + Mulai/Hentikan (diisi `MultiForm`) dan pesan status. */
+  /** Isi footer panel kontrol: Auto Inject + Mulai/Hentikan dan pesan status. */
   footer: ReactNode;
   /** Scan/Inject All/Stop Antrean/Cancel All, di atas tabel perangkat. */
   toolbar: ReactNode;
@@ -205,29 +200,19 @@ export interface MultiPanelParts {
  * `multi.snapshot`; berkas ini hanya menyusun markup dan mengirim perintah.
  */
 export function MultiPanel({
-  bundle,
-  catalog,
   multi,
-  merk,
-  injectBlocker,
+  form,
   startHeld,
   selectedMac,
   onSelectRow,
   selection,
   onOpenCredentials,
   injectedSerials,
-  actionSlot,
-  onActionSlot,
   onTerminal,
 }: {
-  bundle: BundleDto;
-  catalog: DesktopCatalogDto | null;
   multi: UseMulti;
-  /** Merk batch Multi; dipegang halaman agar bertahan saat panel dilepas. */
-  merk: UseMultiBrand;
-  /** Alasan inject ditahan (unduhan bundel, draft penuh/rusak), untuk ditampilkan sebelum batch dimulai. */
-  injectBlocker: string | null;
-  /** Memulai batch ikut dikunci (bundel sedang diunduh); alasannya ada di `injectBlocker`. */
+  form: MultiBatchForm;
+  /** Memulai batch ikut dikunci; alasannya tampil di bawah form. */
   startHeld: boolean;
   /** MAC baris yang sedang ditampilkan di penampil; `null` = belum ada yang dipilih. */
   selectedMac: string | null;
@@ -236,9 +221,6 @@ export function MultiPanel({
   /** Membuka bagian "Kredensial" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
   onOpenCredentials(mac: string): void;
   injectedSerials?: ReadonlySet<string>;
-  /** Elemen footer tempat `MultiForm` menaruh Auto Inject dan Mulai (keadaannya tetap milik form). */
-  actionSlot: HTMLElement | null;
-  onActionSlot(element: HTMLElement | null): void;
   /** Membuka terminal perangkat; tiada di jembatan lama. */
   onTerminal?: (mac: string) => void;
 }): MultiPanelParts {
@@ -246,18 +228,6 @@ export function MultiPanel({
   const running = snapshot?.running === true;
   const devices = snapshot?.devices ?? [];
   const byMac = new Map(devices.map((device) => [device.mac, device] as const));
-  const heldReason = running ? (snapshot?.blockedReason ?? null) : injectBlocker;
-
-  const target = (
-    <MultiForm
-      bundle={bundle}
-      catalog={catalog}
-      multi={multi}
-      merk={merk}
-      startHeld={startHeld}
-      actionSlot={actionSlot}
-    />
-  );
 
   const toolbar = (
     <>
@@ -300,15 +270,22 @@ export function MultiPanel({
 
   const footer = (
     <div className="space-y-2">
-      <div ref={onActionSlot} />
+      <MultiStartControls multi={multi} form={form} startHeld={startHeld} />
+      {running && snapshot?.parallel === false ? (
+        <p role="status" className="text-sm text-warning-text">
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Tipe, jadi perangkat diproses satu
+          per satu.
+        </p>
+      ) : null}
+      {running && form.tipe === null ? (
+        <p className="text-sm text-muted-foreground">
+          Batch sedang berjalan (dimulai sebelum jendela ini dimuat ulang); Merk, Tipe, BU, dan
+          Lokasinya dipegang proses utama.
+        </p>
+      ) : null}
       {snapshot?.message ? (
         <p role="status" className="text-sm">
           {snapshot.message}
-        </p>
-      ) : null}
-      {heldReason !== null ? (
-        <p role="status" className="text-sm text-warning-text">
-          Inject ditahan: {heldReason}
         </p>
       ) : null}
       {running && snapshot?.queueStopped ? (
@@ -361,5 +338,5 @@ export function MultiPanel({
     ? `${selectedDevice.mac} · ${selectedDevice.ip === '' ? '—' : selectedDevice.ip} · ${STATUS_LABEL[selectedDevice.status]}`
     : undefined;
 
-  return { target, footer, toolbar, deviceTable, selected };
+  return { footer, toolbar, deviceTable, selected };
 }
