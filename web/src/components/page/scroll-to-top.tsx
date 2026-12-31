@@ -46,7 +46,7 @@ export function ScrollToTop() {
       type="button"
       size="icon"
       variant="outline"
-      color="primary"
+      color="secondary"
       aria-label="Ke atas"
       data-slot="scroll-to-top"
       onClick={() => {
@@ -55,7 +55,7 @@ export function ScrollToTop() {
           window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         target.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
       }}
-      className="fixed right-4 bottom-[calc(1rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)+var(--status-bar-h,0px)))] z-30 size-12 touch:size-12 rounded-full bg-background shadow-md [html:has([data-slot=fab])_&]:right-5 [html:has([data-slot=fab])_&]:bottom-[calc(5.5rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)+var(--status-bar-h,0px)))] [html:has([data-slot=workbench-status-bar])_&]:bottom-12"
+      className="fixed right-4 bottom-[calc(1rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)+var(--status-bar-h,0px)))] z-30 size-12 touch:size-12 rounded-full bg-background shadow-md [html:has([data-slot=fab-dock])_&]:right-5 [html:has([data-slot=fab-dock])_&]:bottom-[calc(5.5rem+max(env(safe-area-inset-bottom),var(--action-bar-h,0px)+var(--kb,0px)+var(--status-bar-h,0px)))] [html:has([data-slot=workbench-status-bar])_&]:bottom-12"
     >
       <ArrowUp aria-hidden />
     </Button>
