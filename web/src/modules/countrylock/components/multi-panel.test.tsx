@@ -43,6 +43,7 @@ function multiOf(patch: {
   };
   const multi: UseMulti = {
     supported: true,
+    settled: true,
     snapshot: createFakeMultiSnapshot(
       {
         running: patch.running ?? false,

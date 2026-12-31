@@ -1266,13 +1266,22 @@ export function useCountryLock(
     if (confirmingRef.current || unsavedInfoRef.current === info) return;
     const record = awaitingReboot(records, info.serial);
     if (!record?.last) {
-      // SN yang tergeser dari catatan perangkat (`RECORDS_MAX`): hasil di draft atau yang ditunggu tetap diverifikasi.
+      // SN tanpa catatan perangkat (tergeser `RECORDS_MAX`) atau yang catatannya lebih lama daripada hasil di draft atau
+      // yang ditunggu (mis. di-inject ulang lewat Multi): hasil itu tetap diverifikasi.
       const serial = normalizeSerial(info.serial);
       if (!isIndonesia(info.country)) return;
-      if (records.some((entry) => entry.last && normalizeSerial(entry.serial) === serial)) return;
       const inject =
         draft.rows.find((entry) => entry.serial === serial)?.inject ?? waitingInject(serial);
       if (inject?.outcome !== 'success' || isIndonesia(inject.country)) return;
+      const injectedAt = Date.parse(inject.at);
+      if (
+        records.some(
+          ({ last, serial: owner }) =>
+            last && last.at >= injectedAt && normalizeSerial(owner) === serial,
+        )
+      ) {
+        return;
+      }
       // Sebelum efek Auto Inject: perangkat yang baru dipastikan tidak di-inject ulang.
       injectedSerialsRef.current.add(serial);
       void draft

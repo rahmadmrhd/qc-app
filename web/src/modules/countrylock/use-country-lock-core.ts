@@ -56,7 +56,7 @@ export function useCountryLockCore(bridge: QcBridge) {
     }, []),
   );
   const multiRunning = multi.snapshot?.running === true;
-  const multiKnown = !multi.supported || multi.snapshot !== null || multi.error !== null;
+  const multiKnown = !multi.supported || multi.snapshot !== null || multi.settled;
   // Lewat efek agar berubah bersama `mode` saat batch ternyata berjalan.
   useEffect(() => {
     if (multiKnown) setMultiUnknown(false);

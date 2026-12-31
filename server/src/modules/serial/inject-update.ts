@@ -10,23 +10,26 @@ import type { UpdateSerialInjectInput, UpdateSerialInjectOutput } from '@shared/
 import { wibDateIso } from '@shared/postel';
 import { readSerialInject } from '@shared/serials';
 import { canWriteBu } from './access';
-import { clampInjectAt } from './inject-at';
+import { injectEventData } from './inject-at';
 import { insertNextEventStmt, loadSerialRowByNumber, updateSerialStmt } from './repo';
 import { nextStamp, STALE_MESSAGE } from './service';
 
-/** Waktu (ms) hasil inject TERBARU di riwayat serial; `-Infinity` bila belum ada. */
-async function latestInjectAt(env: Env, serialId: string): Promise<number> {
+/** Hasil berwaktu kiriman `sentAt` (ms) sudah ada di riwayat: sama persis, atau tak lebih baru dari yang terbaru. */
+async function alreadyRecorded(env: Env, serialId: string, sentAt: number): Promise<boolean> {
   const rows = await env.DB.prepare(
     'SELECT data_json FROM serial_events WHERE serial_id = ? AND LOCATE(\'"inject"\', data_json) > 0',
   )
     .bind(serialId)
     .all<{ data_json: string }>();
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const row of rows.results) {
-    const inject = readSerialInject((JSON.parse(row.data_json) as { inject?: unknown }).inject);
-    if (inject) latest = Math.max(latest, Date.parse(inject.at));
-  }
-  return latest;
+  return rows.results.some((row) => {
+    const data = JSON.parse(row.data_json) as { inject?: unknown; injectSentAt?: string };
+    const inject = readSerialInject(data.inject);
+    // `injectSentAt` hanya dibandingkan sama persis: sebagai batas, hasil berikutnya tertahan sampai waktu itu lewat.
+    return (
+      inject !== null &&
+      (sentAt <= Date.parse(inject.at) || sentAt === Date.parse(data.injectSentAt ?? ''))
+    );
+  });
 }
 
 /**
@@ -41,7 +44,7 @@ export async function updateSerialInject(
   // Perbandingan dan kunci idempoten memakai waktu kiriman; yang DISIMPAN dijepit ke jam server bila jam PC terlalu maju
   // (ditolak = hasil sah hilang; disimpan apa adanya = hasil berikutnya tertahan sampai waktu itu lewat).
   const sentAt = Date.parse(input.inject.at);
-  const at = clampInjectAt(env, input.inject.at);
+  const data = injectEventData(env, input.inject);
   try {
     return await runCas(
       async () => {
@@ -50,7 +53,7 @@ export async function updateSerialInject(
           throw appError('NOT_FOUND', 'Serial Number tidak ditemukan');
         }
         const serialId = row.id.trim();
-        if (sentAt <= (await latestInjectAt(env, serialId))) return { recorded: false };
+        if (await alreadyRecorded(env, serialId, sentAt)) return { recorded: false };
         const now = nextStamp(nowIso(env), row.updated_at);
         await env.DB.batch([
           updateSerialStmt(env.DB, {
@@ -65,14 +68,14 @@ export async function updateSerialInject(
             serialId,
             caseId: '',
             type: 'inject_updated',
-            occurredOn: wibDateIso(Date.parse(at)),
+            occurredOn: wibDateIso(Date.parse(data.inject.at)),
             now,
             actorId: user.userId ?? '',
             actorName: user.name,
             actorTeam: 'qc',
             message: '',
             changes: [],
-            data: { inject: { ...input.inject, at } },
+            data,
             clientId: `inject:${serialId}:${new Date(sentAt).toISOString()}`,
           }),
         ]);
@@ -82,7 +85,7 @@ export async function updateSerialInject(
       5,
     );
   } catch (error) {
-    // Waktu kiriman yang sama sudah tercatat (waktunya dijepit, jadi perbandingan di atas tak mengenalinya).
+    // Kiriman yang sama sudah tercatat.
     if (
       error instanceof DbError &&
       error.kind === 'duplicate' &&

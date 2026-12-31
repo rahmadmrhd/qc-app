@@ -129,6 +129,33 @@ test('inject selesai di halaman lain: toast sekali dan draft tersimpan', async (
   expect(success.mock.calls.filter(([text]) => String(text).includes('tercatat'))).toHaveLength(1);
 });
 
+test('muat ulang: perangkat Tunggal baru disentuh sesudah keadaan awal Multi selesai dibaca atau gagal', async () => {
+  let fail: (cause: Error) => void = () => undefined;
+  const readInfo = vi.fn(async () => ({
+    ok: true as const,
+    info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+  }));
+  const bridge = createFakeBridge({
+    device: { readInfo },
+    multi: {
+      snapshot: () => new Promise((_, reject) => (fail = reject)),
+      // Galat lain bukan bukti bahwa tidak ada batch yang berjalan.
+      setRegistered: async () => {
+        throw new Error('gagal');
+      },
+    },
+  });
+  render(<App bridge={bridge} page />);
+  await screen.findByRole('combobox', { name: 'Merk' });
+  await pickSelect(screen, 'Merk', 'Mikrotik');
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+  expect(readInfo).not.toHaveBeenCalled();
+  await act(async () => fail(new Error('gagal dibaca')));
+  await waitFor(() => expect(readInfo).toHaveBeenCalled());
+});
+
 const record = {
   itemId: 'item-1',
   itemLabel: 'RB941',

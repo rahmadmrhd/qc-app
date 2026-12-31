@@ -16,7 +16,7 @@ import {
   FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
 } from './fake-bridge';
-import { countryLabel } from './lib/device-records';
+import { countryLabel, newRecord, saveRecords } from './lib/device-records';
 import { noteSavedInject, queuedInjects } from './lib/inject-queue';
 import {
   blockerOf,
@@ -1312,11 +1312,26 @@ describe('hanya satu mode hidup: pemeriksaan perangkat Tunggal berhenti selama M
 });
 
 describe('SN tergeser dari catatan perangkat (maks. 20) tetap diverifikasi', () => {
+  // Catatan Tunggal: tak ada (tergeser), lebih lama (di-inject ulang lewat Multi), atau lebih baru dari hasil yang ditunggu.
   test.each([
-    ['success', 1],
-    ['failed', 0],
-  ] as const)('hasil yang ditunggu %s: antrean %i', async (outcome, queued) => {
+    ['success', null, 1, 0],
+    ['success', -120_000, 1, 0],
+    ['success', 0, 0, null],
+    ['failed', null, 0, 1],
+  ] as const)('hasil %s, catatan %s: antrean %i', async (outcome, recordAge, queued, expected) => {
     localStorage.clear();
+    if (recordAge !== null) {
+      const at = Date.now() + recordAge;
+      const info = { model: 'RB941', serial: 'ABC123', country: 'Indonesia' };
+      saveRecords([
+        {
+          ...newRecord('', 'ABC123'),
+          info,
+          updatedAt: at,
+          last: { outcome: 'success', at, message: '', info },
+        },
+      ]);
+    }
     noteSavedInject(
       'ABC123',
       {
@@ -1354,6 +1369,6 @@ describe('SN tergeser dari catatan perangkat (maks. 20) tetap diverifikasi', () 
     });
     expect(queuedInjects()).toHaveLength(queued);
     // Hasil gagal boleh diulang Auto Inject; yang baru dipastikan berhasil tidak.
-    expect(injects).toBe(outcome === 'success' ? 0 : 1);
+    if (expected !== null) expect(injects).toBe(expected);
   });
 });

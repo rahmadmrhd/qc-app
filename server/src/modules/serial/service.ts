@@ -13,7 +13,7 @@ import {
 } from '@server/modules/arrival/gate';
 import { loadSerialArrival } from '@server/modules/arrival/serial-arrival';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
-import { clampInjectAt } from './inject-at';
+import { injectEventData } from './inject-at';
 // Impor efek-samping: mendaftarkan pendengar stok bus event (`core/events.ts`). Kode di berkas ini tidak memakai
 // apa pun dari modul stiker; pemotongan stok hanya datang lewat `statementsFor`.
 import '@server/modules/sticker/serial-listener';
@@ -773,9 +773,7 @@ export async function createSerialOnce(
       ),
       eventData: {
         ...(row.source === undefined ? {} : { source: row.source }),
-        ...(row.inject === undefined
-          ? {}
-          : { inject: { ...row.inject, at: clampInjectAt(env, row.inject.at) } }),
+        ...(row.inject === undefined ? {} : injectEventData(env, row.inject)),
         ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
       },
       occurredOn: today,

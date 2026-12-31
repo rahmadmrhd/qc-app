@@ -46,6 +46,8 @@ export interface MultiState {
 }
 
 export interface UseMulti extends MultiState {
+  /** Pembacaan keadaan awal batch sudah selesai atau gagal (galat lain tidak dihitung). */
+  settled: boolean;
   start(cfg: MultiStartDto): Promise<void>;
   stop(): Promise<void>;
   actions: MultiActions;
@@ -88,6 +90,7 @@ export function useMulti(
     typeof bridge.multi === 'object' &&
     bridge.multi !== null;
   const [snapshot, setSnapshot] = useState<MultiSnapshot | null>(null);
+  const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unrecorded, setUnrecorded] = useState<ReadonlySet<string>>(new Set());
 
@@ -115,10 +118,14 @@ export function useMulti(
       .snapshot()
       .then((initial) => {
         // Snapshot dari `onChange` yang lebih baru tak boleh tertimpa pembacaan awal yang terlambat.
-        if (aliveRef.current) setSnapshot((current) => current ?? initial);
+        if (!aliveRef.current) return;
+        setSnapshot((current) => current ?? initial);
+        setSettled(true);
       })
       .catch((cause) => {
-        if (aliveRef.current) setError(errorText(cause));
+        if (!aliveRef.current) return;
+        setError(errorText(cause));
+        setSettled(true);
       });
     return () => {
       aliveRef.current = false;
@@ -356,5 +363,5 @@ export function useMulti(
     };
   }, [bridge, supported, run]);
 
-  return { supported, snapshot, error, unrecorded, start, stop, actions };
+  return { supported, snapshot, settled, error, unrecorded, start, stop, actions };
 }

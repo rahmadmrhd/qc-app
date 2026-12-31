@@ -114,7 +114,7 @@ describe('serials.updateInject', () => {
         {
           clientId: '11111111-1111-4111-8111-111111111111',
           serial: 'NEW1',
-          itemId: 'i1',
+          itemId: 'i-a1',
           buId: 'bu-a',
           testDate: '2026-11-12',
           locationId: 'loc-sby',
@@ -130,6 +130,50 @@ describe('serials.updateInject', () => {
       "SELECT e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id WHERE s.serial = 'NEW1' AND e.type = 'recorded'",
     ).first<{ data_json: string }>();
     expect(JSON.parse(event?.data_json ?? '{}').inject.at).toBe('2026-11-12T03:00:00.000Z');
+    // Hasil yang sama menyusul (jawaban Simpan pertama hilang) = tidak digandakan; yang lebih baru tetap dicatat.
+    env.clock.set(Date.parse('2026-11-12T04:00:00.000Z'));
+    expect((await send('NEW1', { at: '2027-01-01T00:00:00.000Z' })).data).toEqual({
+      recorded: false,
+    });
+    expect((await send('NEW1', { at: '2026-11-12T03:30:00.000Z' })).data).toEqual({
+      recorded: true,
+    });
+  });
+
+  test('cek ulang lewat serials.saveBatch menjepit waktu inject dengan aturan yang sama', async () => {
+    await seedSerial(env, { id: 'sn2', serial: 'EF56' });
+    const res = await restCall(env, W, 'serials.saveBatch', {
+      rows: [
+        {
+          clientId: '22222222-2222-4222-8222-222222222222',
+          serial: 'EF56',
+          itemId: 'i-a1',
+          buId: 'bu-a',
+          testDate: '2026-11-12',
+          locationId: 'loc-sby',
+          sample: false,
+          note: '',
+          stickers: [],
+          inject: inject({ at: '2027-01-01T00:00:00.000Z' }),
+        },
+      ],
+    });
+    expect((res as Json).data.results[0].result).toBe('rechecked');
+    const event = await env.DB.prepare(
+      "SELECT data_json FROM serial_events WHERE serial_id = 'sn2' AND type = 'recheck'",
+    ).first<{ data_json: string }>();
+    expect(JSON.parse(event?.data_json ?? '{}')).toMatchObject({
+      inject: { at: '2026-11-12T03:00:00.000Z' },
+      injectSentAt: '2027-01-01T00:00:00.000Z',
+    });
+  });
+
+  test('waktu tanpa format ISO disimpan sebagai ISO UTC', async () => {
+    expect((await send('AB12', { at: '2026-11-12T08:00:00+07:00' })).data).toEqual({
+      recorded: true,
+    });
+    const [event] = await events();
+    expect(JSON.parse(event?.data_json ?? '{}').inject.at).toBe(AT);
   });
 
   test('dua kiriman serentak = satu kejadian, keduanya sukses', async () => {
