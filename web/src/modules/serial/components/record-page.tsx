@@ -500,16 +500,35 @@ function RecordPageInner({
   const cancelRowUploads = useCallback((owners: Iterable<string>) => {
     for (const owner of owners) proofUploadsRef.current.cancelOwner(owner);
   }, []);
+  const onSavedRef = useRef(draft?.saved);
+  onSavedRef.current = draft?.saved;
   const removeSavedRows = useCallback(
-    (change: RowsUpdate) => {
-      let gone: string[] = [];
+    (change: RowsUpdate, sent: readonly StagingRow[], serverMayDiffer = false) => {
+      let gone: StagingRow[] = [];
+      let remaining = new Set<string>();
       setAllRows((current) => {
         const next = change(current);
         const kept = new Set(next.map((row) => row.clientId));
-        gone = current.filter((row) => !kept.has(row.clientId)).map((row) => row.clientId);
+        remaining = new Set(next.map((row) => row.serial));
+        gone = current.filter((row) => !kept.has(row.clientId));
         return next;
       });
-      cancelRowUploads(gone);
+      cancelRowUploads(gone.map((row) => row.clientId));
+      const before = new Map(sent.map((row) => [row.clientId, row]));
+      onSavedRef.current?.(
+        gone
+          // Baris yang dilepas dari kirimannya (ber-`clientId` baru) masih di tabel.
+          .filter((row) => !remaining.has(row.serial))
+          .map((row) => {
+            const was = before.get(row.clientId);
+            const mayDiffer =
+              serverMayDiffer ||
+              !!was?.attempted ||
+              was?.sentKey !== undefined ||
+              was?.inject !== row.inject;
+            return { row, mayDiffer };
+          }),
+      );
     },
     [setAllRows, cancelRowUploads],
   );
@@ -1905,10 +1924,14 @@ function RecordPageInner({
             priorTally.rechecked += counted.rechecked;
             priorReports += 1;
             const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-            removeSavedRows((current) =>
-              detachRetargeted(current, chunk.rows, RETARGETED_SAVED_MESSAGE, true).filter(
-                (row) => !savedIds.has(row.clientId),
-              ),
+            removeSavedRows(
+              (current) =>
+                detachRetargeted(current, chunk.rows, RETARGETED_SAVED_MESSAGE, true).filter(
+                  (row) => !savedIds.has(row.clientId),
+                ),
+              chunk.rows,
+              // Laporan rusak tidak membawa `inject`.
+              true,
             );
           } catch (error) {
             if (!isAmbiguousReportError(error)) {
@@ -2354,10 +2377,13 @@ function RecordPageInner({
           tally.rechecked += counted.rechecked;
           reportsCreated += 1;
           const savedIds = new Set(chunk.rows.map((row) => row.clientId));
-          removeSavedRows((current) =>
-            detachRetargeted(current, chunk.rows, RETARGETED_SAVED_MESSAGE, true).filter(
-              (row) => !savedIds.has(row.clientId),
-            ),
+          removeSavedRows(
+            (current) =>
+              detachRetargeted(current, chunk.rows, RETARGETED_SAVED_MESSAGE, true).filter(
+                (row) => !savedIds.has(row.clientId),
+              ),
+            chunk.rows,
+            true,
           );
         } catch (error) {
           if (isAmbiguousReportError(error)) {
@@ -2434,21 +2460,23 @@ function RecordPageInner({
                 .map((entry) => entry.clientId),
             );
             const sent = new Map(batch.map((row) => [row.clientId, row]));
-            removeSavedRows((current) =>
-              applyResults(
-                detachRetargeted(
-                  current,
-                  batch.filter((row) => saved.has(row.clientId)),
-                  RETARGETED_SAVED_MESSAGE,
-                  true,
-                ),
-                output.results,
-              ).map((row) => {
-                const was = sent.get(row.clientId);
-                return was && row.message !== undefined
-                  ? { ...row, message: rejectionFor(was, row, row.message) }
-                  : row;
-              }),
+            removeSavedRows(
+              (current) =>
+                applyResults(
+                  detachRetargeted(
+                    current,
+                    batch.filter((row) => saved.has(row.clientId)),
+                    RETARGETED_SAVED_MESSAGE,
+                    true,
+                  ),
+                  output.results,
+                ).map((row) => {
+                  const was = sent.get(row.clientId);
+                  return was && row.message !== undefined
+                    ? { ...row, message: rejectionFor(was, row, row.message) }
+                    : row;
+                }),
+              batch,
             );
           } catch (error) {
             const message = describeError(error);

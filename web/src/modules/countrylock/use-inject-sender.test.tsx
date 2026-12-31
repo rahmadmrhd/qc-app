@@ -1,0 +1,177 @@
+// Antrean hasil inject susulan dan pengirimnya (spek 2026-12-31 bagian B).
+import type { SerialInject } from '@shared/serials';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ApiError } from '@/lib/api/api-error';
+import { ANONYMOUS_SESSION, initSession } from '@/modules/auth/session';
+import { createFakeBridge, createFakeMultiDevice } from './fake-bridge';
+import {
+  INJECT_QUEUE_MAX_AGE_MS,
+  noteLateInject,
+  noteSavedInject,
+  queuedInjects,
+  waitingInject,
+} from './lib/inject-queue';
+import { useDraftRows } from './use-draft-rows';
+import { INJECT_SEND_INTERVAL_MS, useInjectSender } from './use-inject-sender';
+import { useMulti } from './use-multi';
+
+const apiMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api')>()),
+  api: apiMock,
+}));
+
+const inject = (patch: Partial<SerialInject> = {}): SerialInject => ({
+  outcome: 'success',
+  at: new Date().toISOString(),
+  model: 'RB941',
+  country: 'Indonesia',
+  firmware: 'AC',
+  interface: '',
+  ...patch,
+});
+
+const signIn = () =>
+  initSession({ ...ANONYMOUS_SESSION, authenticated: true, email: 'qc@contoh.test' });
+const sent = () => apiMock.mock.calls.map(([, input]) => input as { serial: string });
+
+beforeEach(() => {
+  localStorage.clear();
+  apiMock.mockReset();
+  apiMock.mockResolvedValue({ recorded: true });
+  signIn();
+});
+afterEach(() => {
+  initSession(ANONYMOUS_SESSION);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const settle = () => act(() => new Promise((done) => setTimeout(done, 20)));
+
+test('antrean bertahan; tanpa sesi tak ada kiriman; masuk = terkirim sekali', async () => {
+  initSession(ANONYMOUS_SESSION);
+  noteSavedInject('SN1', inject(), true);
+  const first = renderHook(() => useInjectSender());
+  await settle();
+  first.unmount();
+  expect(apiMock).not.toHaveBeenCalled();
+  expect(queuedInjects()).toHaveLength(1);
+
+  renderHook(() => useInjectSender());
+  act(() => signIn());
+  await waitFor(() => expect(queuedInjects()).toHaveLength(0));
+  expect(sent()).toEqual([{ serial: 'SN1', inject: expect.anything() }]);
+});
+
+test('terverifikasi dan pasti sudah terkirim, atau tak pernah disimpan: tak ada antrean', () => {
+  noteSavedInject('SN1', inject(), false);
+  noteLateInject('SN2', inject());
+  expect(queuedInjects()).toEqual([]);
+});
+
+test('tersimpan saat masih verifying: hasil akhir yang belakangan tidak hilang', () => {
+  noteSavedInject('SN1', undefined, false);
+  noteLateInject('SN1', inject({ country: '' }));
+  expect(queuedInjects()).toEqual([]);
+  expect(waitingInject('SN1')?.country).toBe('');
+  noteLateInject('SN1', inject());
+  expect(queuedInjects()).toHaveLength(1);
+  expect(waitingInject('SN1')).toBeUndefined();
+});
+
+test('NOT_FOUND tetap di antrean, entri lain terkirim; UNAVAILABLE menghentikan putaran', async () => {
+  noteSavedInject('SN1', inject(), true);
+  noteSavedInject('SN2', inject(), true);
+  apiMock.mockRejectedValueOnce(new ApiError('NOT_FOUND', 'x', '-'));
+  const view = renderHook(() => useInjectSender());
+  await waitFor(() => expect(queuedInjects().map(([serial]) => serial)).toEqual(['SN1']));
+  view.unmount();
+  noteSavedInject('SN3', inject(), true);
+  apiMock.mockClear();
+  apiMock.mockRejectedValue(new ApiError('UNAVAILABLE', 'x', '-'));
+  renderHook(() => useInjectSender());
+  await settle();
+  expect(apiMock).toHaveBeenCalledTimes(1);
+  expect(queuedInjects()).toHaveLength(2);
+});
+
+test('entri baru yang masuk selagi kiriman lama berjalan tidak ikut terhapus', async () => {
+  const old = new Date(Date.now() - 1000).toISOString();
+  noteSavedInject('SN1', inject({ at: old }), true);
+  let finish: () => void = () => undefined;
+  apiMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ recorded: true });
+      }),
+  );
+  apiMock.mockRejectedValue(new ApiError('UNAVAILABLE', 'x', '-'));
+  renderHook(() => useInjectSender());
+  await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1));
+  const newer = inject();
+  act(() => noteSavedInject('SN1', newer, true));
+  await act(async () => finish());
+  await settle();
+  expect(queuedInjects()).toEqual([['SN1', newer]]);
+});
+
+test('lewat 7 hari: antrean dibuang dengan toast, yang menunggu dibuang diam-diam', async () => {
+  vi.useFakeTimers();
+  const warning = vi.spyOn(toast, 'warning');
+  noteSavedInject('SN1', inject(), true);
+  noteSavedInject('SN2', inject({ country: '' }), false);
+  apiMock.mockRejectedValue(new ApiError('FORBIDDEN', 'x', '-'));
+  renderHook(() => useInjectSender());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(queuedInjects()).toHaveLength(1);
+  vi.setSystemTime(Date.now() + INJECT_QUEUE_MAX_AGE_MS + 1000);
+  await act(() => vi.advanceTimersByTimeAsync(INJECT_SEND_INTERVAL_MS));
+  expect(queuedInjects()).toEqual([]);
+  expect(waitingInject('SN2')).toBeUndefined();
+  expect(warning.mock.calls).toEqual([
+    [expect.any(String), expect.objectContaining({ description: 'SN SN1' })],
+  ]);
+});
+
+test('komputer mati lebih dari 7 hari: hasilnya tetap dikirim, bukan dibuang', async () => {
+  const at = new Date(Date.now() - INJECT_QUEUE_MAX_AGE_MS - 1000).toISOString();
+  noteSavedInject('SN1', inject({ at }), true);
+  const warning = vi.spyOn(toast, 'warning');
+  apiMock.mockRejectedValueOnce(new ApiError('UNAVAILABLE', 'x', '-'));
+  const view = renderHook(() => useInjectSender());
+  await settle();
+  expect(queuedInjects()).toHaveLength(1);
+  view.unmount();
+  renderHook(() => useInjectSender());
+  await waitFor(() => expect(queuedInjects()).toEqual([]));
+  expect(apiMock).toHaveBeenCalledTimes(2);
+  expect(warning).not.toHaveBeenCalled();
+});
+
+test('Multi: baris tersimpan belum terverifikasi, lalu Indonesia terbaca = satu kiriman ber-at baru', async () => {
+  const before = new Date(Date.now() - 60_000).toISOString();
+  const now = Date.now();
+  noteSavedInject('ABC123', inject({ at: before, country: '' }), false);
+  const bridge = createFakeBridge();
+  renderHook(() => {
+    useInjectSender();
+    const draft = useDraftRows(bridge);
+    return useMulti(bridge, draft, null);
+  });
+  const read = (message: string) =>
+    createFakeMultiDevice({ status: 'success', serial: 'ABC123', country: 'indonesia', message });
+  await settle();
+  expect(apiMock).not.toHaveBeenCalled();
+  act(() => bridge.emitMulti({ devices: [read('a')] }));
+  await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1));
+  act(() => bridge.emitMulti({ devices: [read('b')] }));
+  await settle();
+  expect(apiMock).toHaveBeenCalledTimes(1);
+  const [id, input] = apiMock.mock.calls[0] as [string, { inject: SerialInject }];
+  expect(id).toBe('serials.updateInject');
+  expect(input.inject.country).toBe('Indonesia');
+  expect(Date.parse(input.inject.at)).toBeGreaterThanOrEqual(now);
+});

@@ -6,10 +6,12 @@ import { getSession, onSessionChange } from '@/modules/auth/session';
 import { autoInjectOffMessage, markAutoInjectOff } from '../lib/auto-inject-off';
 import { publishCountryLock } from '../lib/runtime-store';
 import { useCountryLockCore } from '../use-country-lock-core';
+import { useInjectSender } from '../use-inject-sender';
 
 /** Dipasang sekali di root, di samping halaman (bukan membungkusnya): hanya menjalankan hook dan menerbitkannya. */
 export default function CountryLockRuntime({ bridge }: { bridge: QcBridge }) {
   const core = useCountryLockCore(bridge);
+  useInjectSender();
   useLayoutEffect(() => publishCountryLock(core));
   useEffect(() => () => publishCountryLock(null), []);
 

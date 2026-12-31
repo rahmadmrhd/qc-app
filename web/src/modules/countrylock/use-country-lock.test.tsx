@@ -17,6 +17,7 @@ import {
   type FakeOverrides,
 } from './fake-bridge';
 import { countryLabel } from './lib/device-records';
+import { queuedInjects } from './lib/inject-queue';
 import {
   blockerOf,
   ROTATION_DRIFT_BLOCK,
@@ -43,6 +44,7 @@ const draftOk: DraftRows = {
   addInjected: async () => 'added',
   needsRecheck: new Set(),
   recordInject: async () => true,
+  saved: () => undefined,
 };
 
 /** `BundleStatus` yang tidak memblokir (`bundleBlockerOf` mengembalikan `null`): bundel sudah siap, tidak sedang sinkron. */
@@ -575,6 +577,24 @@ describe('verifikasi inject sesudah perangkat memulai ulang (keputusan pemilik 2
     // Auto Inject tidak mengulang perangkat yang baru dipastikan berhasil.
     expect(injects()).toBe(1);
   }, 15_000);
+
+  test('baris disimpan sebelum terverifikasi: Indonesia terbaca = masuk antrean kirim', async () => {
+    const { result, boot } = await injectThenReboot();
+    const row = result.current.draft.rows[0];
+    if (!row) throw new Error('baris tak tercatat');
+    act(() => {
+      result.current.draft.replace([]);
+      result.current.draft.saved([{ row, mayDiffer: false }]);
+    });
+    expect(queuedInjects()).toEqual([]);
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(queuedInjects()).toHaveLength(1), { timeout: 8000 });
+    expect(queuedInjects()[0]?.[1]).toMatchObject({ outcome: 'success', country: 'Indonesia' });
+    expect(Date.parse(queuedInjects()[0]?.[1].at ?? '')).toBeGreaterThan(
+      Date.parse(row.inject?.at ?? ''),
+    );
+    expect(result.current.draft.rows).toEqual([]);
+  }, 20_000);
 
   test('perangkat lain yang tersambung (SN berbeda) tidak memverifikasi hasil', async () => {
     const { result, boot } = await injectThenReboot();

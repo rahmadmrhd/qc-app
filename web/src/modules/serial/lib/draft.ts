@@ -168,6 +168,12 @@ export interface StagingRow {
 /** Perubahan tabel draft, dihitung atas daftar TERBARU (bukan salinan render yang bisa sudah basi). */
 export type RowsUpdate = (current: StagingRow[]) => StagingRow[];
 
+/** `row` = keadaan terkini; `mayDiffer` = server mungkin menyimpan isi yang lain. */
+export interface SavedRow {
+  row: StagingRow;
+  mayDiffer: boolean;
+}
+
 /**
  * Draft yang dimiliki pemanggil (mode terkontrol `RecordPage`): tabel dan penyimpanannya diatur dari luar, mis. draft
  * SQLite di aplikasi desktop. Tanpa ini `RecordPage` memakai state sendiri dan `localStorage` per pengguna.
@@ -179,6 +185,8 @@ export interface DraftControl {
    * penulis yang berangkat dari daftar lama (jawaban async, hasil unggahan), agar baris hasil inject tak tertimpa.
    */
   replace(next: StagingRow[] | RowsUpdate): void;
+  /** Baris yang baru tersimpan di server (bukan yang dihapus operator); dipanggil sesudah dibuang dari tabel. */
+  saved?(rows: SavedRow[]): void;
   /** Antrean foto bukti milik pemilik draft; tiada = halaman memakai antreannya sendiri. */
   proof?: DraftProofUploads | undefined;
   /** Penyimpanan terakhir gagal: peringatan "Draft tidak tersimpan otomatis" tampil. */

@@ -51,6 +51,7 @@ import {
   recordKey,
   withSerialHistory,
 } from './lib/device-records';
+import { waitingInject } from './lib/inject-queue';
 import { safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
 import { useBundle } from './use-bundle';
@@ -1264,7 +1265,9 @@ export function useCountryLock(
     void runBusy(async () => {
       try {
         // Draft disimpan lebih dulu: bila aplikasi mati di tengah, catatan yang masih gagal membuatnya diulang.
-        const inject = draft.rows.find((row) => row.serial === key)?.inject;
+        const row = draft.rows.find((entry) => entry.serial === key);
+        // Selama barisnya ada di draft, draft yang menang.
+        const inject = row ? row.inject : waitingInject(key);
         if (inject) {
           const saved = await draft
             .recordInject(info.serial, {

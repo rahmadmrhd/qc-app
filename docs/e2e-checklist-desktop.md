@@ -638,3 +638,14 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AE3 | Saat batch berjalan, muat ulang tampilan sebelum Data Tipe tersinkron | Halaman kembali ke Multi, tombol Hentikan ada; sesudah katalog termuat isian sama dengan batch dan terkunci | |
 | AE4 | Saat batch berjalan, cabut centang "Boleh inject paralel" lalu sinkronkan Data Tipe | Tetap Multi sampai dihentikan, sesudah itu kembali ke Tunggal | |
 | AE5 | Cabut kabel Ethernet adapter, di Tunggal dan di Multi | Pesan penahan yang sama tampil di bawah form pada kedua mode; Inject/Mulai nonaktif | |
+
+## AF. Hasil inject susulan ke server (spek 2026-12-31 bagian B; belum diuji di perangkat nyata)
+
+| # | Langkah | Hasil yang diharapkan | Status |
+|---|---|---|---|
+| AF1 | Multi: inject, Simpan sebelum negara terbaca, tunggu perangkat terbaca Indonesia | Riwayat Serial Number memuat "Hasil inject diperbarui" satu kali | |
+| AF2 | Sama seperti AF1 di Mode Tunggal, termasuk Simpan selagi tahap verifikasi | Sama | |
+| AF3 | Hapus baris dari draft tanpa Simpan, lalu perangkat terbaca Indonesia | Tak ada kejadian di server | |
+| AF4 | Terverifikasi saat jaringan putus, tutup aplikasi, buka lagi, sambungkan jaringan | Terkirim tanpa membuka halaman Country Lock | |
+| AF5 | Keluar akun sebelum terkirim, masuk lagi | Terkirim; pelaku = akun yang baru masuk | |
+| AF6 | Kirim dengan akun tanpa hak `serial: edit` di BU serial | Tak ada toast berulang; lewat 7 hari muncul toast berisi SN | |

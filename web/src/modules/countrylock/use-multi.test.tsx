@@ -481,5 +481,9 @@ describe('useMulti: verifikasi negara sesudah inject (keputusan pemilik 2026-12-
     act(() => bridge.emitMulti({ devices: [read('indonesia')] }));
     await waitFor(() => expect(result.current.draft.needsRecheck.size).toBe(0));
     expect(result.current.draft.rows[0]?.inject?.country).toBe('Indonesia');
+    // Waktu baru: server mengabaikan hasil yang waktunya tak lebih baru.
+    expect(Date.parse(result.current.draft.rows[0]?.inject?.at ?? '')).toBeGreaterThan(
+      Date.parse('2026-11-18T20:30:00.000Z'),
+    );
   });
 });

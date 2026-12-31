@@ -1115,6 +1115,7 @@ function CountryLockView({
             replace: draft.replace,
             saveFailed: draft.saveFailed,
             proof: draftProof,
+            saved: draft.saved,
           }}
           catalog={catalog.snapshot?.catalog ?? null}
         />
