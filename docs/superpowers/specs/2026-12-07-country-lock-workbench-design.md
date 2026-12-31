@@ -88,7 +88,7 @@ Sembilan commit sudah masuk cabang `feat/country-lock-router-fase-5a` sebelum re
 
 ### 5.2 Mode Tunggal | Multi
 
-Tidak berubah dari draf pertama: tombol ganda di navbar, ditolak saat inject berjalan, menu Layout tidak pernah mengganti mode (butir 52).
+**Diubah pemilik produk 2026-12-31 (`2026-12-31-country-lock-mode-form-dan-hasil-susulan-design.md` bagian A):** mode dipilih di panel kontrol sesudah Lokasi, hanya bila Tipe boleh paralel; tombol ganda di navbar dihapus. Tetap: terkunci saat inject berjalan, dan menu Layout tidak pernah mengganti mode.
 
 ### 5.3 Daerah, ukuran, dan "Panel web"
 
@@ -108,7 +108,7 @@ Tidak berubah dari draf pertama: tombol ganda di navbar, ditolak saat inject ber
 
 ### 5.4 Panel kontrol
 
-Bagian berlabel yang dapat dilipat: **Perangkat target** (Tunggal: Merk, Tipe, Firmware, BU, Lokasi) atau **Konfigurasi batch** (Multi: sama + "Bersamaan 1-32"), dan **Kredensial** (§5.10, kini daftar username bukan jumlah saja). Bagian **Koneksi** (kartu jaringan dan router) TETAP di panel kontrol seperti draf pertama — bukan dipindah ke bilah status; hanya ringkasan sinkron bundel/Data Item yang pindah ke bilah status (butir 61 hanya menyebut itu). Di dasar panel, selalu terlihat: tombol utama **Inject**/**Inject All** + **Cancel All**, dan kotak centang **Auto Inject**.
+Bagian berlabel yang dapat dilipat: **Perangkat target** (Tunggal) atau **Konfigurasi batch** (Multi), isinya satu form yang sama: Merk, Tipe, Firmware, BU, Lokasi, Mode (2026-12-31, `2026-12-31-country-lock-mode-form-dan-hasil-susulan-design.md`), dan **Kredensial** (§5.10, kini daftar username bukan jumlah saja). Bagian **Koneksi** (kartu jaringan dan router) TETAP di panel kontrol seperti draf pertama — bukan dipindah ke bilah status; hanya ringkasan sinkron bundel/Data Item yang pindah ke bilah status (butir 61 hanya menyebut itu). Di dasar panel, selalu terlihat: tombol utama **Inject**/**Inject All** + **Cancel All**, dan kotak centang **Auto Inject**.
 
 Letak **pengalih interface** di mockup (langsung di bawah "Pengaturan inject", di atas "Kredensial dinamis") dicatat sebagai rancangan maju saja — lihat §5.13. Tidak ada kode untuk itu di panel kontrol putaran ini.
 
