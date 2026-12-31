@@ -518,6 +518,8 @@ describe('inject ulang memperbarui target baris yang belum sukses (keputusan pem
         clientId: 'inj-evt-3',
         itemId: 'item-3',
         serialCount: 2,
+        // Waktu eksplisit: dua percobaan tanpa waktu dapat jatuh di milidetik yang sama.
+        inject: failed('2099-01-01T00:00:00.000Z'),
       });
     });
     expect(result.current.rows[0]).toMatchObject({ serial2: 'CD34', serialCount: 2 });
