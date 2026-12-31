@@ -114,7 +114,21 @@ test('NOT_FOUND tetap di antrean, entri lain terkirim; UNAVAILABLE menghentikan 
   await settle();
   expect(apiMock).toHaveBeenCalledTimes(1);
   expect(queuedInjects()).toHaveLength(2);
+  // Hanya penolakan server yang memulai hitungan 7 hari.
+  expect(localStorage.getItem('qc.countrylock.inject-queue')?.match(/rejectedAt/g)).toHaveLength(1);
 });
+
+test.each(['UNAUTHENTICATED', 'INTERNAL'] as const)(
+  '%s tidak memulai hitungan 7 hari',
+  async (code) => {
+    noteSavedInject('SN1', inject(), true);
+    apiMock.mockRejectedValue(new ApiError(code, 'x', '-'));
+    renderHook(() => useInjectSender());
+    await settle();
+    expect(queuedInjects()).toHaveLength(1);
+    expect(localStorage.getItem('qc.countrylock.inject-queue')).not.toContain('rejectedAt');
+  },
+);
 
 test('entri baru yang masuk selagi kiriman lama berjalan tidak ikut terhapus', async () => {
   const old = new Date(Date.now() - 1000).toISOString();
@@ -316,4 +330,42 @@ test('tersimpan: baris manual ber-hasil ikut dicatat; baris manual tanpa hasil t
   expect(waitingInject('AAA111')).toBeDefined();
   act(() => noteLateInject('BBB222', inject()));
   expect(queuedInjects()).toEqual([]);
+});
+
+test('bukti pencatat ikut dikirim, juga untuk hasil yang menyusul sesudah baris tersimpan', async () => {
+  noteSavedInject('SN1', undefined, false, 'bukti-a');
+  noteLateInject('SN1', inject());
+  renderHook(() => useInjectSender());
+  await waitFor(() => expect(queuedInjects()).toEqual([]));
+  expect(sent()).toEqual([{ serial: 'SN1', inject: expect.anything(), recorder: 'bukti-a' }]);
+});
+
+test('7 hari dihitung dari penolakan pertama; hasil yang lebih baru mengulang hitungan', async () => {
+  vi.useFakeTimers();
+  const start = Date.now();
+  noteSavedInject('SN1', inject({ at: new Date(start - 10 * 86_400_000).toISOString() }), true);
+  apiMock.mockRejectedValue(new ApiError('NOT_FOUND', 'x', '-'));
+  renderHook(() => useInjectSender());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(queuedInjects()).toHaveLength(1);
+  vi.setSystemTime(start + 6 * 86_400_000);
+  await act(() => vi.advanceTimersByTimeAsync(INJECT_SEND_INTERVAL_MS));
+  expect(queuedInjects()).toHaveLength(1);
+  act(() => noteSavedInject('SN1', inject(), true));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  vi.setSystemTime(start + 12 * 86_400_000);
+  await act(() => vi.advanceTimersByTimeAsync(INJECT_SEND_INTERVAL_MS));
+  expect(queuedInjects()).toHaveLength(1);
+  vi.setSystemTime(start + 14 * 86_400_000);
+  await act(() => vi.advanceTimersByTimeAsync(INJECT_SEND_INTERVAL_MS));
+  expect(queuedInjects()).toEqual([]);
+});
+
+test('antrean bentuk lama (hasil langsung) tetap terbaca', () => {
+  const old = inject();
+  localStorage.setItem(
+    'qc.countrylock.inject-queue',
+    JSON.stringify({ waiting: [], queue: [['SN1', old]] }),
+  );
+  expect(queuedInjects()).toEqual([['SN1', old]]);
 });

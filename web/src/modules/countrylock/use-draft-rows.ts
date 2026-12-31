@@ -237,7 +237,7 @@ export function useDraftRows(bridge: QcBridge, account?: () => RowRecorder | nul
   const saved = useCallback((list: SavedRow[]) => {
     for (const { row, mayDiffer } of list) {
       if (row.source === 'countrylock' || row.inject) {
-        noteSavedInject(row.serial, row.inject, mayDiffer);
+        noteSavedInject(row.serial, row.inject, mayDiffer, row.recorder?.proof);
       }
     }
   }, []);

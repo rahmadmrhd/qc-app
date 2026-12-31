@@ -8,7 +8,7 @@ import { getSession, onSessionChange } from '@/modules/auth/session';
 import { serialKeys } from '@/modules/serial/keys';
 import {
   dropQueuedInject,
-  isInjectExpired,
+  markInjectRejected,
   onInjectQueued,
   purgeWaitingInjects,
   queuedInjects,
@@ -36,10 +36,14 @@ export function useInjectSender(): void {
     };
     const send = async (onRecorded: () => void) => {
       purgeWaitingInjects(Date.now());
-      for (const [serial, inject] of queuedInjects()) {
+      for (const [serial, inject, recorder] of queuedInjects()) {
         if (!alive || !getSession().authenticated || !navigator.onLine) return;
         try {
-          const { recorded } = await api('serials.updateInject', { serial, inject });
+          const { recorded } = await api('serials.updateInject', {
+            serial,
+            inject,
+            ...(recorder ? { recorder } : {}),
+          });
           dropQueuedInject(serial, inject.at);
           if (recorded) onRecorded();
         } catch (error) {
@@ -49,8 +53,7 @@ export function useInjectSender(): void {
           // Dibuang hanya sesudah server menolak datanya: hasil dari komputer yang lama mati atau offline tetap
           // dikirim dulu, dan galat server atau versi tidak membuang apa pun.
           const rejected = code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'VALIDATION';
-          if (!rejected || !isInjectExpired(inject.at, Date.now())) continue;
-          dropQueuedInject(serial, inject.at);
+          if (!rejected || markInjectRejected(serial, inject.at, Date.now()) === 'kept') continue;
           toast.warning('Hasil inject ditolak server lebih dari 7 hari, dibuang', {
             description: `SN ${serial}`,
             duration: 10_000,

@@ -698,6 +698,17 @@ describe('useDraftRows: pencatat baris', () => {
     expect(result.current.rows.at(-1)?.recorder).toBeNull();
   });
 
+  test('baris tersimpan: bukti pencatatnya ikut ke antrean inject', async () => {
+    const { result } = await signedIn();
+    await act(async () => {
+      await result.current.addInjected(input('ab12'));
+    });
+    const row = result.current.rows[0] as StagingRow;
+    act(() => result.current.saved([{ row, mayDiffer: true }]));
+    expect(localStorage.getItem('qc.countrylock.inject-queue')).toContain(row.recorder?.proof);
+    localStorage.removeItem('qc.countrylock.inject-queue');
+  });
+
   test('entri pending lama masuk draft tanpa pencatat', async () => {
     const bridge = createFakeBridge();
     await bridge.pending.add({
