@@ -1,0 +1,77 @@
+# Izin pencatat pada draft dan mencatat ulang serial
+
+Empat perubahan perilaku disetujui pemilik produk 2027-01-01. Rincian bertanda **(usul)** adalah pilihan penyusun dan ikut berlaku bila dokumen ini disetujui.
+
+## Tujuan
+
+- Draft Country Lock milik satu komputer dapat dipakai bergantian. Baris yang dicatat A tidak boleh gagal hanya karena B yang menekan Simpan.
+- Serial yang pernah dihapus tetap satu catatan dengan satu riwayat, bukan dua catatan terpisah.
+- Pengguna BU tujuan tidak perlu tahu bahwa serial pernah tercatat di BU lain.
+
+Bukan tujuan: mengubah hak Hapus/Pulihkan, mengubah cara Keluar Gudang mencatat serial, atau memberi izin pencatat pada aksi lain.
+
+## Pendekatan yang ditimbang untuk izin pencatat
+
+1. **Bukti bertanda tangan dari server (dipilih).** Server memberi bukti singkat kepada akun yang masuk, dan baris draft menyimpannya.
+2. Menyimpan email pencatat saja. Ditolak: siapa pun dapat menulis email orang lain untuk meminjam izinnya.
+3. Menyimpan sesi login pencatat. Ditolak: sesi membuka seluruh hak akun, bukan hanya mencatat serial.
+
+## 1. Izin pencatat
+
+1. Setiap baris draft desktop menyimpan akun yang masuk saat baris itu dibuat (inject, ketik, scan, atau impor): nama dan bukti pencatat. Mengubah baris tidak mengganti pencatatnya. Baris yang dibuat tanpa akun masuk tidak punya pencatat.
+2. Bukti berasal dari `auth.me`, berlaku 30 hari sejak diterbitkan, dan hanya diterima untuk: menyimpan baris Catat (Lolos maupun Tidak lolos), pilihan stiker baris itu, dan mengirim hasil inject susulannya. Bukti bukan sesi dan tidak membuka data lain.
+3. Saat menyimpan, server memuat izin pencatat **yang berlaku saat itu**, bukan izin saat baris dibuat.
+4. **(usul)** Izin penyimpan dipakai bila baris tidak punya pencatat, buktinya tidak sah atau kedaluwarsa, akun pencatat sudah tidak aktif, atau pencatat tidak lagi berhak di BU itu. Jadi aturan baru tidak pernah lebih ketat daripada sekarang.
+5. Penyimpan tetap harus masuk dan punya hak mencatat (`serial: edit`) di minimal satu BU.
+6. Riwayat menulis pencatat sebagai pelaku. Bila penyimpannya berbeda, ditambah "Disimpan oleh Y". Nama penyimpan tidak tampil di halaman publik.
+7. Foto bukti pada baris boleh milik pencatat atau milik penyimpan.
+8. Bukti tidak ikut berkas `.qcsn`, log, atau pesan galat. Draft di peramban tidak menyimpannya karena sudah terpisah per akun.
+
+**Batas yang perlu diketahui:** bukti menyatakan "akun X pernah masuk di komputer ini", bukan "X mengetik baris ini". Orang yang dapat membuka berkas draft di komputer itu bisa memakai bukti X untuk mencatat serial di BU milik X sampai 30 hari. Ia tetap harus masuk dengan akunnya sendiri, dan namanya tercatat sebagai penyimpan. Menonaktifkan akun X langsung mematikan buktinya.
+
+## 2. Serial terhapus yang dicatat lagi
+
+1. Catat Baru maupun Cek Ulang atas nomor yang hanya ada pada catatan terhapus menghidupkan catatan itu. Riwayat, laporan, foto, dan hasil QC lama tetap ada. Kejadian baru menulis kapan catatan itu dihapus.
+2. Hak yang dibutuhkan hanya hak mencatat di BU baris. Hak Pulihkan tidak diperlukan.
+3. Isi baris berlaku seperti Cek Ulang: Item, BU, lokasi, tanggal uji, sample, dan stiker mengikuti baris. Catatan kosong tidak menghapus catatan lama.
+4. **(usul)** Statusnya kembali Lolos dengan posisi di QC walau sebelum dihapus berstatus Rusak atau Dilaporkan. Laporan lama yang masih terbuka menolak penyimpanan.
+5. **(usul)** Bila ada beberapa catatan terhapus bernomor sama, yang terakhir dihapus yang dihidupkan.
+6. **(usul)** Untuk unit dua nomor, catatan lama dihidupkan hanya bila nomor-nomornya cocok dengan baris dan tidak dipakai unit lain. Selain itu dibuat catatan baru seperti sekarang, supaya pencatatan tidak buntu.
+7. Kiriman ulang baris yang sama sesudah serialnya dihapus tetap ditolak seperti sekarang. Tanpa ini, jawaban jaringan yang terlambat dapat menghidupkan serial yang sengaja dihapus.
+
+## 3. Serial yang ada di BU lain
+
+1. **Catat Baru** menerima serial yang BU saat ininya berbeda dari BU baris. Serial pindah ke BU baris dan riwayatnya menulis perpindahan itu. Serial yang sudah ada di BU baris tetap ditolak "sudah tercatat".
+2. **Cek Ulang** boleh memilih BU yang dulu pernah ditinggalkan. Ini juga berlaku untuk Cek Ulang di halaman detail serial.
+3. Serial berlaporan aktif atau Rusak tetap ditolak di kedua mode.
+4. **(usul)** Hasil Tidak lolos mengikuti aturan yang sama: serial pindah ke BU baris, lalu laporannya dibuka di BU itu.
+5. **(usul)** Form menandai baris seperti ini "Pindah dari BU <kode>" sebelum disimpan, dan impor Excel menampilkan jumlahnya sebelum mulai. Tanpa tanda, impor ribuan baris dapat memindahkan serial BU lain tanpa disadari.
+6. BU lama tetap dapat membaca riwayat serial, seperti sekarang.
+
+## 4. Hasil inject susulan
+
+1. Dikirim dengan izin pencatat barisnya, dengan aturan cadangan yang sama (bagian 1 butir 4).
+2. Hanya menambah riwayat: tidak memindahkan BU dan tidak menghidupkan serial terhapus.
+3. **(usul)** Batas 7 hari dihitung sejak server **pertama kali menolak** hasil itu, bukan sejak waktu inject. Dengan aturan sekarang, hasil yang berumur lebih dari 7 hari langsung dibuang pada penolakan pertamanya.
+
+## Data dan kompatibilitas
+
+- Tanpa migrasi basis data. Rute lama menerima satu isian opsional baru; klien lama tetap berjalan.
+- Draft desktop lama tanpa pencatat memakai izin penyimpan.
+- Server harus dirilis lebih dulu daripada tampilan desktop.
+
+## Keputusan lama yang berubah
+
+- Soft delete 2026-11-20 §5 butir 5: serial yang dicatat ulang sesudah dihapus tidak lagi menjadi catatan baru, kecuali keadaan bagian 2 butir 6.
+- Serial unik se-sistem 2026-11-18 §1 butir 4: BU yang pernah ditinggalkan boleh dimasuki lagi.
+- Perbaikan 2026-12-25 dan revisi 2026-12-26: Catat Baru menolak serial yang sudah tercatat hanya bila BU-nya sama. Untuk impor, keputusan 2026-12-28 berubah dengan cara yang sama.
+- Hasil inject susulan 2026-12-31 bagian B butir 5 dan 8.
+
+Butir-butir itu diubah di dokumennya masing-masing saat pengerjaan.
+
+## Pengujian
+
+- Izin: A dan B dengan hak BU berbeda; bukti palsu, kedaluwarsa, akun nonaktif, hak dicabut, pencatat hilang; bukti ditolak sebagai sesi.
+- Menghidupkan: riwayat utuh, status, unit dua nomor, nomor dipakai unit lain, dua kiriman serentak, kiriman ulang.
+- Pindah BU: A ke B ke A, Lolos dan Tidak lolos, laporan aktif, dua BU mencatat serentak.
+- Halaman publik dan `.qcsn` tidak memuat penyimpan maupun bukti.
