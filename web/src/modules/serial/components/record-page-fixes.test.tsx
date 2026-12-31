@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { pickLink } from '@/test/link-field';
 import { addSerials, type StagingRow } from '../lib/draft';
-import { clearAllDrafts } from '../lib/draft-store';
+import { markDraftLogout } from '../lib/draft-store';
 import { exportQcsn } from '../lib/qcsn';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -251,13 +251,13 @@ test('pindaian yang masuk selama impor menunggu tidak hilang', async () => {
   await waitFor(() => expect(serialValues()).toEqual(['SCAN1', 'SCAN2', 'IMP1', 'IMP2']));
 });
 
-test('keluar saat halaman Catat terpasang: draf tidak tertulis ulang saat halaman dilepas', async () => {
+test('keluar saat halaman Catat terpasang: draf tetap tersimpan atas nama akun itu saat halaman dilepas', async () => {
   const view = renderPage();
   await pickDefaults();
   await paste(`KEEP1${NL}KEEP2`);
-  clearAllDrafts();
+  markDraftLogout();
   view.unmount();
-  expect(localStorage.getItem('qc.serial.draft:a@gmail.com')).toBeNull();
+  expect(localStorage.getItem('qc.serial.draft:a@gmail.com')).toContain('KEEP2');
 });
 
 test('satu pasangan item/BU NOT_FOUND saat simpan hanya menandai barisnya; baris lain tetap tersimpan', async () => {

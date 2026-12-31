@@ -33,6 +33,7 @@ export type StagingCardsProps = Pick<
   | 'readOnly'
   | 'positions'
   | 'defaultStickers'
+  | 'ownEmail'
   | 'qcFormByItem'
   | 'failReportProblems'
 > & {
@@ -69,6 +70,7 @@ interface CardViewProps {
   defaultStickers: readonly StagingSticker[] | undefined;
   formRequired: boolean;
   failReportProblem: string | null;
+  ownEmail: string | undefined;
 }
 
 const CardView = memo(function CardView({
@@ -89,8 +91,9 @@ const CardView = memo(function CardView({
   defaultStickers,
   formRequired,
   failReportProblem,
+  ownEmail,
 }: CardViewProps) {
-  const status = rowStatus(row, { formRequired, failReportProblem });
+  const status = rowStatus(row, { formRequired, failReportProblem, ownEmail });
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
@@ -210,7 +213,7 @@ const CardView = memo(function CardView({
               <QcFormBadge qcForm={row.qcForm} />
             </span>
           ) : null}
-          <RowBadges row={row} defaultStickers={defaultStickers} />
+          <RowBadges row={row} defaultStickers={defaultStickers} ownEmail={ownEmail} />
         </button>
       }
       footer={
@@ -288,6 +291,7 @@ export function StagingCards({
   defaultStickers,
   qcFormByItem,
   failReportProblems,
+  ownEmail,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -352,7 +356,8 @@ export function StagingCards({
             onCancelUpload={onCancelUpload}
             onUploadFiles={onUploadFiles}
             showStamp={showStamp}
-            defaultStickers={defaultStickers?.get(stickerPairOf(row).key)}
+            ownEmail={ownEmail}
+            defaultStickers={defaultStickers?.get(stickerPairOf(row, ownEmail).key)}
             formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
             failReportProblem={failReportProblems?.get(row.clientId) ?? null}
           />

@@ -42,6 +42,7 @@ const draftOk: DraftRows = {
   isRegistered: () => false,
   replace: () => undefined,
   addInjected: async () => 'added',
+  absorb: async () => [],
   needsRecheck: new Set(),
   recordInject: async () => true,
   saved: () => undefined,

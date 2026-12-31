@@ -636,7 +636,7 @@ test('G14(d): gangguan jaringan sesaat saat fetchProofMins tidak memblokir defin
   expect(screen.getByRole('button', { name: /^Simpan 1 serial/ })).toBeDisabled();
 });
 
-test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note ke serialReports.create serta tidak memindahkan BU', async () => {
+test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note ke serialReports.create sebagai unit existing (BU sama)', async () => {
   const baseImpl = apiMock.getMockImplementation();
   apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
     if (id === 'serials.locationOptions') {
@@ -688,7 +688,7 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
     return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 
-  // Draf sudah memuat baris Cek ulang Tidak lolos dengan lokasi l2, stiker st1, catatan, dan BU pilihan b2 (harus diabaikan).
+  // Draf sudah memuat baris Cek ulang Tidak lolos dengan lokasi l2, stiker st1, dan catatan.
   localStorage.setItem(
     'qc.serial.draft:a@gmail.com',
     JSON.stringify([
@@ -697,8 +697,8 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
         serial: 'EX-F3',
         itemId: 'i7',
         itemLabel: 'Zyra Berform',
-        buId: 'b2',
-        buLabel: 'BU2 - Beta',
+        buId: 'b1',
+        buLabel: 'BU1 - Alfa',
         testDate: '2026-12-15',
         locationId: 'l2',
         locationLabel: 'Surabaya (SBY)',
@@ -738,26 +738,15 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
   renderPage('recheck');
   await screen.findByText('Cek ulang');
 
-  // Buka Detail baris: BU terkunci di BU saat ini (BU1 - Alfa), tidak menawarkan pindah BU saat Tidak lolos.
-  await userEvent.click(screen.getByRole('button', { name: 'Detail EX-F3' }));
-  const edit = await screen.findByRole('dialog', { name: /Ubah baris EX-F3/ });
-  expect(within(edit).getByLabelText('Business Unit baris')).toHaveValue('BU1 - Alfa');
-  expect(within(edit).getByLabelText('Business Unit baris')).toHaveAttribute('readonly');
-  expect(within(edit).getByText(/Pindah BU hanya berlaku untuk hasil Lolos/)).toBeInTheDocument();
-  await userEvent.click(within(edit).getByRole('button', { name: 'Batal' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-
-  // Simpan: konfirmasi menampilkan BU saat ini (bukan BU2 - Beta), dan dialog laporan menyebut pindah BU diabaikan.
+  // Simpan: konfirmasi menampilkan BU unit.
   await userEvent.click(screen.getByRole('button', { name: /^Simpan 1 serial/ }));
   const confirm = await screen.findByRole('alertdialog');
   expect(confirm).toHaveTextContent('BU1 - Alfa');
-  expect(confirm).not.toHaveTextContent('BU2 - Beta');
   await userEvent.click(
     within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
   );
 
   const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
-  expect(within(report).getByText(/Pindah BU ke BU2 - Beta diabaikan/)).toBeInTheDocument();
   await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Gagal cek ulang');
   await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
 
@@ -960,8 +949,8 @@ test('F6: cek ulang Tidak lolos pada BU yang tak bisa ditulis ditandai per baris
         serial: 'EX-BU-A',
         itemId: 'i7',
         itemLabel: 'Zyra Berform',
-        buId: 'b2',
-        buLabel: 'B - Beta',
+        buId: 'b1',
+        buLabel: 'A - Alfa',
         testDate: '2026-12-18',
         locationId: 'l1',
         locationLabel: 'Jakarta (JKT)',

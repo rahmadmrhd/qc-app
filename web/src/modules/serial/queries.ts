@@ -303,16 +303,24 @@ export function serialBuOptionsQueryOptions() {
 /**
  * Stiker yang berlaku bagi (item, BU): bahan daftar centang stiker. `serialId` HANYA untuk baris/dialog Cek ulang
  * (serial yang sudah ada): server lalu tidak menuntut item aktif dan terlihat. Tanpa `serialId` tidak dikirim.
+ * `recorder` = pencatat baris bila bukan akun yang masuk: daftarnya menurut hak orang itu. Buktinya hanya ada di badan
+ * permintaan, tidak di kunci query atau URL.
  */
-export function serialStickerOptionsQueryOptions(itemId: string, buId: string, serialId?: string) {
+export function serialStickerOptionsQueryOptions(
+  itemId: string,
+  buId: string,
+  serialId?: string,
+  recorder?: { email: string; proof: string },
+) {
+  const key = serialKeys.stickerOptions(itemId, buId, serialId);
   return queryOptions({
-    queryKey: serialKeys.stickerOptions(itemId, buId, serialId),
-    queryFn: () =>
-      api('serials.stickerOptions', {
-        itemId,
-        buId,
-        ...(serialId ? { serialId } : {}),
-      }),
+    queryKey: recorder ? [...key, recorder.email] : key,
+    queryFn: () => {
+      const input = { itemId, buId, ...(serialId ? { serialId } : {}) };
+      return recorder
+        ? api('serials.rowStickerOptions', { ...input, recorder: recorder.proof })
+        : api('serials.stickerOptions', input);
+    },
     enabled: itemId !== '' && buId !== '',
   });
 }

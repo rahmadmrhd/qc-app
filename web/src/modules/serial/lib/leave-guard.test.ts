@@ -1,9 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { clearAllDrafts, resumeDraftWrites } from './draft-store';
+import { markDraftLogout, resumeDraftGuard } from './draft-store';
 import { hasProofPhotos, leaveMode, shouldBlockLeave, shouldWarnBeforeUnload } from './leave-guard';
 
 afterEach(() => {
-  resumeDraftWrites();
+  resumeDraftGuard();
   localStorage.clear();
 });
 
@@ -21,13 +21,13 @@ test('tabel berisi: ditahan bila konfirmasi dibatalkan, lolos bila disetujui', (
 });
 
 test('setelah Keluar (draf dibuang dan penulisan ditahan) navigasi tidak ditahan dan tidak bertanya', () => {
-  clearAllDrafts();
+  markDraftLogout();
   const confirmLeave = vi.fn(() => false);
   expect(shouldBlockLeave(true, confirmLeave)).toBe(false);
   expect(confirmLeave).not.toHaveBeenCalled();
   expect(shouldWarnBeforeUnload(true)).toBe(false);
   // Halaman Catat dibuka lagi: perlindungan kembali.
-  resumeDraftWrites();
+  resumeDraftGuard();
   expect(shouldBlockLeave(true, () => false)).toBe(true);
 });
 
@@ -41,10 +41,10 @@ test('leaveMode: kosong none, draft biasa confirm, draft berfoto dialog, keluar 
   expect(leaveMode(false, true)).toBe('none');
   expect(leaveMode(true, false)).toBe('confirm');
   expect(leaveMode(true, true)).toBe('dialog');
-  clearAllDrafts();
+  markDraftLogout();
   expect(leaveMode(true, true)).toBe('none');
   expect(leaveMode(true, false)).toBe('none');
-  resumeDraftWrites();
+  resumeDraftGuard();
   expect(leaveMode(true, true)).toBe('dialog');
 });
 

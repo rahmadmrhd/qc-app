@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { addSerials, type StagingRow } from './draft';
-import { loadDraft, resumeDraftWrites, saveDraft } from './draft-store';
+import { loadDraft, saveDraft } from './draft-store';
 
 function oneRow(): StagingRow {
   const [row] = addSerials(
@@ -24,7 +24,6 @@ function oneRow(): StagingRow {
 }
 
 afterEach(() => {
-  resumeDraftWrites();
   localStorage.clear();
 });
 

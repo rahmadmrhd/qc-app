@@ -1,8 +1,10 @@
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { leaveBlocker } from '@/lib/leave-blocker';
+import { getBridge } from '@/lib/platform';
 import { requirePermission } from '@/modules/auth/permissions';
+import { SharedDraftRecordPage } from '@/modules/countrylock/components/shared-draft-record-page';
 import { LeaveProofDialog } from '@/modules/serial/components/leave-proof-dialog';
 import { RecordPage, type RecordPageHandle } from '@/modules/serial/components/record-page';
 import {
@@ -19,6 +21,8 @@ export const Route = createFileRoute('/_app/serial/new')({
 
 const LEAVE_MESSAGE =
   'Masih ada serial di draft yang belum disimpan. Draft tersimpan otomatis di perangkat ini. Tetap keluar dari halaman?';
+// Desktop: draft bersama tidak hilang saat pindah halaman; hanya penyimpanan yang gagal yang perlu ditahan.
+const UNSAVED_MESSAGE = 'Draft belum tersimpan di komputer ini. Tetap keluar dari halaman?';
 
 function NewSerialRoute() {
   const dirty = useRef(false);
@@ -26,12 +30,16 @@ function NewSerialRoute() {
   const page = useRef<RecordPageHandle | null>(null);
   const [saving, setSaving] = useState(false);
   const stack = useStackNavigation();
+  const desktop = getBridge() !== null;
+  const onUnsavedChange = useCallback((unsaved: boolean) => {
+    dirty.current = unsaved;
+  }, []);
   // Draft biasa: konfirmasi bawaan peramban seperti semula. Draft berfoto bukti ditangani penjaga kedua (dialog).
   useBlocker({
     shouldBlockFn: leaveBlocker(
       () =>
         leaveMode(dirty.current, hasProof.current) === 'confirm' &&
-        shouldBlockLeave(true, () => window.confirm(LEAVE_MESSAGE)),
+        shouldBlockLeave(true, () => window.confirm(desktop ? UNSAVED_MESSAGE : LEAVE_MESSAGE)),
     ),
     // Menutup tab/memuat ulang tetap diperingatkan (juga saat ada foto).
     enableBeforeUnload: () => shouldWarnBeforeUnload(dirty.current),
@@ -63,29 +71,37 @@ function NewSerialRoute() {
     }
   }
 
+  const pageProps = {
+    // `FormPage` (keputusan pemilik 2026-11-21): judul, Batal, dan Simpan di bar judul yang menempel; di ponsel bar
+    // bawah memuat Batal, Simpan, kamera, dan Impor/Ekspor. Batal lewat navigasi biasa, jadi penjaga keluar berlaku.
+    frame: {
+      title: 'Catat Serial Number',
+      formId: 'serial-record-form',
+      onCancel: () => stack.pop({ to: '/serial' }),
+    },
+    handleRef: page,
+    // Semua baris tersimpan: kembali ke daftar tanpa konfirmasi keluar (draft sudah kosong).
+    onAllSaved: () => {
+      dirty.current = false;
+      stack.replace({ to: '/serial' });
+    },
+  };
+
   return (
     <>
-      <RecordPage
-        // `FormPage` (keputusan pemilik 2026-11-21): judul, Batal, dan Simpan di bar judul yang menempel; di ponsel bar
-        // bawah memuat Batal, Simpan, kamera, dan Impor/Ekspor. Batal lewat navigasi biasa, jadi penjaga keluar berlaku.
-        frame={{
-          title: 'Catat Serial Number',
-          formId: 'serial-record-form',
-          onCancel: () => stack.pop({ to: '/serial' }),
-        }}
-        handleRef={page}
-        onDirtyChange={(value) => {
-          dirty.current = value;
-        }}
-        onProofChange={(value) => {
-          hasProof.current = value;
-        }}
-        // Semua baris tersimpan: kembali ke daftar tanpa konfirmasi keluar (draft sudah kosong).
-        onAllSaved={() => {
-          dirty.current = false;
-          stack.replace({ to: '/serial' });
-        }}
-      />
+      {desktop ? (
+        <SharedDraftRecordPage {...pageProps} onUnsavedChange={onUnsavedChange} />
+      ) : (
+        <RecordPage
+          {...pageProps}
+          onDirtyChange={(value) => {
+            dirty.current = value;
+          }}
+          onProofChange={(value) => {
+            hasProof.current = value;
+          }}
+        />
+      )}
       <LeaveProofDialog
         open={blocker.status === 'blocked'}
         saving={saving}

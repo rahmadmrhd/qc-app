@@ -1,11 +1,13 @@
 import type { MeDto, SerialExistingDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { expectLinkValue, pickLink } from '@/test/link-field';
-import { clearAllDrafts, resumeDraftWrites, saveDraft } from '../lib/draft-store';
+import type { StagingRow } from '../lib/draft';
+import { saveDraft } from '../lib/draft-store';
 import { exportQcsn } from '../lib/qcsn';
 import { makeRow, testMe } from '../test-support';
 
@@ -40,14 +42,14 @@ function existing(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
     id: 'sn-old',
     itemId: 'i9',
     itemLabel: 'Tipe Catatan',
-    buId: 'b2',
-    buCode: 'BU2',
-    buName: 'Business Unit 2',
+    buId: 'b1',
+    buCode: 'BU1',
+    buName: 'Business Unit 1',
     status: 'good',
     hasOpenCase: false,
     proofRequired: false,
     proofMin: 0,
-    recheckBuIds: ['b2', 'b3'],
+    recheckBuIds: ['b1', 'b3'],
     ...over,
   };
 }
@@ -68,6 +70,7 @@ let saved: {
 let saveResult: 'created' | 'rechecked' = 'created';
 let saveFails = 0;
 let saveModes: unknown[] = [];
+let rowStickerCalls: string[] = [];
 
 beforeEach(() => {
   localStorage.clear();
@@ -81,6 +84,7 @@ beforeEach(() => {
   saveResult = 'created';
   saveFails = 0;
   saveModes = [];
+  rowStickerCalls = [];
   toastSuccess.mockClear();
   toastError.mockClear();
   toastWarning.mockClear();
@@ -126,6 +130,12 @@ beforeEach(() => {
         stickers: [{ id: 's1', name: 'Stiker A', alias: '', typeName: 'Jenis', defaultQty: 1 }],
       });
     }
+    if (id === 'serials.rowStickerOptions') {
+      rowStickerCalls.push(String(input.recorder));
+      return Promise.resolve({
+        stickers: [{ id: 's9', name: 'Stiker Ani', alias: '', typeName: 'Jenis', defaultQty: 1 }],
+      });
+    }
     if (id === 'serials.lookupMany') {
       lookupCalls.push(input.serials as string[]);
       if (lookupFails) return Promise.reject(new Error('jaringan'));
@@ -163,7 +173,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  clearAllDrafts();
+  cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   apiMock.mockReset();
 });
@@ -224,7 +235,6 @@ test('bawaan Catat Baru: serial yang sudah tercatat tidak masuk draft dan alasan
 
 test('draft berisi serial tercatat tidak dibuang: ditandai, dilewati saat Simpan, baris lain tetap tersimpan', async () => {
   found = [existing()];
-  resumeDraftWrites();
   const base = { itemId: 'i1', itemLabel: 'Cisco C9200' };
   saveDraft('a@gmail.com', [makeRow('OLD001', base), makeRow('NEW002', base)]);
   renderPage();
@@ -345,4 +355,69 @@ test('Catat Baru: serial yang baru tercatat saat Simpan ditandai duplikat dan ti
   );
   await waitFor(() => expect(toastError).toHaveBeenCalled());
   expect(saved).toHaveLength(0);
+});
+
+test.each([
+  ['baik', {}],
+  ['rusak', { status: 'broken' as const }],
+])('Catat Baru: serial %s di BU lain dipindahkan, berlencana dan terkirim', async (_name, over) => {
+  found = [existing({ buId: 'b2', buCode: 'BU2', ...over })];
+  renderPage();
+  await pickDefaults();
+  await paste('OLD001');
+  const row = await rowOf('OLD001');
+  expect(await within(row).findByText('Pindah dari BU BU2')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('button', { name: SAVE_NAME }));
+  const confirm = await screen.findByRole('alertdialog');
+  expect(confirm).toHaveTextContent('Pindah dari BU BU2');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() => expect(saved).toEqual([expect.objectContaining({ buId: 'b1' })]));
+  expect(saveModes).toEqual(['new']);
+});
+
+test('Catat Baru: serial di BU lain yang berlaporan aktif tetap ditahan', async () => {
+  found = [existing({ buId: 'b2', buCode: 'BU2', hasOpenCase: true })];
+  renderPage();
+  await pickDefaults();
+  await paste('OLD001');
+  const row = await rowOf('OLD001');
+  expect(await within(row).findByText(/sedang ada laporan aktif/)).toBeInTheDocument();
+  await save();
+  await waitFor(() => expect(screen.getByText(/1 baris belum lengkap/)).toBeInTheDocument());
+  expect(saved).toHaveLength(0);
+});
+
+test('baris pencatat lain: stiker lewat rowStickerOptions, bukti terkirim tetapi tidak di kunci query', async () => {
+  const recorder = { name: 'Ani', email: 'ani@x.id', proof: 'bukti-ani' };
+  const initial = [makeRow('NEW002', { itemId: 'i1', recorder, stickers: null })];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Harness() {
+    const [rows, setRows] = useState<StagingRow[]>(initial);
+    return (
+      <RecordPage
+        draft={{
+          rows,
+          replace: (next) => setRows((now) => (typeof next === 'function' ? next(now) : next)),
+        }}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+  const row = await rowOf('NEW002');
+  expect(within(row).getByText('Dicatat Ani')).toBeInTheDocument();
+  expect(await within(row).findByText(/Stiker Ani/)).toBeInTheDocument();
+  await save();
+  await waitFor(() => expect(saved).toEqual([expect.objectContaining({ recorder: 'bukti-ani' })]));
+  expect(rowStickerCalls).toContain('bukti-ani');
+  const keys = client
+    .getQueryCache()
+    .findAll()
+    .map((query) => query.queryKey);
+  expect(JSON.stringify(keys)).not.toContain('bukti-ani');
 });

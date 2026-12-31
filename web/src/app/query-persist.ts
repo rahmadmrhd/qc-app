@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { isDesktop } from '@/lib/platform';
 import {
   getSession,
   LEGACY_PERSISTED_CACHE_KEYS,
@@ -110,7 +111,7 @@ export function savePersistedQueryCache(queryClient: QueryClient): void {
     if (query.state.status !== 'success' || !isPersistable(query.queryKey)) continue;
     entries.push({
       key: [...query.queryKey],
-      data: query.state.data,
+      data: persistedData(query.queryKey, query.state.data),
       updatedAt: query.state.dataUpdatedAt,
     });
   }
@@ -127,6 +128,12 @@ export function savePersistedQueryCache(queryClient: QueryClient): void {
   } catch {
     // Storage penuh/diblokir: cache hanya di memori.
   }
+}
+
+/** Bukti pencatat hanya boleh tersimpan di desktop (dipakai saat offline), tidak di peramban. */
+function persistedData(key: readonly unknown[], data: unknown): unknown {
+  if (isDesktop() || keyId(key) !== 'auth/me' || typeof data !== 'object' || !data) return data;
+  return { ...data, recorder: undefined };
 }
 
 /** Menyimpan cache (ditunda dan digabung) setiap ada perubahan query, dan saat tab disembunyikan/ditutup. */

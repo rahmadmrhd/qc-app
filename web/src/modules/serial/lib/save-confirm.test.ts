@@ -125,7 +125,7 @@ describe('saveConfirmSummaryOf', () => {
     expect(summary.failCount).toBe(2);
   });
 
-  test('F3: cek ulang Tidak lolos menampilkan BU serial saat ini (tidak menjanjikan pindah BU) dan stiker ×1', () => {
+  test('F3: cek ulang Tidak lolos di BU yang sama: stiker ×1', () => {
     const failForm = {
       versionId: 'v1',
       version: 1,
@@ -140,13 +140,13 @@ describe('saveConfirmSummaryOf', () => {
         buId: 'b2',
         buLabel: 'B - Beta',
         stickers: [{ stickerId: 'st1', name: 'Segel A', qty: 3 }],
-        existing: { id: 'x1', buId: 'b1', buCode: 'A', buName: 'Alfa' } as never,
+        existing: { id: 'x1', buId: 'b2', buCode: 'B', buName: 'Beta' } as never,
         qcForm: failForm,
       }),
     ]);
     expect(summary.groups).toEqual([
       {
-        bu: 'A - Alfa',
+        bu: 'B - Beta',
         item: 'Tipe A',
         location: 'Gudang',
         testDate: '2026-11-01',

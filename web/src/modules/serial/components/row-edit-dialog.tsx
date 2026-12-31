@@ -102,6 +102,8 @@ export interface RowEditDialogProps {
   showStamp?: boolean;
   /** Definisi Form QC terbaru milik Tipe baris (sudah dimuat halaman); menghindari permintaan ulang. */
   qcDefinition?: SerialItemQcFormDto | undefined;
+  /** Pencatat baris bila BUKAN akun yang masuk: hak BU diputuskan server, stiker dimuat atas namanya. */
+  recorder?: { email: string; proof: string } | undefined;
 }
 
 /**
@@ -118,6 +120,7 @@ export function RowEditDialog({
   proof,
   showStamp = false,
   qcDefinition,
+  recorder,
 }: RowEditDialogProps) {
   const [serial, setSerial] = useState(row.serial);
   const [serial2, setSerial2] = useState(row.serial2 ?? '');
@@ -153,21 +156,16 @@ export function RowEditDialog({
   const [mode, setMode] = useState<SerialRecordMode>(row.mode ?? 'new');
   // Baris Cek ulang atas unit tercatat: BU dibatasi, serial dari catatan; isian lain menimpa data tersimpan.
   const existing = mode === 'recheck' ? row.existing : undefined;
-  // Cek ulang Tidak lolos tidak memindahkan BU: BU terkunci di BU serial saat ini dan stiker mengikuti BU itu.
-  const recheckFailLock = existing !== undefined && effectiveVerdict === 'fail';
-  const effectiveBuId = recheckFailLock ? existing.buId : item.buId;
-  const effectiveBuLabel = recheckFailLock
-    ? formatBuLabel({ code: existing.buCode, name: existing.buName })
-    : item.buLabel;
   // Jumlah per stiker yang tercentang; stiker yang tak ada di peta = tak dicentang.
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
     row.stickers === null ? null : new Map(row.stickers.map((s) => [s.stickerId, s.qty])),
   );
   const { options, state, loaded } = useApplicableStickers(
     item.itemId,
-    effectiveBuId,
+    item.buId,
     // Item catatan boleh nonaktif/tak terlihat: daftar stikernya lewat jalur cek ulang (`serialId`).
     existing?.itemId === item.itemId ? existing.id : undefined,
+    recorder,
   );
   const { bus } = useWritableBus();
   const buChoices = useMemo(
@@ -179,12 +177,12 @@ export function RowEditDialog({
         : [],
     [existing, bus],
   );
-  const blocked = existingProblem({ ...row, mode });
+  const blocked = existingProblem({ ...row, mode, buId: item.buId });
   const differences = storedDifferences({
     ...row,
     mode,
     itemId: item.itemId,
-    buId: effectiveBuId,
+    buId: item.buId,
     locationId: location.id,
     testDate,
     sample,
@@ -343,24 +341,18 @@ export function RowEditDialog({
         : {
             serial: serialLabel({ serial: normalizedSerial, serial2: normalizedSerial2 }),
             itemLabel: item.itemLabel,
-            buLabel: effectiveBuLabel,
+            buLabel: item.buLabel,
             locationLabel: location.label,
             actorTeam: 'QC',
           },
-    [
-      normalizedSerial,
-      normalizedSerial2,
-      item.itemLabel,
-      effectiveBuLabel,
-      location.label,
-      showStamp,
-    ],
+    [normalizedSerial, normalizedSerial2, item.itemLabel, item.buLabel, location.label, showStamp],
   );
 
-  const buAllowed = !existing || recheckFailLock || buChoices.some((bu) => bu.id === item.buId);
+  const buAllowed =
+    !existing || recorder !== undefined || buChoices.some((bu) => bu.id === item.buId);
   const incomplete =
     item.itemId === '' ||
-    (!recheckFailLock && item.buId === '') ||
+    item.buId === '' ||
     !buAllowed ||
     location.id === '' ||
     !isIsoDate(testDate);
@@ -439,15 +431,9 @@ export function RowEditDialog({
     // Cek ulang dengan daftar stiker yang tak termuat: pilihan lama baris dipertahankan selama BU-nya tak diganti.
     const stickers = loaded
       ? computed
-      : effectiveBuId === row.buId && item.itemId === row.itemId
+      : item.buId === row.buId && item.itemId === row.itemId
         ? row.stickers
         : null;
-    const appliedItem: ItemBuValue =
-      recheckFailLock &&
-      existing.recheckBuIds.includes(existing.buId) &&
-      item.buId !== existing.buId
-        ? { ...item, buId: existing.buId, buLabel: effectiveBuLabel }
-        : item;
     const accept = () => {
       if (settledRef.current) return false;
       settledRef.current = true;
@@ -472,7 +458,7 @@ export function RowEditDialog({
         mode,
         serial: serialLocked ? row.serial : normalizedSerial,
         ...(pair ? { serial2: normalizedSerial2 } : {}),
-        item: appliedItem,
+        item,
         location,
         testDate,
         sample,
@@ -595,10 +581,7 @@ export function RowEditDialog({
                 >
                   Cek ulang: serial ini sudah tercatat di{' '}
                   {formatBuLabel({ code: existing.buCode, name: existing.buName })} dengan item{' '}
-                  {existing.itemLabel}.{' '}
-                  {recheckFailLock
-                    ? 'Hasil Tidak lolos akan dibuatkan laporan rusak di BU saat ini; pindah BU hanya untuk hasil Lolos.'
-                    : 'Isian di bawah menimpa data tersimpan saat disimpan.'}
+                  {existing.itemLabel}. Isian di bawah menimpa data tersimpan saat disimpan.
                 </p>
                 {differences.length > 0 ? (
                   <p role="status" className="text-sm text-warning-text">
@@ -617,12 +600,9 @@ export function RowEditDialog({
               label="Tipe baris"
               buFieldLabel="Business Unit baris"
               required
-              value={
-                recheckFailLock ? { ...item, buId: effectiveBuId, buLabel: effectiveBuLabel } : item
-              }
+              value={item}
               onChange={changeItem}
               buOverride={existing ? buChoices : undefined}
-              buReadOnly={recheckFailLock}
               buError={
                 existing && item.buId !== '' && !buAllowed
                   ? 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini'
@@ -672,16 +652,6 @@ export function RowEditDialog({
                 onChange={(verdict, failNote) => {
                   if (qcForm) setQcForm({ ...qcForm, verdict, failNote });
                   else setRowResult({ verdict, failNote });
-                  if (verdict === 'fail' && existing && item.buId !== existing.buId) {
-                    setChosen(new Map());
-                    if (existing.recheckBuIds.includes(existing.buId)) {
-                      setItem((prev) => ({
-                        ...prev,
-                        buId: existing.buId,
-                        buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
-                      }));
-                    }
-                  }
                 }}
               />
               <p className="text-xs text-muted-foreground">
@@ -842,16 +812,6 @@ export function RowEditDialog({
           proofMin={item.proofMin}
           onCancel={() => setQcOpen(false)}
           onDone={(result) => {
-            if (existing && result.qcForm.verdict === 'fail' && item.buId !== existing.buId) {
-              setChosen(new Map());
-              if (existing.recheckBuIds.includes(existing.buId)) {
-                setItem((prev) => ({
-                  ...prev,
-                  buId: existing.buId,
-                  buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
-                }));
-              }
-            }
             setQcForm(result.qcForm);
             setNeedsFormRefill(false);
             setQcOpen(false);

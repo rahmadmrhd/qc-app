@@ -1,11 +1,11 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ActiveLocationsProvider } from '@/modules/location/active-locations-context';
 import { pickLink } from '@/test/link-field';
 import { addSerials } from '../lib/draft';
-import { clearAllDrafts, resumeDraftWrites, saveDraft } from '../lib/draft-store';
+import { saveDraft } from '../lib/draft-store';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
@@ -57,7 +57,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  clearAllDrafts();
+  cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   apiMock.mockReset();
 });
@@ -177,7 +178,6 @@ test('draf berlokasi tidak ditimpa: baris draf tetap memakai lokasinya sendiri',
     () => 'row-00000001',
     () => '2026-11-12T10:00:00.000Z',
   );
-  resumeDraftWrites();
   saveDraft('a@gmail.com', rows);
   renderPage();
   await waitFor(() => expect(field()).toHaveValue('Jakarta (JKT)'));

@@ -90,8 +90,24 @@ function eventTitle(event: SerialEventDto): string {
     const orderNumber = text(event.data.orderNumber);
     return orderNumber ? warehouseRecordedNote(orderNumber) : 'Dicatat Gudang';
   }
+  if (event.type === 'recorded' || event.type === 'recheck') {
+    if (event.data.historyOnly) return `Dicatat di BU ${text(event.data.entryBuCode) || '—'}`;
+    const deletedAt = restoredFrom(event.data);
+    if (deletedAt) return restoredLabel(deletedAt);
+    if (event.data.asNew) return 'Dicatat';
+  }
   return EVENT_LABEL[event.type];
 }
+
+/** `data.restored = { deletedAt }`: serial dicatat lagi sesudah dihapus. */
+function restoredFrom(data: SerialEventDto['data']): string {
+  const restored = data.restored;
+  if (typeof restored !== 'object' || restored === null) return '';
+  return text((restored as { deletedAt?: unknown }).deletedAt);
+}
+
+const restoredLabel = (deletedAt: string) =>
+  `Dicatat lagi sesudah dihapus ${formatStamp(deletedAt)}`;
 
 /**
  * Rincian per jenis riwayat dari `data` (laporan, kirim/terima, hasil cek ulang). Bagian `damage` dan status Tidak lolos
@@ -105,6 +121,13 @@ function eventDetails(event: SerialEventDto): string[] {
   const details: string[] = [];
   const inject = readSerialInject(data.inject);
   if (inject) details.push(injectDetail(inject));
+  const restored = restoredFrom(data);
+  if (restored && event.type !== 'recorded' && event.type !== 'recheck') {
+    details.push(restoredLabel(restored));
+  }
+  if (data.historyOnly) details.push('Riwayat dari impor');
+  const savedBy = text(data.savedBy);
+  if (savedBy) details.push(`Disimpan oleh ${savedBy}`);
   switch (event.type) {
     case 'recorded':
       if (data.status === 'failed') {
@@ -167,7 +190,7 @@ function eventDetails(event: SerialEventDto): string[] {
     default:
       break;
   }
-  if (event.type === 'recheck' || event.type === 'recheck_pass') {
+  if (['recorded', 'recheck', 'recheck_pass', 'report_failure'].includes(event.type)) {
     const move = buMove(data);
     if (move !== null) details.push(move);
   }

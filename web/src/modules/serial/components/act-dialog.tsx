@@ -6,7 +6,6 @@ import { QC_FORM_LIMITS, type QcAnswers } from '@shared/qc-form';
 import { availableActions, resolveAction } from '@shared/serial-flow';
 import {
   proofMinimumOf,
-  recheckBuCandidates,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
   SERIAL_REPORT_LIMITS,
@@ -419,16 +418,10 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   const showBuField = kind === 'recheck' && effectiveResult === 'pass';
   const buChoices = useMemo(
     () =>
-      choicesFor(
-        recheckBuCandidates({
-          currentBuId: serial.buId,
-          involvedBuIds: serial.buHistory.map((entry) => entry.buId),
-          writableBuIds: bus ? bus.map((bu) => bu.id) : [serial.buId],
-        }),
-        bus,
-        [{ id: serial.buId, code: serial.buCode, name: serial.buName }],
-      ),
-    [serial.buId, serial.buCode, serial.buName, serial.buHistory, bus],
+      choicesFor([...new Set([serial.buId, ...(bus ?? []).map((bu) => bu.id)])], bus, [
+        { id: serial.buId, code: serial.buCode, name: serial.buName },
+      ]),
+    [serial.buId, serial.buCode, serial.buName, bus],
   );
 
   // Tujuan Kirim ke servis: field hanya bila konfigurasi servis punya lebih dari satu lokasi aktif.

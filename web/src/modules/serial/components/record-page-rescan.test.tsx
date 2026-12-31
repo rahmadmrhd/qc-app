@@ -1,11 +1,19 @@
 import type { MeDto, SerialExistingDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectLinkValue, pickLink } from '@/test/link-field';
 import type { StagingExisting, StagingRow } from '../lib/draft';
-import { clearAllDrafts, resumeDraftWrites, saveDraft } from '../lib/draft-store';
+import { saveDraft } from '../lib/draft-store';
 import { makeRow, testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -147,7 +155,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  clearAllDrafts();
+  cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   apiMock.mockReset();
 });
@@ -290,7 +299,6 @@ function foundFor(serialBuId: string) {
 test('BU baris beda dengan lokasi sama: dialog ringkasan tampil lalu tersimpan', async () => {
   found = [foundFor('b2')];
   saveResult = 'rechecked';
-  resumeDraftWrites();
   saveDraft(me.email, [seedRecheckRow('b1', 'b2')]);
   renderPage();
   await rowOf('OLD001');
@@ -344,7 +352,6 @@ test('dua klik Simpan cepat hanya membuka satu dialog', async () => {
 test('nilai BU, lokasi, dan stiker baris sama sebelum dan sesudah Batal', async () => {
   found = [foundFor('b1')];
   saveResult = 'rechecked';
-  resumeDraftWrites();
   saveDraft(me.email, [seedRecheckRow('b1', 'b1')]);
   renderPage();
   await rowOf('OLD001');

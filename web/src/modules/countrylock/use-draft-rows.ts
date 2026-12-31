@@ -4,7 +4,7 @@ import { normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/seria
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginBusy } from '@/app/pwa/busy';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
-import type { RowsUpdate, SavedRow, StagingRow } from '@/modules/serial/lib/draft';
+import type { RowRecorder, RowsUpdate, SavedRow, StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
 import { injectNeedsRecheck } from './lib/device-records';
@@ -60,6 +60,11 @@ export interface DraftRows {
   needsRecheck: ReadonlySet<string>;
   /** Menempelkan hasil inject ke baris serial itu dan menyimpannya seketika; `false` = belum tersimpan. Serial di luar draft diteruskan ke antrean susulan. */
   recordInject(serial: string, inject: SerialInject): Promise<boolean>;
+  /**
+   * Menambahkan baris dari draft peramban lama; serial yang sudah ada dilewati. Mengembalikan yang tidak muat, atau
+   * `null` bila belum tersimpan (sumbernya jangan dibuang).
+   */
+  absorb(incoming: StagingRow[]): Promise<StagingRow[] | null>;
   /** Baris yang tersimpan di server: hasil injectnya yang belum terverifikasi terus ditunggu. */
   saved(rows: SavedRow[]): void;
 }
@@ -68,8 +73,12 @@ export interface DraftRows {
  * Pemilik tunggal draft Catat Serial Number di aplikasi desktop (snapshot SQLite lewat `bridge.draft`). Satu pemilik
  * menjaga hasil inject tak saling menimpa dengan penyimpanan tabel. Saat dimuat, entri pending lama dipindahkan ke draft
  * (sekali; gagal di tengah diulang aman karena serial/`clientId` ganda dilewati).
+ * `account` = akun masuk saat ini; hanya baris yang BARU dibuat dicap, sehingga baris lama atau tanpa akun tetap
+ * `null` dan tidak pernah tercatat atas nama orang yang kemudian menyimpannya.
  */
-export function useDraftRows(bridge: QcBridge): DraftRows {
+export function useDraftRows(bridge: QcBridge, account?: () => RowRecorder | null): DraftRows {
+  const accountRef = useRef(account);
+  accountRef.current = account;
   const [status, setStatus] = useState<DraftRows['status']>('loading');
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<StagingRow[]>([]);
@@ -146,6 +155,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         // Pending tak terbaca: dilewati, dicoba lagi pada pemuatan berikutnya.
       }
       if (!alive) return;
+      next = next.map((row) => (row.recorder === undefined ? { ...row, recorder: null } : row));
       setNow(next);
       readyRef.current = true;
       setStatus('ready');
@@ -187,8 +197,14 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const replace = useCallback(
     (change: StagingRow[] | RowsUpdate) => {
       if (!readyRef.current) return;
-      const changed = typeof change === 'function' ? change(rowsRef.current) : change;
-      if (changed === rowsRef.current) return;
+      const edited = typeof change === 'function' ? change(rowsRef.current) : change;
+      if (edited === rowsRef.current) return;
+      const known = new Set(rowsRef.current.map((row) => row.clientId));
+      const changed = edited.map((row) =>
+        row.recorder === undefined && !known.has(row.clientId)
+          ? { ...row, recorder: accountRef.current?.() ?? null }
+          : row,
+      );
       const next = stampTargetEdits(rowsRef.current, changed, new Date().toISOString());
       setNow(next);
       dirtyRef.current = true;
@@ -279,10 +295,10 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         return (await recordInject(input.serial, inject)) ? 'duplicate' : 'unsaved';
       }
       if (current.length >= SERIAL_LIMITS.tableRows) return 'full';
-      const row = buildInjectedRow(input, {
-        clientId: input.clientId ?? newClientId(),
-        now: new Date(),
-      });
+      const row: StagingRow = {
+        ...buildInjectedRow(input, { clientId: input.clientId ?? newClientId(), now: new Date() }),
+        recorder: accountRef.current?.() ?? null,
+      };
       unsavedRef.current.add(row.clientId);
       // SN yang pernah tersimpan lalu di-inject ulang: baris barunya boleh dihapus tanpa menghilangkan hasilnya.
       if (input.inject) noteLateInject(row.serial, input.inject);
@@ -290,6 +306,20 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       return (await persist()) ? 'added' : 'unsaved';
     },
     [isRegistered, persist, recordInject, setNow],
+  );
+
+  const absorb = useCallback(
+    async (incoming: StagingRow[]) => {
+      if (!readyRef.current) return null;
+      const known = new Set(rowsRef.current.flatMap((row) => [row.serial, row.serial2]));
+      known.delete(undefined);
+      known.delete('');
+      const fresh = incoming.filter((row) => !known.has(row.serial) && !known.has(row.serial2));
+      const room = SERIAL_LIMITS.tableRows - rowsRef.current.length;
+      setNow([...rowsRef.current, ...fresh.slice(0, room)]);
+      return (await persist()) ? fresh.slice(room) : null;
+    },
+    [persist, setNow],
   );
 
   const needsRecheck = useMemo(
@@ -306,6 +336,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     isRegistered,
     replace,
     addInjected,
+    absorb,
     needsRecheck,
     recordInject,
     saved,

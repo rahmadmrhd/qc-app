@@ -9,7 +9,7 @@ import { getBridge } from '@/lib/platform';
 import { clearAllOutboxesWithin, suspendOutboxWrites } from '@/modules/handover/lib/outbox';
 import { clearSending } from '@/modules/handover/lib/outbox-status';
 import { clearLastActive } from '@/modules/location/last-active';
-import { clearAllDrafts } from '@/modules/serial/lib/draft-store';
+import { markDraftLogout } from '@/modules/serial/lib/draft-store';
 import { clearAllWarehouseDrafts } from '@/modules/serialwh/lib/draft-store';
 import { clearSession, getSession } from './session';
 
@@ -53,8 +53,8 @@ export function useLogout(): () => void {
       else if (!import.meta.env.DEV) await postLogout();
       clearSession();
       clearLastActive(owner);
-      // Draf tabel sementara Serial Number (localStorage) dibuang saat keluar; sesi yang kedaluwarsa tidak membuangnya.
-      clearAllDrafts();
+      // Draft Catat Serial Number TIDAK dibuang (tersimpan per akun); penjaga halamannya tak menahan navigasi keluar.
+      markDraftLogout();
       clearAllWarehouseDrafts();
       // Antrean tulis di perangkat (IndexedDB + kunci lama) dan papan/detail task (Fase 3 Tahap B) dibuang saat keluar
       // eksplisit; sesi kedaluwarsa tidak membuangnya. Keduanya berjalan PARALEL, masing-masing dibatasi waktunya

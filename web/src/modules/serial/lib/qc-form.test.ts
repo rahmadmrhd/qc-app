@@ -267,17 +267,15 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
       failNote: 'port LAN mati',
     });
     expect(units[1]?.serial2).toBe('S2');
-    // Cek ulang memakai BU serial saat ini, menandai isExisting, membawa testDate baris, dan mencatat BU tujuan yang diabaikan.
+    // Cek ulang pindah BU: dilaporkan sebagai unit baru di BU baris.
     expect(units[2]).toEqual({
       clientId: 'd',
       serial: 'SN-d',
-      buId: 'bu1',
-      buLabel: 'NET - Networking',
+      buId: 'bu-other',
+      buLabel: 'OTH - Other',
       itemLabel: 'Zyra AX3000',
       testDate: '2026-12-18',
       failNote: 'cek ulang gagal',
-      isExisting: true,
-      ignoredTargetBuLabel: 'OTH - Other',
     });
   });
 });
@@ -306,8 +304,8 @@ describe('buildNewReportChunks', () => {
       }),
       row('cid-ex', {
         serial: 'EX2',
-        buId: 'b2',
-        buLabel: 'B2',
+        buId: 'b1',
+        buLabel: 'B1',
         testDate: '2026-12-15',
         locationId: 'loc-jkt',
         note: 'catatan cek ulang',
@@ -460,7 +458,7 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
     expect(withForm.verdict).toBeUndefined();
   });
 
-  it('applyRowVerdict: cek ulang Tidak lolos kembali ke BU serial saat ini', () => {
+  it('applyRowVerdict: cek ulang Tidak lolos tetap di BU baris (pindah BU)', () => {
     const existingRow = row('c', {
       buId: 'bu2',
       buLabel: 'X - Lain',
@@ -479,8 +477,8 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
       },
     });
     const next = applyRowVerdict(existingRow, 'fail', 'x');
-    expect(next.buId).toBe('bu1');
-    expect(next.stickers).toBeNull();
+    expect(next.buId).toBe('bu2');
+    expect(next.stickers).toEqual(existingRow.stickers);
   });
 
   it('baris tanpa Form QC yang Tidak lolos masuk laporan rusak tanpa qcForm', () => {

@@ -20,9 +20,10 @@ export function useApplicableStickers(
   itemId: string,
   buId: string,
   serialId?: string,
+  recorder?: { email: string; proof: string },
 ): ApplicableStickers {
   const { data, isFetching, isError } = useQuery(
-    serialStickerOptionsQueryOptions(itemId, buId, serialId),
+    serialStickerOptionsQueryOptions(itemId, buId, serialId, recorder),
   );
   const options = data?.stickers ?? [];
   const state: StickerListState =

@@ -3,6 +3,7 @@ import { SERIAL_LIMITS } from '@shared/serials';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { isSafeToReload } from '@/app/pwa/safe-reload';
+import type { StagingRow } from '@/modules/serial/lib/draft';
 import { createFakeBridge } from './fake-bridge';
 import type { InjectedRowInput } from './lib/injected-row';
 import { AUTOSAVE_DELAY_MS, useDraftRows } from './use-draft-rows';
@@ -638,4 +639,113 @@ describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
       expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', ...patch });
     },
   );
+});
+
+describe('useDraftRows: pencatat baris', () => {
+  const recorder = (name: string) => ({
+    name,
+    email: `${name.toLowerCase()}@x.id`,
+    proof: `bukti-${name}`,
+  });
+
+  const signedIn = async (bridge = createFakeBridge()) => {
+    let current: ReturnType<typeof recorder> | null = recorder('Ani');
+    const view = renderHook(() => useDraftRows(bridge, () => current));
+    await waitFor(() => expect(view.result.current.status).toBe('ready'));
+    return {
+      bridge,
+      ...view,
+      switchTo: (next: ReturnType<typeof recorder> | null) => {
+        current = next;
+      },
+    };
+  };
+
+  test('baris baru dicap akun yang membuatnya; disunting akun lain tidak berganti', async () => {
+    const { result, switchTo } = await signedIn();
+    await act(async () => {
+      await result.current.addInjected(input('ab12'));
+    });
+    act(() =>
+      result.current.replace((rows) => [...rows, savedRow('CD34') as unknown as StagingRow]),
+    );
+    switchTo(recorder('Budi'));
+    act(() => result.current.replace((rows) => rows.map((row) => ({ ...row, note: 'ubah' }))));
+    expect(result.current.rows.map((row) => row.recorder?.name)).toEqual(['Ani', 'Ani']);
+    await act(async () => {
+      await result.current.addInjected(input('ef56'));
+    });
+    expect(result.current.rows.at(-1)?.recorder?.name).toBe('Budi');
+  });
+
+  test('baris lama dan baris tanpa akun tidak pernah dicap, juga saat clientId berganti', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result, switchTo } = await signedIn(bridge);
+    expect(result.current.rows[0]?.recorder).toBeNull();
+    act(() =>
+      result.current.replace((rows) =>
+        rows.map((row) => ({ ...row, clientId: 'cid-baru-000000000' })),
+      ),
+    );
+    expect(result.current.rows[0]?.recorder).toBeNull();
+    switchTo(null);
+    await act(async () => {
+      await result.current.addInjected(input('cd34'));
+    });
+    expect(result.current.rows.at(-1)?.recorder).toBeNull();
+  });
+
+  test('entri pending lama masuk draft tanpa pencatat', async () => {
+    const bridge = createFakeBridge();
+    await bridge.pending.add({
+      serial: 'PD01',
+      brand: 'ubiquiti',
+      capturedAt: '2026-11-18T08:00:00.000Z',
+    } as unknown as PendingEntry);
+    const { result } = await signedIn(bridge);
+    expect(result.current.rows.map((row) => [row.serial, row.recorder])).toEqual([['PD01', null]]);
+  });
+});
+
+describe('absorb (draft localStorage lama ke draft bersama)', () => {
+  const recorder = { name: 'Ani', email: 'ani@x.id', proof: 'p' };
+  const legacy = (serial: string, serial2?: string) =>
+    ({
+      ...savedRow(serial),
+      clientId: `lama-${serial}-000000`,
+      serial2,
+      recorder,
+    }) as unknown as StagingRow;
+
+  test('menambah dan menyimpan; serial yang sudah ada (juga sebagai SN 2) dilewati', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push({ ...savedRow('AB12'), serial2: 'ZZ99' });
+    const view = await ready(bridge);
+    let left: StagingRow[] | null = null;
+    await act(async () => {
+      left = await view.result.current.absorb([legacy('AB12'), legacy('ZZ99'), legacy('CD34')]);
+    });
+    expect(left).toEqual([]);
+    expect(view.result.current.rows.map((row) => row.serial)).toEqual(['AB12', 'CD34']);
+    expect(view.result.current.rows.at(-1)?.recorder).toEqual(recorder);
+  });
+
+  test('penuh: yang tidak muat dikembalikan; gagal simpan = null', async () => {
+    const bridge = createFakeBridge();
+    for (let n = 1; n < SERIAL_LIMITS.tableRows; n++) bridge.draftRows.push(savedRow(`R${n}`));
+    const view = await ready(bridge);
+    let left: StagingRow[] | null = null;
+    await act(async () => {
+      left = await view.result.current.absorb([legacy('AA'), legacy('BB')]);
+    });
+    expect((left as StagingRow[] | null)?.map((row) => row.serial)).toEqual(['BB']);
+    bridge.draft.save = async () => {
+      throw new Error('disk penuh');
+    };
+    await act(async () => {
+      left = await view.result.current.absorb([legacy('CC')]);
+    });
+    expect(left).toBeNull();
+  });
 });

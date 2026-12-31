@@ -20,8 +20,10 @@ import {
   existingBuProblem,
   existingProblem,
   isDuplicateNew,
+  isForeignRow,
   isIncomplete,
   isRecheck,
+  movesBu,
   type StagingRow,
   type StagingSticker,
   stickerPairOf,
@@ -73,6 +75,8 @@ export interface StagingTableProps {
   qcFormByItem?: ReadonlyMap<string, SerialItemQcFormDto>;
   /** Pesan per `clientId` bagi baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif (tidak menahan baris lain). */
   failReportProblems?: ReadonlyMap<string, string>;
+  /** Email akun masuk: baris milik pencatat lain diberi nama pencatatnya dan hak BU-nya diputuskan server. */
+  ownEmail?: string | undefined;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -84,7 +88,11 @@ const NO_UPLOADS: readonly UploadEntry[] = [];
 /** Penanda sebuah baris: hasil dari server, rujukan yang harus dipilih ulang, atau kolom wajib yang kosong. */
 export function rowStatus(
   row: StagingRow,
-  options?: { formRequired?: boolean; failReportProblem?: string | null },
+  options?: {
+    formRequired?: boolean;
+    failReportProblem?: string | null;
+    ownEmail?: string | undefined;
+  },
 ): { tone: 'error' | 'warn' | 'ok'; text: string } {
   if (row.unresolved && row.unresolved.length > 0) {
     const names = row.unresolved.map((key) =>
@@ -115,7 +123,7 @@ export function rowStatus(
       text: `Tipe ini bernomor satu: kosongkan SN 2 (${row.serial2}) atau ganti tipe`,
     };
   }
-  const buProblem = existingBuProblem(row);
+  const buProblem = existingBuProblem(row, options?.ownEmail);
   if (buProblem !== null) return { tone: 'error', text: buProblem };
   if (row.buId === '') return { tone: 'warn', text: 'Business Unit belum dipilih' };
   if (row.locationId === '') return { tone: 'warn', text: 'Lokasi belum dipilih' };
@@ -227,8 +235,10 @@ function SerialCell({ clientId, serial, onCommitSerial, disabled, locked }: Seri
 export function RowBadges({
   row,
   defaultStickers,
+  ownEmail,
 }: {
   row: StagingRow;
+  ownEmail?: string | undefined;
   /** Daftar stiker bawaan baris ini (hanya dipakai saat pilihan stiker belum diubah). */
   defaultStickers?: readonly StagingSticker[] | undefined;
 }) {
@@ -246,8 +256,12 @@ export function RowBadges({
   const existing = isRecheck(row) ? row.existing : undefined;
   const difference = storedDifferences(row).join(', ');
   const recheck = injectNeedsRecheck(row.inject);
+  const movedFrom = movesBu(row) ? row.existing?.buCode : undefined;
+  const recordedBy = isForeignRow(row, ownEmail) ? row.recorder?.name : undefined;
   if (
     !recheck &&
+    !movedFrom &&
+    !recordedBy &&
     !existing &&
     !row.sample &&
     !noSticker &&
@@ -256,7 +270,6 @@ export function RowBadges({
   ) {
     return null;
   }
-  const moving = existing && row.buId !== '' && row.buId !== existing.buId;
   return (
     <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
       {recheck ? (
@@ -277,10 +290,14 @@ export function RowBadges({
           Cek ulang
         </span>
       ) : null}
-      {existing && moving ? (
+      {movedFrom ? (
         <span className="rounded-full border px-1.5 py-px text-foreground">
-          Pindah BU: {formatBuLabel({ code: existing.buCode, name: existing.buName })} →{' '}
-          {row.buLabel}
+          Pindah dari BU {movedFrom}
+        </span>
+      ) : null}
+      {recordedBy ? (
+        <span className="rounded-full border px-1.5 py-px text-foreground">
+          Dicatat {recordedBy}
         </span>
       ) : null}
       {row.sample ? (
@@ -306,14 +323,14 @@ export function RowBadges({
 }
 
 /** Isi sel Tipe (nama, BU, lencana); dipakai juga tabel Draft Serial Country Lock. */
-export function ItemCell({ row, defaultStickers }: Parameters<typeof RowBadges>[0]) {
+export function ItemCell({ row, defaultStickers, ownEmail }: Parameters<typeof RowBadges>[0]) {
   return (
     <>
       <span className="block truncate" title={row.itemLabel}>
         {row.itemLabel || '—'}
       </span>
       {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-      <RowBadges row={row} defaultStickers={defaultStickers} />
+      <RowBadges row={row} defaultStickers={defaultStickers} ownEmail={ownEmail} />
     </>
   );
 }
@@ -397,8 +414,9 @@ const RowView = memo(function RowView({
   showQc,
   formRequired,
   failReportProblem,
+  ownEmail,
 }: RowViewProps) {
-  const status = rowStatus(row, { formRequired, failReportProblem });
+  const status = rowStatus(row, { formRequired, failReportProblem, ownEmail });
   const clientId = row.clientId;
   const rangeProps = checkboxProps(clientId);
   const selectedRef = useRef(row.selected);
@@ -522,7 +540,11 @@ const RowView = memo(function RowView({
         )}
       </td>
       <td className="max-w-56 px-2 py-1.5 text-sm">
-        <ItemCell row={row} defaultStickers={defaultStickers?.get(stickerPairOf(row).key)} />
+        <ItemCell
+          row={row}
+          ownEmail={ownEmail}
+          defaultStickers={defaultStickers?.get(stickerPairOf(row, ownEmail).key)}
+        />
       </td>
       {showQc ? (
         <td className="max-w-56 px-2 py-1.5">
@@ -594,6 +616,7 @@ export function StagingTable({
   defaultStickers,
   qcFormByItem,
   failReportProblems,
+  ownEmail,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
   const showQc = useMemo(
@@ -687,6 +710,7 @@ export function StagingTable({
               showQc={showQc}
               formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
               failReportProblem={failReportProblems?.get(row.clientId) ?? null}
+              ownEmail={ownEmail}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}

@@ -19,9 +19,10 @@ import { useNetwork } from './use-network';
 import { type SavedSelection, useRestoreSelection } from './use-restore-selection';
 import { useRouter } from './use-router';
 import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from './use-router-mode';
+import { useRowRecorder } from './use-row-recorder';
 
 export function useCountryLockCore(bridge: QcBridge) {
-  const draft = useDraftRows(bridge);
+  const draft = useDraftRows(bridge, useRowRecorder(bridge));
   // Antrean foto bukti milik draft (bukan milik tab, dialog, atau halaman): melepas tampilan tak membatalkan unggahan.
   const draftProof = useDraftProofUploads(draft.replace);
   useDropDetachedUploads(draft.rows, draftProof.uploads);
