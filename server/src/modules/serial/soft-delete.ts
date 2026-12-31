@@ -6,7 +6,6 @@ import { type PlanOutcome, runRecordBatch, runSingleRecord } from '@server/core/
 import {
   liveWhere,
   restoreWithChildren,
-  type SoftDeleteChild,
   softDeleteWithChildren,
   stampStmt,
   versionGuardStmt,
@@ -25,6 +24,7 @@ import {
   type SerialRow,
 } from './repo';
 import { nextStamp, STALE_MESSAGE, toDto } from './service';
+import { SERIAL_CHILDREN } from './take-over';
 
 // Hapus lunak dan pulihkan Serial Number (fase 4d; rancangan soft delete §4.3, keputusan pemilik 5 dan 12, T2, T8):
 // perencana per record yang dipakai rute tunggal dan batch (`core/record-batch.ts`). Hapus TIDAK menyentuh stok stiker
@@ -41,9 +41,6 @@ const RESTORE_CONFLICTS = {
   serials_bu_serial: { message: RESTORE_CLASH, field: 'serial' },
   serial_numbers: { message: RESTORE_CLASH, field: 'serial' },
 };
-
-/** Nomor serial unit (`serial_numbers`) ikut induknya saat dihapus dan dipulihkan. */
-const SERIAL_CHILDREN: readonly SoftDeleteChild[] = [{ table: 'serial_numbers', fk: 'serial_id' }];
 
 interface LoadedSerial {
   row: SerialRow;
@@ -166,7 +163,13 @@ export async function planSerialRestore(
       fromReport = false;
     }
   }
-  if (fromReport) {
+  // Serial yang pernah dihidupkan lewat pencatatan ulang bukan lagi "lahir dari laporan".
+  const revived = await env.DB.prepare(
+    'SELECT 1 AS ok FROM serial_events WHERE serial_id = ? AND LOCATE(\'"restored":\', data_json) > 0 LIMIT 1',
+  )
+    .bind(id)
+    .first<{ ok: number }>();
+  if (fromReport && !revived) {
     const removedCase = await env.DB.prepare(
       `SELECT COALESCE(NULLIF(r.number, ''), c.number) AS lp_number FROM serial_cases c LEFT JOIN serial_reports r ON r.id = c.report_id WHERE c.serial_id = ? AND c.removed_at <> '' AND NOT ${EARLIER_CASE_EXISTS_SQL} ORDER BY c.created_at DESC, c.id DESC LIMIT 1`,
     )

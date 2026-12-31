@@ -857,15 +857,15 @@ describe('penolakan rujukan terhapus dan kiriman ulang', () => {
     expect(await rows('SELECT id FROM serials')).toHaveLength(1);
   });
 
-  test('mencatat ulang serial yang sudah dihapus: baris baru (bukan cek ulang) sesudah indeks lama tak menghalangi', async () => {
+  test('mencatat ulang serial yang sudah dihapus: catatan lama dihidupkan (id sama)', async () => {
     await withoutSerialUniques(async () => {
       const first = resultsOf(await save([rowOf({ serial: 'SN-0009' })]));
       expect(first[0].result).toBe('created');
       expect((await remove(first[0].id)).ok).toBe(true);
       env.clock.advance(1000);
       const second = resultsOf(await save([rowOf({ serial: 'SN-0009' })]));
-      expect(second[0].result).toBe('created');
-      expect(second[0].id).not.toBe(first[0].id);
+      expect(second[0].result).toBe('rechecked');
+      expect(second[0].id).toBe(first[0].id);
     });
   });
 

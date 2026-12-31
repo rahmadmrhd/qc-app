@@ -3578,8 +3578,8 @@ export type SerialActInput =
       /** Bawaan `pass`. `fail` membuka laporan (catatan wajib). */
       result?: 'pass' | 'fail';
       /**
-       * Hanya hasil `pass`: BU tujuan (kosong = BU saat ini). Harus BU saat ini atau BU yang belum pernah terlibat pada
-       * serial (`recheckBuCandidates`) dan BU yang boleh ditulis pengguna. Hasil `fail` menolak field ini.
+       * Hanya hasil `pass`: BU tujuan (kosong = BU saat ini). BU aktif mana pun yang boleh ditulis pengguna,
+       * atau BU saat ini. Hasil `fail` menolak field ini.
        */
       buId?: string;
       /** Stiker yang DICENTANG: tiap id menambah 1 pada jumlah tempel dan memotong stok 1 di lokasi cek ulang. */

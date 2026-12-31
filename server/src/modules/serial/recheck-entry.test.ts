@@ -237,7 +237,7 @@ describe('pindah BU lewat cek ulang', () => {
     expect(other).toMatchObject({ result: 'invalid' });
   });
 
-  test('BU yang pernah ditinggalkan (A lalu B lalu A) ditolak tanpa mengubah apa pun', async () => {
+  test('BU yang pernah ditinggalkan (A lalu B lalu A) diterima: kembali ke A', async () => {
     await env.DB.batch(
       moveBuStatements(env, {
         serialId: 'sn1',
@@ -248,12 +248,18 @@ describe('pindah BU lewat cek ulang', () => {
     );
     const before = await count('serial_events');
     const out = await save(BOTH, [row({ itemId: 'i-a2', buId: 'bu-a' })]);
-    expect(resultsOf(out)[0]).toMatchObject({ result: 'invalid' });
-    expect((await serialRow('sn1'))?.bu_id).toBe('bu-b');
-    expect(await count('serial_events')).toBe(before);
-    // BU saat ini (B) tetap boleh.
-    const stay = await save(BOTH, [row({ itemId: 'i-a2', buId: 'bu-b' })]);
-    expect(resultsOf(stay)[0]).toMatchObject({ result: 'rechecked' });
+    expect(resultsOf(out)[0]).toMatchObject({ result: 'rechecked', id: 'sn1' });
+    expect((await serialRow('sn1'))?.bu_id).toBe('bu-a');
+    expect(await count('serial_events')).toBe(before + 1);
+    const history = await env.DB.prepare(
+      'SELECT bu_id, left_at FROM serial_business_units WHERE serial_id = ? ORDER BY bu_id',
+    )
+      .bind('sn1')
+      .all<{ bu_id: string; left_at: string }>();
+    expect(history.results.map((r) => [r.bu_id, r.left_at !== ''])).toEqual([
+      ['bu-a', false],
+      ['bu-b', true],
+    ]);
   });
 
   test('stiker pada cek ulang berlaku menurut BU target dan memotong stok di lokasi baris', async () => {
@@ -555,10 +561,11 @@ describe('serials.lookupMany', () => {
       }),
     );
     const both = await call(BOTH, 'serials.lookupMany', { serials: ['AB12'] });
-    expect(both.data.found[0]).toMatchObject({ buId: 'bu-b', recheckBuIds: ['bu-b'] });
-    // BU A pernah ditinggalkan: pencatat hanya-A tidak punya kandidat, tetapi tetap mengetahui keberadaannya.
+    expect(both.data.found[0]).toMatchObject({ buId: 'bu-b' });
+    expect([...both.data.found[0].recheckBuIds].sort()).toEqual(['bu-a', 'bu-b']);
+    // BU A pernah ditinggalkan: pencatat hanya-A boleh membawanya kembali.
     const writer = await call(W, 'serials.lookupMany', { serials: ['AB12'] });
-    expect(writer.data.found[0]).toMatchObject({ buCode: 'B', recheckBuIds: [] });
+    expect(writer.data.found[0]).toMatchObject({ buCode: 'B', recheckBuIds: ['bu-a'] });
     const bOnly = await call(B_ONLY, 'serials.lookupMany', { serials: ['AB12'] });
     expect(bOnly.data.found[0].recheckBuIds).toEqual(['bu-b']);
   });

@@ -9,6 +9,7 @@ import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { arrivalMismatchMessage } from '@shared/arrival';
 import type {
+  SaveSerialBatchInput,
   SerialChangeDto,
   SerialExistingDto,
   SerialItemQcFormDto,
@@ -17,10 +18,12 @@ import type {
   SerialRowInput,
   SerialRowResult,
 } from '@shared/contract';
+import { entryOutcome } from '@shared/serial-outcome';
 import {
   normalizeSerial,
   publicActorName,
-  recheckBuCandidates,
+  SERIAL_ALREADY_RECORDED_MESSAGE,
+  SERIAL_STATUS_LABELS,
   SERIAL_STATUSES,
   type SerialStatus,
   serialProblem,
@@ -28,7 +31,6 @@ import {
 } from '@shared/serials';
 import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
-import { involvedBuIds, moveBuStatements } from './bu-history';
 import { injectEventData } from './inject-at';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
@@ -54,6 +56,7 @@ import {
   type SerialLookupMemo,
   STICKER_MESSAGE,
 } from './service';
+import { loadEntry, takeOverData, takeOverStatements } from './take-over';
 
 /**
  * Mencatat serial yang SUDAH ADA lewat Catat = cek ulang lolos pada catatan itu (keputusan pemilik 2026-11-18; spek serial
@@ -72,6 +75,7 @@ export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah a
 /** Dua baris satu permintaan menunjuk unit yang sama (mis. nomor 1 dan nomor 2 di baris terpisah). */
 export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
+const NOT_FOUND_MESSAGE = 'Serial Number tidak ditemukan';
 const GENERIC_ITEM_MESSAGE = 'Tipe tidak ditemukan atau tidak bisa dipakai';
 const PAIR_ITEM_MESSAGE = 'Unit ini punya dua serial; tipe harus berpasangan';
 const FAILED_MESSAGE = 'Serial Number gagal disimpan. Coba lagi';
@@ -87,7 +91,7 @@ const SERIAL_STATUS_SET: readonly string[] = SERIAL_STATUSES;
 /**
  * Menyusun batch cek ulang untuk satu baris Catat terhadap catatan `existing`. Hak tulis BU target diperiksa pemanggil
  * lebih dulu, tetapi diperiksa ulang di sini. Penolakan = `{ ok: false, message }` tanpa efek; galat tak terduga
- * dilempar.
+ * dilempar. `outcome` `move`/`revive` (spek 2027-01-01 §2-3) memperlakukan Item baris seperti Item baru.
  */
 export async function planRecheckFromRow(
   env: Env,
@@ -95,6 +99,8 @@ export async function planRecheckFromRow(
   existing: SerialRow,
   row: SerialRowInput,
   memo: SerialLookupMemo,
+  outcome: 'recheck' | 'move' | 'revive',
+  mode?: SaveSerialBatchInput['mode'],
 ): Promise<RecheckPlan> {
   const fail = (message: string): RecheckPlan => ({ ok: false, message });
   const user = actor.effective;
@@ -102,20 +108,13 @@ export async function planRecheckFromRow(
   const currentBuId = existing.bu_id.trim();
   if (!canWriteBu(user, row.buId)) return fail(GENERIC_ITEM_MESSAGE);
 
-  const status = existing.status.trim();
-  if (status === 'broken') return fail(BROKEN_MESSAGE);
-  if (existing.open_case_id.trim() !== '' || status !== 'good') return fail(ACTIVE_CASE_MESSAGE);
-
+  const status = existing.status.trim() as SerialStatus;
   const existingItemId = existing.item_id.trim();
   const itemChanged = row.itemId !== existingItemId;
-  // BU target: BU saat ini atau BU yang belum pernah terlibat (BU yang pernah ditinggalkan tidak boleh kembali).
-  const involved = await involvedBuIds(env.DB, serialId);
-  const allowed = recheckBuCandidates({
-    currentBuId,
-    involvedBuIds: involved,
-    writableBuIds: [row.buId],
-  });
-  if (allowed.length === 0) return fail(BU_MESSAGE);
+  const takeover = outcome !== 'recheck';
+  // Catatan yang dihidupkan, atau unit Rusak yang pindah BU, mulai lagi sebagai Lolos di QC.
+  const reset = outcome === 'revive' || status === 'broken';
+  const itemCheck = itemChanged || takeover;
   const moves = row.buId !== currentBuId;
   if (moves) {
     const target = await env.DB.prepare(
@@ -128,7 +127,7 @@ export async function planRecheckFromRow(
 
   // Unit bernomor satu yang dipindah ke Item pair wajib dilengkapi SN 2 di cek ulang ini (keputusan pemilik 2026-12-28).
   let addedSerial2 = '';
-  if (itemChanged) {
+  if (itemCheck) {
     if (!(await memo.activeItemWritableForBu(row.itemId, row.buId, user))) {
       return fail(GENERIC_ITEM_MESSAGE);
     }
@@ -168,10 +167,18 @@ export async function planRecheckFromRow(
 
   const now = nextStamp(nowIso(env), existing.updated_at);
   const eventId = newId();
-  const picks = row.stickers ?? [];
+  // `stickers` tak dikirim: stiker bawaan untuk pindah/hidup dan baris ber-pencatat; cek ulang biasa tetap tanpa stiker.
+  const picks =
+    row.stickers ??
+    (takeover || row.recorder !== undefined
+      ? [...(await memo.applicable(row.itemId, row.buId)).values()].map((sticker) => ({
+          stickerId: sticker.id,
+          qty: sticker.defaultQty,
+        }))
+      : []);
   const stickerIds = picks.map((pick) => pick.stickerId);
   // Item diganti: semua pilihan (juga stiker yang sudah tertempel) harus berlaku bagi Item baru.
-  if (itemChanged && stickerIds.length > 0) {
+  if (itemCheck && stickerIds.length > 0) {
     const applicable = await memo.applicable(row.itemId, row.buId);
     if (stickerIds.some((id) => !applicable.has(id))) return fail(STICKER_MESSAGE);
   }
@@ -209,6 +216,21 @@ export async function planRecheckFromRow(
 
     const set: Partial<Record<SerialColumn, string | number>> = {};
     const changes: SerialChangeDto[] = [];
+    if (reset) {
+      set.status = 'good';
+      set.custody = 'qc';
+      set.open_case_id = '';
+      set.transit_from_location_id = '';
+      set.transit_to_location_id = '';
+      set.transit_on = '';
+      if (status !== 'good') {
+        changes.push({
+          field: 'status',
+          from: SERIAL_STATUS_LABELS[status] ?? status,
+          to: SERIAL_STATUS_LABELS.good,
+        });
+      }
+    }
     if (row.locationId !== existing.location_id.trim()) {
       set.location_id = row.locationId;
       changes.push({ field: 'location', from: existing.location_name ?? '', to: locationName });
@@ -247,25 +269,23 @@ export async function planRecheckFromRow(
       ...savedByData(actor),
     };
     if (raise.raised.length > 0) data.stickers = raise.raised;
-    if (moves) {
-      const codeOf = async (buId: string): Promise<string> =>
-        (
-          await env.DB.prepare('SELECT code FROM business_units WHERE id = ?')
-            .bind(buId)
-            .first<{ code: string }>()
-        )?.code ?? '';
-      data.bu = {
-        fromId: currentBuId,
-        fromCode: existing.bu_code.trim(),
-        toId: row.buId,
-        toCode: await codeOf(row.buId),
-      };
+    if (takeover) {
+      const target = await env.DB.prepare('SELECT code FROM business_units WHERE id = ?')
+        .bind(row.buId)
+        .first<{ code: string }>();
+      Object.assign(
+        data,
+        takeOverData(existing, { buId: row.buId, buCode: target?.code.trim() ?? '' }),
+      );
+      if (mode === 'new') data.asNew = true;
     }
     if (row.source !== undefined) data.source = row.source;
     if (row.inject !== undefined) Object.assign(data, injectEventData(env, row.inject));
     if (qc.plan !== null) data.qcResultId = qc.plan.resultId;
 
     const statements: DbStatement[] = [
+      // Menghidupkan dan pindah BU lebih dulu; `updateSerialStmt` sesudahnya menjaga `updated_at`.
+      ...(takeover ? takeOverStatements(env, existing, { toBuId: row.buId, now }) : []),
       updateSerialStmt(env.DB, {
         id: serialId,
         expectedUpdatedAt: existing.updated_at,
@@ -274,14 +294,11 @@ export async function planRecheckFromRow(
         set,
       }),
       // Item pengganti bagi unit dua nomor harus masih berpasangan saat komit.
-      ...(itemChanged && (existing.serial2 !== '' || addedSerial2 !== '')
+      ...(itemCheck && (existing.serial2 !== '' || addedSerial2 !== '')
         ? [pairItemGuardStmt(env.DB, row.itemId)]
         : []),
       // Nomor yang direbut unit lain di sela = duplikat indeks unik, dinilai ulang oleh pemanggil.
       ...(addedSerial2 !== '' ? [insertSerialNumberStmt(env.DB, serialId, 2, addedSerial2)] : []),
-      ...(moves
-        ? moveBuStatements(env, { serialId, fromBuId: currentBuId, toBuId: row.buId, now })
-        : []),
       insertNextEventStmt(env.DB, {
         id: eventId,
         serialId,
@@ -313,8 +330,7 @@ export async function planRecheckFromRow(
 
 /**
  * Syarat dilewatinya "item aktif dan terlihat" pada `serials.stickerOptions` (jalur cek ulang): serial ada dan bertipe
- * `itemId`; `buId` boleh ditulis pengguna dan termasuk BU tujuan cek ulang yang sah (BU saat ini atau BU yang belum pernah
- * terlibat); BU tujuan aktif, kecuali BU saat ini (server tetap mengizinkan cek ulang di BU saat ini yang nonaktif).
+ * `itemId`; `buId` boleh ditulis pengguna; BU tujuan aktif, kecuali BU saat ini (server tetap mengizinkan cek ulang di BU saat ini yang nonaktif).
  * Semua penolakan = `false` tanpa membedakan penyebab.
  */
 export async function recheckStickerTargetAllowed(
@@ -328,12 +344,6 @@ export async function recheckStickerTargetAllowed(
   if (!existing || existing.item_id.trim() !== itemId) return false;
   if (!canWriteBu(user, buId)) return false;
   const currentBuId = existing.bu_id.trim();
-  const candidates = recheckBuCandidates({
-    currentBuId,
-    involvedBuIds: await involvedBuIds(env.DB, existing.id.trim()),
-    writableBuIds: [buId],
-  });
-  if (!candidates.includes(buId)) return false;
   if (buId === currentBuId) return true;
   const target = await env.DB.prepare(
     `SELECT 1 AS ok FROM business_units WHERE ${liveWhere()} AND id = ? AND status = 'active'`,
@@ -380,8 +390,9 @@ export async function findRecheckReplay(
 }
 
 /**
- * Cek ulang untuk baris Catat bila serialnya sudah ada (global); `null` bila belum ada (pemanggil membuat serial baru).
- * Dinilai ulang dari awal bila batch dibatalkan penjaga CAS (serial berubah di sela) atau BU target direbut penulis lain;
+ * Baris Catat atas serial yang sudah ada (hidup, atau terhapus dengan nomor yang sama): cek ulang, pindah BU, atau
+ * dihidupkan menurut `entryOutcome`; `null` bila belum ada (pemanggil membuat serial baru).
+ * Dinilai ulang dari awal bila batch dibatalkan penjaga CAS (serial berubah di sela) atau nomor direbut penulis lain;
  * kirim ulang baris yang sama dikenali dari `client_id` kejadian (tanpa kejadian dan potongan stok ganda).
  */
 export async function recheckExistingSerial(
@@ -389,6 +400,7 @@ export async function recheckExistingSerial(
   actor: SerialActor,
   row: SerialRowInput,
   memo: SerialLookupMemo,
+  mode?: SaveSerialBatchInput['mode'],
 ): Promise<SerialRowResult | null> {
   const user = actor.effective;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -429,14 +441,16 @@ export async function recheckExistingSerial(
         };
       }
     }
-    if (!existing) return null;
+    const numbers = row.serial2 === undefined ? [row.serial] : [row.serial, row.serial2];
+    const { row: entry, state } = await loadEntry(env, existing ? [existing.serial] : numbers);
+    if (!entry || !state) return null;
     // Kirim ulang baris yang sama: kejadian dengan pengenal ini sudah ada (tanpa efek baru); pengenal milik serial lain =
     // baris tidak valid (bukan idempoten).
     const done = await env.DB.prepare('SELECT serial_id FROM serial_events WHERE client_id = ?')
       .bind(row.clientId)
       .first<{ serial_id: string }>();
     if (done) {
-      if (done.serial_id.trim() !== existing.id.trim()) {
+      if (done.serial_id.trim() !== entry.id.trim()) {
         return {
           clientId: row.clientId,
           result: 'invalid',
@@ -444,9 +458,18 @@ export async function recheckExistingSerial(
           serial: row.serial,
         };
       }
+      // Kiriman ulang baris lama sesudah serialnya dihapus tidak menghidupkannya (T8).
+      if (state.deleted) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: NOT_FOUND_MESSAGE,
+          serial: row.serial,
+        };
+      }
       // Kiriman ulang menandai unitnya agar baris lain untuk unit yang sama dalam permintaan ini tetap ditolak.
-      memo.markUnitWritten(existing.id.trim(), row);
-      return rechecked(row, existing.id.trim());
+      memo.markUnitWritten(entry.id.trim(), row);
+      return rechecked(row, entry.id.trim());
     }
     // Hak tulis BU target lebih dulu: di luar hak = generik, tanpa membaca apa pun tentang catatan itu.
     if (!canWriteBu(user, row.buId)) {
@@ -459,7 +482,15 @@ export async function recheckExistingSerial(
     }
     // Nomor pasangan unit yang sama tak boleh menjadi baris tersendiri dalam permintaan ini: dua kejadian dan dua potongan
     // stok untuk satu unit. Serial yang sama diulang tetap cek ulang berulang yang sah (perilaku lama).
-    if (memo.unitWrittenViaOtherNumber(existing.id.trim(), row)) {
+    // Catat Baru: unit yang sudah ditulis baris lain tak boleh dipindah BU oleh baris berikutnya (stok dua kali).
+    const outcome = entryOutcome(
+      { mode: mode === 'new' ? 'new' : 'recheck', buId: row.buId, date: row.testDate },
+      state,
+    );
+    if (
+      memo.unitWrittenViaOtherNumber(entry.id.trim(), row) ||
+      (mode === 'new' && outcome === 'move' && memo.unitWritten(entry.id.trim()))
+    ) {
       return {
         clientId: row.clientId,
         result: 'duplicate',
@@ -467,7 +498,21 @@ export async function recheckExistingSerial(
         serial: row.serial,
       };
     }
-    const plan = await planRecheckFromRow(env, actor, existing, row, memo);
+    if (outcome === 'refuse-recorded') {
+      return {
+        clientId: row.clientId,
+        result: 'duplicate',
+        message: SERIAL_ALREADY_RECORDED_MESSAGE,
+        serial: row.serial,
+      };
+    }
+    const plan: RecheckPlan =
+      outcome === 'recheck' || outcome === 'move' || outcome === 'revive'
+        ? await planRecheckFromRow(env, actor, entry, row, memo, outcome, mode)
+        : {
+            ok: false,
+            message: outcome === 'refuse-broken' ? BROKEN_MESSAGE : ACTIVE_CASE_MESSAGE,
+          };
     if (!plan.ok) {
       return {
         clientId: row.clientId,
@@ -490,6 +535,8 @@ export async function recheckExistingSerial(
             (error.kind === 'duplicate' &&
               (error.key === 'PRIMARY' ||
                 error.key === 'serial_events_client_id' ||
+                // Nomor direbut unit lain saat menghidupkan: nilai ulang.
+                baseIndexName(error.key ?? '') === 'serials_serial' ||
                 // SN 2 direbut unit lain sesudah diperiksa: nilai ulang agar pesannya menyebut sebabnya.
                 baseIndexName(error.key ?? '') === 'serial_numbers'))));
       if (retry) continue;
@@ -574,18 +621,6 @@ export async function lookupSerialsMany(
   }
   const chosen = [...new Set(picked.values())];
   if (chosen.length === 0) return { found: [] };
-  const ids = chosen.map((entry) => entry.id.trim());
-  const history = await env.DB.prepare(
-    `SELECT serial_id, bu_id FROM serial_business_units WHERE serial_id IN (${ids.map(() => '?').join(', ')})`,
-  )
-    .bind(...ids)
-    .all<{ serial_id: string; bu_id: string }>();
-  const involved = new Map<string, string[]>();
-  for (const entry of history.results) {
-    const list = involved.get(entry.serial_id.trim()) ?? [];
-    list.push(entry.bu_id.trim());
-    involved.set(entry.serial_id.trim(), list);
-  }
   // BU nonaktif tidak dapat menjadi tujuan (server menolaknya); BU saat ini tetap boleh walau nonaktif.
   const writableAll = writableBuIds(user);
   // Pengungkapan lintas BU tetap minimal (keputusan pemilik 2026-11-25): nama BU hanya untuk BU yang terbaca pengguna.
@@ -705,11 +740,8 @@ export async function lookupSerialsMany(
       ...(last ? { lastEventAt: last.at, lastActorName: publicActorName(last.actor) } : {}),
       ...(qcResult ? { qcResult } : {}),
       ...(qcForm ? { qcForm } : {}),
-      recheckBuIds: recheckBuCandidates({
-        currentBuId: buId,
-        involvedBuIds: [...(involved.get(id) ?? []), buId],
-        writableBuIds: writableAll.filter((id) => activeWritable.has(id) || id === buId),
-      }),
+      // Semua BU aktif yang boleh ditulis, plus BU saat ini (klien lama membatasi pilihan dengan daftar ini).
+      recheckBuIds: writableAll.filter((id) => activeWritable.has(id) || id === buId),
     };
   });
   found.sort((a, b) => (a.serial < b.serial ? -1 : a.serial > b.serial ? 1 : 0));

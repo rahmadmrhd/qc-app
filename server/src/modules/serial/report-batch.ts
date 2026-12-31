@@ -398,7 +398,7 @@ export async function actSerialReportBatch(
       if (wantedBuId !== '' && wantedBuId !== unitBuId) {
         buMove = {
           toBuId: wantedBuId,
-          toCode: await resolveBuTarget(env, user, serialId, unitBuId, wantedBuId),
+          toCode: await resolveBuTarget(env, user, wantedBuId),
         };
       }
       if (item.proofPhotoIds && item.proofPhotoIds.length > 0) {
