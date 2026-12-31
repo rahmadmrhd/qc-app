@@ -1,7 +1,7 @@
 import { runCas } from '@server/core/cas';
 import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
-import { nowIso, nowOf } from '@server/core/env';
+import { nowIso } from '@server/core/env';
 import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { baseIndexName } from '@server/core/index-names';
@@ -10,11 +10,9 @@ import type { UpdateSerialInjectInput, UpdateSerialInjectOutput } from '@shared/
 import { wibDateIso } from '@shared/postel';
 import { readSerialInject } from '@shared/serials';
 import { canWriteBu } from './access';
+import { clampInjectAt } from './inject-at';
 import { insertNextEventStmt, loadSerialRowByNumber, updateSerialStmt } from './repo';
 import { nextStamp, STALE_MESSAGE } from './service';
-
-/** Jam PC desktop boleh mendahului server sejauh ini sebelum waktunya dijepit. */
-const AT_SKEW_MS = 5 * 60_000;
 
 /** Waktu (ms) hasil inject TERBARU di riwayat serial; `-Infinity` bila belum ada. */
 async function latestInjectAt(env: Env, serialId: string): Promise<number> {
@@ -43,8 +41,7 @@ export async function updateSerialInject(
   // Perbandingan dan kunci idempoten memakai waktu kiriman; yang DISIMPAN dijepit ke jam server bila jam PC terlalu maju
   // (ditolak = hasil sah hilang; disimpan apa adanya = hasil berikutnya tertahan sampai waktu itu lewat).
   const sentAt = Date.parse(input.inject.at);
-  const serverNow = nowOf(env);
-  const at = new Date(sentAt > serverNow + AT_SKEW_MS ? serverNow : sentAt).toISOString();
+  const at = clampInjectAt(env, input.inject.at);
   try {
     return await runCas(
       async () => {

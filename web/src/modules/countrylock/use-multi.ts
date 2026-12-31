@@ -15,7 +15,7 @@ import type {
 import { injectText, normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { countryLabel, isIndonesia } from './lib/device-records';
+import { countryLabel, isIndonesia, nextInjectAt } from './lib/device-records';
 import { waitingInject } from './lib/inject-queue';
 import { safeLine } from './lib/safe-text';
 import { draftBlockerOf } from './use-country-lock';
@@ -294,14 +294,14 @@ export function useMulti(
       if (!injected || !isIndonesia(device.country)) continue;
       const key = normalizeSerial(device.serial);
       const row = draftRows.find((entry) => entry.serial === key);
-      // Selama barisnya ada di draft, draft yang menang.
-      const inject = row ? row.inject : waitingInject(key);
+      // Hasil di baris draft menang; baris tanpa hasil (SN di-scan lagi) tidak menghapus yang ditunggu.
+      const inject = row?.inject ?? waitingInject(key);
       if (inject?.outcome !== 'success' || isIndonesia(inject.country)) continue;
       void draftRef.current
         .recordInject(key, {
           ...inject,
           // `at` baru: server mengabaikan hasil yang waktunya tak lebih baru.
-          at: new Date().toISOString(),
+          at: nextInjectAt(inject.at, Date.now()),
           country: injectText(countryLabel(device.country)),
         })
         .catch(() => undefined);

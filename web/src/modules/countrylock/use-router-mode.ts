@@ -61,7 +61,7 @@ export interface UseRouterMode {
   dialogOpen: boolean;
   setDialogOpen(open: boolean): void;
   /** Operator baru berganti mode: bila router belum sesuai, `start` dijalankan begitu keadaannya terbaca. */
-  offer(): void;
+  offer(target: RouterMode): void;
   /** Tunggal: buka dialog pilih port. Multi: langsung terapkan; ada port di bridge lain = dialog konfirmasi dulu. */
   start(): void;
   applying: boolean;
@@ -91,7 +91,8 @@ export function useRouterMode(input: {
   const startRef = useRef<() => void>(() => undefined);
   const onAppliedRef = useRef(input.onApplied);
   onAppliedRef.current = input.onApplied;
-  const offerRef = useRef(false);
+  /** Mode yang dipilih operator dan masih menunggu keadaan router terbaca. */
+  const offerRef = useRef<RouterMode | null>(null);
   /** Hanya bacaan terbaru yang boleh dipakai. */
   const turnRef = useRef(0);
   /** Multi: ada port di bridge lain yang pemindahannya perlu disetujui. */
@@ -107,8 +108,8 @@ export function useRouterMode(input: {
     if (next === null) return;
     foreignRef.current = next.ports.some((port) => port.from !== undefined);
     setStatus(next);
-    if (!offerRef.current) return;
-    offerRef.current = false;
+    if (offerRef.current === null) return;
+    offerRef.current = null;
     // Multi: port di bridge lain tak menahan inject, tetapi tetap ditawarkan lewat dialog.
     if (next.mismatches.length > 0 || (mode === 'multi' && foreignRef.current)) startRef.current();
   }, [bridge, supported, brandId, mode, setStatus]);
@@ -119,6 +120,8 @@ export function useRouterMode(input: {
   // Keadaan milik Merk, mode, atau bundel lain tidak boleh menahan atau membolehkan yang sekarang.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Merk, mode, dan bundel sengaja menjadi pemicu
   useEffect(() => {
+    // Mode berganti sendiri (Tipe tak lagi paralel): cukup peringatan, tawaran operator dibatalkan.
+    if (offerRef.current !== mode) offerRef.current = null;
     setStatus(null);
     foreignRef.current = false;
     setDialogOpen(false);
@@ -132,8 +135,8 @@ export function useRouterMode(input: {
     if (ready && !switching) void load();
   }, [ready, switching, refreshKey, bundleNumber, load]);
 
-  const offer = useCallback(() => {
-    offerRef.current = true;
+  const offer = useCallback((target: RouterMode) => {
+    offerRef.current = target;
   }, []);
 
   const apply = useCallback(

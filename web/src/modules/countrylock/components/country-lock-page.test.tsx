@@ -2126,6 +2126,21 @@ describe('satu form, mode dipilih terakhir (spek 2026-12-31 bagian A)', () => {
     expect(combobox('Tipe')).toBeDisabled();
   });
 
+  test('dimuat ulang di tengah batch sebelum katalog terbaca: pilihan tersimpan tidak ditimpa', async () => {
+    saveSelection();
+    const catalog = liveCatalog(null);
+    const bridge = createFakeBridge({ catalog: catalog.overrides });
+    bridge.emitMulti({ running: true, batch: BATCH });
+    renderPage(bridge);
+    await waitFor(() => expect(combobox('Merk')).toHaveValue('Mikrotik'));
+    await act(async () => undefined);
+    expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('"tipeId":"s1"');
+    catalog.publish(modeCatalog());
+    await waitFor(() =>
+      expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('"tipeId":"p1"'),
+    );
+  });
+
   test('snapshot batch yang datang sesudah pilihan tersimpan dipulihkan tetap menang', async () => {
     saveSelection();
     const { bridge } = setupParallel();

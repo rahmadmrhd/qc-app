@@ -596,6 +596,21 @@ describe('verifikasi inject sesudah perangkat memulai ulang (keputusan pemilik 2
     expect(result.current.draft.rows).toEqual([]);
   }, 20_000);
 
+  test('SN tersimpan lalu di-scan lagi tanpa hasil: verifikasi tetap mengantre satu kiriman', async () => {
+    const { result, boot } = await injectThenReboot();
+    const row = result.current.draft.rows[0];
+    if (!row?.inject) throw new Error('baris tak tercatat');
+    const { inject: _inject, ...scanned } = row;
+    act(() => {
+      result.current.draft.saved([{ row, mayDiffer: false }]);
+      result.current.draft.replace([{ ...scanned, clientId: 'cid-scan-000000' }]);
+    });
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(queuedInjects()).toHaveLength(1), { timeout: 8000 });
+    act(() => result.current.draft.replace([]));
+    expect(queuedInjects()).toHaveLength(1);
+  }, 20_000);
+
   test('perangkat lain yang tersambung (SN berbeda) tidak memverifikasi hasil', async () => {
     const { result, boot } = await injectThenReboot();
     boot({ ...BEFORE, serial: 'XYZ999', country: 'indonesia' });

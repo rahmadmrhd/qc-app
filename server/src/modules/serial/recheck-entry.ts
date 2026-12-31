@@ -29,6 +29,7 @@ import {
 import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
 import { involvedBuIds, moveBuStatements } from './bu-history';
+import { clampInjectAt } from './inject-at';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
 import { loadActiveQcFormsByItemIds, loadLatestQcResultSeeds } from './qc-result-read';
@@ -257,7 +258,8 @@ export async function planRecheckFromRow(
       };
     }
     if (row.source !== undefined) data.source = row.source;
-    if (row.inject !== undefined) data.inject = row.inject;
+    if (row.inject !== undefined)
+      data.inject = { ...row.inject, at: clampInjectAt(env, row.inject.at) };
     if (qc.plan !== null) data.qcResultId = qc.plan.resultId;
 
     const statements: DbStatement[] = [

@@ -47,6 +47,7 @@ import {
   countryLabel,
   type DeviceRecord,
   isIndonesia,
+  nextInjectAt,
   pickRecord,
   recordKey,
   withSerialHistory,
@@ -1266,14 +1267,14 @@ export function useCountryLock(
       try {
         // Draft disimpan lebih dulu: bila aplikasi mati di tengah, catatan yang masih gagal membuatnya diulang.
         const row = draft.rows.find((entry) => entry.serial === key);
-        // Selama barisnya ada di draft, draft yang menang.
-        const inject = row ? row.inject : waitingInject(key);
+        // Hasil di baris draft menang; baris tanpa hasil (SN di-scan lagi) tidak menghapus yang ditunggu.
+        const inject = row?.inject ?? waitingInject(key);
         if (inject) {
           const saved = await draft
             .recordInject(info.serial, {
               ...inject,
               outcome: 'success',
-              at: new Date(now).toISOString(),
+              at: nextInjectAt(inject.at, now),
               model: injectText(info.model),
               country: injectText(country),
             })

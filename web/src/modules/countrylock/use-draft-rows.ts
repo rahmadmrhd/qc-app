@@ -208,10 +208,10 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     async (serial: string, inject: SerialInject): Promise<boolean> => {
       const key = normalizeSerial(serial);
       if (!readyRef.current) return true;
-      if (!rowsRef.current.some((row) => row.serial === key)) {
-        noteLateInject(key, inject);
-        return true;
-      }
+      const matches = rowsRef.current.filter((row) => row.serial === key);
+      // Baris tanpa hasil (SN di-scan lagi sesudah tersimpan) juga tidak boleh menelan hasil yang ditunggu.
+      if (!matches.some((row) => row.inject)) noteLateInject(key, inject);
+      if (matches.length === 0) return true;
       setNow(rowsRef.current.map((row) => (row.serial === key ? { ...row, inject } : row)));
       return persist();
     },

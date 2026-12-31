@@ -24,19 +24,32 @@ export function useInjectSender(): void {
     let running = false;
     let again = false;
     const round = async () => {
+      let recorded = false;
+      try {
+        await send(() => {
+          recorded = true;
+        });
+      } finally {
+        // Sekali per putaran, juga bila putaran berhenti di tengah.
+        if (recorded) void client?.invalidateQueries({ queryKey: serialKeys.all });
+      }
+    };
+    const send = async (onRecorded: () => void) => {
       purgeWaitingInjects(Date.now());
       for (const [serial, inject] of queuedInjects()) {
         if (!alive || !getSession().authenticated || !navigator.onLine) return;
         try {
           const { recorded } = await api('serials.updateInject', { serial, inject });
           dropQueuedInject(serial, inject.at);
-          if (recorded) void client?.invalidateQueries({ queryKey: serialKeys.all });
+          if (recorded) onRecorded();
         } catch (error) {
           const code = error instanceof ApiError ? error.code : null;
           // Ditolak untuk serial ini saja = lanjut; server atau sesi tak tersedia = berhenti.
           if (code === 'UNAVAILABLE' || code === 'UNAUTHENTICATED') return;
-          // Dibuang hanya sesudah ditolak: hasil dari komputer yang lama mati atau offline tetap dikirim dulu.
-          if (!isInjectExpired(inject.at, Date.now())) continue;
+          // Dibuang hanya sesudah server menolak datanya: hasil dari komputer yang lama mati atau offline tetap
+          // dikirim dulu, dan galat server atau versi tidak membuang apa pun.
+          const rejected = code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'VALIDATION';
+          if (!rejected || !isInjectExpired(inject.at, Date.now())) continue;
           dropQueuedInject(serial, inject.at);
           toast.warning('Hasil inject ditolak server lebih dari 7 hari, dibuang', {
             description: `SN ${serial}`,

@@ -108,6 +108,30 @@ describe('serials.updateInject', () => {
     expect(JSON.parse(all[0]?.data_json ?? '{}').inject.at).toBe('2026-11-12T03:00:00.000Z');
   });
 
+  test('serials.saveBatch menjepit waktu inject yang terlalu maju dengan aturan yang sama', async () => {
+    const res = await restCall(env, W, 'serials.saveBatch', {
+      rows: [
+        {
+          clientId: '11111111-1111-4111-8111-111111111111',
+          serial: 'NEW1',
+          itemId: 'i1',
+          buId: 'bu-a',
+          testDate: '2026-11-12',
+          locationId: 'loc-sby',
+          sample: false,
+          note: '',
+          stickers: [],
+          inject: inject({ at: '2027-01-01T00:00:00.000Z' }),
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    const event = await env.DB.prepare(
+      "SELECT e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id WHERE s.serial = 'NEW1' AND e.type = 'recorded'",
+    ).first<{ data_json: string }>();
+    expect(JSON.parse(event?.data_json ?? '{}').inject.at).toBe('2026-11-12T03:00:00.000Z');
+  });
+
   test('dua kiriman serentak = satu kejadian, keduanya sukses', async () => {
     const [a, b] = await Promise.all([send(), send()]);
     expect([a?.ok, b?.ok]).toEqual([true, true]);

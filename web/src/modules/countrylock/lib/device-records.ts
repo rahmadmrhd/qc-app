@@ -225,6 +225,10 @@ export const isIndonesia = (country: string): boolean =>
 export const injectNeedsRecheck = (inject: SerialInject | undefined): boolean =>
   inject !== undefined && (inject.outcome !== 'success' || !isIndonesia(inject.country));
 
+/** Waktu hasil yang baru terverifikasi: selalu sesudah yang lama, walau jam PC dimundurkan. */
+export const nextInjectAt = (previous: string, now: number): string =>
+  new Date(Math.max(now, Date.parse(previous) + 1)).toISOString();
+
 /** Nama negara dari perangkat ("indonesia", "united states") untuk ditampilkan. */
 export function countryLabel(country: string): string {
   return country.replace(/(^|[\s-])\p{L}/gu, (match) => match.toUpperCase());

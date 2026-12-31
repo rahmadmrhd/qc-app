@@ -303,7 +303,7 @@ function CountryLockView({
     }
     if (next === 'multi' && !multiAvailable) return;
     toast.success(`Mode ${next === 'multi' ? 'Multi' : 'Tunggal'} aktif`);
-    routerMode.offer();
+    routerMode.offer(next);
     setMode(next);
   }
 
