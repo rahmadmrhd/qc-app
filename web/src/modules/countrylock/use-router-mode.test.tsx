@@ -73,7 +73,7 @@ test('ketidakcocokan menahan tanpa membuka dialog sendiri; dialog hanya sesudah 
   await waitFor(() => expect(routerModeBlockerOf(result.current.current)).toMatch(/mode Multi/));
   expect(result.current.dialogOpen).toBe(false);
 
-  act(() => result.current.offer());
+  act(() => result.current.offer('single'));
   rerender(START);
   await waitFor(() => expect(result.current.dialogOpen).toBe(true));
 });
@@ -81,7 +81,7 @@ test('ketidakcocokan menahan tanpa membuka dialog sendiri; dialog hanya sesudah 
 test('ganti mode ke keadaan yang sudah sesuai tidak membuka dialog, juga sesudah berubah kemudian', async () => {
   let mismatches: RouterModeStatus['mismatches'] = [];
   const { result, rerender } = mount(async () => status({ mismatches }));
-  act(() => result.current.offer());
+  act(() => result.current.offer('multi'));
   rerender({ ...START, mode: 'multi' });
   await waitFor(() => expect(result.current.current).not.toBeNull());
   mismatches = ['dhcp'];
@@ -216,7 +216,7 @@ test('Multi sudah sesuai tetapi ada port di bridge lain: pindah mode tetap menaw
     status(mode === 'multi' ? { mode: 'multi', ports: [foreign] } : {}),
   );
   await waitFor(() => expect(result.current.current).not.toBeNull());
-  act(() => result.current.offer());
+  act(() => result.current.offer('multi'));
   rerender({ ...START, mode: 'multi' });
   await waitFor(() => expect(result.current.dialogOpen).toBe(true));
   expect(routerModeBlockerOf(result.current.current)).toBeNull();
@@ -230,4 +230,18 @@ test('pickActivePort: tanpa perangkat = port aktif bila kandidat, selain itu kan
   // Berkabel tetapi bukan kandidat: diabaikan.
   expect(pickActivePort([port('ether1', true), port('ether2')], two)).toBe('ether2');
   expect(pickActivePort([port('ether1', true)], two)).toBeNull();
+});
+
+test('mode yang berganti sendiri membatalkan tawaran: hanya peringatan, tanpa dialog', async () => {
+  const { result, rerender } = mount(async (_brand, mode) =>
+    status({ mode: mode as 'single', mismatches: ['no-port'] }),
+  );
+  await waitFor(() => expect(result.current.current).not.toBeNull());
+  // Operator memilih Multi selagi router tak terbaca, lalu Tipe diganti: mode jatuh sendiri ke Tunggal.
+  act(() => result.current.offer('multi'));
+  rerender({ ...START, mode: 'multi', ready: false });
+  rerender({ ...START, ready: false });
+  rerender(START);
+  await waitFor(() => expect(routerModeBlockerOf(result.current.current)).toMatch(/mode Tunggal/));
+  expect(result.current.dialogOpen).toBe(false);
 });

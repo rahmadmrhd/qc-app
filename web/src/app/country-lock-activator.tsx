@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { toast } from 'sonner';
 import { getBridge } from '@/lib/platform';
 import { autoInjectOffMessage, takeAutoInjectOff } from '@/modules/countrylock/lib/auto-inject-off';
+import { queuedInjects } from '@/modules/countrylock/lib/inject-queue';
 import { useCountryLockWanted, wantCountryLock } from '@/modules/countrylock/lib/runtime-store';
 import { SilentBoundary } from '@/modules/guide/components/tour/silent-boundary';
 
@@ -26,6 +27,10 @@ export function CountryLockActivator() {
       setTimeout(() => toast.info(autoInjectOffMessage(reason), { duration: 10_000 }));
     }
   }, []);
+  // Hasil inject susulan yang belum terkirim juga menghidupkan runtime (pengirimnya di sana).
+  useEffect(() => {
+    if (bridge && queuedInjects().length > 0) wantCountryLock();
+  }, [bridge]);
   useEffect(() => {
     if (!bridge || bridge.version < MULTI_BRIDGE_VERSION || !bridge.multi) return;
     void Promise.all([bridge.multi.snapshot(), bridge.multi.pendingEvents()])

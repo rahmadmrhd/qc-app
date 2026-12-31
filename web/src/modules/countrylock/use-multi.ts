@@ -15,7 +15,8 @@ import type {
 import { injectText, normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { countryLabel, isIndonesia } from './lib/device-records';
+import { countryLabel, isIndonesia, nextInjectAt } from './lib/device-records';
+import { waitingInject } from './lib/inject-queue';
 import { safeLine } from './lib/safe-text';
 import { draftBlockerOf } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
@@ -45,6 +46,8 @@ export interface MultiState {
 }
 
 export interface UseMulti extends MultiState {
+  /** Pembacaan keadaan awal batch sudah selesai atau gagal (galat lain tidak dihitung). */
+  settled: boolean;
   start(cfg: MultiStartDto): Promise<void>;
   stop(): Promise<void>;
   actions: MultiActions;
@@ -87,6 +90,7 @@ export function useMulti(
     typeof bridge.multi === 'object' &&
     bridge.multi !== null;
   const [snapshot, setSnapshot] = useState<MultiSnapshot | null>(null);
+  const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unrecorded, setUnrecorded] = useState<ReadonlySet<string>>(new Set());
 
@@ -114,10 +118,14 @@ export function useMulti(
       .snapshot()
       .then((initial) => {
         // Snapshot dari `onChange` yang lebih baru tak boleh tertimpa pembacaan awal yang terlambat.
-        if (aliveRef.current) setSnapshot((current) => current ?? initial);
+        if (!aliveRef.current) return;
+        setSnapshot((current) => current ?? initial);
+        setSettled(true);
       })
       .catch((cause) => {
-        if (aliveRef.current) setError(errorText(cause));
+        if (!aliveRef.current) return;
+        setError(errorText(cause));
+        setSettled(true);
       });
     return () => {
       aliveRef.current = false;
@@ -288,14 +296,24 @@ export function useMulti(
     if (draftStatus !== 'ready') return;
     for (const device of snapshot?.devices ?? []) {
       // `ready` + `injectedThisSession`: perangkat hilang lebih lama dari masa tenggang lalu muncul lagi sesudah reboot.
+      // `ready`: negaranya dibaca batch yang berjalan (bukan ingatan perangkat), dan tak ada inject Tunggal selama batch
+      // berjalan, jadi bacaan itu sesudah inject dari batch atau sesi sebelumnya.
       const injected =
-        device.status === 'success' || (device.status === 'ready' && device.injectedThisSession);
+        device.status === 'success' ||
+        (device.status === 'ready' && (device.injectedThisSession || snapshot?.running));
       if (!injected || !isIndonesia(device.country)) continue;
       const key = normalizeSerial(device.serial);
-      const inject = draftRows.find((row) => row.serial === key)?.inject;
+      const row = draftRows.find((entry) => entry.serial === key);
+      // Hasil di baris draft menang; baris tanpa hasil (SN di-scan lagi) tidak menghapus yang ditunggu.
+      const inject = row?.inject ?? waitingInject(key);
       if (inject?.outcome !== 'success' || isIndonesia(inject.country)) continue;
       void draftRef.current
-        .recordInject(key, { ...inject, country: injectText(countryLabel(device.country)) })
+        .recordInject(key, {
+          ...inject,
+          // `at` baru: server mengabaikan hasil yang waktunya tak lebih baru.
+          at: nextInjectAt(inject.at, Date.now()),
+          country: injectText(countryLabel(device.country)),
+        })
         .catch(() => undefined);
     }
   }, [snapshot, draftRows, draftStatus]);
@@ -345,5 +363,5 @@ export function useMulti(
     };
   }, [bridge, supported, run]);
 
-  return { supported, snapshot, error, unrecorded, start, stop, actions };
+  return { supported, snapshot, settled, error, unrecorded, start, stop, actions };
 }

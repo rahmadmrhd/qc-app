@@ -2,7 +2,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { Toaster, toast } from 'sonner';
 import { expect, test, vi } from 'vitest';
 import { createFakeBridge } from '@/modules/countrylock/fake-bridge';
-import { wantCountryLock } from '@/modules/countrylock/lib/runtime-store';
+import { noteSavedInject } from '@/modules/countrylock/lib/inject-queue';
+import {
+  resetCountryLockRuntimeForTests,
+  wantCountryLock,
+} from '@/modules/countrylock/lib/runtime-store';
 import { CountryLockActivator } from './country-lock-activator';
 
 vi.mock('@/lib/platform', async (original) => ({
@@ -54,4 +58,28 @@ test('toast Auto Inject mati muncul sesudah muat ulang di halaman mana pun, seka
   render(page());
   await new Promise((done) => setTimeout(done, 20));
   expect(info).not.toHaveBeenCalled();
+});
+
+test('antrean hasil inject yang belum terkirim menghidupkan runtime saat aplikasi dibuka', async () => {
+  resetCountryLockRuntimeForTests();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const error = vi.spyOn(toast, 'error');
+  noteSavedInject(
+    'SN1',
+    {
+      outcome: 'success',
+      at: new Date().toISOString(),
+      model: '',
+      country: 'Indonesia',
+      firmware: '',
+      interface: '',
+    },
+    true,
+  );
+  render(<CountryLockActivator />);
+  // Runtime tiruan selalu gagal: toastnya membuktikan ia diminta hidup.
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith('Country Lock gagal dimuat', expect.anything()),
+  );
+  localStorage.clear();
 });

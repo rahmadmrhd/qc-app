@@ -85,9 +85,8 @@ function baseProps(patch: Partial<SingleDeviceFormProps> = {}): SingleDeviceForm
     },
     completedInterfaces: new Set(),
     formComplete: false,
-    missing: [],
     injectBlocker: null,
-    draftNotLoading: true,
+    holdMessage: null,
     onSelectBrand: vi.fn(),
     onSelectTipe: vi.fn(),
     onSelectFirmware: vi.fn(),
@@ -385,17 +384,16 @@ describe('SingleDeviceForm', () => {
     expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
   });
 
-  test('pesan injectBlocker hanya tampil saat draftNotLoading=true', () => {
-    const { rerender } = render(
-      <SingleDeviceForm
-        {...baseProps({ injectBlocker: 'Draft penuh.', draftNotLoading: false })}
-      />,
-    );
-    expect(screen.queryByText('Draft penuh.')).not.toBeInTheDocument();
-    rerender(
-      <SingleDeviceForm {...baseProps({ injectBlocker: 'Draft penuh.', draftNotLoading: true })} />,
-    );
-    expect(screen.getByText('Draft penuh.')).toBeInTheDocument();
+  test('pesan penahan tampil di bawah form di kedua mode', () => {
+    for (const mode of ['single', 'multi'] as const) {
+      const view = render(
+        <SingleDeviceForm
+          {...baseProps({ mode, holdMessage: 'Kabel Ethernet tidak tersambung.' })}
+        />,
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('Kabel Ethernet tidak tersambung.');
+      view.unmount();
+    }
   });
 
   test('tombol Kredensial nonaktif tanpa profile, memanggil onOpenCredentials saat aktif', async () => {
@@ -410,24 +408,44 @@ describe('SingleDeviceForm', () => {
     expect(onOpenCredentials).toHaveBeenCalled();
   });
 
-  test('pesan "Wajib diisi" menyebutkan nama field yang kosong; menambah petunjuk sinkron katalog bila belum siap', () => {
+  test('form belum lengkap tanpa pesan "Wajib diisi"; Tipe menulis katalog belum tersinkron', () => {
     render(
       <SingleDeviceForm
-        {...baseProps({
-          formComplete: false,
-          missing: ['Merk', 'Firmware'],
-          showTipe: true,
-          catalogReady: false,
-        })}
+        {...baseProps({ formComplete: false, showTipe: true, catalogReady: false })}
       />,
     );
-    expect(screen.getByText(/Wajib diisi sebelum inject: Merk, Firmware\./)).toBeInTheDocument();
-    expect(screen.getByText(/Katalog belum tersinkron/)).toBeInTheDocument();
+    expect(screen.queryByText(/Wajib diisi/)).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveAttribute(
+      'placeholder',
+      'Belum tersinkron',
+    );
   });
 
-  test('semua field terisi: pesan "Wajib diisi" tidak tampil', () => {
-    render(<SingleDeviceForm {...baseProps({ formComplete: true, missing: [] })} />);
-    expect(screen.queryByText(/Wajib diisi sebelum inject/)).not.toBeInTheDocument();
+  test('pilihan Mode hanya bila dapat dipilih; urutan sesudah Lokasi; terkunci bersama isian', () => {
+    const onModeChange = vi.fn();
+    const { rerender } = render(<SingleDeviceForm {...baseProps({ showTarget: true })} />);
+    expect(screen.queryByRole('group', { name: 'Mode' })).not.toBeInTheDocument();
+    const patch = {
+      showTarget: true,
+      profile: PROFILE,
+      brandId: BRAND_CHOICE.brandId,
+      modeChoosable: true,
+      onModeChange,
+    };
+    rerender(<SingleDeviceForm {...baseProps(patch)} />);
+    const group = screen.getByRole('group', { name: 'Mode' });
+    expect(
+      screen.getByRole('combobox', { name: 'Lokasi' }).compareDocumentPosition(group) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tunggal' })).toHaveAttribute('aria-pressed', 'true');
+    screen.getByRole('button', { name: 'Multi' }).click();
+    expect(onModeChange).toHaveBeenCalledWith('multi');
+
+    rerender(<SingleDeviceForm {...baseProps({ ...patch, mode: 'multi', modeLocked: true })} />);
+    expect(screen.getByRole('button', { name: 'Tunggal' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Merk' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Kredensial' })).not.toBeInTheDocument();
   });
 
   test('daftar pilihan Merk berisi nama dari brandChoices', async () => {

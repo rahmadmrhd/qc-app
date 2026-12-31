@@ -1,21 +1,24 @@
 import type { MultiDeviceDto } from '@countrylock/bridge-contract';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { useRowSelection } from '@/components/data-table';
-import { createFakeBundle, createFakeMultiDevice, createFakeMultiSnapshot } from '../fake-bridge';
+import { createFakeMultiDevice, createFakeMultiSnapshot } from '../fake-bridge';
 import type { UseMulti } from '../use-multi';
-import type { UseMultiBrand } from '../use-multi-brand';
 import { MultiPanel, multiRowOf, rowAction } from './multi-panel';
 
 // `MultiPanel` tidak lagi dirender lewat JSX `<MultiPanel/>` (Task 9): ia fungsi biasa yang mengembalikan potongan
-// markup (`target`/`footer`/`deviceTable`/`selected`) untuk disusun pemanggil (lihat komentar di `multi-panel.tsx`).
+// markup (`footer`/`deviceTable`/`selected`) untuk disusun pemanggil (lihat komentar di `multi-panel.tsx`).
 // Tes ini memanggilnya langsung dan merender potongan yang relevan, tanpa jembatan/bridge (lebih cepat dan lebih
 // terarah daripada merender seluruh `CountryLockPage`, yang sekarang diuji terpisah di `country-lock-page.test.tsx`).
 
-const BUNDLE = createFakeBundle();
-const MERK: UseMultiBrand = { choices: [], brand: null, pick: vi.fn(), close: vi.fn() };
+const FORM = {
+  brandId: 'brand-1',
+  tipe: { id: 't1', name: 'RB-1' },
+  firmwareCode: 'AC',
+  target: {},
+  complete: true,
+};
 
 function multiOf(patch: {
   devices?: MultiDeviceDto[];
@@ -40,6 +43,7 @@ function multiOf(patch: {
   };
   const multi: UseMulti = {
     supported: true,
+    settled: true,
     snapshot: createFakeMultiSnapshot(
       {
         running: patch.running ?? false,
@@ -72,29 +76,17 @@ function Harness({
   part?: 'footer' | 'toolbar' | 'deviceTable' | 'selected';
 }) {
   const selection = useRowSelection('multi');
-  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const parts = MultiPanel({
-    bundle: BUNDLE,
-    catalog: null,
     multi,
-    merk: MERK,
-    injectBlocker: null,
+    form: FORM,
     startHeld: false,
     selectedMac,
     onSelectRow,
     selection,
     onOpenCredentials,
-    actionSlot,
-    onActionSlot: setActionSlot,
   });
   if (part === 'toolbar') return <>{parts.toolbar}</>;
-  if (part === 'footer')
-    return (
-      <>
-        {parts.target}
-        {parts.footer}
-      </>
-    );
+  if (part === 'footer') return <>{parts.footer}</>;
   if (part === 'selected') return <>{parts.selected ?? 'tidak ada'}</>;
   return <>{parts.deviceTable}</>;
 }
@@ -180,7 +172,7 @@ describe('footer', () => {
     expect(actions.cancelAll).toHaveBeenCalledTimes(1);
   });
 
-  test('pesan status, alasan ditahan, peringatan antrean berhenti, dan galat tampil bila ada', () => {
+  test('pesan status, peringatan antrean berhenti, dan galat tampil bila ada', () => {
     const { multi } = multiOf({
       running: true,
       message: 'Memindai jaringan...',
@@ -191,13 +183,6 @@ describe('footer', () => {
     expect(screen.getByText('Memindai jaringan...')).toBeInTheDocument();
     expect(screen.getByText(/Antrean sedang berhenti/)).toBeInTheDocument();
     expect(screen.getByText('Galat mesin Multi')).toBeInTheDocument();
-  });
-
-  test('tidak berjalan: alasan ditahan dari injectBlocker (bukan blockedReason snapshot)', () => {
-    const { multi } = multiOf({ running: false, blockedReason: 'diabaikan saat tak berjalan' });
-    render(<Harness multi={multi} part="footer" />);
-    // injectBlocker diisi null pada Harness; tanpa alasan, baris "Inject ditahan" tidak tampil.
-    expect(screen.queryByText(/Inject ditahan/)).not.toBeInTheDocument();
   });
 });
 

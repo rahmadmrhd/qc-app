@@ -484,6 +484,17 @@ const WORST: Inputs = {
     note: '\u6f22'.repeat(SERIAL_LIMITS.noteMax),
     locationId: UUID,
   },
+  'serials.updateInject': {
+    serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
+    inject: {
+      outcome: 'success',
+      at: '2026-11-12T00:00:00.000Z',
+      model: '\u6f22'.repeat(100),
+      country: '\u6f22'.repeat(100),
+      firmware: '\u6f22'.repeat(100),
+      interface: '\u6f22'.repeat(100),
+    },
+  },
   'serials.updateBatch': {
     rows: longList(SERIAL_LIMITS.batchRows, () => ({
       id: UUID,

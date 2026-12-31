@@ -825,3 +825,29 @@ describe('indeks serial_events_case (K1)', () => {
     }
   });
 });
+
+test('hasil inject susulan tidak tampil di halaman publik laporan yang terbuka', async () => {
+  const reported = await call(W, 'serials.reportNew', {
+    serial: 'PUB-INJ',
+    itemId: 'i-a1',
+    buId: 'bu-a',
+    locationId: 'loc-sby',
+    message: 'Retak',
+    occurredOn: TODAY,
+  });
+  const recorded = await call(W, 'serials.updateInject', {
+    serial: 'PUB-INJ',
+    inject: {
+      outcome: 'success',
+      at: '2026-11-12T02:00:00.000Z',
+      model: 'hAP',
+      country: 'indonesia',
+      firmware: '7.1',
+      interface: '',
+    },
+  });
+  expect(recorded.data).toEqual({ recorded: true });
+  const response = await report(await tokenFor(reported.data.openCaseId));
+  expect(response.status).toBe(200);
+  expect(await response.text()).not.toMatch(/inject|indonesia/i);
+});

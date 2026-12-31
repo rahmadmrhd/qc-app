@@ -11,6 +11,7 @@ import { optionsApi, testMe } from '@/modules/serial/test-support';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
 import { mockMatchMedia } from '@/test/match-media';
 import { createFakeBridge } from '../fake-bridge';
+import { waitingInject } from '../lib/inject-queue';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -191,6 +192,33 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
       expect(bridge.draftRows[0]).toMatchObject({ serial: 'MANUAL1', source: 'manual' }),
     );
   });
+});
+
+test('Simpan dari dialog: hasil inject yang belum terverifikasi terus ditunggu', async () => {
+  const bridge = createFakeBridge();
+  const inject = {
+    outcome: 'success',
+    at: new Date().toISOString(),
+    model: 'RB941',
+    country: '',
+    firmware: 'AC',
+    interface: '',
+  };
+  bridge.draftRows.push({ ...savedRow('AB12'), stickers: [], inject });
+  apiMock.mockImplementation(async (id: string, input: unknown) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id as never, input as never);
+    const { rows } = input as { rows: { clientId: string }[] };
+    return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+  });
+  renderPage(bridge, { canRecord: true });
+  const dialog = await openRecordDialog();
+  await userEvent.click(await within(dialog).findByRole('button', { name: /^Simpan 1 serial/ }));
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: /^(Simpan|Lanjut menyimpan)$/,
+    }),
+  );
+  await waitFor(() => expect(waitingInject('AB12')).toEqual(inject));
 });
 
 describe('tanpa hak mencatat', () => {

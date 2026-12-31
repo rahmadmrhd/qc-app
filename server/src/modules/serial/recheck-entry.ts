@@ -29,6 +29,7 @@ import {
 import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
 import { involvedBuIds, moveBuStatements } from './bu-history';
+import { injectEventData } from './inject-at';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
 import { loadActiveQcFormsByItemIds, loadLatestQcResultSeeds } from './qc-result-read';
@@ -257,7 +258,7 @@ export async function planRecheckFromRow(
       };
     }
     if (row.source !== undefined) data.source = row.source;
-    if (row.inject !== undefined) data.inject = row.inject;
+    if (row.inject !== undefined) Object.assign(data, injectEventData(env, row.inject));
     if (qc.plan !== null) data.qcResultId = qc.plan.resultId;
 
     const statements: DbStatement[] = [
@@ -614,7 +615,7 @@ export async function lookupSerialsMany(
       ),
     ]);
     const events = await env.DB.prepare(
-      `SELECT e.serial_id, e.created_at, e.actor_name FROM serial_events e JOIN (SELECT serial_id, MAX(seq) AS seq FROM serial_events WHERE serial_id IN (${visibleIds.map(() => '?').join(', ')}) GROUP BY serial_id) m ON m.serial_id = e.serial_id AND m.seq = e.seq`,
+      `SELECT e.serial_id, e.created_at, e.actor_name FROM serial_events e JOIN (SELECT serial_id, MAX(seq) AS seq FROM serial_events WHERE type <> 'inject_updated' AND serial_id IN (${visibleIds.map(() => '?').join(', ')}) GROUP BY serial_id) m ON m.serial_id = e.serial_id AND m.seq = e.seq`,
     )
       .bind(...visibleIds)
       .all<{ serial_id: string; created_at: string; actor_name: string }>();

@@ -354,3 +354,27 @@ test('hasil inject Country Lock tampil di rincian kejadian; bentuk rusak diabaik
   rerender(<Timeline events={[event(1, { data: { inject: { outcome: 'x' } } })]} />);
   expect(screen.queryByText(/Inject Country Lock/)).toBeNull();
 });
+
+test('kejadian inject_updated berjudul "Hasil inject diperbarui" dan menampilkan rincian inject', () => {
+  render(
+    <Timeline
+      events={[
+        event(1, {
+          type: 'inject_updated',
+          data: {
+            inject: {
+              outcome: 'success',
+              at: '2026-11-12T01:00:00.000Z',
+              model: 'hAP',
+              country: 'indonesia',
+              firmware: '7.1',
+              interface: '',
+            },
+          },
+        }),
+      ]}
+    />,
+  );
+  expect(screen.getByText('Hasil inject diperbarui')).toBeInTheDocument();
+  expect(screen.getByText(/Inject Country Lock berhasil: negara indonesia/)).toBeInTheDocument();
+});

@@ -53,7 +53,8 @@ export function useRestoreSelection({
         return;
       }
     }
-    if (brandId === null) return;
+    // Sebelum siap, Tipe belum dipulihkan: menulis sekarang menimpa simpanan dengan `tipeId` kosong.
+    if (brandId === null || !ready) return;
     try {
       sessionStorage.setItem(KEY, JSON.stringify({ brandId, tipeId, firmwareCode }));
     } catch {

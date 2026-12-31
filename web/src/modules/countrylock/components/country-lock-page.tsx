@@ -2,7 +2,7 @@ import { CREDENTIAL_TRY_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 // Halaman Country Lock: ruang kerja gaya editor (Task 9, menggantikan dua-kolom lama `WorkbenchLayout`). Dipasang
 // hanya bila jembatan desktop tersedia (route `web/src/routes/country-lock.tsx` menampilkan `OpenInDesktop` di
 // peramban). TANPA `HeadroomBar`: judul "Country Lock" ada di breadcrumb/header web (route/AppShell), bukan di sini.
-// Kontrol ruang kerja (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot`.
+// Kontrol ruang kerja (menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot`.
 
 import type { DeviceWebTarget } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
@@ -32,7 +32,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
-import { firmwaresOf, profileOf } from '../lib/bundle-profile';
+import { firmwaresOf } from '../lib/bundle-profile';
 import { describeDataItemSync } from '../lib/data-item-sync';
 import {
   type BottomTab,
@@ -172,12 +172,10 @@ function CountryLockView({
     multiAvailable,
     activeMode,
     modeLocked,
-    multiBrand,
     routerMode,
     target,
     showTipe,
     showTarget,
-    missing,
     formComplete,
     brandChoices,
     brandSwitch,
@@ -207,8 +205,6 @@ function CountryLockView({
   } = lock;
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
-  /** Tempat di footer panel kontrol untuk Auto Inject + Mulai milik `MultiForm`. */
-  const [multiActionSlot, setMultiActionSlot] = useState<HTMLElement | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
@@ -230,6 +226,18 @@ function CountryLockView({
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
   useUnknownProblemToast();
   const viewerFold = useViewerFold();
+  // Ganti mode (oleh operator atau jatuh sendiri) melepas penampil, pilihan baris, dan terminal mode lama. Dideklarasikan
+  // sebelum `useAutoDeviceWeb` agar tak menutup penampil yang baru dibuka otomatis.
+  const shownModeRef = useRef(activeMode);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hanya saat mode berganti
+  useEffect(() => {
+    if (shownModeRef.current === activeMode) return;
+    shownModeRef.current = activeMode;
+    setSelectedMac(null);
+    setViewTarget(null);
+    deviceWeb.close();
+    terminal.end();
+  }, [activeMode]);
   const viewedDevice =
     activeMode === 'multi' && viewTarget?.kind === 'multi'
       ? multi.snapshot?.devices.find((device) => device.mac === viewTarget.mac)
@@ -254,9 +262,9 @@ function CountryLockView({
     devices: multi.snapshot?.devices ?? [],
     brand:
       activeMode === 'multi' && multiRunning && supportsCredentialTry
-        ? (multiBrand.brand?.driver ?? null)
+        ? (profile?.driver ?? null)
         : null,
-    username: profileOf(bundle, multiBrand.brand?.brandId ?? null)?.username ?? '',
+    username: profile?.username ?? '',
     canAutoOpen: !overlayOpen,
   });
   // --- Susunan ruang kerja, kredensial, dan rentang ------------------------------------------
@@ -288,19 +296,15 @@ function CountryLockView({
   const small = range === 'small';
 
   function handleModeChange(next: 'single' | 'multi') {
+    if (next === activeMode) return;
     if (modeLocked) {
       toast.warning(LOCKED_MESSAGE);
       return;
     }
-    if (next !== activeMode) toast.success(`Mode ${next === 'multi' ? 'Multi' : 'Tunggal'} aktif`);
-    if (next === 'multi' && state.autoInject) actions.toggleAuto(false);
-    if (next === 'single') multiBrand.close();
-    if (next !== activeMode) routerMode.offer();
+    if (next === 'multi' && !multiAvailable) return;
+    toast.success(`Mode ${next === 'multi' ? 'Multi' : 'Tunggal'} aktif`);
+    routerMode.offer(next);
     setMode(next);
-    setSelectedMac(null);
-    setViewTarget(null);
-    deviceWeb.close();
-    terminal.end();
   }
 
   /** Tombol Tutup: sasaran ikut dilepas agar perangkat Multi yang sengaja ditutup tak terbuka lagi sendiri. */
@@ -373,15 +377,14 @@ function CountryLockView({
 
   function openMultiTerminal(mac: string) {
     const found = multi.snapshot?.devices.find((d) => d.mac === mac);
-    const brand = multiBrand.brand;
-    if (!found || !brand) return;
+    if (!found || !profile) return;
     openTerminal({
       target: { kind: 'multi', mac },
       label: `Perangkat ${found.ip}`,
       device: {
-        brand: brand.driver,
+        brand: profile.driver,
         host: found.ip,
-        username: profileOf(bundle, brand.brandId)?.username ?? '',
+        username: profile.username,
       },
     });
   }
@@ -486,14 +489,14 @@ function CountryLockView({
   const multiParts =
     activeMode === 'multi' && bundle !== null
       ? MultiPanel({
-          bundle,
-          catalog: catalog.snapshot?.catalog ?? null,
           multi,
-          merk: multiBrand,
-          injectBlocker:
-            draft.status === 'loading'
-              ? (bundleBlockerOf(bundleStatus) ?? networkHold ?? routerModeBlocker)
-              : injectBlocker,
+          form: {
+            brandId,
+            tipe,
+            firmwareCode: state.firmwareCode,
+            target: target.pendingTarget,
+            complete: formComplete,
+          },
           startHeld:
             bundleBlockerOf(bundleStatus) !== null ||
             networkHold !== null ||
@@ -504,11 +507,18 @@ function CountryLockView({
           // Jembatan lama tanpa uji kredensial: tetap ke panel kredensial.
           onOpenCredentials: supportsCredentialTry ? multiCredential.open : openCredentials,
           injectedSerials,
-          actionSlot: multiActionSlot,
-          onActionSlot: setMultiActionSlot,
           onTerminal: terminal.supported ? openMultiTerminal : undefined,
         })
       : null;
+  // Pesan penahan di bawah form, sama di kedua mode. Selama batch berjalan isinya alasan dari mesin Multi.
+  const draftLoading = draft.status === 'loading';
+  const holdMessage = multiRunning
+    ? (multi.snapshot?.blockedReason ?? null)
+    : !draftLoading
+      ? injectBlocker
+      : activeMode === 'multi'
+        ? (bundleBlockerOf(bundleStatus) ?? networkHold ?? routerModeBlocker)
+        : null;
 
   const deviceCard = (
     <SingleDeviceForm
@@ -533,12 +543,19 @@ function CountryLockView({
       // ini dipasang ulang (bukan disk, lihat dok `UseCountryLock.completedInterfaces`).
       completedInterfaces={completedInterfaces}
       formComplete={formComplete}
-      missing={missing}
       injectBlocker={injectBlocker}
-      draftNotLoading={draft.status !== 'loading'}
-      brandMoveSupported={supportsBrandMove(bridge)}
+      holdMessage={holdMessage}
+      mode={activeMode}
+      modeChoosable={multiAvailable || activeMode === 'multi'}
+      modeLocked={modeLocked}
+      onModeChange={handleModeChange}
+      // Di Multi port tidak diikutkan (`RouterModeAlert` yang menawarkan), jadi Merk tak pernah dikunci.
+      brandMoveSupported={activeMode === 'multi' || supportsBrandMove(bridge)}
       brandChecking={brandSwitch.checking}
-      onSelectBrand={(id) => void brandSwitch.request(id)}
+      onSelectBrand={(id) => {
+        if (activeMode === 'multi') actions.select(id, null);
+        else void brandSwitch.request(id);
+      }}
       onSelectTipe={actions.selectTipe}
       onSelectFirmware={(code) => {
         if (brandId) actions.select(brandId, code);
@@ -599,7 +616,7 @@ function CountryLockView({
                 <AlertDescription>{CREDENTIALS_EXHAUSTED_MESSAGE}</AlertDescription>
               </Alert>
             ) : null}
-            {activeMode === 'single' ? deviceCard : (multiParts?.target ?? null)}
+            {deviceCard}
           </>
         ),
         targetTitle: activeMode === 'single' ? 'Perangkat target' : 'Konfigurasi batch',
@@ -928,7 +945,8 @@ function CountryLockView({
     syncBundle: () => actions.syncBundle(),
     syncCatalog: () => void catalog.refresh(),
     recheckNetwork: () => void network.check(),
-    multiAvailable,
+    // Selama batch berjalan "Inject All" tetap ada walau Tipe di form tak lagi paralel.
+    multiAvailable: multiAvailable || activeMode === 'multi',
     // Rotasi interface (G2, Task 7 Step 19): hanya ditawarkan di Mode Tunggal dengan jembatan v19, sama dengan
     // syarat baris Interface itu sendiri (`single-device-form.tsx` `routerRotationSupported`); handler sama
     // dengan pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]` di atas.
@@ -941,10 +959,6 @@ function CountryLockView({
     <>
       <HeaderSlot>
         <NavControls
-          mode={activeMode}
-          onModeChange={handleModeChange}
-          modeLocked={modeLocked}
-          lockedMessage={LOCKED_MESSAGE}
           // Fix item 7: `NavControls` memanggil `layout.applyPreset(...)` sendiri (menu Layout); menimpa dengan
           // wrapper di sini agar "Fokus penampil" dari menu itu juga melipat sidebar aplikasi, tanpa mengubah
           // `NavControls` sendiri.
@@ -952,8 +966,6 @@ function CountryLockView({
           range={range}
           onOpenPalette={() => setPaletteOpen(true)}
           onSaveLayout={() => toast.success('Susunan ruang kerja tersimpan.')}
-          notify={(message) => toast.warning(message)}
-          multiAvailable={multiAvailable}
         />
       </HeaderSlot>
 
@@ -1103,6 +1115,7 @@ function CountryLockView({
             replace: draft.replace,
             saveFailed: draft.saveFailed,
             proof: draftProof,
+            saved: draft.saved,
           }}
           catalog={catalog.snapshot?.catalog ?? null}
         />

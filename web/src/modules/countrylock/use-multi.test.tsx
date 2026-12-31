@@ -481,5 +481,39 @@ describe('useMulti: verifikasi negara sesudah inject (keputusan pemilik 2026-12-
     act(() => bridge.emitMulti({ devices: [read('indonesia')] }));
     await waitFor(() => expect(result.current.draft.needsRecheck.size).toBe(0));
     expect(result.current.draft.rows[0]?.inject?.country).toBe('Indonesia');
+    // Waktu baru: server mengabaikan hasil yang waktunya tak lebih baru.
+    expect(Date.parse(result.current.draft.rows[0]?.inject?.at ?? '')).toBeGreaterThan(
+      Date.parse('2026-11-18T20:30:00.000Z'),
+    );
+  });
+
+  test.each([
+    ['batch berjalan, hasil lama sukses', true, 'success', true],
+    ['batch berhenti (bacaan bisa basi)', false, 'success', false],
+    ['hasil lama gagal', true, 'failed', false],
+  ] as const)('perangkat ready dari batch baru: %s', async (_name, running, outcome, verified) => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push({
+      ...savedRow('ABC123'),
+      inject: {
+        outcome,
+        at: '2026-11-18T20:30:00.000Z',
+        model: 'RB941',
+        country: '',
+        firmware: 'AC',
+        interface: '',
+      },
+    });
+    const { result } = await setup(bridge);
+    const device = createFakeMultiDevice({
+      status: 'ready',
+      serial: 'ABC123',
+      country: 'indonesia',
+    });
+    await act(async () => {
+      bridge.emitMulti({ running, devices: [device] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.draft.rows[0]?.inject?.country).toBe(verified ? 'Indonesia' : '');
   });
 });

@@ -712,6 +712,17 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     limit: 50,
   },
   'serials.lookupMany': { serials: ['SN-1', 'SN-2'] },
+  'serials.updateInject': {
+    serial: 'SN-1',
+    inject: {
+      outcome: 'success',
+      at: '2026-11-12T00:00:00.000Z',
+      model: 'hAP',
+      country: 'indonesia',
+      firmware: '7.1',
+      interface: 'ether3',
+    },
+  },
   'serials.saveBatch': {
     rows: [
       {

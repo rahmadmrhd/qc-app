@@ -199,15 +199,10 @@ describe('Tipe katalog -> form inject', () => {
     expect(within(table).getByText('RB-750')).toBeInTheDocument();
   });
 
-  test('semua field wajib: tanpa Tipe (katalog aktif) Inject nonaktif dan petunjuk menyebut yang kurang', async () => {
+  test('semua field wajib: tanpa Tipe (katalog aktif) Inject nonaktif tanpa pesan', async () => {
     const bridge = setup();
     await pickBrand();
     await pickSelect(screen, 'Firmware', 'AC 6.x');
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Wajib diisi sebelum inject: Tipe, Business Unit, Lokasi\./),
-      ).toBeVisible(),
-    );
     expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
     expect(bridge.draftRows).toHaveLength(0);
   });
@@ -293,32 +288,32 @@ describe('BU dan Lokasi -> form inject', () => {
     expect(within(table).getByText('WH-B - Gudang B')).toBeInTheDocument();
   });
 
-  test('BU dan Lokasi wajib: Inject nonaktif sampai keduanya terisi; petunjuk menyebut yang kurang', async () => {
+  test('BU dan Lokasi wajib: Inject nonaktif sampai keduanya terisi', async () => {
     setup();
     await pickBrand('Ubiquiti');
     await pickTipe('AF-5XHD');
     // Firmware 'af5xhd' tak ada di bundel palsu: dipilih manual. Tipe berBU dua tidak mengisi BU sendiri.
     await pickSelect(screen, 'Firmware', 'XW');
-    await waitFor(() =>
-      expect(screen.getByText(/Wajib diisi sebelum inject: Business Unit, Lokasi\./)).toBeVisible(),
-    );
     const inject = screen.getByRole('button', { name: 'Inject' });
     expect(inject).toBeDisabled();
     await pickLocation();
-    expect(screen.getByText(/Wajib diisi sebelum inject: Business Unit\./)).toBeVisible();
     expect(inject).toBeDisabled();
     await pickLink(screen, 'Business Unit', 'BBB - BU B');
     await waitFor(() => expect(inject).toBeEnabled());
-    expect(screen.queryByText(/Wajib diisi sebelum inject/)).not.toBeInTheDocument();
   });
 
-  test('katalog belum tersinkron: Inject nonaktif dan petunjuk menyuruh menekan tombol sinkron', async () => {
+  test('katalog belum tersinkron: Inject nonaktif dan field Tipe menulis Belum tersinkron', async () => {
     const bridge = createFakeBridge({
       catalog: { get: async () => null, status: async () => OK },
     });
     render(pageWithRuntime(bridge));
     await pickBrand();
-    expect(await screen.findByText(/Katalog belum tersinkron: tekan tombol sinkron/)).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveAttribute(
+        'placeholder',
+        'Belum tersinkron',
+      ),
+    );
     expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
   });
 

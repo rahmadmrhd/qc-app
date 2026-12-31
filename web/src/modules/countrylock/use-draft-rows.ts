@@ -4,10 +4,11 @@ import { normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/seria
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginBusy } from '@/app/pwa/busy';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
-import type { RowsUpdate, StagingRow } from '@/modules/serial/lib/draft';
+import type { RowsUpdate, SavedRow, StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
 import { injectNeedsRecheck } from './lib/device-records';
+import { noteLateInject, noteSavedInject } from './lib/inject-queue';
 import {
   buildInjectedRow,
   type InjectedRowInput,
@@ -57,8 +58,10 @@ export interface DraftRows {
    * sukses. Diturunkan dari `row.inject`, jadi bertahan sesudah tampilan dimuat ulang.
    */
   needsRecheck: ReadonlySet<string>;
-  /** Menempelkan hasil inject ke baris serial itu dan menyimpannya seketika; `false` = belum tersimpan. Serial di luar draft diabaikan. */
+  /** Menempelkan hasil inject ke baris serial itu dan menyimpannya seketika; `false` = belum tersimpan. Serial di luar draft diteruskan ke antrean susulan. */
   recordInject(serial: string, inject: SerialInject): Promise<boolean>;
+  /** Baris yang tersimpan di server: hasil injectnya yang belum terverifikasi terus ditunggu. */
+  saved(rows: SavedRow[]): void;
 }
 
 /**
@@ -204,12 +207,24 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const recordInject = useCallback(
     async (serial: string, inject: SerialInject): Promise<boolean> => {
       const key = normalizeSerial(serial);
-      if (!readyRef.current || !rowsRef.current.some((row) => row.serial === key)) return true;
+      if (!readyRef.current) return true;
+      const matches = rowsRef.current.filter((row) => row.serial === key);
+      // SN yang sudah tersimpan tetap menerima hasil baru, walau barisnya di draft nanti dihapus (yang tak ditunggu diabaikan).
+      noteLateInject(key, inject);
+      if (matches.length === 0) return true;
       setNow(rowsRef.current.map((row) => (row.serial === key ? { ...row, inject } : row)));
       return persist();
     },
     [persist, setNow],
   );
+
+  const saved = useCallback((list: SavedRow[]) => {
+    for (const { row, mayDiffer } of list) {
+      if (row.source === 'countrylock' || row.inject) {
+        noteSavedInject(row.serial, row.inject, mayDiffer);
+      }
+    }
+  }, []);
 
   const addInjected = useCallback(
     async (input: InjectedRowInput): Promise<AddInjectedResult> => {
@@ -269,6 +284,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         now: new Date(),
       });
       unsavedRef.current.add(row.clientId);
+      // SN yang pernah tersimpan lalu di-inject ulang: baris barunya boleh dihapus tanpa menghilangkan hasilnya.
+      if (input.inject) noteLateInject(row.serial, input.inject);
       setNow([...current, row]);
       return (await persist()) ? 'added' : 'unsaved';
     },
@@ -291,5 +308,6 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     addInjected,
     needsRecheck,
     recordInject,
+    saved,
   };
 }

@@ -35,6 +35,7 @@ export const EVENT_LABEL: Record<SerialEventType, string> = {
   recheck_fail: 'Cek ulang tidak lolos',
   stickers_applied: 'Stiker ditempel',
   removed_from_report: 'Dikeluarkan dari laporan',
+  inject_updated: 'Hasil inject diperbarui',
 };
 
 export const REPORT_EVENT_LABEL: Record<SerialReportEventType, string> = {

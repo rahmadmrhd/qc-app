@@ -47,7 +47,7 @@ Dijalankan proses utama tepat sebelum skrip dikirim (Tunggal: tiap inject; Multi
 ## 3. Mikrotik di Multi (kelas wireless-only)
 
 - Boleh hanya bila Tipe dicentang "Boleh inject paralel" (§9 butir 13, 17 spek induk); proses utama menolak selain itu. Mikrotik multi-port pabrik (alamat statis `192.168.88.1`) tetap hanya mode Tunggal.
-- Mesin Multi memakai cara inject dari profil Merk batch (`driver`), bukan lagi selalu Ubiquiti. Pilihan Merk bercara Mikrotik di layar Multi hanya menampilkan Tipe yang boleh paralel, dan hanya di desktop berjembatan v23.
+- Mesin Multi memakai cara inject dari profil Merk batch (`driver`), bukan lagi selalu Ubiquiti. Mode Multi dapat dipilih hanya bila Tipe terpilih boleh paralel, dan untuk Merk bercara Mikrotik hanya di desktop berjembatan v23 (diubah pemilik 2026-12-31, `2026-12-31-country-lock-mode-form-dan-hasil-susulan-design.md` bagian A; Merk dan Tipe dipilih lebih dulu, mode sesudahnya).
 
 ## 4. Setup router dari pabrik
 

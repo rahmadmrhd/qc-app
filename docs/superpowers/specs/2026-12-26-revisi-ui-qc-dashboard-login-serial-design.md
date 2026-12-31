@@ -88,7 +88,7 @@ Dikonfirmasi pemilik produk 2026-12-28: FAB dashboard di ponsel dan aksi utama k
 - Desktop (daftar, detail, form): kiri ke kanan = More, secondary…, **Primary paling kanan**.
 - Ponsel, halaman form, dialog form, dan halaman detail: **bar bawah** dengan urutan sama seperti desktop (More paling kiri, Primary paling kanan; footer dialog satu baris, tidak bertumpuk terbalik). Aksi halaman di form dan detail tidak mengambang.
 - Ponsel, halaman daftar: tombol mengambang; bila aksinya lebih dari satu, tombol membuka laci (speed dial) dengan Primary paling bawah. Aksi massal (bulk/mode pilih) di ponsel tetap di bar bawah dengan urutan seperti desktop (letak bar massal desktop tidak berubah).
-- Back to top mengambang di setiap halaman panjang (desktop dan ponsel), termasuk tabel yang menggulir di dalam pembungkusnya dan halaman publik; dialog tidak.
+- Back to top mengambang di setiap halaman panjang (desktop dan ponsel), termasuk tabel yang menggulir di dalam pembungkusnya dan halaman publik; dialog tidak. Warnanya secondary outline dan letaknya selalu di atas aksi mengambang halaman daftar, juga saat aksinya berupa laci (keputusan pemilik 2026-12-31; sebelumnya primary dan bertumpuk dengan tombol laci).
 
 ## 11. Dokumen
 

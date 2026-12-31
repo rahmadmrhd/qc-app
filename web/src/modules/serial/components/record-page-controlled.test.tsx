@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ApiError } from '@/lib/api/api-error';
 import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
 import {
@@ -78,7 +79,11 @@ function Harness({
   onReplace,
   saveFailed,
   hideTitle,
+  saved,
+  handle,
 }: {
+  saved?: DraftControl['saved'];
+  handle?: { replace?: DraftControl['replace'] };
   initial: StagingRow[];
   onReplace: (next: StagingRow[]) => void;
   saveFailed?: boolean;
@@ -97,7 +102,9 @@ function Harness({
       setRows(next);
     },
     ...(saveFailed === undefined ? {} : { saveFailed }),
+    ...(saved ? { saved } : {}),
   };
+  if (handle) handle.replace = draft.replace;
   return <RecordPage draft={draft} {...(hideTitle === undefined ? {} : { hideTitle })} />;
 }
 
@@ -499,4 +506,139 @@ test('penanda mungkin tersimpan mengikuti unitnya, bukan nomor yang sedang diket
   // Kembali ke serial semula, atau nomor pasangan unit yang sama.
   expect(rechecking(row, 'P1', ['P1'])).toBe(true);
   expect(rechecking(row, 'P2', ['P1', 'P2'])).toBe(true);
+});
+
+const INJECT = {
+  outcome: 'success' as const,
+  at: '2026-11-18T10:00:00.000Z',
+  model: 'RB941',
+  country: '',
+  firmware: 'AC',
+  interface: '',
+};
+
+// Hasil inject susulan (spek 2026-12-31 bagian B): pemilik draft diberi tahu baris mana yang benar-benar tersimpan.
+test.each([
+  ['sekali kirim', false, false, false],
+  ['kirim ulang sesudah jawaban putus', true, false, true],
+  ['hasil berubah selagi kiriman berjalan', false, true, true],
+] as const)('saved: %s', async (_name, retried, changed, mayDiffer) => {
+  const handle: { replace?: DraftControl['replace'] } = {};
+  const saved = vi.fn();
+  let calls = 0;
+  apiMock.mockImplementation(async (id: string, input: unknown) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id as never, input as never);
+    calls += 1;
+    if (retried && calls === 1) throw new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-');
+    if (changed) {
+      act(() =>
+        handle.replace?.((current) =>
+          current.map((row) => ({ ...row, inject: { ...INJECT, country: 'Indonesia' } })),
+        ),
+      );
+    }
+    const { rows } = input as { rows: { clientId: string }[] };
+    return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+  });
+  const [row] = seedRows(['AAA111'], 'countrylock');
+  renderHarness({
+    initial: [{ ...(row as StagingRow), inject: INJECT }],
+    onReplace: vi.fn(),
+    saved,
+    handle,
+  });
+  await screen.findAllByRole('row');
+  const save = async () => {
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^(Simpan 1 serial|Coba lagi)/ }),
+    );
+    const confirm = await screen.findByRole('alertdialog');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+    );
+  };
+  await save();
+  if (retried) {
+    await waitFor(() => expect(calls).toBe(1));
+    expect(saved).not.toHaveBeenCalledWith([expect.anything()]);
+    await save();
+  }
+  await waitFor(() =>
+    expect(saved).toHaveBeenLastCalledWith([
+      { row: expect.objectContaining({ serial: 'AAA111' }), mayDiffer },
+    ]),
+  );
+});
+
+test('saved tidak dipanggil untuk baris yang dihapus operator', async () => {
+  const saved = vi.fn();
+  renderHarness({ initial: seedRows(['AAA111', 'BBB222']), onReplace: vi.fn(), saved });
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
+  expect(saved).not.toHaveBeenCalled();
+});
+
+test('saved: baris yang dilepas dari kirimannya selagi berjalan tetap tercatat tersimpan', async () => {
+  const handle: { replace?: DraftControl['replace'] } = {};
+  const saved = vi.fn();
+  apiMock.mockImplementation(async (id: string, input: unknown) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id as never, input as never);
+    act(() =>
+      handle.replace?.((current) => current.map((row) => ({ ...row, itemId: 'item-lain' }))),
+    );
+    const { rows } = input as { rows: { clientId: string }[] };
+    return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+  });
+  const onReplace = vi.fn();
+  renderHarness({ initial: seedRows(['AAA111'], 'countrylock'), onReplace, saved, handle });
+  await screen.findAllByRole('row');
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() =>
+    expect(saved).toHaveBeenCalledWith([
+      expect.objectContaining({ row: expect.objectContaining({ serial: 'AAA111' }) }),
+    ]),
+  );
+  // Barisnya memang masih di tabel (dilepas, bukan dibuang).
+  expect(onReplace.mock.lastCall?.[0]).toHaveLength(1);
+});
+
+test('saved: nomor yang diganti selagi kiriman berjalan tidak mengambil hasil inject nomor lain', async () => {
+  const handle: { replace?: DraftControl['replace'] } = {};
+  const saved = vi.fn();
+  const inject = {
+    outcome: 'success' as const,
+    at: '2026-12-31T00:00:00.000Z',
+    model: '',
+    country: '',
+    firmware: '',
+    interface: '',
+  };
+  apiMock.mockImplementation(async (id: string, input: unknown) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id as never, input as never);
+    act(() =>
+      handle.replace?.((current) => current.map((row) => ({ ...row, serial: 'BBB222', inject }))),
+    );
+    const { rows } = input as { rows: { clientId: string }[] };
+    return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+  });
+  renderHarness({
+    initial: seedRows(['AAA111'], 'countrylock'),
+    onReplace: vi.fn(),
+    saved,
+    handle,
+  });
+  await screen.findAllByRole('row');
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const [entry] = saved.mock.calls[0]?.[0] ?? [];
+  expect(entry.row.serial).toBe('AAA111');
+  expect(entry.row.inject).toBeUndefined();
 });

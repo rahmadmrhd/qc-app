@@ -8,7 +8,7 @@ import { useRowSelection } from '@/components/data-table/use-row-selection';
 import { GridView } from '@/components/grid/grid-view';
 import { Fab } from '@/components/page/fab';
 import { FormPage } from '@/components/page/form-page';
-import { ListPage } from '@/components/page/list-page';
+import { ActionDock, ListPage } from '@/components/page/list-page';
 import { ListState } from '@/components/page/list-state';
 import { SCROLL_TOP_THRESHOLD, ScrollToTop } from '@/components/page/scroll-to-top';
 import { StickyActionBar } from '@/components/page/sticky-action-bar';
@@ -174,6 +174,22 @@ test('ScrollToTop: muncul setelah gulir jauh dan menggulir ke atas', async () =>
   await userEvent.click(screen.getByRole('button', { name: 'Ke atas' }));
   expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
   Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+});
+
+test('ScrollToTop: naik di atas aksi mengambang, juga saat aksinya berupa laci', () => {
+  render(
+    <>
+      <ActionDock items={[<span key="a">A</span>, <span key="b">B</span>]} />
+      <div data-slot="table-scroller" data-testid="table" />
+      <ScrollToTop />
+    </>,
+  );
+  scrollElement(screen.getByTestId('table'), SCROLL_TOP_THRESHOLD + 1);
+  const slot = screen
+    .getByRole('button', { name: 'Ke atas' })
+    .className.match(/\[html:has\((\[data-slot=[\w-]+\])\)_&\]:bottom-\[calc\(5\.5rem/)?.[1];
+  // Pemicu laci menimpa `data-slot` tombolnya, jadi patokannya harus wadahnya.
+  expect(document.querySelector(slot ?? 'tidak-ada')).not.toBeNull();
 });
 
 test('ScrollToTop: mengikuti pembungkus tabel, mengabaikan penggulir di dalam dialog', async () => {
