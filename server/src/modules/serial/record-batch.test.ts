@@ -140,7 +140,7 @@ describe('source', () => {
   test('hasil inject tersimpan di data kejadian recorded; bentuk rusak ditolak per baris', async () => {
     const inject = {
       outcome: 'success',
-      at: '2026-12-24T03:00:00.000Z',
+      at: '2026-11-12T02:00:00.000Z',
       model: 'RB941',
       country: 'Indonesia',
       firmware: 'AC',
