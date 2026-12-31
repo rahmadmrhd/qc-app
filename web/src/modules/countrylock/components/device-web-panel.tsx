@@ -6,6 +6,7 @@ import { readHeadroomBandTop } from '../lib/headroom-band';
 import type { UseDeviceWeb } from '../use-device-web';
 import { useOverlayOpen } from '../use-overlay-open';
 import type { ViewerFold } from '../use-viewer-fold';
+import { PANEL_BAR_CLASS } from './workbench/bar';
 
 /** Ukuran minimum penampil (sama dengan `VIEWER_MIN` di proses utama; di bawahnya disembunyikan). */
 const MIN_WIDTH = 320;
@@ -232,7 +233,7 @@ export function DeviceWebPanel({
       data-slot="device-web-panel"
       className={cn('relative flex h-full min-h-0 w-full flex-col', open && 'min-h-[13rem]')}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b p-2">
+      <div data-slot="workbench-bar" className={PANEL_BAR_CLASS}>
         <h2 className="text-sm font-semibold">Penampil perangkat</h2>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
           {status?.host ?? ''}

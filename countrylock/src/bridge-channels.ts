@@ -21,9 +21,10 @@
  * (mode router Tunggal/Multi) dan `routerSetup` (router dari pabrik); di jembatan lama tombolnya tak ada,
  * `UI_MIN_BRIDGE_VERSION` tidak naik. v24: `routerSetup` juga menyiapkan router tanpa konfigurasi (`inspect` membawa
  * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
- * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v29: `terminal` (terminal SSH ke router jump dan perangkat); di jembatan lama tab dan
+ * tombolnya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 28;
+export const BRIDGE_VERSION = 31;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -33,6 +34,9 @@ export const BRIDGE_CHANNELS = {
   deviceReadRouterInfo: 'qc:device:readRouterInfo',
   injectRun: 'qc:inject:run',
   injectCancel: 'qc:inject:cancel',
+  injectActive: 'qc:inject:active',
+  injectPending: 'qc:inject:pending',
+  injectAck: 'qc:inject:ack',
   pendingList: 'qc:pending:list',
   pendingAdd: 'qc:pending:add',
   pendingRemove: 'qc:pending:remove',
@@ -108,6 +112,11 @@ export const BRIDGE_CHANNELS = {
   appUpdate: 'qc:app:update',
   appCheck: 'qc:app:check',
   appOpenDownloads: 'qc:app:openDownloads',
+  // Unduh-saja, pasang, dan progres pembaruan (jembatan v30, `APP_DOWNLOAD_BRIDGE_VERSION`).
+  appDownload: 'qc:app:download',
+  appInstall: 'qc:app:install',
+  appState: 'qc:app:state',
+  appReportUnsaved: 'qc:app:reportUnsaved',
   // Rotasi interface Mode Tunggal (jembatan v19, `ROUTER_ROTATION_BRIDGE_VERSION`). Grup kanal "routerrotation"
   // (huruf kecil semua di STRING kanal, pola sama dengan "routersync" di atas -- hanya KUNCI properti yang
   // camelCase) terpisah dari "router" (hanya-baca, v15) dan "routersync" (terapkan selisih, v18).
@@ -124,10 +133,24 @@ export const BRIDGE_CHANNELS = {
   routerSetupRun: 'qc:routersetup:run',
   routerSetupDeviceMode: 'qc:routersetup:deviceMode',
   routerSetupRequestAdvanced: 'qc:routersetup:requestAdvanced',
+  // Terminal SSH (jembatan v29, `TERMINAL_BRIDGE_VERSION`). Argumen hanya sasaran, tak pernah alamat atau sandi.
+  terminalOpen: 'qc:terminal:open',
+  terminalWrite: 'qc:terminal:write',
+  terminalResize: 'qc:terminal:resize',
+  terminalClose: 'qc:terminal:close',
 } as const satisfies Record<string, string>;
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */
 export const INJECT_PROGRESS_EVENT = 'qc:inject:progress';
+/**
+ * v31: hasil inject Tunggal disimpan proses utama sampai di-ack (`inject.pending|ack`) dan inject yang sedang berjalan
+ * dapat dibaca (`inject.active`), agar selamat dari muat ulang tampilan. `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const SINGLE_EVENT_BRIDGE_VERSION = 31;
+/** Pesan catatan yang dibuat saat skrip mulai dan belum diganti hasil (mis. aplikasi mati di tengahnya). */
+export const UNKNOWN_INJECT_MESSAGE = 'Hasil inject tidak diketahui';
+/** `ActiveInject | null` (proses utama -> renderer). */
+export const INJECT_ACTIVE_EVENT = 'qc:inject:activeState';
 /** Peristiwa status login berubah (proses utama -> renderer); isinya hanya `AuthStatus`, tanpa token. */
 export const AUTH_CHANGE_EVENT = 'qc:auth:change';
 /** Bundel UI baru sudah diunduh dan diverifikasi (proses utama -> renderer); isinya `UiUpdateInfo`. */
@@ -278,3 +301,19 @@ export const ROUTER_PORT_BRIDGE_VERSION = 26;
 export const UPDATE_CHECK_BRIDGE_VERSION = 27;
 /** v28: `deviceWeb.openExternal` (buka alamat penampil di peramban sistem). */
 export const DEVICE_WEB_EXTERNAL_BRIDGE_VERSION = 28;
+/** v29: `terminal` (terminal SSH di panel bawah). UI memeriksa versinya; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan. */
+export const TERMINAL_BRIDGE_VERSION = 29;
+/** Keluaran sesi terminal (proses utama -> renderer): `{ id, data }`, `data` byte mentah (UTF-8 bisa terpotong). */
+export const TERMINAL_DATA_EVENT = 'qc:terminal:data';
+/** Keadaan sesi terminal (proses utama -> renderer): `TerminalStatusDto`, tanpa sandi atau teks galat. */
+export const TERMINAL_STATUS_EVENT = 'qc:terminal:status';
+/**
+ * v30: progres unduhan pembaruan, unduh terpisah dari pasang, dan laporan "isian belum tersimpan" dari renderer (dipakai
+ * pasang saat jendela ditutup). UI memeriksa versinya; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const APP_DOWNLOAD_BRIDGE_VERSION = 30;
+export const APP_UPDATE_EVENT = 'qc:app:updateState';
+/** v30: "Hentikan" sedang berjalan (`true`) atau sudah selesai/batal (`false`). */
+export const APP_STOPPING_EVENT = 'qc:app:stopping';
+/** Panjang maksimum satu `terminal.write`; renderer memecah tempelan yang lebih panjang. */
+export const TERMINAL_WRITE_MAX = 4096;

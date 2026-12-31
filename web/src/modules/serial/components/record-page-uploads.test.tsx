@@ -138,12 +138,7 @@ afterEach(() => {
   apiMock.mockReset();
 });
 
-function renderPage(
-  extra: {
-    onProofChange?: (hasProof: boolean) => void;
-    onUploadsPendingChange?: (pending: boolean) => void;
-  } = {},
-) {
+function renderPage(extra: { onProofChange?: (hasProof: boolean) => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -242,6 +237,7 @@ test('menghapus baris membatalkan unggahannya; hasil yang tetap tiba dibuang di 
   await addPhoto('AAA111');
   await waitFor(() => expect(uploads).toHaveLength(1));
   await userEvent.click(screen.getByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   await waitFor(() => expect(aborted).toBe(1));
   expect(screen.queryByTestId('attachment-pending')).not.toBeInTheDocument();
   // Simpan tidak lagi ditahan (entri dibuang bersama barisnya).
@@ -339,19 +335,6 @@ test('F2: di layar sempit unggahan gagal pada kartu dapat dibuang atau diulang (
   } finally {
     media.restore();
   }
-});
-
-test('onUploadsPendingChange true selama unggahan berjalan atau gagal, false setelah selesai atau dibuang', async () => {
-  seedDraft(['AAA111']);
-  const onPending = vi.fn();
-  renderPage({ onUploadsPendingChange: onPending });
-  await addPhoto('AAA111');
-  await waitFor(() => expect(onPending).toHaveBeenLastCalledWith(true));
-  await act(async () => uploads[0]?.fail('Server menolak'));
-  expect(await screen.findByText('Server menolak')).toBeInTheDocument();
-  expect(onPending).toHaveBeenLastCalledWith(true);
-  await userEvent.click(screen.getByRole('button', { name: /^Buang / }));
-  await waitFor(() => expect(onPending).toHaveBeenLastCalledWith(false));
 });
 
 /** Klik Simpan pada baris/halaman, lalu konfirmasi ringkasan (dialog `alertdialog`) bila tampil. */

@@ -82,6 +82,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     isInjecting: vi.fn(() => false),
     webTarget: vi.fn((): { ip: string; brandId: string } | null => null),
     isDeviceInjecting: vi.fn(() => false),
+    hasOpenSession: vi.fn(() => false),
     setBundleHold: vi.fn(),
     setNetworkHold: vi.fn(),
     addCredential: vi.fn(),
@@ -178,6 +179,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     openExternal: vi.fn(async () => {}),
     status: vi.fn(() => webStatus),
   };
+  const terminal = { open: vi.fn(), write: vi.fn(), resize: vi.fn(), close: vi.fn() };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
     state: 'idle',
@@ -206,6 +208,8 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
     runInject: vi.fn(async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' })),
     pending: store,
+    injectEvents: { add: vi.fn(), list: vi.fn(() => []), ack: vi.fn() },
+    emitInjectActive: vi.fn(),
     draft: draftStore,
     auth: {
       status: vi.fn(() => ({ signedIn: false, email: null, serverUrl: DEFAULT_SERVER_URL })),
@@ -229,6 +233,10 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       update: vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang pembaruan' })),
       openDownloads: vi.fn(async () => undefined),
       check: vi.fn(async () => ({ status: 'up-to-date' as const, message: 'Sudah terbaru' })),
+      download: vi.fn(async () => ({ status: 'ready' as const, message: 'Siap' })),
+      install: vi.fn(() => ({ status: 'restarting' as const, message: 'Memasang' })),
+      state: vi.fn(() => ({ status: 'idle' as const })),
+      reportUnsaved: vi.fn(),
     },
     multi,
     credentials,
@@ -288,6 +296,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     },
     injectPreflight: vi.fn(async () => null),
     deviceWeb,
+    terminal,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -312,6 +321,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     network,
     router,
     deviceWeb,
+    terminal,
     clStore,
     clBundles,
     bundleSync,
@@ -1122,10 +1132,46 @@ describe('registerIpc', () => {
     });
   });
 
+  describe('app (unduh dan pasang, jembatan v30)', () => {
+    test('meneruskan ke dependensi; argumen liar dan pengirim tak dipercaya ditolak', async () => {
+      const { deps, call, store } = setup();
+      await call(BRIDGE_CHANNELS.appDownload, '1.2.3');
+      await call(BRIDGE_CHANNELS.appInstall);
+      expect(await call(BRIDGE_CHANNELS.appState)).toEqual({ status: 'idle' });
+      await call(BRIDGE_CHANNELS.appReportUnsaved, {
+        unsaved: true,
+        writing: false,
+        dialog: false,
+        autoInject: false,
+      });
+      expect(deps.app.download).toHaveBeenCalledWith('1.2.3');
+      expect(deps.app.install).toHaveBeenCalledOnce();
+      expect(deps.app.reportUnsaved).toHaveBeenCalledWith({
+        unsaved: true,
+        writing: false,
+        dialog: false,
+        autoInject: false,
+      });
+      await expect(call(BRIDGE_CHANNELS.appDownload, 'https://jahat.example')).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      await expect(call(BRIDGE_CHANNELS.appInstall, 1)).rejects.toThrow(/Argumen tidak valid/);
+      await expect(call(BRIDGE_CHANNELS.appReportUnsaved, { unsaved: 1 })).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      store.close();
+      const untrusted = setup({ isTrustedSender: () => false });
+      await expect(untrusted.call(BRIDGE_CHANNELS.appInstall)).rejects.toThrow(/tidak dipercaya/);
+      untrusted.store.close();
+    });
+  });
+
   describe('ui', () => {
     test('ui.reload meneruskan ke proses utama; argumen apa pun ditolak; pengirim tak dipercaya ditolak', async () => {
       const { deps, call, store } = setup();
-      await call(BRIDGE_CHANNELS.uiReload);
+      deps.ui.reload = vi.fn(async () => false);
+      // `false` = ditunda; harus sampai ke tampilan.
+      expect(await call(BRIDGE_CHANNELS.uiReload)).toBe(false);
       expect(deps.ui.reload).toHaveBeenCalledOnce();
       await expect(call(BRIDGE_CHANNELS.uiReload, 'jalur-apa-saja')).rejects.toThrow(
         /Argumen tidak valid/,
@@ -1471,6 +1517,47 @@ describe('registerIpc', () => {
       });
       const result = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { message: string };
       expect(result.message).toBe('Terjadi galat saat menyiapkan inject');
+      store.close();
+    });
+
+    test('cancelInjects membatalkan semua inject tunggal (pilihan "Hentikan")', async () => {
+      let started: () => void = () => undefined;
+      const startedPromise = new Promise<void>((r) => {
+        started = r;
+      });
+      const aborted = vi.fn();
+      const runInject = vi.fn(
+        (opts: InjectOptions) =>
+          new Promise<InjectOutcome>((resolveOutcome) => {
+            started();
+            opts.signal?.addEventListener('abort', () => {
+              aborted();
+              resolveOutcome({ ok: false, reason: 'cancelled' });
+            });
+          }),
+      );
+      const { call, store, ipc } = setup({ runInject });
+      const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+      await startedPromise;
+      ipc.cancelInjects();
+      await running;
+      expect(aborted).toHaveBeenCalledOnce();
+      expect(ipc.isSingleInjecting()).toBe(false);
+      store.close();
+    });
+
+    test('refuseInjects menolak inject baru tanpa menyentuh perangkat, lalu dapat dilepas', async () => {
+      const runInject = vi.fn(async () => ({ ok: false as const, reason: 'cancelled' as const }));
+      const { call, store, ipc } = setup({ runInject });
+      ipc.refuseInjects(true);
+      expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toMatchObject({
+        ok: false,
+        held: true,
+      });
+      expect(runInject).not.toHaveBeenCalled();
+      ipc.refuseInjects(false);
+      await call(BRIDGE_CHANNELS.injectRun, injectReq());
+      expect(runInject).toHaveBeenCalledOnce();
       store.close();
     });
 

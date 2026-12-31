@@ -106,12 +106,14 @@ menolak berjalan tanpanya. Server tidak memegang kunci apa pun dan hanya menerus
   `ui reload`); `autoDownload=false`.
 - Cek manual (keputusan pemilik 2026-12-29, agar pengguna tak perlu menunggu cek berkala): dialog "Tentang aplikasi" di desktop
   berjembatan >= v27 memuat tombol "Periksa pembaruan" (kanal `app.check`, tidak mengunduh). Bila ada versi baru, dialog di dalam
-  aplikasi menampilkan versi dan catatan rilis dengan pilihan "Nanti" / "Unduh dan pasang"; yang terakhir memakai `app.update`
-  (unduh, pasang, mulai ulang) dan ditahan selama ada isian belum tersimpan; dialog Tentang terkunci selama mengunduh, dan versi
+  aplikasi menampilkan versi dan catatan rilis dengan pilihan "Nanti" / "Unduh" (keputusan pemilik 2026-12-30, spek
+  `2026-12-30-desktop-progres-pembaruan-design.md`, jembatan v30: unduh saja dengan bilah kemajuan, dialog boleh ditutup, lalu
+  "Pasang sekarang" atau terpasang saat jendela ditutup). Di jembatan 27-29 pilihannya tetap "Unduh dan pasang" lewat `app.update`
+  (unduh, pasang, mulai ulang), ditahan selama ada isian belum tersimpan, dan dialog Tentang terkunci selama mengunduh. Versi
   yang dikonfirmasi dikirim ke proses utama dan pemasangan dibatalkan bila rilisnya sudah berganti. Cek yang gagal (jaringan, server
   selain 404, jawaban atau tanda tangan tak sah, rilis tanpa berkas untuk arsitektur ini) dilaporkan "Gagal memeriksa
   pembaruan"; selain itu pesannya netral "Tidak ada pembaruan yang ditemukan" (404 seragam juga dipakai saat folder rilis tak
-  terbaca). Unduhan yang belum selesai sesudah 30 menit dibatalkan (batas total: server tak mengirim `content-length`, jadi kemajuan tak terukur; berlaku juga bagi unduhan dari cek berkala, sehingga koneksi di bawah sekitar 0,6 Mbps tak dapat memperbarui otomatis), dan kunci dialog lepas bila aplikasi tak mulai ulang dalam 15 detik. Sesi Mode Multi yang berjalan, termasuk
+  terbaca). Unduhan yang belum selesai sesudah 30 menit dibatalkan (batas total: server tak mengirim `content-length`, jadi `download-progress` tak pernah dipancarkan dan progres dihitung dari ukuran berkas sementara; berlaku juga bagi unduhan dari cek berkala, sehingga koneksi di bawah sekitar 0,6 Mbps tak dapat memperbarui otomatis), dan kunci dialog lepas bila aplikasi tak mulai ulang dalam 15 detik. Sesi Mode Multi yang berjalan, termasuk
   menunggu perangkat, dihitung sibuk (tak ada cek, pemasangan, atau mulai ulang). Footer halaman login desktop memuat versi server
   dan versi desktop. Deskripsi installer "QC App Desktop" (beta "QC App Desktop Beta").
 - Pengalaman pengguna (cek berkala): dialog bawaan OS (tanpa kanal jembatan) berisi versi dan ringkasan

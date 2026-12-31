@@ -22,12 +22,11 @@ export function UiUpdateBanner() {
   }, []);
 
   const bridge = getBridge();
-  /** `false` = galat; ditunda proses utama (inject berjalan) tetap `true`. */
-  async function apply(): Promise<boolean> {
+  /** `false` = galat; `'deferred'` = ditunda proses utama (inject atau penerapan router berjalan). */
+  async function apply(): Promise<boolean | 'deferred'> {
     if (!hasUiBridge(bridge)) return false;
     try {
-      await bridge.ui.reload();
-      return true;
+      return (await bridge.ui.reload()) === false ? 'deferred' : true;
     } catch {
       setFailed(true);
       return false;

@@ -4,9 +4,8 @@ import { CREDENTIAL_TRY_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 // peramban). TANPA `HeadroomBar`: judul "Country Lock" ada di breadcrumb/header web (route/AppShell), bukan di sini.
 // Kontrol ruang kerja (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot`.
 
-import type { DeviceWebTarget, QcBridge, RouterModeStatus } from '@countrylock/bridge-contract';
+import type { DeviceWebTarget } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
-import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
@@ -31,11 +30,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
-import type { StagingRow } from '@/modules/serial/lib/draft';
-import { discardProofPhotos } from '@/modules/serial/queries';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
-import { firmwaresOf, profileChoices, profileOf } from '../lib/bundle-profile';
+import { firmwaresOf, profileOf } from '../lib/bundle-profile';
 import { describeDataItemSync } from '../lib/data-item-sync';
 import {
   type BottomTab,
@@ -45,32 +42,17 @@ import {
   SIZE_LIMITS,
 } from '../lib/layout-prefs';
 import { shiftCandidate } from '../lib/rotation-nav';
-import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
+import { useCountryLockRuntime, wantCountryLock } from '../lib/runtime-store';
+import { tipeOptionsFor } from '../lib/type-firmware';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
-import { followHeld, useBrandSwitch } from '../use-brand-switch';
-import { useCatalog } from '../use-catalog';
-import {
-  CREDENTIALS_EXHAUSTED_MESSAGE,
-  routerSyncBlockerOf,
-  useCountryLock,
-} from '../use-country-lock';
-import {
-  useDismissMultiToast,
-  useMultiToasts,
-  useUnknownProblemToast,
-} from '../use-country-lock-toasts';
+import { CREDENTIALS_EXHAUSTED_MESSAGE, routerSyncBlockerOf } from '../use-country-lock';
+import type { CountryLockCore } from '../use-country-lock-core';
+import { useUnknownProblemToast } from '../use-country-lock-toasts';
 import { useDeviceWeb } from '../use-device-web';
-import { useDraftRows } from '../use-draft-rows';
-import { useInjectTarget } from '../use-inject-target';
-import { useMulti } from '../use-multi';
-import { multiChoices, useMultiBrand } from '../use-multi-brand';
 import { useMultiCredential } from '../use-multi-credential';
-import { useNetwork } from '../use-network';
 import { useOverlayOpen } from '../use-overlay-open';
-import { useRestoreSelection } from '../use-restore-selection';
-import { useRouter } from '../use-router';
-import { routerModeBlockerOf, supportsRouterMode, useRouterMode } from '../use-router-mode';
 import { supportsBrandMove, supportsRouterRotation } from '../use-router-rotation';
+import { type TerminalSpec, useTerminal } from '../use-terminal';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
@@ -86,6 +68,7 @@ import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
 import { RouterPortDialog, supportsRouterPort } from './router-port-dialog';
 import { RouterSetupDialog, supportsRouterSetup } from './router-setup-dialog';
 import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
+import { TerminalPanel } from './terminal-panel';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
 import { CommandPalette } from './workbench/command-palette';
@@ -95,7 +78,7 @@ import { CredentialSection } from './workbench/credential-section';
 import { deviceDataFromMulti, deviceDataFromRecord } from './workbench/device-data';
 import { DeviceDataPanel } from './workbench/device-data-panel';
 import { DeviceStamp } from './workbench/device-stamp';
-import { DraftTable } from './workbench/draft-table';
+import { DraftPanel } from './workbench/draft-panel';
 import { EditorArea } from './workbench/editor-area';
 import { EmptyWorkbench } from './workbench/empty-workbench';
 import { LogPanel } from './workbench/log-panel';
@@ -142,11 +125,9 @@ function useOptionalSidebar(): ReturnType<typeof useSidebar> | null {
 
 /** Halaman Country Lock mode tunggal/Multi; hanya dirender bila jembatan desktop tersedia. */
 export function CountryLockPage({
-  bridge,
   canRecord = false,
   signedIn = isAuthenticated(),
 }: {
-  bridge: QcBridge;
   /**
    * Boleh mencatat Serial Number di halaman ini: data pengguna termuat (di dalam AppShell) dan izin `serial: edit`.
    * Tanpa itu draft hanya tampil sebagai ringkasan hanya-baca (lihat `draftNote` di bawah: alasannya membedakan
@@ -156,14 +137,52 @@ export function CountryLockPage({
   /** Dipakai hanya untuk membedakan dua alasan `draftNote` saat `!canRecord`; route tak pernah mengirimnya. */
   signedIn?: boolean;
 }) {
+  const core = useCountryLockRuntime();
+  useEffect(() => wantCountryLock(), []);
+  if (!core) {
+    return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
+  }
+  return <CountryLockView core={core} canRecord={canRecord} signedIn={signedIn} />;
+}
+
+function CountryLockView({
+  core,
+  canRecord,
+  signedIn,
+}: {
+  core: CountryLockCore;
+  canRecord: boolean;
+  signedIn: boolean;
+}) {
   const workbenchHeight = useWorkbenchHeight();
-  const draft = useDraftRows(bridge);
-  const network = useNetwork(bridge);
+  const {
+    bridge,
+    draft,
+    draftProof,
+    network,
+    router,
+    lock,
+    setMode,
+    routerModeStatus,
+    routerModeBlocker,
+    catalog,
+    multi,
+    multiRunning,
+    multiSeen,
+    multiAvailable,
+    activeMode,
+    modeLocked,
+    multiBrand,
+    routerMode,
+    target,
+    showTipe,
+    showTarget,
+    missing,
+    formComplete,
+    brandChoices,
+    brandSwitch,
+  } = core;
   const networkHold = network.status?.held ?? null;
-  const router = useRouter(bridge);
-  const [mode, setMode] = useState<'single' | 'multi'>('single');
-  const [routerModeStatus, setRouterModeStatus] = useState<RouterModeStatus | null>(null);
-  const routerModeBlocker = routerModeBlockerOf(routerModeStatus);
   const {
     state,
     bundle,
@@ -184,71 +203,33 @@ export function CountryLockPage({
     injectBlocker,
     routerRotation,
     completedInterfaces,
-    heldCount,
     actions,
-  } = useCountryLock(bridge, draft, network.status, router.status, mode, routerModeBlocker);
+  } = lock;
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   /** Tempat di footer panel kontrol untuk Auto Inject + Mulai milik `MultiForm`. */
   const [multiActionSlot, setMultiActionSlot] = useState<HTMLElement | null>(null);
-  /** Baris draft yang sedang diubah: hanya form ubahnya yang tampil, tanpa dialog Catat. */
-  const [editDraftId, setEditDraftId] = useState<string | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [portOpen, setPortOpen] = useState(false);
-  // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
-  // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
-  // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
-  // supaya kedua mode menampilkan pesan G4 yang identik dari sumber yang sama, bukan dua perhitungan terpisah
-  // yang kebetulan menghasilkan teks sama (brief Task 4 Step 13).
-  const catalog = useCatalog(bridge);
-  const catalogItemsRef = useRef(catalog.snapshot?.catalog.items);
-  catalogItemsRef.current = catalog.snapshot?.catalog.items;
-  const multi = useMulti(
-    bridge,
-    draft,
-    routerSyncBlockerOf(router.status) ?? routerModeBlocker,
-    useCallback(
-      (itemId: string) =>
-        catalogItemsRef.current?.find((item) => item.id === itemId)?.serialCount === 2 ? 2 : 1,
-      [],
-    ),
-  );
-  const multiRunning = multi.snapshot?.running === true;
+  // Runtime sudah hidup sebelum halaman dibuka lagi: ulangi pemeriksaan "saat halaman dibuka", tanpa niat manual/paksa.
+  const [reopened] = useState(() => !loading);
+  useEffect(() => {
+    if (!reopened) return;
+    if (network.supported) void bridge.network.check().catch(() => undefined);
+    if (router.supported) void bridge.router.check().catch(() => undefined);
+    if (bridge.bundle) void bridge.bundle.sync().catch(() => undefined);
+    if (catalog.supported) void bridge.catalog.refresh().catch(() => undefined);
+  }, [reopened, bridge, network.supported, router.supported, catalog.supported]);
   const deviceWeb = useDeviceWeb(bridge);
+  const terminal = useTerminal(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
-  useMultiToasts(multi.snapshot);
-  useDismissMultiToast();
   useUnknownProblemToast();
-  // Perangkat Multi yang sudah hilang dari mesin (batch berhenti) tetap dapat dilihat datanya; `at` = terakhir terhubung.
-  const multiSeen = useRef(new Map<string, { device: MultiDeviceDto; at: number }>());
-  for (const item of multi.snapshot?.devices ?? []) {
-    const seen = multiSeen.current.get(item.mac);
-    if (seen?.device === item) continue;
-    const connected = item.status !== 'disconnected';
-    multiSeen.current.set(item.mac, {
-      device: item,
-      at: connected || !seen ? Date.now() : seen.at,
-    });
-  }
   const viewerFold = useViewerFold();
-  const multiBrandChoices = multiChoices(
-    bundle,
-    catalog.snapshot?.catalog.items ?? [],
-    supportsRouterMode(bridge),
-  );
-  const multiAvailable = multi.supported && multiBrandChoices.length > 0;
-  const activeMode = multiAvailable ? mode : 'single';
-  const modeLocked = multiRunning || state.injecting;
-  // Batch hidup di proses utama: halaman yang dipasang ulang (muat ulang tampilan, pindah halaman) harus kembali ke Multi,
-  // kalau tidak operator terkunci di mode Tunggal tanpa cara menghentikannya.
-  useEffect(() => {
-    if (multiRunning) setMode('multi');
-  }, [multiRunning]);
   const viewedDevice =
     activeMode === 'multi' && viewTarget?.kind === 'multi'
       ? multi.snapshot?.devices.find((device) => device.mac === viewTarget.mac)
@@ -266,15 +247,6 @@ export function CountryLockPage({
     blocked: activeMode === 'multi' ? viewedDevice?.status === 'injecting' : state.injecting,
     onOpen: setViewTarget,
   });
-  const multiBrand = useMultiBrand(bundle, multiBrandChoices, activeMode === 'multi');
-  // Merk batch yang berjalan dipulihkan sesudah tampilan dipasang ulang.
-  const batchBrandId = multiRunning ? multi.snapshot?.batch?.brandId : undefined;
-  const pickMultiBrand = multiBrand.pick;
-  // Merk Mikrotik baru tersedia sesudah katalog termuat; memilihnya lebih awal malah mengosongkannya.
-  const batchBrandReady = multiBrandChoices.some((choice) => choice.brandId === batchBrandId);
-  useEffect(() => {
-    if (batchBrandId !== undefined && batchBrandReady) pickMultiBrand(batchBrandId);
-  }, [batchBrandId, batchBrandReady, pickMultiBrand]);
   const overlayOpen = useOverlayOpen();
   const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
   const multiCredential = useMultiCredential({
@@ -287,54 +259,6 @@ export function CountryLockPage({
     username: profileOf(bundle, multiBrand.brand?.brandId ?? null)?.username ?? '',
     canAutoOpen: !overlayOpen,
   });
-  const routerMode = useRouterMode({
-    bridge,
-    brandId: activeMode === 'multi' ? (multiBrand.brand?.brandId ?? null) : brandId,
-    mode: activeMode,
-    bundleNumber: bundle?.number ?? null,
-    ready: router.status?.verdict.kind === 'ok' && !router.status.busy,
-    switching: routerRotation.switching,
-    refreshKey: `${routerRotation.status?.activePort ?? ''}|${heldCount}|${multi.error ?? ''}`,
-    setStatus: setRouterModeStatus,
-    onApplied: routerRotation.reload,
-  });
-  const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
-  const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
-  const showTarget = showTipe;
-  useRestoreSelection({
-    ready: bundle !== null && (!showTipe || catalog.snapshot !== null),
-    selection: { brandId, tipeId: tipe?.id ?? null, firmwareCode: state.firmwareCode },
-    restore: (saved) => {
-      actions.select(saved.brandId, saved.firmwareCode);
-      const item = catalog.snapshot?.catalog.items.find((entry) => entry.id === saved.tipeId);
-      if (!item) return;
-      actions.selectTipe(item);
-      // Tipe tanpa firmware sendiri mengosongkan Firmware: kembalikan pilihan manualnya bila masih ada di bundel.
-      const brand = profileOf(bundle, saved.brandId);
-      const manual =
-        brand !== null &&
-        !resolveTypeApplication(item, bundle, saved.brandId).ok &&
-        firmwaresOf(bundle, brand.driver, saved.brandId).some((f) => f.code === saved.firmwareCode);
-      if (manual) actions.select(saved.brandId, saved.firmwareCode);
-    },
-  });
-  const missing = [
-    brandId === null ? 'Merk' : null,
-    showTipe && tipe === null ? 'Tipe' : null,
-    !state.firmwareCode ? 'Firmware' : null,
-    showTarget && target.buId === '' ? 'Business Unit' : null,
-    showTarget && target.locationId === '' ? 'Lokasi' : null,
-  ].filter((name): name is string => name !== null);
-  const formComplete = missing.length === 0;
-  const { setForm } = actions;
-  const { pendingTarget } = target;
-  // BU/lokasi terpilih dicatat di baris draft saat inject sukses, dan kelengkapan form menjaga inject (lewat ref di
-  // hook): efek samping, bukan nilai turunan murni, jadi `useEffect` (seperti halaman lama), bukan `useMemo`.
-  useEffect(
-    () => setForm({ target: pendingTarget, complete: formComplete }),
-    [setForm, pendingTarget, formComplete],
-  );
-
   // --- Susunan ruang kerja, kredensial, dan rentang ------------------------------------------
   const layout = useWorkbenchLayout(isAuthenticated() ? getSession().email : null);
   // Fix item 7 (putaran perbaikan review): `PRESETS[name].collapseAppSidebar` (Task 9 langkah 3) belum pernah
@@ -376,6 +300,7 @@ export function CountryLockPage({
     setSelectedMac(null);
     setViewTarget(null);
     deviceWeb.close();
+    terminal.end();
   }
 
   /** Tombol Tutup: sasaran ikut dilepas agar perangkat Multi yang sengaja ditutup tak terbuka lagi sendiri. */
@@ -432,6 +357,35 @@ export function CountryLockPage({
     }
   }
 
+  function showTerminal() {
+    layout.setBottomTab('terminal');
+    if (!layout.prefs.showBottom) layout.setFlag('showBottom', true);
+  }
+
+  function openTerminal(spec: TerminalSpec) {
+    showTerminal();
+    terminal.open(spec);
+  }
+
+  function openRouterTerminal() {
+    openTerminal({ target: { kind: 'router' }, label: 'Router jump' });
+  }
+
+  function openMultiTerminal(mac: string) {
+    const found = multi.snapshot?.devices.find((d) => d.mac === mac);
+    const brand = multiBrand.brand;
+    if (!found || !brand) return;
+    openTerminal({
+      target: { kind: 'multi', mac },
+      label: `Perangkat ${found.ip}`,
+      device: {
+        brand: brand.driver,
+        host: found.ip,
+        username: profileOf(bundle, brand.brandId)?.username ?? '',
+      },
+    });
+  }
+
   function toggleBottomMax() {
     if (bottomMaxed) {
       layout.setSizes({ bottom: savedBottomSize ?? DEFAULT_LAYOUT.sizes.bottom });
@@ -475,23 +429,9 @@ export function CountryLockPage({
     !paletteOpen,
   );
 
-  const brandChoices = profileChoices(bundle, catalog.snapshot?.catalog.items ?? []);
-  const brandSwitch = useBrandSwitch({
-    bridge,
-    rotation: routerRotation,
-    brandId,
-    choices: brandChoices,
-    disabled: state.injecting || activeMode !== 'single',
-    held: followHeld(network.status, router.status?.verdict.kind ?? null),
-    select: (id) => actions.select(id, null),
-  });
-  const draftNeedsRecheck = useCallback(
-    (row: StagingRow) => draft.needsRecheck.has(normalizeSerial(row.serial)),
-    [draft.needsRecheck],
-  );
-  // Tampilan baru menunggu batch Multi dan port yang masih harus menyusul.
-  const holdReload = multiRunning || brandSwitch.following;
-  useEffect(() => (holdReload ? beginBusy() : undefined), [holdReload]);
+  // Ketikan di terminal tak sampai ke penghitung diam `useAutoUiReload`, jadi sesi hidup ikut menahan muat ulang.
+  const terminalLive = terminal.session !== null && terminal.session.state !== 'closed';
+  useEffect(() => (terminalLive ? beginBusy('reload') : undefined), [terminalLive]);
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
@@ -566,6 +506,7 @@ export function CountryLockPage({
           injectedSerials,
           actionSlot: multiActionSlot,
           onActionSlot: setMultiActionSlot,
+          onTerminal: terminal.supported ? openMultiTerminal : undefined,
         })
       : null;
 
@@ -788,7 +729,7 @@ export function CountryLockPage({
             ? [{ ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] }]
             : [],
         );
-  // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
+  // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftPanel`): membedakan belum masuk dari sudah masuk tanpa
   // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
   // `DraftSummary` lama di HEAD punya teks yang sama, lihat `git show HEAD:.../draft-summary.tsx`).
   const draftNote = canRecord
@@ -798,13 +739,6 @@ export function CountryLockPage({
           ? 'Akun ini tidak punya izin mencatat Serial Number'
           : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
       }. Hasil inject disimpan di komputer ini.`;
-  function removeDraftRow(id: string) {
-    const row = draft.rows.find((r) => r.clientId === id);
-    if (!row) return;
-    void discardProofPhotos(row.proofPhotos.map((photo) => photo.id));
-    draft.replace(draft.rows.filter((r) => r.clientId !== id));
-    toast.success(`Serial ${row.serial} dihapus dari draft`);
-  }
   const singleInDraft =
     device !== null &&
     draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(device.serial));
@@ -834,9 +768,11 @@ export function CountryLockPage({
           })
         : [];
 
+  // Tab Terminal hanya ada selama ada sesi (yang sudah putus tetap tampil agar alasannya terbaca).
+  const hasTerminal = terminal.session !== null;
   const bottomPanel = (
     <BottomPanel
-      tab={layout.prefs.bottomTab}
+      tab={layout.prefs.bottomTab === 'terminal' && !hasTerminal ? 'hasil' : layout.prefs.bottomTab}
       onTab={(tab: BottomTab) => layout.setBottomTab(tab)}
       counts={{ log: logLines.length, draft: draft.rows.length }}
       maximized={bottomMaxed}
@@ -847,21 +783,50 @@ export function CountryLockPage({
       ssh={<LogPanel lines={sshLines} label="Log SSH" empty="Belum ada log SSH." />}
       log={<LogPanel lines={logLines} colored />}
       draft={
-        <DraftTable
-          rows={draft.rows}
-          needsRecheck={draftNeedsRecheck}
-          catalogItems={catalog.snapshot?.catalog.items}
+        <DraftPanel
+          draft={{
+            rows: draft.rows,
+            replace: draft.replace,
+            saveFailed: draft.saveFailed,
+            proof: draftProof,
+          }}
+          active={layout.prefs.showBottom && layout.prefs.bottomTab === 'draft' && !recordOpen}
+          catalog={catalog.snapshot?.catalog ?? null}
           canRecord={canRecord}
           note={draftNote}
           onRecord={() => setRecordOpen(true)}
-          onEdit={(id) => {
-            setEditDraftId(id);
-            setRecordOpen(true);
-          }}
-          onRemove={removeDraftRow}
         />
       }
-      data={<DeviceDataPanel rows={dataRows} />}
+      data={
+        <>
+          {terminal.supported &&
+          activeMode === 'single' &&
+          brandId !== null &&
+          profile &&
+          deviceIp !== '' ? (
+            <div className="border-b px-3 py-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                color="primary"
+                disabled={state.injecting}
+                onClick={() =>
+                  openTerminal({
+                    target: { kind: 'single', brandId },
+                    label: `Perangkat ${deviceIp}`,
+                    device: { brand: profile.driver, host: deviceIp, username: profile.username },
+                  })
+                }
+              >
+                Terminal
+              </Button>
+            </div>
+          ) : null}
+          <DeviceDataPanel rows={dataRows} />
+        </>
+      }
+      terminal={hasTerminal ? <TerminalPanel terminal={terminal} /> : undefined}
     />
   );
 
@@ -918,6 +883,7 @@ export function CountryLockPage({
         onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
         onSetup={supportsRouterSetup(bridge) ? () => setSetupOpen(true) : undefined}
         onAddPort={supportsRouterPort(bridge) ? () => setPortOpen(true) : undefined}
+        onTerminal={terminal.supported ? openRouterTerminal : undefined}
       />
     ) : undefined;
   const statusBar = (
@@ -1131,21 +1097,40 @@ export function CountryLockPage({
       {canRecord && draft.status === 'ready' ? (
         <RecordDialog
           open={recordOpen}
-          onOpenChange={(open) => {
-            setRecordOpen(open);
-            if (!open) setEditDraftId(null);
+          onOpenChange={setRecordOpen}
+          draft={{
+            rows: draft.rows,
+            replace: draft.replace,
+            saveFailed: draft.saveFailed,
+            proof: draftProof,
           }}
-          editId={editDraftId}
-          draft={{ rows: draft.rows, replace: draft.replace, saveFailed: draft.saveFailed }}
           catalog={catalog.snapshot?.catalog ?? null}
         />
       ) : null}
 
       {/* Satu dialog untuk kedua mode, agar tak pernah bertumpuk. */}
       <CredentialDialog
-        prompt={activeMode === 'multi' ? multiCredential.prompt : credentialPrompt}
-        onSubmit={activeMode === 'multi' ? multiCredential.submit : actions.submitCredentials}
-        onCancel={activeMode === 'multi' ? multiCredential.dismiss : actions.dismissCredentials}
+        prompt={
+          terminal.prompt ?? (activeMode === 'multi' ? multiCredential.prompt : credentialPrompt)
+        }
+        onSubmit={
+          terminal.prompt
+            ? (username: string, password: string) => {
+                // Sambung ulang hanya berjalan bila panel terminal terpasang.
+                showTerminal();
+                terminal.submitCredentials(username, password);
+              }
+            : activeMode === 'multi'
+              ? multiCredential.submit
+              : actions.submitCredentials
+        }
+        onCancel={
+          terminal.prompt
+            ? terminal.dismissCredentials
+            : activeMode === 'multi'
+              ? multiCredential.dismiss
+              : actions.dismissCredentials
+        }
       />
 
       {brandSwitch.dialog}

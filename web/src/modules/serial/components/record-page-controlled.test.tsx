@@ -1,11 +1,22 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { retargetRow } from '@/modules/countrylock/lib/injected-row';
 import { mockMatchMedia } from '@/test/match-media';
-import { addSerials, type DraftControl, type StagingRow } from '../lib/draft';
+import {
+  addSerials,
+  type DraftControl,
+  detachEditedRow,
+  detachRetargeted,
+  isRepeatRecheck,
+  type StagingRow,
+  sendKeyOf,
+} from '../lib/draft';
+import { parseDraftRows } from '../lib/draft-store';
 import { optionsApi, testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -74,9 +85,14 @@ function Harness({
   hideTitle?: boolean;
 }) {
   const [rows, setRows] = useState(initial);
+  const latest = useRef(rows);
+  latest.current = rows;
   const draft: DraftControl = {
     rows,
-    replace: (next) => {
+    replace: (change) => {
+      const next = typeof change === 'function' ? change(latest.current) : change;
+      if (next === latest.current) return;
+      latest.current = next;
       onReplace(next);
       setRows(next);
     },
@@ -128,10 +144,22 @@ test('menambah serial lewat kolom scan memanggil replace dengan baris baru (tanp
   expect(localStorage.length).toBe(0);
 });
 
+test('batal pada konfirmasi hapus satu baris tidak membuang apa pun', async () => {
+  const replace = vi.fn();
+  renderHarness({ initial: seedRows(['AAA111', 'BBB222']), onReplace: replace });
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByText('Hapus 1 baris?')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(replace).not.toHaveBeenCalled();
+});
+
 test('hapus satu baris memanggil replace dengan sisanya', async () => {
   const replace = vi.fn();
   renderHarness({ initial: seedRows(['AAA111', 'BBB222']), onReplace: replace });
   await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   expect(replace).toHaveBeenLastCalledWith([expect.objectContaining({ serial: 'BBB222' })]);
   expect(localStorage.length).toBe(0);
 });
@@ -152,4 +180,323 @@ test('hideTitle menyembunyikan judul; tanpa itu judul tampil', async () => {
 test('saveFailed menampilkan peringatan draft tidak tersimpan', async () => {
   renderHarness({ initial: seedRows(['AAA111']), onReplace: vi.fn(), saveFailed: true });
   expect(await screen.findByRole('alert')).toHaveTextContent('Draft tidak tersimpan otomatis');
+});
+
+function reinjected(serial: string): StagingRow {
+  const [row] = seedRows([serial]);
+  return retargetRow(
+    { ...(row as StagingRow), attempted: true, result: 'error', message: 'Koneksi terputus' },
+    {
+      serial,
+      itemId: 'i1',
+      itemLabel: 'Cisco C9200',
+      buId: 'b1',
+      buLabel: 'BU1',
+      locationId: 'l2',
+      locationLabel: 'Bandung (BDG)',
+    },
+  );
+}
+
+test.each([
+  ['server sudah menyimpan: baris ditahan sebagai duplikat', true],
+  ['server belum menyimpan: baris tetap tersimpan', false],
+])('jawaban putus lalu inject ulang bertarget lain, %s', async (_name, stored) => {
+  const sent: { rows: { clientId: string; locationId: string }[] }[] = [];
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id === 'serials.lookupMany') {
+      const found = {
+        serial: 'AAA111',
+        id: 's1',
+        itemId: 'i1',
+        itemLabel: 'Cisco C9200',
+        buId: 'b1',
+        buCode: 'BU1',
+        status: 'good',
+        hasOpenCase: false,
+        recheckBuIds: ['b1'],
+        proofRequired: false,
+        proofMin: 0,
+      };
+      return Promise.resolve({ found: stored ? [found] : [] });
+    }
+    if (id === 'serials.saveBatch') sent.push(input);
+    return optionsApi(id, input);
+  });
+  renderHarness({ initial: [reinjected('AAA111')], onReplace: vi.fn() });
+  await userEvent.click(
+    await screen.findByRole('button', { name: /^(Simpan 1 serial|Coba lagi)/ }),
+  );
+  if (stored) {
+    expect(await screen.findAllByText(/Serial sudah tercatat/)).not.toHaveLength(0);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  } else {
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.rows[0]).toMatchObject({ locationId: 'l2' });
+    expect(sent[0]?.rows[0]?.clientId).not.toBe('id-00000001');
+  }
+});
+
+let outside: DraftControl;
+/** Seperti `Harness`, dengan jalan mengganti target baris dari luar halaman (inject ulang selagi Simpan berjalan). */
+function Outside({ initial }: { initial: StagingRow[] }) {
+  const [rows, setRows] = useState(initial);
+  const latest = useRef(rows);
+  latest.current = rows;
+  outside = {
+    rows,
+    replace: (change) => {
+      latest.current = typeof change === 'function' ? change(latest.current) : change;
+      setRows(latest.current);
+    },
+  };
+  return <RecordPage draft={outside} />;
+}
+const moveRows = () =>
+  act(() => outside.replace((rows) => rows.map((row) => ({ ...row, locationId: 'l2' }))));
+
+async function startSave(shape: (row: StagingRow) => StagingRow = (row) => row) {
+  let settle: { ok: (value: unknown) => void; fail: (error: unknown) => void } | undefined;
+  const sent: { rows: { clientId: string }[] }[] = [];
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id, input);
+    sent.push(input);
+    return new Promise((ok, fail) => {
+      settle = { ok, fail };
+    });
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Outside initial={seedRows(['AAA111']).map(shape)} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  const confirm = () =>
+    userEvent.click(within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }));
+  return { sent, confirm, settle: () => settle };
+}
+
+test('target baris berganti selagi konfirmasi terbuka: Simpan dibatalkan dengan pesan', async () => {
+  const save = await startSave();
+  moveRows();
+  await save.confirm();
+  expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
+  expect(save.sent).toHaveLength(0);
+});
+
+test.each([
+  ['jawaban tersimpan', false],
+  ['jawaban putus', true],
+])(
+  'target baris berganti selagi kiriman berjalan, %s: baris tetap dengan clientId baru',
+  async (_name, broken) => {
+    const save = await startSave();
+    await save.confirm();
+    await waitFor(() => expect(save.settle()).toBeDefined());
+    moveRows();
+    await act(async () => {
+      if (broken) save.settle()?.fail(new TypeError('Failed to fetch'));
+      else {
+        save.settle()?.ok({
+          results: [{ clientId: 'id-00000001', result: 'created', id: 's1', serial: 'AAA111' }],
+        });
+      }
+    });
+    await waitFor(() => expect(outside.rows[0]?.clientId).not.toBe('id-00000001'));
+    expect(outside.rows).toHaveLength(1);
+    expect(outside.rows[0]).toMatchObject({ locationId: 'l2' });
+    expect(outside.rows[0]).not.toHaveProperty('attempted');
+    // Baris tersisa = belum selesai: tak ada toast sukses dan dialog pemanggil tak ditutup.
+    expect(toast.success).not.toHaveBeenCalled();
+  },
+);
+
+test('Item berganti selagi stiker bawaan dimuat: stiker tidak diisi kosong', async () => {
+  let release: (() => void) | undefined;
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id !== 'serials.stickerOptions') return optionsApi(id, input);
+    return new Promise((ok) => {
+      release ??= () => ok(optionsApi(id, input));
+    });
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Outside initial={seedRows(['AAA111']).map((row) => ({ ...row, stickers: null }))} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  await waitFor(() => expect(release).toBeDefined());
+  act(() => outside.replace((rows) => rows.map((row) => ({ ...row, itemId: 'i2' }))));
+  await act(async () => release?.());
+  const dialog = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
+  expect(outside.rows[0]?.stickers).toBeNull();
+});
+
+test('stiker baris kembali kosong selagi konfirmasi terbuka: Simpan dibatalkan dengan pesan', async () => {
+  const save = await startSave();
+  act(() => outside.replace((rows) => rows.map((row) => ({ ...row, stickers: null }))));
+  await save.confirm();
+  expect(await screen.findByText(/Baris berubah selagi menunggu/)).toBeInTheDocument();
+  expect(save.sent).toHaveLength(0);
+});
+
+test('baris berganti lalu ditolak server: alasan dan foto bertahan, tidak disebut tersimpan', async () => {
+  const photo = { id: 'p-1', mime: 'image/jpeg', size: 1, thumbUrl: '' };
+  const save = await startSave((row) => ({ ...row, proofPhotos: [photo] }));
+  await save.confirm();
+  await waitFor(() => expect(save.settle()).toBeDefined());
+  moveRows();
+  await act(async () => {
+    save.settle()?.ok({
+      results: [{ clientId: 'id-00000001', result: 'invalid', message: 'Lokasi tidak aktif' }],
+    });
+  });
+  await waitFor(() => expect(outside.rows[0]?.result).toBe('invalid'));
+  expect(outside.rows[0]?.message).toBe(
+    'Baris berubah selagi dikirim. Isi lama ditolak: Lokasi tidak aktif',
+  );
+  expect(outside.rows[0]?.proofPhotos).toHaveLength(1);
+});
+
+const REPEAT_TEXT = /Cek ulang baris ini mungkin sudah tersimpan/;
+const sticker = { stickerId: 's-1', name: 'Segel', qty: 1 };
+const [base] = seedRows(['AAA111']) as [StagingRow];
+const target = {
+  serial: 'AAA111',
+  itemId: 'i1',
+  itemLabel: 'Cisco C9200',
+  buId: 'b1',
+  buLabel: 'BU1',
+  locationId: 'l2',
+  locationLabel: 'Bandung (BDG)',
+};
+const attempted = (patch: Partial<StagingRow>) =>
+  retargetRow({ ...base, ...patch, attempted: true }, target);
+const succeeded = (patch: Partial<StagingRow>) => {
+  const sent = { ...base, ...patch };
+  const [row] = detachRetargeted([{ ...sent, locationId: 'l2' }], [sent], 'pesan', true);
+  return row as StagingRow;
+};
+/** Muat ulang draft: penanda harus ikut tersimpan. */
+const reloaded = (row: StagingRow) =>
+  parseDraftRows(JSON.parse(JSON.stringify([{ ...row, mode: 'recheck' }])))[0] as StagingRow;
+
+test.each([
+  ['cek ulang putus lalu di-inject ulang', attempted({ mode: 'recheck' }), true],
+  ['cek ulang sukses saat target berganti', succeeded({ mode: 'recheck' }), true],
+  ['catat baru berstiker putus, lalu jadi cek ulang', attempted({ stickers: [sticker] }), true],
+  ['catat baru tanpa stiker', attempted({ stickers: [] }), false],
+  [
+    'catat baru berstiker putus, stikernya dikosongkan Ubah massal, lalu di-inject ulang',
+    attempted({ stickers: null, sentKey: sendKeyOf({ ...base, stickers: [sticker] }) }),
+    true,
+  ],
+  [
+    'cek ulang putus, mode baris berganti, lalu di-inject ulang',
+    attempted({ mode: 'new', sentKey: sendKeyOf({ ...base, mode: 'recheck' }) }),
+    true,
+  ],
+  ['cek ulang biasa', { ...base }, false],
+])('konfirmasi cek ulang dobel: %s', async (_name, row, asked) => {
+  const sent: unknown[] = [];
+  apiMock.mockImplementation((id: string, input: never) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({
+        found: [
+          {
+            serial: 'AAA111',
+            id: 's1',
+            itemId: 'i1',
+            itemLabel: 'Cisco C9200',
+            buId: 'b1',
+            buCode: 'BU1',
+            status: 'good',
+            hasOpenCase: false,
+            recheckBuIds: ['b1'],
+            proofRequired: false,
+            proofMin: 0,
+          },
+        ],
+      });
+    }
+    if (id === 'serials.saveBatch') sent.push(input);
+    return optionsApi(id, input);
+  });
+  const stickers = row.stickers?.length ? row.stickers : row.maybeSaved ? [sticker] : [];
+  const replace = vi.fn();
+  renderHarness({ initial: [reloaded({ ...row, stickers })], onReplace: replace });
+  await waitFor(() => expect(replace.mock.calls.at(-1)?.[0]?.[0]?.existing).toBeDefined());
+  await userEvent.click(screen.getByRole('button', { name: /^(Simpan 1 serial|Coba lagi)/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  if (!asked) {
+    expect(within(dialog).queryByText(REPEAT_TEXT)).not.toBeInTheDocument();
+    return;
+  }
+  expect(within(dialog).getByText(REPEAT_TEXT)).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('list', { name: 'Cek ulang yang mungkin dobel' }),
+  ).toHaveTextContent('AAA111');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  expect(sent).toHaveLength(0);
+});
+
+test('Item satu nomor dengan SN 2 terisi menahan Simpan', async () => {
+  const [row] = seedRows(['AAA111']);
+  renderHarness({ initial: [{ ...(row as StagingRow), serial2: 'BBB222' }], onReplace: vi.fn() });
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  expect(await screen.findByText(/1 baris belum lengkap/)).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(apiMock.mock.calls.filter(([id]) => id === 'serials.saveBatch')).toHaveLength(0);
+});
+
+/** Baris Cek ulang atas unit dengan nomor `unit`, sebagaimana dikenali pencarian; dibaca ulang dari draft. */
+const rechecking = (row: StagingRow, serial: string, unit: string[]) =>
+  isRepeatRecheck(
+    parseDraftRows(
+      JSON.parse(
+        JSON.stringify([
+          {
+            ...row,
+            serial,
+            mode: 'recheck',
+            existing: {
+              id: 's1',
+              serials: unit,
+              itemId: 'i1',
+              itemLabel: 'Cisco C9200',
+              buId: 'b1',
+              buCode: 'BU1',
+              status: 'good',
+              hasOpenCase: false,
+              recheckBuIds: ['b1'],
+              proofRequired: false,
+              proofMin: 0,
+            },
+          },
+        ]),
+      ),
+    )[0] as StagingRow,
+  );
+
+test('penanda mungkin tersimpan mengikuti unitnya, bukan nomor yang sedang diketik', () => {
+  const sent = { ...base, serial: 'P1', stickers: [sticker] };
+  const row = detachEditedRow({ ...sent, serial: 'X9', sentKey: sendKeyOf(sent) });
+  expect(row.clientId).not.toBe(sent.clientId);
+  // Unit lain: tanpa konfirmasi.
+  expect(rechecking(row, 'X9', ['X9'])).toBe(false);
+  // Kembali ke serial semula, atau nomor pasangan unit yang sama.
+  expect(rechecking(row, 'P1', ['P1'])).toBe(true);
+  expect(rechecking(row, 'P2', ['P1', 'P2'])).toBe(true);
 });

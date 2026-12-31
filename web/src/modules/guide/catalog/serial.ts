@@ -153,7 +153,7 @@ export const SERIAL_CATAT: GuideEntry = {
     },
     {
       target: 'serial-row-actions',
-      text: 'Detail membuka dialog Ubah baris: semua kolom baris ini bisa diubah di sana. Hapus membuang baris itu dari draft.',
+      text: 'Detail membuka dialog Ubah baris: semua kolom baris ini bisa diubah di sana. Hapus membuang baris itu dari draft sesudah dikonfirmasi.',
       teksJikaKosong:
         'Di layar sempit baris tampil sebagai kartu tanpa tombol aksi: ketuk kartunya untuk membuka dialog Ubah baris, tempat kamu mengubah semua kolom baris itu. Menghapus satu baris: pilih dulu barisnya (tombol Pilih di atas daftar, atau tahan kartunya), lalu Hapus di bar aksi.',
       langsung: true,

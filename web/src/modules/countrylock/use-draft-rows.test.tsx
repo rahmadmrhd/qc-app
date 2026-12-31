@@ -395,3 +395,247 @@ describe('useDraftRows', () => {
     });
   });
 });
+
+describe('inject ulang memperbarui target baris yang belum sukses (keputusan pemilik 2026-12-30)', () => {
+  const failed = (at: string) =>
+    ({ outcome: 'failed', at, model: 'RB', country: '', firmware: '', interface: '' }) as const;
+  const second: InjectedRowInput = {
+    ...input('AB12'),
+    clientId: 'inj-evt-2',
+    itemId: 'item-2',
+    itemLabel: 'RB-2',
+    buId: 'bu-2',
+    buLabel: 'B2 - BU',
+    locationId: 'loc-2',
+    locationLabel: 'L2',
+  };
+  const target2 = {
+    itemId: 'item-2',
+    itemLabel: 'RB-2',
+    buId: 'bu-2',
+    buLabel: 'B2 - BU',
+    locationId: 'loc-2',
+    locationLabel: 'L2',
+  };
+  const seeded = async (extra: Record<string, unknown> = {}) => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push({
+      ...savedRow('AB12'),
+      inject: failed('2026-11-18T08:00:00.000Z'),
+      ...extra,
+    });
+    return ready(bridge);
+  };
+
+  test('baris gagal yang disunting manual ditimpa dan tersimpan; stiker dan foto wajib lama dibuang', async () => {
+    const { bridge, result } = await seeded({ stickers: [], proofMin: 2, note: 'catatan' });
+    await act(async () => {
+      expect(await result.current.addInjected(second)).toBe('duplicate');
+    });
+    expect(bridge.draftRows[0]).toMatchObject({ ...target2, stickers: null, note: 'catatan' });
+    expect(bridge.draftRows[0]).not.toHaveProperty('proofMin');
+    expect(result.current.rows).toHaveLength(1);
+  });
+
+  test('baris sukses tidak ditimpa; hasil terbaru tetap dicatat', async () => {
+    const { result } = await seeded({
+      inject: { ...failed('2026-11-18T08:00:00.000Z'), outcome: 'success' },
+    });
+    await act(async () => {
+      await result.current.addInjected({ ...second, inject: failed('2099-01-01T00:00:00.000Z') });
+    });
+    expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', buId: 'bu-1' });
+    expect(result.current.rows[0]?.inject?.at).toBe('2099-01-01T00:00:00.000Z');
+  });
+
+  test('peristiwa lama yang diputar ulang tidak menimpa percobaan yang lebih baru, juga sesudah dimuat ulang', async () => {
+    const { bridge, result, unmount } = await seeded();
+    await act(async () => {
+      // Tahap verifikasi percobaan 2: target baru, hasilnya belum ada.
+      await result.current.addInjected(second);
+    });
+    unmount();
+    const again = await ready(bridge);
+    await act(async () => {
+      await again.result.current.addInjected({
+        ...input('AB12'),
+        clientId: 'inj-evt-1',
+        inject: failed('2026-11-18T09:00:00.000Z'),
+      });
+    });
+    expect(again.result.current.rows[0]).toMatchObject(target2);
+  });
+
+  test('peristiwa akhir percobaan yang sama tidak menimpa suntingan operator sesudahnya', async () => {
+    const { result } = await seeded();
+    await act(async () => {
+      await result.current.addInjected(second);
+    });
+    act(() =>
+      result.current.replace((rows) => rows.map((row) => ({ ...row, locationId: 'loc-3' }))),
+    );
+    await act(async () => {
+      await result.current.addInjected({ ...second, inject: failed('2099-01-01T00:00:00.000Z') });
+    });
+    expect(result.current.rows[0]).toMatchObject({ locationId: 'loc-3', itemId: 'item-2' });
+  });
+
+  test('Item sama: pilihan stiker utuh', async () => {
+    const { result } = await seeded({ stickers: [] });
+    await act(async () => {
+      await result.current.addInjected({ ...input('AB12'), clientId: 'inj-evt-2' });
+    });
+    expect(result.current.rows[0]?.stickers).toEqual([]);
+  });
+
+  test('nilai kosong tidak menghapus isian baris', async () => {
+    const { result } = await seeded();
+    await act(async () => {
+      await result.current.addInjected({
+        ...input('AB12'),
+        clientId: 'inj-evt-2',
+        itemId: '',
+        buId: '',
+        locationId: '',
+      });
+    });
+    expect(result.current.rows[0]).toMatchObject({
+      itemId: 'item-1',
+      buId: 'bu-1',
+      locationId: 'loc-1',
+    });
+  });
+
+  test('pair menjadi tunggal: SN 2 tidak dibuang; tunggal menjadi pair: SN 2 diminta', async () => {
+    const { result } = await seeded({ serial2: 'CD34', serialCount: 2 });
+    await act(async () => {
+      await result.current.addInjected(second);
+    });
+    expect(result.current.rows[0]).toMatchObject({ serial2: 'CD34', serialCount: 1 });
+    await act(async () => {
+      await result.current.addInjected({
+        ...second,
+        clientId: 'inj-evt-3',
+        itemId: 'item-3',
+        serialCount: 2,
+      });
+    });
+    expect(result.current.rows[0]).toMatchObject({ serial2: 'CD34', serialCount: 2 });
+  });
+});
+
+describe('peristiwa inject yang diputar ulang (review 2026-12-30)', () => {
+  const inject = (outcome: 'success' | 'failed', at: string) =>
+    ({ outcome, at, model: 'RB', country: '', firmware: '', interface: '' }) as const;
+  // Baris sudah sukses oleh percobaan 1; percobaan 2 gagal dengan target lain.
+  const second: InjectedRowInput = {
+    ...input('AB12'),
+    clientId: 'inj-evt-2',
+    itemId: 'item-2',
+    itemLabel: 'RB-2',
+    locationId: 'loc-2',
+    inject: inject('failed', '2026-11-18T10:00:00.000Z'),
+  };
+  const seeded = async (bridge = createFakeBridge()) => {
+    bridge.draftRows.push({
+      ...savedRow('AB12'),
+      inject: inject('success', '2026-11-18T09:00:00.000Z'),
+    });
+    return ready(bridge);
+  };
+
+  test.each([
+    ['tersimpan', false],
+    ['belum tersimpan', true],
+  ])('%s: target baris yang tadinya sukses tidak berubah', async (_name, broken) => {
+    const bridge = createFakeBridge();
+    const { result } = await seeded(bridge);
+    const save = bridge.draft.save;
+    if (broken) bridge.draft.save = async () => Promise.reject(new Error('disk'));
+    await act(async () => {
+      expect(await result.current.addInjected(second)).toBe(broken ? 'unsaved' : 'duplicate');
+    });
+    bridge.draft.save = save;
+    await act(async () => {
+      expect(await result.current.addInjected(second)).toBe('duplicate');
+    });
+    expect(bridge.draftRows[0]).toMatchObject({ itemId: 'item-1', locationId: 'loc-1' });
+  });
+
+  test('percobaan yang lebih lama atau berwaktu sama tidak menurunkan hasil sukses', async () => {
+    const { result } = await seeded();
+    for (const at of ['2026-11-18T08:30:00.000Z', '2026-11-18T09:00:00.000Z']) {
+      await act(async () => {
+        await result.current.addInjected({ ...second, inject: inject('failed', at) });
+      });
+    }
+    expect(result.current.rows[0]?.inject?.outcome).toBe('success');
+  });
+
+  test('Item sama: jumlah nomor per unit ikut percobaan terbaru', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result } = await ready(bridge);
+    await act(async () => {
+      await result.current.addInjected({
+        ...input('AB12'),
+        clientId: 'inj-evt-2',
+        serialCount: 2,
+      });
+    });
+    expect(result.current.rows[0]).toMatchObject({ serialCount: 2 });
+  });
+
+  test('target berubah membuang pesan penolakan server lama', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result } = await ready(bridge);
+    act(() =>
+      result.current.replace((rows) =>
+        rows.map((row) => ({ ...row, result: 'invalid' as const, message: 'Tipe salah' })),
+      ),
+    );
+    await act(async () => {
+      await result.current.addInjected(second);
+    });
+    expect(result.current.rows[0]).not.toHaveProperty('message');
+    expect(result.current.rows[0]).not.toHaveProperty('result');
+  });
+
+  test('peristiwa tertahan tidak menimpa suntingan operator sesudah percobaan itu', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    const { result } = await ready(bridge);
+    act(() =>
+      result.current.replace((rows) => rows.map((row) => ({ ...row, locationId: 'loc-3' }))),
+    );
+    await act(async () => {
+      await result.current.addInjected(second);
+    });
+    expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', locationId: 'loc-3' });
+  });
+
+  test.each([
+    ['stiker', { stickers: [{ stickerId: 's-1', name: 'S', qty: 1 }] }],
+    ['hasil Tidak lolos', { verdict: 'fail' as const, failNote: 'lecet' }],
+  ])(
+    '%s diisi operator: peristiwa tertahan tidak membuangnya, juga sesudah dimuat ulang',
+    async (_name, patch) => {
+      const bridge = createFakeBridge();
+      bridge.draftRows.push(savedRow('AB12'));
+      const first = await ready(bridge);
+      vi.useFakeTimers();
+      act(() => first.result.current.replace((rows) => rows.map((row) => ({ ...row, ...patch }))));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+      });
+      vi.useRealTimers();
+      first.unmount();
+      const { result } = await ready(bridge);
+      await act(async () => {
+        await result.current.addInjected(second);
+      });
+      expect(result.current.rows[0]).toMatchObject({ itemId: 'item-1', ...patch });
+    },
+  );
+});

@@ -48,6 +48,7 @@ function strictContext(over: Partial<StrictScan> = {}): StrictScan {
         hasFailed: false,
         blocking: false,
         cancelOwner: vi.fn(),
+        cancelAll: vi.fn(),
         forOwner: () => ({
           entries: [],
           busy: false,

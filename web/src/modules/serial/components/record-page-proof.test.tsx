@@ -150,6 +150,7 @@ test('menghapus satu baris membuang foto barisnya di server', async () => {
   ]);
   renderPage();
   await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   await waitFor(() => expect(removeCalls()).toEqual(['p1', 'p2']));
   expect(screen.queryByRole('textbox', { name: 'Serial AAA111' })).not.toBeInTheDocument();
 });
@@ -229,6 +230,7 @@ test('onProofChange melaporkan ada/tidaknya baris berfoto bukti', async () => {
   renderGuarded({ onProofChange });
   await waitFor(() => expect(onProofChange).toHaveBeenLastCalledWith(true));
   await userEvent.click(await screen.findByRole('button', { name: 'Hapus AAA111' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   await waitFor(() => expect(onProofChange).toHaveBeenLastCalledWith(false));
 });
 

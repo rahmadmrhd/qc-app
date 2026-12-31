@@ -5,6 +5,8 @@ Mengubah `2026-11-06-qc-desktop-country-lock-design.md` (selanjutnya "spek deskt
 
 Penanda: **[Pemilik]** = diminta atau diputuskan pemilik produk; **[Usulan]** = usulan perancang yang berlaku bila spek ini disetujui; **[Builder]** = keputusan teknis yang boleh disesuaikan pembangun tanpa mengubah perilaku.
 
+Pengecualian (keputusan pemilik 2026-12-30): terminal manual memakai shell interaktif. Dokumen ini tetap berlaku untuk **inject**; hanya `desktop/src/main/ssh/terminal-session.ts` yang boleh memanggil `shell` (spek `2026-12-30-country-lock-terminal-design.md`).
+
 ## 1. Maksud
 
 Inject mengirim skrip lewat shell interaktif (terminal tiruan). Perangkat mengira ada manusia di depannya, sehingga dapat menampilkan prompt yang menelan baris skrip. Terbukti 2026-12-04: akun `admin` router jump bertanda kedaluwarsa, RouterOS 7.22.2 menampilkan `new password>`, dan inject berhenti karena batas waktu.

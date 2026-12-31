@@ -538,6 +538,12 @@ export function RouterSyncDialog({
         size="full-on-phone"
         className="sm:max-w-xl"
         showCloseButton={phase.kind !== 'berjalan'}
+        // Selagi menerapkan atau sesudah sukses, dialog ini tak menahan penutupan aplikasi. Gagal tetap menahan:
+        // galat dan lokasi cadangannya hanya ada di sini.
+        {...(phase.kind === 'berjalan' ||
+        (phase.kind === 'selesai' && phase.result !== null && succeeded(phase.result))
+          ? { 'data-close-safe': '' }
+          : {})}
       >
         {phase.kind === 'tinjau' ? (
           <>

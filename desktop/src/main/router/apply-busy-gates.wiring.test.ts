@@ -25,7 +25,7 @@ describe('index.ts: isRouterApplying() menggerbangi titik sibuk lain (K13)', () 
 
   test('ui.reload: diam saat inject ATAU apply router berjalan', () => {
     expect(source).toContain(
-      flat('if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return;'),
+      flat('if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return false;'),
     );
   });
 

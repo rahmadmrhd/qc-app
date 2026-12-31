@@ -4,6 +4,7 @@
 
 import { BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type {
+  ActiveInject,
   AuthStatus,
   BundleDto,
   BundleStatus,
@@ -24,6 +25,9 @@ import type {
   RouterDiff,
   RouterInventory,
   RouterStatus,
+  SingleInjectEvent,
+  TerminalDataDto,
+  TerminalStatusDto,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
 
@@ -38,6 +42,7 @@ export type FakeOverrides = {
   routerSetup?: Partial<QcBridge['routerSetup']>;
   routerPort?: Partial<QcBridge['routerPort']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
+  terminal?: Partial<NonNullable<QcBridge['terminal']>>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -58,6 +63,13 @@ export interface MultiCall {
 }
 
 export interface FakeBridge extends QcBridge {
+  /** Hasil inject Tunggal yang belum di-ack (tes mengisinya; `inject.ack` membuangnya). */
+  readonly singleEvents: SingleInjectEvent[];
+  /** Menyiarkan inject Tunggal yang berjalan di proses utama. */
+  emitActive(active: ActiveInject | null): void;
+  readonly terminalCalls: Array<{ name: 'open' | 'write' | 'resize' | 'close'; args: unknown[] }>;
+  emitTerminalData(id: string, data: Uint8Array): void;
+  emitTerminalStatus(status: TerminalStatusDto): void;
   /** Mengirim peristiwa progres ke semua pendengar (id bawaan: inject terakhir yang dijalankan). */
   emitProgress(progress: InjectProgressDto, id?: string): void;
   /** Daftar pending di memori (dipakai tes untuk memeriksa pencatatan). */
@@ -92,6 +104,8 @@ export interface FakeBridge extends QcBridge {
   setBundle(bundle: BundleDto | null): void;
   /** Menetapkan status sinkron lalu memberitahu semua pendengar `bundle.onChange`. */
   emitBundle(status: Partial<BundleStatus>): void;
+  /** Tanda "sedang menghentikan" dari proses utama. */
+  emitStopping(stopping: boolean): void;
   /** Berapa kali tiap metode `network.*` dipanggil; `setAdapter` menyimpan argumennya menurut urutan. */
   readonly networkCalls: {
     status: number;
@@ -342,6 +356,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const draftRows: unknown[] = [];
   const injectRequests: InjectRequest[] = [];
   let lastInjectId = '';
+  const singleEvents: SingleInjectEvent[] = [];
+  let activeInject: ActiveInject | null = null;
+  const activeListeners = new Set<(active: ActiveInject | null) => void>();
   const multiCalls: MultiCall[] = [];
   const multiEvents: InjectedEvent[] = [];
   const multiListeners = new Set<(s: MultiSnapshot) => void>();
@@ -360,6 +377,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let currentBundle: BundleDto | null = createFakeBundle();
   let bundleStatus = createFakeBundleStatus();
   const bundleListeners = new Set<(s: BundleStatus) => void>();
+  const stoppingListeners = new Set<(stopping: boolean) => void>();
   const bundleCalls = { get: 0, apply: 0, sync: 0, status: 0 };
   const bundleSyncForced: boolean[] = [];
   let networkState = createFakeNetworkStatus();
@@ -377,6 +395,14 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const routerListeners = new Set<(s: RouterStatus) => void>();
   const routerCalls: FakeBridge['routerCalls'] = { status: 0, check: 0 };
   const routerCheckManual: boolean[] = [];
+  const terminalCalls: FakeBridge['terminalCalls'] = [];
+  const terminalData = new Set<(event: TerminalDataDto) => void>();
+  const terminalStatus = new Set<(status: TerminalStatusDto) => void>();
+  const terminalCall =
+    (name: FakeBridge['terminalCalls'][number]['name']) =>
+    async (...args: unknown[]) => {
+      terminalCalls.push({ name, args });
+    };
   let deviceWebState = createFakeDeviceWebStatus();
   const deviceWebListeners = new Set<(s: DeviceWebStatus) => void>();
   const deviceWebCalls: FakeBridge['deviceWebCalls'] = [];
@@ -545,6 +571,28 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       requestAdvanced: async () => ({ ok: true as const }),
       ...overrides.routerSetup,
     },
+    terminalCalls,
+    emitTerminalData: (id, data) => {
+      for (const listener of terminalData) listener({ id, data });
+    },
+    emitTerminalStatus: (status) => {
+      for (const listener of terminalStatus) listener(status);
+    },
+    terminal: {
+      open: terminalCall('open'),
+      write: terminalCall('write'),
+      resize: terminalCall('resize'),
+      close: terminalCall('close'),
+      onData: (cb) => {
+        terminalData.add(cb);
+        return () => terminalData.delete(cb);
+      },
+      onStatus: (cb) => {
+        terminalStatus.add(cb);
+        return () => terminalStatus.delete(cb);
+      },
+      ...overrides.terminal,
+    },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.
       open: async (target) => {
@@ -596,6 +644,19 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
           listeners.delete(cb);
         };
       },
+      active: async () => activeInject,
+      onActive: (cb) => {
+        activeListeners.add(cb);
+        return () => {
+          activeListeners.delete(cb);
+        };
+      },
+      pending: async () => structuredClone(singleEvents),
+      ack: async (ids) => {
+        for (let i = singleEvents.length - 1; i >= 0; i -= 1) {
+          if (ids.includes(singleEvents[i]?.eventId ?? '')) singleEvents.splice(i, 1);
+        }
+      },
       ...overrides.inject,
       // Dibungkus agar id terakhir tercatat (dipakai `emitProgress`) dan permintaan dapat diperiksa.
       run: async (req) => {
@@ -641,6 +702,17 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         message: 'Pembaruan otomatis tidak aktif di instalasi ini',
       }),
       openDownloads: async () => undefined,
+      download: async () => ({ status: 'unavailable' as const, message: 'Tidak aktif' }),
+      install: async () => ({ status: 'unavailable' as const, message: 'Tidak aktif' }),
+      state: async () => ({ status: 'idle' as const }),
+      onState: () => () => undefined,
+      reportUnsaved: async () => undefined,
+      onStopping: (cb) => {
+        stoppingListeners.add(cb);
+        return () => {
+          stoppingListeners.delete(cb);
+        };
+      },
       check: async () => ({
         status: 'unavailable' as const,
         message: 'Pembaruan otomatis tidak aktif di instalasi ini',
@@ -769,6 +841,11 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     emitProgress: (progress, id) => emit({ id: id ?? lastInjectId, ...progress }),
     pendingList,
     draftRows,
+    singleEvents,
+    emitActive: (next) => {
+      activeInject = next;
+      for (const listener of [...activeListeners]) listener(next);
+    },
     injectRequests,
     multiCalls,
     multiEvents,
@@ -802,6 +879,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     routerCheckManual,
     get routerState() {
       return routerState;
+    },
+    emitStopping: (stopping) => {
+      for (const listener of [...stoppingListeners]) listener(stopping);
     },
     emitRouter: (patch) => {
       routerState = { ...routerState, ...patch };

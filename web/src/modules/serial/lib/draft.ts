@@ -19,8 +19,10 @@ import {
   splitSerialInput,
   splitSerialPairInput,
 } from '@shared/serials';
+import { newUuid } from '@/lib/uuid';
 import type { ProofPhotoRef } from './proof-source';
 import { applyRowVerdict, rowVerdict, type StagingQcForm, toRowQcForm } from './qc-form';
+import type { DraftProofUploads } from './use-draft-proof-uploads';
 
 /** Pesan bila draft sudah memuat `SERIAL_LIMITS.tableRows` baris (jalur item wajib foto menolak dari awal). */
 export const DRAFT_FULL_NOTE = `Draft sudah penuh (maks. ${SERIAL_LIMITS.tableRows} baris). Simpan dulu atau hapus beberapa baris sebelum menambah serial.`;
@@ -104,6 +106,8 @@ export interface StagingRow {
   source: 'manual' | 'countrylock';
   /** Hasil inject Country Lock terakhir perangkat ini; ikut disimpan ke riwayat Serial Number. */
   inject?: SerialInject;
+  /** Percobaan inject yang terakhir menentukan Item/BU/lokasi baris; peristiwa yang lebih lama tidak boleh menimpanya. */
+  injectTarget?: { id: string; at: string };
   /** `null` = bawaan semua stiker yang berlaku; diisi klien saat opsi stiker dimuat. */
   stickers: StagingSticker[] | null;
   /**
@@ -145,6 +149,15 @@ export interface StagingRow {
    * baris tidak ditanyakan "sudah tercatat?" supaya dikirim ulang apa adanya dan dikenali server lewat `clientId`.
    */
   attempted?: true;
+  /** `sendKeyOf` isi yang terkirim saat server mungkin menyimpannya; beda saat Simpan = baris sudah disunting. */
+  sentKey?: string;
+  /**
+   * Baris dilepas dari kiriman yang mungkin sudah disimpan server (`recheck`: cek ulang; `new`: Catat Baru berstiker).
+   * Cek ulang berikutnya mencatat lagi dan memotong stok lagi, jadi Simpan meminta konfirmasi.
+   */
+  maybeSaved?: 'new' | 'recheck';
+  /** Nomor unit milik `maybeSaved`. */
+  maybeSavedUnit?: string[];
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -152,14 +165,22 @@ export interface StagingRow {
   unresolved?: ('item' | 'location' | 'stickers')[];
 }
 
+/** Perubahan tabel draft, dihitung atas daftar TERBARU (bukan salinan render yang bisa sudah basi). */
+export type RowsUpdate = (current: StagingRow[]) => StagingRow[];
+
 /**
  * Draft yang dimiliki pemanggil (mode terkontrol `RecordPage`): tabel dan penyimpanannya diatur dari luar, mis. draft
  * SQLite di aplikasi desktop. Tanpa ini `RecordPage` memakai state sendiri dan `localStorage` per pengguna.
  */
 export interface DraftControl {
   rows: StagingRow[];
-  /** Mengganti seluruh tabel (pemanggil menyimpannya). */
-  replace(next: StagingRow[]): void;
+  /**
+   * Mengganti tabel (pemanggil menyimpannya). Bentuk fungsi dijalankan sinkron atas daftar terbaru: wajib dipakai oleh
+   * penulis yang berangkat dari daftar lama (jawaban async, hasil unggahan), agar baris hasil inject tak tertimpa.
+   */
+  replace(next: StagingRow[] | RowsUpdate): void;
+  /** Antrean foto bukti milik pemilik draft; tiada = halaman memakai antreannya sendiri. */
+  proof?: DraftProofUploads | undefined;
   /** Penyimpanan terakhir gagal: peringatan "Draft tidak tersimpan otomatis" tampil. */
   saveFailed?: boolean;
 }
@@ -506,7 +527,12 @@ export function applyBulk(
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14). Baris
     // Cek ulang atas unit dua nomor dikecualikan: nomor unitnya dari catatan.
     const dropSerial2 = !(isRecheck(row) && unitHasTwo(row.existing)) && losesSerial2(effective);
-    const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
+    // Item/BU yang sama dipilih ulang bukan perubahan, kecuali untuk melunasi pilihan stiker yang belum jelas.
+    const resetStickers =
+      (effective.itemId !== undefined && effective.itemId !== row.itemId) ||
+      (effective.buId !== undefined && effective.buId !== row.buId) ||
+      ((effective.itemId !== undefined || effective.buId !== undefined) &&
+        row.unresolved?.includes('stickers') === true);
     const unresolved = row.unresolved?.filter(
       (key) =>
         !(
@@ -843,7 +869,7 @@ export function applyLookupCounted(
       };
     }
     // Tanda pertentangan lama tak berlaku lagi (mis. unit lain sudah dihapus): dicabut.
-    const base = isConflictFlag(row) ? clearOutcomeOf(row) : row;
+    const base = isConflictFlag(row) ? clearOutcome(row) : row;
     if (base !== row) touched = true;
     if (!existing) {
       if (!base.existing) return base;
@@ -877,7 +903,160 @@ export function applyLookupCounted(
   return { rows: final, changed };
 }
 
-function clearOutcomeOf(row: StagingRow): StagingRow {
+/**
+ * Isi baris yang menentukan apa yang disimpan server. Urutan `mode`, stiker, serial, SN 2 di depan dibaca
+ * `sentPartsOf`; jangan digeser.
+ */
+export function sendKeyOf(row: StagingRow): string {
+  return JSON.stringify([
+    row.mode ?? 'new',
+    row.stickers?.map((sticker) => `${sticker.stickerId}×${sticker.qty}`).sort() ?? null,
+    row.serial,
+    row.serial2 ?? '',
+    row.itemId,
+    row.buId,
+    row.testDate,
+    row.locationId,
+    row.sample,
+    row.note,
+    row.proofPhotos.map((photo) => photo.id),
+    row.qcForm ? toRowQcForm(row.qcForm) : null,
+    row.verdict ?? 'pass',
+    row.verdict === 'fail' ? (row.failNote ?? '') : '',
+  ]);
+}
+
+/** Baris yang disunting (jalur apa pun) sesudah terkirim: dilepas dari kiriman itu; selain itu apa adanya. */
+export function detachEditedRow(row: StagingRow): StagingRow {
+  if (row.sentKey === undefined || row.sentKey === sendKeyOf(row)) return row;
+  return detachSentRow(row, sentPartsOf(row.sentKey));
+}
+
+/** Mode, stiker, dan nomor isi yang terkirim, dibaca dari `sendKeyOf`: baris kini mungkin sudah disunting. */
+export function sentPartsOf(key: string): {
+  mode: 'new' | 'recheck';
+  stickers: true[];
+  serial: string;
+  serial2: string;
+} {
+  let parts: unknown[] = [];
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (Array.isArray(parsed)) parts = parsed;
+  } catch {
+    // Kunci dari penyimpanan yang rusak: dianggap tanpa isi.
+  }
+  const [mode, stickers, serial, serial2] = parts;
+  return {
+    mode: mode === 'recheck' ? 'recheck' : 'new',
+    stickers: mode !== 'recheck' && Array.isArray(stickers) && stickers.length > 0 ? [true] : [],
+    serial: typeof serial === 'string' ? serial : '',
+    serial2: typeof serial2 === 'string' ? serial2 : '',
+  };
+}
+
+/**
+ * Baris yang tak lagi sama dengan kiriman sebelumnya. `clientId` baru: server hanya membandingkan serial dan BU, jadi
+ * `clientId` lama dianggap kiriman ulang dan isi barunya terbuang diam-diam.
+ * `sent`: isi yang terkirim bila server mungkin sudah menyimpannya.
+ */
+export function detachSentRow(
+  row: StagingRow,
+  sent?: {
+    mode?: StagingRow['mode'];
+    stickers?: readonly unknown[] | null;
+    serial: string;
+    serial2?: string;
+  },
+): StagingRow {
+  const { attempted: _sent, sentKey: _key, ...rest } = clearOutcome(row);
+  const maybeSaved =
+    sent?.mode === 'recheck'
+      ? 'recheck'
+      : (row.maybeSaved ?? (sent?.stickers?.length ? 'new' : undefined));
+  // Unit yang mungkin tersimpan dicatat bersama penandanya: serial baris masih bisa diganti lalu dikembalikan.
+  const maybeSavedUnit =
+    sent && (sent.mode === 'recheck' || sent.stickers?.length)
+      ? [...new Set([...(row.maybeSavedUnit ?? []), sent.serial, sent.serial2 ?? ''])].filter(
+          Boolean,
+        )
+      : row.maybeSavedUnit;
+  return {
+    ...rest,
+    clientId: newUuid(),
+    ...(maybeSaved ? { maybeSaved } : {}),
+    ...(maybeSavedUnit ? { maybeSavedUnit } : {}),
+  };
+}
+
+/** Baris Cek ulang yang Simpan-nya dapat mencatat dan memotong stok dua kali. */
+export function isRepeatRecheck(row: StagingRow): boolean {
+  return (
+    isRecheck(row) &&
+    // Kirim ulang dengan `clientId` yang sama dikenali server, bukan cek ulang baru.
+    !row.attempted &&
+    // Penanda tanpa catatan unit (draf lama) dianggap milik unit baris ini.
+    (row.maybeSavedUnit === undefined ||
+      [...serialsOf(row), ...(row.existing?.serials ?? [])].some((number) =>
+        row.maybeSavedUnit?.includes(number),
+      )) &&
+    (row.maybeSaved === 'recheck' || (row.maybeSaved === 'new' && (row.stickers?.length ?? 0) > 0))
+  );
+}
+
+/** Isian yang menentukan apa yang disimpan server dan dapat diganti dari luar halaman (inject ulang Country Lock). */
+export function sameSendTarget(a: StagingRow, b: StagingRow): boolean {
+  return (
+    a.itemId === b.itemId &&
+    a.buId === b.buId &&
+    a.locationId === b.locationId &&
+    (a.serialCount ?? 1) === (b.serialCount ?? 1) &&
+    a.verdict === b.verdict &&
+    a.failNote === b.failNote &&
+    JSON.stringify(a.qcForm) === JSON.stringify(b.qcForm)
+  );
+}
+
+export const RETARGETED_SAVED_MESSAGE =
+  'Baris berubah selagi disimpan: yang tersimpan isi lama. Periksa di daftar Serial.';
+
+/** Penolakan server atas `sent`; bila baris sudah berganti, disebut milik isi lama. */
+export function rejectionFor(
+  sent: StagingRow | undefined,
+  row: StagingRow,
+  reason: string,
+): string {
+  return sent && !sameSendTarget(sent, row)
+    ? `Baris berubah selagi dikirim. Isi lama ditolak: ${reason}`
+    : reason;
+}
+
+/**
+ * Baris yang targetnya berganti selagi `sent` dikirim dilepas dari kiriman itu (tetap di tabel). `saved`: server sudah
+ * memakai foto buktinya.
+ */
+export function detachRetargeted(
+  rows: readonly StagingRow[],
+  sent: readonly StagingRow[],
+  message: string,
+  saved: boolean,
+  mayBeStored = saved,
+): StagingRow[] {
+  const before = new Map(sent.map((row) => [row.clientId, row]));
+  return rows.map((row) => {
+    const was = before.get(row.clientId);
+    if (!was || sameSendTarget(was, row)) return row;
+    return {
+      ...detachSentRow(row, mayBeStored ? was : undefined),
+      result: 'error',
+      message,
+      ...(saved ? { proofPhotos: [] } : {}),
+    };
+  });
+}
+
+/** Baris tanpa hasil Simpan sebelumnya (isinya berubah). */
+export function clearOutcome(row: StagingRow): StagingRow {
   const { result: _result, message: _message, ...rest } = row;
   return rest;
 }
@@ -971,7 +1150,7 @@ export function applyResults(
     }
     if (entry.result === 'created' || entry.result === 'rechecked') continue;
     // Server sudah menjawab pasti: baris tak lagi "mungkin tersimpan".
-    const { attempted: _answered, ...kept } = row;
+    const { attempted: _answered, sentKey: _key, ...kept } = row;
     next.push({
       ...kept,
       result: entry.result,

@@ -16,6 +16,8 @@ export interface RescanWarningDialogProps {
   warnings: readonly RescanWarning[];
   /** Ringkasan isian (langkah konfirmasi Simpan); digabung dengan daftar cek ulang dalam satu dialog. */
   summary?: SaveConfirmSummary;
+  /** Baris Cek ulang yang mungkin sudah tersimpan oleh kiriman sebelumnya. */
+  repeats?: readonly { clientId: string; serial: string }[];
   onContinue(): void;
   onCancel(): void;
 }
@@ -83,19 +85,19 @@ export function RescanWarningDialog({
   open,
   warnings,
   summary,
+  repeats = [],
   onContinue,
   onCancel,
 }: RescanWarningDialogProps) {
   const shown = warnings.slice(0, RESCAN_LIST_MAX);
   const rest = warnings.length - shown.length;
   const hasWarnings = warnings.length > 0;
+  const asks = hasWarnings || repeats.length > 0;
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {hasWarnings ? 'Lanjut atau tidak?' : 'Simpan catatan ini?'}
-          </AlertDialogTitle>
+          <AlertDialogTitle>{asks ? 'Lanjut atau tidak?' : 'Simpan catatan ini?'}</AlertDialogTitle>
           <AlertDialogDescription>
             {hasWarnings
               ? `${warnings.length} serial ini sudah dicatat di BU dan lokasi yang sama. Kalau memang mau dicek ulang, lanjutkan; kalau tidak sengaja, batalkan dan periksa lagi tabelnya.`
@@ -130,12 +132,32 @@ export function RescanWarningDialog({
             {rest > 0 ? <li className="text-muted-foreground">dan {rest} lainnya</li> : null}
           </ul>
         ) : null}
+        {repeats.length > 0 ? (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium text-warning-text">
+              Cek ulang baris ini mungkin sudah tersimpan. Simpan lagi akan mencatat cek ulang baru
+              dan memotong stok stiker lagi.
+            </p>
+            <ul className="space-y-1" aria-label="Cek ulang yang mungkin dobel">
+              {repeats.slice(0, RESCAN_LIST_MAX).map((row) => (
+                <li key={row.clientId} className="break-words font-mono">
+                  {row.serial}
+                </li>
+              ))}
+              {repeats.length > RESCAN_LIST_MAX ? (
+                <li className="text-muted-foreground">
+                  dan {repeats.length - RESCAN_LIST_MAX} lainnya
+                </li>
+              ) : null}
+            </ul>
+          </div>
+        ) : null}
         <AlertDialogFooter>
           <Button type="button" variant="outline" color="primary" onClick={onCancel}>
             Batal
           </Button>
           <Button type="button" color="primary" onClick={onContinue}>
-            {hasWarnings ? 'Lanjut menyimpan' : 'Simpan'}
+            {asks ? 'Lanjut menyimpan' : 'Simpan'}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

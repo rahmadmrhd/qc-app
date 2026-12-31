@@ -1,9 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { AppUpdateState } from '@countrylock/bridge-contract';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type AppUpdaterLike,
+  BUSY_RETRY_MS,
   CHECK_INTERVAL_MS,
   createAppUpdater,
   DOWNLOAD_MAX_MS,
+  PROGRESS_POLL_MS,
   START_DELAY_MS,
   shouldRunAppUpdater,
 } from './app-updater';
@@ -50,7 +53,11 @@ const available = (version: string, notes: string | null = 'Perbaikan kecil.') =
 });
 const none = () => ({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } });
 
-function harness(answers: number[], checkResult: unknown = available('1.1.0')): Harness {
+function harness(
+  answers: number[],
+  checkResult: unknown = available('1.1.0'),
+  over: Partial<Parameters<typeof createAppUpdater>[0]> = {},
+): Harness {
   const updater = {
     autoDownload: true,
     autoInstallOnAppQuit: false,
@@ -78,6 +85,7 @@ function harness(answers: number[], checkResult: unknown = available('1.1.0')): 
       const entry = timers[handle as number];
       if (entry) entry.cleared = true;
     },
+    ...over,
   });
   return {
     updater,
@@ -269,43 +277,30 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
     expect(h.showMessageBox).not.toHaveBeenCalled();
   });
 
-  it('inject berjalan: busy tanpa memeriksa pembaruan', async () => {
-    const h = harness([], available('1.1.0'));
+  it('inject berjalan: menunggu dulu, baru memeriksa, mengunduh, dan memasang', async () => {
+    vi.useFakeTimers();
+    const h = harness([], available('1.1.0'), {
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+    });
     h.busy.value = true;
-    const result = await h.api.updateNow();
-    expect(result.status).toBe('busy');
+    const result = h.api.updateNow();
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(h.updater.checkForUpdates).not.toHaveBeenCalled();
-    // Bawaan (tanpa `busyMessage` disuntik): teks lama "Inject sedang berjalan...".
-    expect(result.message).toBe('Inject sedang berjalan, tunggu selesai dulu');
+    h.busy.value = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await result).status).toBe('restarting');
+    expect(h.updater.quitAndInstall).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 
-  // Perbaikan final item #3 (K13): `busyMessage` BARU (dep opsional) memungkinkan `index.ts` membedakan pesan
-  // sibuk-karena-inject dari sibuk-karena-penerapan-router -- sebelumnya SATU teks tetap untuk semua sebab.
-  it('busyMessage disuntik: pesan "busy" memakai teks itu, BERBEDA dari teks bawaan inject', async () => {
-    const updater = {
-      autoDownload: true,
-      autoInstallOnAppQuit: false,
-      disableDifferentialDownload: false,
-      checkForUpdates: vi.fn(async () => available('1.1.0')),
-      downloadUpdate: vi.fn(async () => []),
-      quitAndInstall: vi.fn(),
-    } as Harness['updater'];
-    const api = createAppUpdater({
-      updater,
-      dialog: { showMessageBox: vi.fn(async () => ({ response: 1 })) },
+  it('busyMessage disuntik: check() memakai teks itu, BERBEDA dari teks bawaan inject', async () => {
+    const h = harness([], available('1.1.0'), {
       isBusy: () => true,
       busyMessage: () => 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu',
-      log: () => undefined,
-      setTimer: () => 0,
-      clearTimer: () => undefined,
     });
-    const result = await api.updateNow();
-    expect(result.status).toBe('busy');
-    expect(result.message).toBe(
-      'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu',
-    );
-    expect(result.message).not.toBe('Inject sedang berjalan, tunggu selesai dulu');
-    expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    expect(await h.api.check()).toMatchObject({
+      message: 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu',
+    });
   });
 
   it('checkForUpdates melempar: failed dan pesan tak memuat isi galat mentah', async () => {
@@ -334,7 +329,7 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
     expect(h.logs[0]?.length ?? 0).toBeLessThan(300);
   });
 
-  it('saat checkNow sedang berjalan: busy; panggilan kedua saat updateNow berjalan juga busy', async () => {
+  it('saat checkNow sedang berjalan: busy; panggilan kedua saat updateNow berjalan ditumpangkan', async () => {
     const h = harness([], available('1.1.0'));
     let release: (value: unknown) => void = () => undefined;
     h.updater.checkForUpdates.mockImplementation(
@@ -345,15 +340,18 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
     expect(second.status).toBe('busy');
     release(none());
     await first;
-    // updateNow yang sedang menunggu juga menahan panggilan berikutnya.
+    // Panggilan kedua menumpang yang pertama: satu pengecekan saja.
+    h.updater.checkForUpdates.mockClear();
     h.updater.checkForUpdates.mockImplementation(
       () => new Promise((resolve) => (release = resolve)),
     );
     const running = h.api.updateNow();
-    const again = await h.api.updateNow();
-    expect(again.status).toBe('busy');
+    const again = h.api.updateNow();
+    await Promise.resolve();
+    await Promise.resolve();
     release(none());
-    await running;
+    expect(await again).toEqual(await running);
+    expect(h.updater.checkForUpdates).toHaveBeenCalledOnce();
   });
 });
 
@@ -457,7 +455,10 @@ describe('unduhan', () => {
     const { api, timers, cancel } = setup();
     const result = api.updateNow('1.1.0');
     await new Promise((resolve) => setImmediate(resolve));
-    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([[DOWNLOAD_MAX_MS, false]]);
+    expect(timers.map((entry) => [entry.ms, entry.cleared])).toEqual([
+      [DOWNLOAD_MAX_MS, false],
+      [PROGRESS_POLL_MS, false],
+    ]);
     expect(cancel).not.toHaveBeenCalled();
     timers[0]?.fn();
     expect(cancel).toHaveBeenCalledOnce();
@@ -469,7 +470,7 @@ describe('unduhan', () => {
     const { api, timers, downloadUpdate } = setup();
     downloadUpdate.mockResolvedValue(undefined);
     expect((await api.updateNow('1.1.0')).status).toBe('restarting');
-    expect(timers.map((entry) => entry.cleared)).toEqual([true]);
+    expect(timers.every((entry) => entry.cleared)).toBe(true);
   });
 
   it('versi beda dari yang dikonfirmasi tak diunduh', async () => {
@@ -477,5 +478,213 @@ describe('unduhan', () => {
     expect((await api.updateNow('1.0.9')).status).toBe('failed');
     expect(downloadUpdate).not.toHaveBeenCalled();
     expect(quitAndInstall).not.toHaveBeenCalled();
+  });
+});
+
+describe('progres, unduh-saja, dan pasang saat ditutup (jembatan v30)', () => {
+  function setup(over: Partial<Parameters<typeof createAppUpdater>[0]> = {}) {
+    const states: AppUpdateState[] = [];
+    let finish: (error?: Error) => void = () => undefined;
+    const updater = {
+      autoDownload: true,
+      autoInstallOnAppQuit: false,
+      disableDifferentialDownload: false,
+      checkForUpdates: vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: { version: '1.1.0', files: [{ size: 100 }] },
+      })),
+      downloadUpdate: vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = (error) => (error ? reject(error) : resolve([]));
+          }),
+      ),
+      quitAndInstall: vi.fn(),
+    };
+    const bytes = { value: 0 };
+    const flags = { busy: false, install: false, restart: false, marked: true };
+    const calls: string[] = [];
+    const api = createAppUpdater({
+      updater,
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      isBusy: () => flags.busy,
+      installHold: () => (flags.install ? 'Simpan isian dulu' : null),
+      restartHold: () => (flags.restart ? 'Tutup terminal dulu' : null),
+      markRelaunch: () => {
+        calls.push('mark');
+        return flags.marked;
+      },
+      clearRelaunch: () => calls.push('clear'),
+      downloadedBytes: () => bytes.value,
+      onState: (state) => states.push(state),
+      log: () => undefined,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
+      ...over,
+    });
+    return { api, updater, states, bytes, flags, calls, finish: (e?: Error) => finish(e) };
+  }
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function ready(h: ReturnType<typeof setup>) {
+    const done = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish();
+    return done;
+  }
+
+  it('progres dari ukuran berkas sementara, dijepit ke ukuran manifest, lalu siap tanpa memasang', async () => {
+    const h = setup();
+    const done = h.api.download('1.1.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.api.state()).toEqual({
+      status: 'downloading',
+      version: '1.1.0',
+      transferred: 0,
+      total: 100,
+    });
+    h.bytes.value = 40;
+    await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
+    expect(h.api.state()).toMatchObject({ transferred: 40 });
+    h.bytes.value = 500;
+    await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
+    expect(h.api.state()).toMatchObject({ transferred: 100 });
+    h.finish();
+    expect((await done).status).toBe('ready');
+    expect(h.api.state()).toEqual({ status: 'ready', version: '1.1.0' });
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('unduhan gagal (juga sesudah pernah siap) = idle dengan pesan, tak ada yang dipasang', async () => {
+    const h = setup();
+    await ready(h);
+    const done = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish(new Error('terputus'));
+    expect((await done).status).toBe('failed');
+    expect(h.api.state()).toMatchObject({ status: 'idle', error: expect.any(String) });
+    expect(h.api.installOnClose()).toBe(false);
+    expect(h.api.installNow().status).toBe('unavailable');
+  });
+
+  it('versi yang dikonfirmasi sudah berganti: tak diunduh', async () => {
+    const h = setup();
+    expect((await h.api.download('9.9.9')).status).toBe('failed');
+    expect(h.updater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it('installNow: ditahan inject dan kegiatan dengan alasannya; terminal hidup tak menahan', async () => {
+    const h = setup();
+    expect(h.api.installNow().status).toBe('unavailable');
+    await ready(h);
+    h.flags.busy = true;
+    expect(h.api.installNow().status).toBe('busy');
+    h.flags.busy = false;
+    h.flags.install = true;
+    expect(h.api.installNow()).toEqual({ status: 'busy', message: 'Simpan isian dulu' });
+    h.flags.install = false;
+    // Terminal hidup hanya menahan mulai ulang yang tak diminta.
+    h.flags.restart = true;
+    expect(h.api.installNow().status).toBe('restarting');
+    expect(h.calls).toEqual(['clear']);
+    expect(h.updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('installOnClose ditahan inject; kegiatan yang sudah dikonfirmasi tidak menahannya', async () => {
+    const h = setup();
+    await ready(h);
+    h.flags.busy = true;
+    expect(h.api.installOnClose()).toBe(false);
+    expect(h.calls).toEqual([]);
+    h.flags.busy = false;
+    h.flags.install = true;
+    h.flags.restart = true;
+    expect(h.api.installOnClose()).toBe(true);
+  });
+
+  it('updateNow (layar penahan) menunggu kegiatan selesai dengan tenang, baru memasang', async () => {
+    const h = setup();
+    await ready(h);
+    h.flags.restart = true;
+    const update = h.api.updateNow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    // Unduhan ulang (dari cache) selesai, lalu menunggu.
+    h.finish();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    h.flags.restart = false;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await update).status).toBe('restarting');
+    expect(h.updater.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it('dialog OS "Mulai ulang": unduhan hilang selagi dialog terbuka = tak memasang', async () => {
+    let answer: (value: { response: number }) => void = () => undefined;
+    let call = 0;
+    const h = setup({
+      dialog: {
+        showMessageBox: () =>
+          call++ === 0
+            ? Promise.resolve({ response: 0 })
+            : new Promise((resolve) => (answer = resolve)),
+      },
+    });
+    // Tawaran pertama ditahan; dialognya muncul dari pewaktu coba ulang, di luar kunci `running`.
+    h.flags.restart = true;
+    void h.api.checkNow();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    h.flags.restart = false;
+    await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS);
+    const again = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish(new Error('terputus'));
+    await again;
+    answer({ response: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('installOnClose: tulis penanda lalu pasang senyap; penanda gagal = tak memasang', async () => {
+    const h = setup();
+    await ready(h);
+    h.flags.marked = false;
+    expect(h.api.installOnClose()).toBe(false);
+    h.flags.marked = true;
+    expect(h.api.installOnClose()).toBe(true);
+    expect(h.updater.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true);
+  });
+
+  it('updateNow menumpangi unduhan yang sedang berjalan lalu memasang', async () => {
+    const h = setup();
+    const first = h.api.download();
+    await vi.advanceTimersByTimeAsync(0);
+    const update = h.api.updateNow();
+    h.finish();
+    await first;
+    expect((await update).status).toBe('restarting');
+    expect(h.updater.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(h.updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('installNow tetap jalan selagi dialog OS "Mulai ulang" masih terbuka', async () => {
+    let call = 0;
+    const h = setup({
+      dialog: {
+        showMessageBox: () =>
+          call++ === 0 ? Promise.resolve({ response: 0 }) : new Promise(() => undefined),
+      },
+    });
+    void h.api.checkNow();
+    await vi.advanceTimersByTimeAsync(0);
+    h.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.api.installNow().status).toBe('restarting');
   });
 });

@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 
 export interface SelectionBarProps {
   count: number;
-  onEdit(): void;
+  /** Tanpa ini tak ada tombol Edit (daftar hanya-baca). */
+  onEdit?(): void;
   onRemove(): void;
   onClear(): void;
 }
@@ -36,7 +37,7 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
       <section
         aria-label="Aksi baris terpilih"
         data-tour="serial-bulk"
-        className="fixed inset-x-0 bottom-0 z-40 narrow:m-0 flex items-center gap-2 border-t bg-background px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
+        className="fixed inset-x-0 bottom-[var(--status-bar-h,0px)] z-40 narrow:m-0 flex items-center gap-2 border-t bg-background px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
       >
         <SelectModeSummary
           count={count}
@@ -49,9 +50,11 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
             <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
               Hapus
             </Button>
-            <Button type="button" size="sm" onClick={onEdit}>
-              Edit
-            </Button>
+            {onEdit ? (
+              <Button type="button" size="sm" onClick={onEdit}>
+                Edit
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </section>
@@ -61,7 +64,7 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
     <section
       aria-label="Aksi baris terpilih"
       data-tour="serial-bulk"
-      className="fixed inset-x-0 bottom-0 z-40 narrow:m-0 flex flex-wrap items-center gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] wide:sticky wide:inset-x-auto wide:top-[var(--headroom-offset,0px)] wide:bottom-auto wide:z-20 wide:rounded-lg wide:border wide:bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] wide:p-3 wide:shadow-sm"
+      className="fixed inset-x-0 bottom-[var(--status-bar-h,0px)] z-40 narrow:m-0 flex flex-wrap items-center gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] wide:sticky wide:inset-x-auto wide:top-[var(--headroom-offset,0px)] wide:bottom-auto wide:z-20 wide:rounded-lg wide:border wide:bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] wide:p-3 wide:shadow-sm"
     >
       <Button type="button" variant="ghost" color="primary" size="sm" onClick={onClear}>
         Batalkan pilihan
@@ -74,9 +77,11 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
         <Button type="button" variant="soft" color="destructive" size="sm" onClick={onRemove}>
           Hapus
         </Button>
-        <Button type="button" size="sm" onClick={onEdit}>
-          Edit
-        </Button>
+        {onEdit ? (
+          <Button type="button" size="sm" onClick={onEdit}>
+            Edit
+          </Button>
+        ) : null}
       </div>
     </section>
   );

@@ -508,6 +508,48 @@ describe('createInjectRunner', () => {
 // berperilaku sama seperti sebelum Task 16, tanpa perlu diubah). Butir 70: `info` tahap `verifying` diisi dari
 // `req.knownInfo` (bacaan pra-skrip, dikirim pemanggil) SEGERA, bukan menunggu `readDeviceInfo` yang baru — skrip
 // inject rutin diakhiri reboot perangkat sehingga bacaan baru nyaris selalu time-out.
+describe('createInjectRunner: onScriptStart', () => {
+  test('dipanggil sekali sebelum baris pertama, tidak bila sambungan gagal', async () => {
+    installBundle();
+    const onScriptStart = vi.fn();
+    const { deps, runner } = setup({
+      onScriptStart,
+      runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        opts.onLineSent?.(0);
+        opts.onLineSent?.(1);
+        return { ok: true, reason: 'completed' };
+      }),
+    });
+    await runner.run(input(), new AbortController().signal);
+    expect(onScriptStart.mock.calls).toEqual([[input().id]]);
+    onScriptStart.mockClear();
+    vi.mocked(deps.runInject).mockResolvedValueOnce({ ok: false, reason: 'connect' });
+    await runner.run(input(), new AbortController().signal);
+    expect(onScriptStart).not.toHaveBeenCalled();
+  });
+});
+
+describe('createInjectRunner: onScriptRefused', () => {
+  test('dipanggil hanya bila sesi menyatakan perangkat tak tersentuh', async () => {
+    installBundle();
+    const onScriptRefused = vi.fn();
+    const { deps, runner } = setup({
+      onScriptRefused,
+      runInject: vi.fn(async () => ({
+        ok: false,
+        reason: 'error' as const,
+        untouched: true as const,
+      })),
+    });
+    await runner.run(input(), new AbortController().signal);
+    expect(onScriptRefused.mock.calls).toEqual([[input().id]]);
+    onScriptRefused.mockClear();
+    vi.mocked(deps.runInject).mockResolvedValueOnce({ ok: false, reason: 'error' });
+    await runner.run(input(), new AbortController().signal);
+    expect(onScriptRefused).not.toHaveBeenCalled();
+  });
+});
+
 describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () => {
   const KNOWN_INFO = { model: 'EdgeRouter', serial: 'SN123', country: 'ID' };
 

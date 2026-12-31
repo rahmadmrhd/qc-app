@@ -24,7 +24,7 @@ vi.mock('sonner', () => ({
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 
-import { CountryLockPage } from './country-lock-page';
+import { pageWithRuntime } from './test-page';
 
 // Catat Serial Number bersama di halaman Country Lock desktop (draft SQLite, serial hasil inject terkunci).
 
@@ -75,9 +75,7 @@ function renderPage(
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <CountryLockPage bridge={bridge} {...props} />
-    </QueryClientProvider>,
+    <QueryClientProvider client={client}>{pageWithRuntime(bridge, props)}</QueryClientProvider>,
   );
   return bridge;
 }
@@ -137,7 +135,7 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     bridge.draftRows.push(savedRow('AB12'));
     renderPage(bridge, { canRecord: true });
     await openDraftTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AB12' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Detail AB12' }));
     const form = await screen.findByRole('dialog', { name: /Ubah baris/ });
     expect(form).toHaveTextContent('AB12');
     // Satu dialog saja: dialog Catat tidak ikut terbuka di bawahnya.
@@ -153,7 +151,7 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     renderPage(bridge, { canRecord: true });
     await openDraftTab();
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus AB12' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Hapus 1 baris' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
     await waitFor(() =>
       expect(bridge.draftRows.map((row) => (row as { serial: string }).serial)).toEqual(['CD34']),
     );

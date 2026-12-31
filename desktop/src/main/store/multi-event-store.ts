@@ -4,17 +4,21 @@
 // Pragma mengikuti `draft-store.ts` (busy_timeout dulu, lalu WAL): dua sambungan ke berkas yang sama menunggu, bukan gagal.
 
 import { DatabaseSync } from 'node:sqlite';
+import type { SingleInjectEvent } from '@countrylock/bridge-contract';
 import type { InjectedEvent } from '@countrylock/multi/types';
 
-export interface MultiEventStore {
-  /** Idempoten pada `eventId`: peristiwa yang sama tidak menjadi dua baris (isi pertama dipertahankan). Melempar bila gagal. */
-  add(event: InjectedEvent): void;
+export interface EventStore<T extends { eventId: string }> {
+  /** Idempoten pada `eventId` (Multi: isi pertama dipertahankan; Tunggal: isi terakhir menang). Melempar bila gagal. */
+  add(event: T): void;
   /** Peristiwa yang belum di-ack, urut masuk. Baris rusak dibuang, bukan melempar. */
-  list(): InjectedEvent[];
+  list(): T[];
   /** Membuang peristiwa yang disebut; id tak dikenal aman. */
   ack(eventIds: readonly string[]): void;
   close(): void;
 }
+
+export type MultiEventStore = EventStore<InjectedEvent>;
+export type SingleEventStore = EventStore<SingleInjectEvent>;
 
 const BUSY_TIMEOUT_MS = 5000;
 const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -66,7 +70,50 @@ function parseEvent(json: string, expectedId: string): InjectedEvent | null {
   };
 }
 
+const SINGLE_FIELDS = [
+  ...TARGET_FIELDS,
+  'brandId',
+  'at',
+  'serial',
+  'model',
+  'country',
+  'address',
+  'message',
+  'firmware',
+  'interface',
+] as const;
+
+function parseSingleEvent(json: string, expectedId: string): SingleInjectEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const e = value as Record<string, unknown>;
+  if (e.eventId !== expectedId || !EVENT_ID.test(expectedId)) return null;
+  if (!SINGLE_FIELDS.every((field) => isString(e[field]))) return null;
+  if (e.outcome !== 'success' && e.outcome !== 'failed' && e.outcome !== 'cancelled') return null;
+  if (e.serialCount !== 1 && e.serialCount !== 2) return null;
+  if (e.scriptDone !== undefined && typeof e.scriptDone !== 'boolean') return null;
+  return e as unknown as SingleInjectEvent;
+}
+
 export function openMultiEventStore(file: string): MultiEventStore {
+  return openEventStore(file, 'multi_injected', 'IGNORE', parseEvent);
+}
+
+export function openSingleEventStore(file: string): SingleEventStore {
+  return openEventStore(file, 'single_injected', 'REPLACE', parseSingleEvent);
+}
+
+function openEventStore<T extends { eventId: string }>(
+  file: string,
+  table: 'multi_injected' | 'single_injected',
+  conflict: 'IGNORE' | 'REPLACE',
+  parse: (json: string, expectedId: string) => T | null,
+): EventStore<T> {
   let db: DatabaseSync;
   let opened: DatabaseSync | undefined;
   try {
@@ -75,7 +122,7 @@ export function openMultiEventStore(file: string): MultiEventStore {
     db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA synchronous = FULL');
-    db.exec(`CREATE TABLE IF NOT EXISTS multi_injected (
+    db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
       event_id TEXT PRIMARY KEY NOT NULL,
       json TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -87,17 +134,17 @@ export function openMultiEventStore(file: string): MultiEventStore {
       // Sudah tertutup.
     }
     throw new Error(
-      `Berkas peristiwa Multi rusak atau tidak dapat dibuka: ${(error as Error).message ?? 'galat tak dikenal'}`,
+      `Berkas peristiwa inject rusak atau tidak dapat dibuka: ${(error as Error).message ?? 'galat tak dikenal'}`,
     );
   }
 
   let closed = false;
   const insert = db.prepare(
-    'INSERT OR IGNORE INTO multi_injected (event_id, json, created_at) VALUES (?, ?, ?)',
+    `INSERT OR ${conflict} INTO ${table} (event_id, json, created_at) VALUES (?, ?, ?)`,
   );
   // `rowid` (bukan `created_at`) menentukan urutan: cap waktu dapat sama dalam satu milidetik.
-  const selectAll = db.prepare('SELECT event_id, json FROM multi_injected ORDER BY rowid');
-  const remove = db.prepare('DELETE FROM multi_injected WHERE event_id = ?');
+  const selectAll = db.prepare(`SELECT event_id, json FROM ${table} ORDER BY rowid`);
+  const remove = db.prepare(`DELETE FROM ${table} WHERE event_id = ?`);
 
   /** Menjalankan `body` dalam satu transaksi tulis (BEGIN IMMEDIATE: dua penulis tak saling menyela). */
   const inTransaction = (body: () => void): void => {
@@ -123,10 +170,10 @@ export function openMultiEventStore(file: string): MultiEventStore {
     },
     list() {
       const rows = selectAll.all() as unknown as Array<{ event_id: string; json: string }>;
-      const events: InjectedEvent[] = [];
+      const events: T[] = [];
       const broken: string[] = [];
       for (const row of rows) {
-        const parsed = parseEvent(row.json, row.event_id);
+        const parsed = parse(row.json, row.event_id);
         if (parsed) events.push(parsed);
         else broken.push(row.event_id);
       }

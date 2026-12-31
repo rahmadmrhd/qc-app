@@ -80,7 +80,7 @@ export function useMulti(
    * Jumlah nomor per unit Tipe batch (2 = berpasangan), dibaca dari katalog lokal di sisi web (peristiwa mesin Multi tak
    * membawanya). Baris Multi item pair lahir tanpa serial2 (belum lengkap), seperti mode tunggal.
    */
-  serialCountOf?: (itemId: string) => 1 | 2,
+  serialCountOf?: (itemId: string) => 1 | 2 | undefined,
 ): UseMulti {
   const supported =
     bridge.version >= MULTI_BRIDGE_VERSION &&
@@ -194,11 +194,13 @@ export function useMulti(
         const pending = new Set<string>();
         for (const event of events) {
           try {
+            // Tipe tak dikenal katalog = jumlah nomor tak diketahui, bukan satu: baris yang ada tidak diubah.
+            const serialCount = serialCountOfRef.current?.(event.target.itemId);
             const result = await draftRef.current.addInjected({
               serial: event.serial,
               itemId: event.target.itemId,
               itemLabel: event.target.itemLabel,
-              serialCount: serialCountOfRef.current?.(event.target.itemId) === 2 ? 2 : 1,
+              ...(serialCount === undefined ? {} : { serialCount }),
               buId: event.target.buId,
               buLabel: event.target.buLabel,
               locationId: event.target.locationId,

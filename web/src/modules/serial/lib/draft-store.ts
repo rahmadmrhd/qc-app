@@ -289,6 +289,11 @@ function readRow(raw: unknown): StagingRow | null {
   if (raw.mode === 'new' || raw.mode === 'recheck') row.mode = raw.mode;
   const inject = readSerialInject(raw.inject);
   if (inject) row.inject = inject;
+  const target: unknown = Object.hasOwn(raw, 'injectTarget') ? raw.injectTarget : undefined;
+  if (typeof target === 'object' && target !== null) {
+    const { id, at } = target as Record<string, unknown>;
+    if (typeof id === 'string' && typeof at === 'string') row.injectTarget = { id, at };
+  }
   const proofMin = Object.hasOwn(raw, 'proofMin') ? raw.proofMin : undefined;
   if (typeof proofMin === 'number' && Number.isInteger(proofMin) && proofMin > 0 && proofMin <= 5) {
     row.proofMin = proofMin;
@@ -313,6 +318,11 @@ function readRow(raw: unknown): StagingRow | null {
     row.qcFormRequired = true;
   }
   if (raw.attempted === true) row.attempted = true;
+  if (typeof raw.sentKey === 'string') row.sentKey = raw.sentKey;
+  if (raw.maybeSaved === 'new' || raw.maybeSaved === 'recheck') row.maybeSaved = raw.maybeSaved;
+  if (Array.isArray(raw.maybeSavedUnit)) {
+    row.maybeSavedUnit = raw.maybeSavedUnit.filter((n): n is string => typeof n === 'string');
+  }
   const result = text(raw, 'result');
   if (notGood) {
     row.result = 'invalid';

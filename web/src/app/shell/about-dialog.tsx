@@ -55,7 +55,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   ];
   return (
     <Dialog open onOpenChange={(open) => !open && !locked && onClose()}>
-      <DialogContent aria-describedby={undefined} showCloseButton={!locked}>
+      <DialogContent aria-describedby={undefined} data-close-safe="" showCloseButton={!locked}>
         <DialogHeader>
           <div className="flex items-center gap-3">
             <img src="/favicon.svg" alt="" className="size-12 rounded-lg" />

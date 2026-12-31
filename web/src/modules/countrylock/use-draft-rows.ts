@@ -3,11 +3,17 @@ import type { PendingEntry } from '@countrylock/pending';
 import { normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginBusy } from '@/app/pwa/busy';
-import type { StagingRow } from '@/modules/serial/lib/draft';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
+import type { RowsUpdate, StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
-import { isIndonesia } from './lib/device-records';
-import { buildInjectedRow, type InjectedRowInput } from './lib/injected-row';
+import { injectNeedsRecheck } from './lib/device-records';
+import {
+  buildInjectedRow,
+  type InjectedRowInput,
+  retargetRow,
+  stampTargetEdits,
+} from './lib/injected-row';
 import { mergePending } from './lib/pending-migration';
 
 /** Pesan galat dari proses utama: awalan "Error invoking remote method ..." milik Electron dibuang. */
@@ -40,7 +46,7 @@ export interface DraftRows {
   /** Serial (bentuk web: MAC tanpa pemisah) sudah ada di draft. */
   isRegistered(serial: string): boolean;
   /** Mengganti seluruh tabel (dipakai `RecordPage` mode terkontrol); tersimpan tertunda. */
-  replace(next: StagingRow[]): void;
+  replace(next: StagingRow[] | RowsUpdate): void;
   /**
    * Menambah baris hasil inject lalu menyimpannya seketika; serial yang sudah ada tidak digandakan. Hasil `unsaved`
    * (penyimpanan gagal) menjaga peristiwa Multi tetap tertunda di proses utama sampai penyimpanan berhasil.
@@ -65,10 +71,14 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<StagingRow[]>([]);
   const [saveFailed, setSaveFailed] = useState(false);
+  // Baris yang gagal tersimpan hanya ada di memori: tampilan tidak boleh dimuat ulang sendiri sampai berhasil.
+  useUnsavedChanges(saveFailed);
 
   const rowsRef = useRef<StagingRow[]>([]);
   const readyRef = useRef(false);
   const dirtyRef = useRef(false);
+  /** Menandai "sibuk" selama simpan tertunda: aplikasi tak boleh dimulai ulang sebelum suntingan tersimpan. */
+  const pendingRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chainRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -89,6 +99,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     }
     dirtyRef.current = false;
     const release = beginBusy();
+    pendingRef.current?.();
+    pendingRef.current = null;
     const run = chainRef.current.then(async () => {
       // Snapshot dibaca saat gilirannya tiba: penyimpanan yang mengantre di belakang yang lambat selalu menulis keadaan
       // terbaru, bukan keadaan saat dipanggil.
@@ -162,15 +174,22 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
           .then(() => bridge.draft.save(rowsRef.current))
           .catch(() => undefined);
       }
+      const release = pendingRef.current;
+      pendingRef.current = null;
+      if (release) void chainRef.current.finally(release);
     },
     [bridge],
   );
 
   const replace = useCallback(
-    (next: StagingRow[]) => {
+    (change: StagingRow[] | RowsUpdate) => {
       if (!readyRef.current) return;
+      const changed = typeof change === 'function' ? change(rowsRef.current) : change;
+      if (changed === rowsRef.current) return;
+      const next = stampTargetEdits(rowsRef.current, changed, new Date().toISOString());
       setNow(next);
       dirtyRef.current = true;
+      pendingRef.current ??= beginBusy();
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => void persist(), AUTOSAVE_DELAY_MS);
     },
@@ -197,7 +216,12 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       if (!readyRef.current) throw new Error('Draft belum siap');
       const current = rowsRef.current;
       // Peristiwa Multi yang dikirim ulang (muat ulang renderer atau percobaan ulang) membawa `clientId` yang sama.
-      if (input.clientId !== undefined && current.some((row) => row.clientId === input.clientId)) {
+      // Yang membawa hasil inject diteruskan ke bawah: hasil pada baris itu mungkin belum ada atau lebih lama.
+      if (
+        input.clientId !== undefined &&
+        current.some((row) => row.clientId === input.clientId) &&
+        (input.inject === undefined || !isRegistered(input.serial))
+      ) {
         // Baris sudah di memori tetapi belum tersimpan: coba simpan lagi; aman di-ack hanya bila berhasil.
         if (unsavedRef.current.has(input.clientId)) {
           return (await persist()) ? 'duplicate' : 'unsaved';
@@ -207,10 +231,36 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       if (isRegistered(input.serial)) {
         // Inject ulang serial yang sudah ada di draft: hasil terbarunya tetap dicatat pada baris itu.
         const key = normalizeSerial(input.serial);
-        const known = current.find((row) => row.serial === key)?.inject;
+        const row = current.find((entry) => entry.serial === key);
+        if (!row) return 'duplicate';
+        const known = row.inject;
         const { inject } = input;
-        // Waktu yang sama = percobaan ulang peristiwa yang tadi gagal tersimpan: harus benar-benar disimpan dulu.
-        if (!inject || (known && Date.parse(known.at) > Date.parse(inject.at))) return 'duplicate';
+        // Target ikut percobaan terbaru selama baris belum sukses. Percobaan yang sama (tahap verifikasi lalu hasil
+        // akhirnya) atau peristiwa lama yang diputar ulang tidak menimpa pilihan atau suntingan sesudahnya.
+        const id = input.clientId;
+        const at = inject?.at ?? new Date().toISOString();
+        const newer =
+          (id === undefined || (id !== row.clientId && id !== row.injectTarget?.id)) &&
+          Date.parse(at) > Date.parse(row.injectTarget?.at ?? row.capturedAt);
+        // Percobaan dicatat juga pada baris sukses: sesudah hasilnya turun, putaran ulang peristiwa yang sama tidak
+        // boleh terbaca sebagai percobaan baru.
+        if (newer) {
+          const next: StagingRow = {
+            ...(known?.outcome === 'success' ? row : retargetRow(row, input)),
+            ...(id === undefined ? {} : { injectTarget: { id, at } }),
+          };
+          setNow(current.map((entry) => (entry === row ? next : entry)));
+        }
+        // Hasil yang lebih lama diabaikan; hasil sukses juga tidak diturunkan oleh yang berwaktu sama. Waktu yang sama
+        // selain itu = percobaan ulang peristiwa yang tadi gagal tersimpan: harus benar-benar disimpan dulu.
+        const stale =
+          inject !== undefined &&
+          known !== undefined &&
+          (Date.parse(known.at) > Date.parse(inject.at) ||
+            (known.outcome === 'success' &&
+              inject.outcome !== 'success' &&
+              known.at === inject.at));
+        if (!inject || stale) return !newer || (await persist()) ? 'duplicate' : 'unsaved';
         return (await recordInject(input.serial, inject)) ? 'duplicate' : 'unsaved';
       }
       if (current.length >= SERIAL_LIMITS.tableRows) return 'full';
@@ -225,20 +275,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     [isRegistered, persist, recordInject, setNow],
   );
 
-  // Baris yang gagal tersimpan hanya ada di memori: tampilan tidak boleh dimuat ulang sendiri sampai berhasil.
-  useEffect(() => (saveFailed ? beginBusy() : undefined), [saveFailed]);
-
   const needsRecheck = useMemo(
-    () =>
-      new Set(
-        rows
-          .filter(
-            (row) =>
-              row.inject !== undefined &&
-              (row.inject.outcome !== 'success' || !isIndonesia(row.inject.country)),
-          )
-          .map((row) => row.serial),
-      ),
+    () => new Set(rows.filter((row) => injectNeedsRecheck(row.inject)).map((row) => row.serial)),
     [rows],
   );
 

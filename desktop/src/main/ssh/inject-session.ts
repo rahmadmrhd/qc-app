@@ -97,6 +97,8 @@ export type InjectReason =
 
 export interface InjectOutcome {
   ok: boolean;
+  /** Kanal baris pertama ditolak: skrip pasti belum menyentuh perangkat. */
+  untouched?: true;
   reason: InjectReason;
   /** Baris skrip sumber terkait (gagal, putus, batas waktu, ditolak, atau putus-sukses). */
   line?: number;
@@ -246,7 +248,7 @@ type LineRun =
   /** Sambungan sudah tertutup saat `exec` dipanggil: perintahnya tidak terkirim. */
   | 'unsent'
   /** `exec` ditolak selagi sambungan hidup. */
-  | { refused: string }
+  | { refused: string; unopened: boolean }
   | { end: LineEnd; accepted: boolean; markerSeen: boolean; rebootOutput: string | undefined };
 
 /**
@@ -447,7 +449,11 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
     }
     if (exec.refused !== null && !closed) {
       await nextTurn();
-      if (!closed) return { refused: exec.refused.message };
+      if (!closed) {
+        // `reason` numerik = CHANNEL_OPEN_FAILURE dari perangkat: kanalnya tak pernah terbuka, perintah pasti tak jalan.
+        const unopened = typeof (exec.refused as { reason?: unknown }).reason === 'number';
+        return { refused: exec.refused.message, unopened };
+      }
     }
     // Sambungan tertutup: kanal masih akan menyerahkan sisa keluarannya.
     if (closed && exec.channel !== null) {
@@ -577,13 +583,14 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       if (run === 'cancelled') return cancelledOutcome();
       if (run === 'unsent') return droppedBetween(completedLine);
       if ('refused' in run) {
-        return finish(
+        const outcome = finish(
           false,
           'error',
           'failed',
           `Gagal: perangkat menolak menjalankan baris ${line} (${run.refused}).`,
           line,
         );
+        return index === 0 && run.unopened ? { ...outcome, untouched: true } : outcome;
       }
       const { end, accepted, markerSeen, rebootOutput } = run;
       observe(() =>

@@ -4,11 +4,13 @@
 //
 // Mode inject: `InjectRequest` selalu mode tunggal; mode Multi (jembatan v9) lewat kanal `multi*` ke `multi/host.ts`.
 
+import type { ActiveInject } from '@countrylock/bridge-contract';
 import {
   type AccessRequestResult,
   type ApplyObjectType,
   type ApplyPlanResult,
   type ApplyStep,
+  type AppUpdateState,
   type AuthStatus,
   BRIDGE_ARGS,
   BRIDGE_CHANNELS,
@@ -41,7 +43,9 @@ import {
   type RouterSetupResult,
   type RouterStatus,
   RouterSyncPlanSchema,
+  type UnsavedReport,
   type UpdateCheckResult,
+  type UpdateDownloadResult,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
@@ -69,6 +73,7 @@ import type { BundleSync } from './bundle/bundle-sync';
 import type { CredentialAttempt } from './credentials/pool';
 import { deviceMac, type RememberedCredentials } from './device/remembered-credentials';
 import type { DeviceWebHost } from './device-web/host';
+import { createInjectJournal } from './inject-journal';
 import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
@@ -94,7 +99,9 @@ import type { RouterService } from './router/service';
 import type { SetupService } from './router/setup-service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
+import type { TerminalHost } from './ssh/terminal-host';
 import type { DraftStore } from './store/draft-store';
+import type { SingleEventStore } from './store/multi-event-store';
 import type { PendingStore } from './store/pending-store';
 
 /** Sebagian kecil `IpcMainInvokeEvent` yang dipakai; memudahkan tes tanpa memuat `electron`. */
@@ -118,6 +125,10 @@ export interface IpcDeps {
   fetchHostKey(opts: HostKeyOptions): Promise<HostKey>;
   runInject(opts: InjectOptions): Promise<InjectOutcome>;
   pending: PendingStore;
+  /** Hasil inject Tunggal yang belum dicatat renderer (jembatan v31). */
+  injectEvents: Pick<SingleEventStore, 'add' | 'list' | 'ack'>;
+  /** Keadaan inject Tunggal yang sedang berjalan ke renderer (`INJECT_ACTIVE_EVENT`). */
+  emitInjectActive(active: ActiveInject | null): void;
   /** Draft Catat Serial Number (jembatan v8): snapshot tunggal; galatnya sampai ke renderer apa adanya. */
   draft: DraftStore;
   /** Host mode Multi-Device (jembatan v9); argumen kanal `multi*` sudah divalidasi di sini sebelum sampai ke host. */
@@ -257,6 +268,8 @@ export interface IpcDeps {
     DeviceWebHost,
     'open' | 'reload' | 'openExternal' | 'close' | 'setBounds' | 'setVisible' | 'status'
   >;
+  /** Terminal SSH (jembatan v29): alamat, sandi, dan blokir inject diputuskan host di proses utama. */
+  terminal: Pick<TerminalHost, 'open' | 'write' | 'resize' | 'close'>;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
   auth: {
     status(): AuthStatus;
@@ -274,7 +287,7 @@ export interface IpcDeps {
     refresh(): Promise<CatalogStatus>;
   };
   /** Menerapkan bundel UI siap dan memuat ulang jendela (proses utama yang memutuskan boleh/tidaknya). */
-  ui: { reload(): Promise<void> };
+  ui: { reload(): Promise<boolean | undefined> };
   /**
    * Pembaruan aplikasi untuk layar penahan (jembatan v10). `update()` mengembalikan hasil terkontrol (tanpa dialog);
    * `openDownloads()` membuka halaman unduhan di peramban sistem dengan alamat dari pengaturan (bukan dari renderer).
@@ -284,6 +297,10 @@ export interface IpcDeps {
     update(expectedVersion?: string): Promise<UpdateNowResult>;
     openDownloads(): Promise<void>;
     check(): Promise<UpdateCheckResult>;
+    download(expectedVersion?: string): Promise<UpdateDownloadResult>;
+    install(): UpdateNowResult;
+    state(): AppUpdateState;
+    reportUnsaved(report: UnsavedReport): void;
   };
   /** Kirim progres ke renderer (`webContents.send(INJECT_PROGRESS_EVENT, ...)`). */
   emitProgress(event: { id: string } & InjectProgressDto): void;
@@ -349,6 +366,12 @@ export interface IpcHandle {
    * semua pemakai `isInjecting()` (sebagian, mis. status tampilan murni, tak punya konsekuensi yang sama).
    */
   isRouterApplying(): boolean;
+  /** Adapter jaringan sedang diubah, termasuk jendela sebelum layanan menandai dirinya sibuk. */
+  isNetworkApplying(): boolean;
+  /** Membatalkan semua inject tunggal yang berjalan (pilihan "Hentikan" saat menutup jendela). */
+  cancelInjects(): void;
+  /** Selama `true`, `injectRun` menolak dengan `held` (perangkat belum tersentuh). */
+  refuseInjects(on: boolean): void;
   /**
    * I-1 (re-review putaran 2): klaim `routerApplyInFlight` -- SATU-SATUNYA penjaga mutual exclusion untuk
    * SEMUA operasi tulis router (manual, `routerSyncBackupAndApply` di bawah, DAN silent-write C1 di
@@ -390,6 +413,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * sama masih ditulis (arah sebaliknya dari `isInjectBusy`/`routerSyncBusy` di bawah).
    */
   let routerApplyInFlight = false;
+  /** Sedang menghentikan kegiatan sebelum jendela ditutup. */
+  let refusing = false;
 
   /**
    * I-1 (re-review putaran 2): bungkus `routerApplyInFlight = true`/`= false` menjadi fungsi yang dapat dipakai
@@ -522,11 +547,20 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     });
   };
 
+  const journal = createInjectJournal({
+    events: deps.injectEvents,
+    emitActive: deps.emitInjectActive,
+  });
   const runner = createInjectRunner({
     ensureBundle: () => deps.bundles.ensure(),
     fetchHostKey: deps.fetchHostKey,
     runInject: deps.runInject,
-    emitProgress: deps.emitProgress,
+    onScriptStart: (id) => journal.scriptStarted(id),
+    onScriptRefused: (id) => journal.scriptRefused(id),
+    emitProgress: (event) => {
+      journal.progress(event);
+      deps.emitProgress(event);
+    },
     // Tahap `verifying` (butir 64): HANYA jalur mode tunggal (lewat `ipc.ts`). `multiRunner` di `index.ts` tidak
     // menerima dep ini, jadi mesin Multi tak tersentuh (N2).
     readDeviceInfo: async (brand, conn) => {
@@ -1011,6 +1045,23 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     error: status.error,
   });
 
+  handle(BRIDGE_CHANNELS.terminalOpen, async (_event, ...args): Promise<void> => {
+    const [request] = parseArgs(BRIDGE_ARGS.terminalOpen, args);
+    deps.terminal.open(request);
+  });
+  handle(BRIDGE_CHANNELS.terminalWrite, async (_event, ...args): Promise<void> => {
+    const [id, data] = parseArgs(BRIDGE_ARGS.terminalWrite, args);
+    deps.terminal.write(id, data);
+  });
+  handle(BRIDGE_CHANNELS.terminalResize, async (_event, ...args): Promise<void> => {
+    const [id, cols, rows] = parseArgs(BRIDGE_ARGS.terminalResize, args);
+    deps.terminal.resize(id, cols, rows);
+  });
+  handle(BRIDGE_CHANNELS.terminalClose, async (_event, ...args): Promise<void> => {
+    const [id] = parseArgs(BRIDGE_ARGS.terminalClose, args);
+    deps.terminal.close(id);
+  });
+
   handle(BRIDGE_CHANNELS.deviceWebOpen, async (_event, ...args): Promise<DeviceWebStatus> => {
     const [target] = parseArgs(BRIDGE_ARGS.deviceWebOpen, args);
     return webStatus(await deps.deviceWeb.open(target));
@@ -1241,7 +1292,40 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         } satisfies InjectResult;
       }
     }
-    return runInjectRequest(req);
+    // Diperiksa sesudah semua `await`: sejak sini inject tercatat berjalan dan dapat dibatalkan.
+    if (refusing) {
+      return {
+        ok: false,
+        stage: 'failed',
+        message: 'Aplikasi sedang menghentikan kegiatan',
+        held: true,
+      } satisfies InjectResult;
+    }
+    // Id yang sedang berjalan ditolak di dalam; catatan inject itu tak boleh tertimpa.
+    if (running.has(req.id)) return runInjectRequest(req);
+    journal.begin(req);
+    let result: InjectResult | null = null;
+    try {
+      result = await runInjectRequest(req);
+      return result;
+    } finally {
+      journal.finish(req, result ?? { ok: false, stage: 'failed', message: REASON_MESSAGES.error });
+    }
+  });
+
+  handle(BRIDGE_CHANNELS.injectActive, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.injectActive, args);
+    return journal.active();
+  });
+
+  handle(BRIDGE_CHANNELS.injectPending, async (_event, ...args) => {
+    parseArgs(BRIDGE_ARGS.injectPending, args);
+    return journal.pending();
+  });
+
+  handle(BRIDGE_CHANNELS.injectAck, async (_event, ...args) => {
+    const [ids] = parseArgs(BRIDGE_ARGS.injectAck, args);
+    journal.ack(ids);
   });
 
   handle(BRIDGE_CHANNELS.injectCancel, async (_event, ...args) => {
@@ -1276,7 +1360,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.uiReload, async (_event, ...args) => {
     parseArgs(BRIDGE_ARGS.uiReload, args);
-    await deps.ui.reload();
+    return deps.ui.reload();
   });
 
   handle(BRIDGE_CHANNELS.appVersion, async (_event, ...args): Promise<string> => {
@@ -1287,6 +1371,26 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.appUpdate, async (_event, ...args): Promise<UpdateNowResult> => {
     const [expectedVersion] = parseArgs(BRIDGE_ARGS.appUpdate, args);
     return deps.app.update(expectedVersion);
+  });
+
+  handle(BRIDGE_CHANNELS.appDownload, async (_event, ...args): Promise<UpdateDownloadResult> => {
+    const [expectedVersion] = parseArgs(BRIDGE_ARGS.appDownload, args);
+    return deps.app.download(expectedVersion);
+  });
+
+  handle(BRIDGE_CHANNELS.appInstall, async (_event, ...args): Promise<UpdateNowResult> => {
+    parseArgs(BRIDGE_ARGS.appInstall, args);
+    return deps.app.install();
+  });
+
+  handle(BRIDGE_CHANNELS.appState, async (_event, ...args): Promise<AppUpdateState> => {
+    parseArgs(BRIDGE_ARGS.appState, args);
+    return deps.app.state();
+  });
+
+  handle(BRIDGE_CHANNELS.appReportUnsaved, async (_event, ...args): Promise<void> => {
+    const [report] = parseArgs(BRIDGE_ARGS.appReportUnsaved, args);
+    deps.app.reportUnsaved(report);
   });
 
   handle(BRIDGE_CHANNELS.appCheck, async (_event, ...args): Promise<UpdateCheckResult> => {
@@ -1378,6 +1482,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     isSingleInjecting: () => running.size > 0,
     isMultiBusy: () => deps.multi.isInjecting(),
     isRouterApplying: () => routerApplyInFlight,
+    isNetworkApplying: () => networkApplyPending || deps.network.status().busy,
+    refuseInjects: (on) => {
+      refusing = on;
+    },
+    cancelInjects: () => {
+      for (const controller of running.values()) controller.abort();
+    },
     acquireRouterWrite,
     releaseRouterWrite,
     // Catatan butir 1 (task 6, jembatan v19): cek-dulu-klaim-belakangan -- BUKAN klaim-dulu-lepas-bila-sibuk.

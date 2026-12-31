@@ -11,6 +11,7 @@ import {
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
   MULTI_ACK_MAX,
+  TERMINAL_WRITE_MAX,
 } from './bridge-channels';
 import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
@@ -49,6 +50,8 @@ import type { Brand } from './script-template';
 export {
   ACCESS_REQUEST_BRIDGE_VERSION,
   APP_BRIDGE_VERSION,
+  APP_DOWNLOAD_BRIDGE_VERSION,
+  APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   AUTH_ERROR_BRIDGE_VERSION,
   BRIDGE_CHANNELS,
@@ -66,6 +69,7 @@ export {
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
+  INJECT_ACTIVE_EVENT,
   INJECT_PROGRESS_EVENT,
   MIN_BRIDGE_VERSION,
   MULTI_ACK_MAX,
@@ -82,6 +86,7 @@ export {
   ROUTER_ROTATION_BRIDGE_VERSION,
   ROUTER_SYNC_BRIDGE_VERSION,
   ROUTER_SYNC_PROGRESS_EVENT,
+  TERMINAL_WRITE_MAX,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
 export type {
@@ -163,6 +168,49 @@ export interface RouterDeviceRequest {
   password: string;
 }
 
+/** Bahan baris draft yang ikut disimpan proses utama bersama hasil inject (jembatan v31). */
+export interface InjectRecord {
+  itemId: string;
+  itemLabel: string;
+  serialCount: 1 | 2;
+  buId: string;
+  buLabel: string;
+  locationId: string;
+  locationLabel: string;
+  /** Label firmware yang tampil. */
+  firmware: string;
+  /** Port router jump; '' = tidak diketahui. */
+  interface: string;
+}
+
+/** Hasil satu inject Tunggal yang belum di-ack. Ditulis saat serial diketahui, lalu diganti oleh hasil akhirnya. */
+export interface SingleInjectEvent extends InjectRecord {
+  /** Id inject. */
+  eventId: string;
+  brandId: string;
+  outcome: 'success' | 'failed' | 'cancelled';
+  /** Waktu proses utama (ISO UTC). */
+  at: string;
+  serial: string;
+  model: string;
+  /** Hanya dari bacaan SESUDAH skrip; '' = belum terbukti. */
+  country: string;
+  address: string;
+  message: string;
+  /** Skrip terbukti selesai (tahap verifikasi tercapai atau inject sukses). Tanpa ini hasil gagal tidak pernah naik menjadi berhasil. */
+  scriptDone?: boolean;
+}
+
+/** Inject Tunggal yang sedang berjalan di proses utama. */
+export interface ActiveInject extends InjectRecord {
+  id: string;
+  brandId: string;
+  address: string;
+  serial: string;
+  model: string;
+  firmwareCode: string;
+}
+
 export interface InjectRequest {
   id: string;
   /** Driver (cara inject). */
@@ -180,6 +228,8 @@ export interface InjectRequest {
    * tak ada (tak pernah terbaca).
    */
   knownInfo?: { model: string; serial: string; country: string };
+  /** Jembatan v31; tak dikirim ke jembatan lama (skema mereka menolaknya). */
+  record?: InjectRecord;
 }
 
 export interface InjectResult {
@@ -316,6 +366,27 @@ export interface UpdateNowResult {
 export type UpdateCheckResult =
   | { status: 'available'; version: string; notes: string }
   | { status: 'up-to-date' | 'busy' | 'unavailable' | 'failed'; message: string };
+
+/** Keadaan unduhan pembaruan (v30). `total` 0 = ukuran tak diketahui; `error` = unduhan terakhir gagal. */
+export type AppUpdateState =
+  | { status: 'idle'; error?: string }
+  | { status: 'downloading'; version: string; transferred: number; total: number }
+  | { status: 'ready'; version: string };
+
+export interface UpdateDownloadResult {
+  status: 'ready' | 'up-to-date' | 'busy' | 'unavailable' | 'failed';
+  message: string;
+}
+
+/** Yang akan hilang bila aplikasi dimulai ulang: isian belum tersimpan atau penulisan berjalan, dan dialog terbuka. */
+export interface UnsavedReport {
+  /** Formulir kotor. */
+  unsaved: boolean;
+  /** Penulisan berjalan (selesai sendiri). */
+  writing: boolean;
+  dialog: boolean;
+  autoInject: boolean;
+}
 
 export interface QcBridge {
   version: number;
@@ -504,6 +575,18 @@ export interface QcBridge {
     /** Jembatan v26: menguji login perangkat; hanya yang berhasil masuk antrean dan diingat. */
     tryDevice(req: CredentialTryDto): Promise<DeviceInfoResult>;
   };
+  /**
+   * Jembatan v29 (`TERMINAL_BRIDGE_VERSION`): satu sesi terminal SSH pada satu waktu. Renderer membuat `id` sendiri
+   * (agar data pertama tak hilang atau tertukar) dan hanya menyebut sasaran; alamat dan sandi milik proses utama.
+   */
+  terminal?: {
+    open(request: TerminalOpenRequest): Promise<void>;
+    write(id: string, data: string): Promise<void>;
+    resize(id: string, cols: number, rows: number): Promise<void>;
+    close(id: string): Promise<void>;
+    onData(listener: (event: TerminalDataDto) => void): () => void;
+    onStatus(listener: (status: TerminalStatusDto) => void): () => void;
+  };
   /** Jembatan v26: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
   routerPort: {
     inspect(): Promise<RouterPortInspectDto>;
@@ -513,6 +596,11 @@ export interface QcBridge {
     run(req: InjectRequest): Promise<InjectResult>;
     cancel(id: string): Promise<void>;
     onProgress(cb: (e: { id: string } & InjectProgressDto) => void): () => void;
+    /** Jembatan v31 (`SINGLE_EVENT_BRIDGE_VERSION`); tiada di jembatan lama. */
+    active?(): Promise<ActiveInject | null>;
+    onActive?(cb: (active: ActiveInject | null) => void): () => void;
+    pending?(): Promise<SingleInjectEvent[]>;
+    ack?(eventIds: string[]): Promise<void>;
   };
   auth: {
     status(): Promise<AuthStatus>;
@@ -526,8 +614,11 @@ export interface QcBridge {
   ui: {
     /** Bundel UI baru siap; diterapkan pada peluncuran berikutnya atau lewat `reload()`. */
     onUpdateReady(cb: (info: UiUpdateInfo) => void): () => void;
-    /** Menerapkan bundel siap (bila tak ada inject berjalan) lalu memuat ulang jendela. */
-    reload(): Promise<void>;
+    /**
+     * Menerapkan bundel siap lalu memuat ulang jendela. `false` = ditunda (inject atau penerapan router berjalan);
+     * desktop lama mengembalikan `undefined`.
+     */
+    reload(): Promise<boolean | undefined>;
   };
   /** Jembatan v10 (`APP_BRIDGE_VERSION`): pembaruan aplikasi untuk layar penahan; pemakai memeriksa versinya. */
   app: {
@@ -540,6 +631,15 @@ export interface QcBridge {
     openDownloads(): Promise<void>;
     /** Jembatan v27 (`UPDATE_CHECK_BRIDGE_VERSION`): cek versi saja; pasang tetap lewat `update()`. */
     check(): Promise<UpdateCheckResult>;
+    /** Jembatan v30 (`APP_DOWNLOAD_BRIDGE_VERSION`), semua: unduh saja; selesai = `ready`. */
+    download?(expectedVersion?: string): Promise<UpdateDownloadResult>;
+    /** Pasang yang sudah terunduh lalu mulai ulang. */
+    install?(): Promise<UpdateNowResult>;
+    state?(): Promise<AppUpdateState>;
+    onState?(cb: (state: AppUpdateState) => void): () => void;
+    reportUnsaved?(report: UnsavedReport): Promise<void>;
+    /** Aplikasi sedang menghentikan kegiatan sebelum menutup (pilihan "Hentikan"). */
+    onStopping?(cb: (stopping: boolean) => void): () => void;
   };
   /** Jembatan v5 (`CATALOG_BRIDGE_VERSION`): katalog Tipe offline; pemakai memeriksa versinya. */
   catalog: {
@@ -709,6 +809,18 @@ export const KnownDeviceInfoSchema = z.strictObject({
   country: InfoFieldSchema,
 });
 
+export const InjectRecordSchema = z.strictObject({
+  itemId: plain(100, 0),
+  itemLabel: plain(200, 0),
+  serialCount: z.union([z.literal(1), z.literal(2)]),
+  buId: plain(100, 0),
+  buLabel: plain(200, 0),
+  locationId: plain(100, 0),
+  locationLabel: plain(200, 0),
+  firmware: plain(100, 0),
+  interface: plain(100, 0),
+});
+
 export const InjectRequestSchema = z.strictObject({
   id: InjectIdSchema,
   brand: BrandSchema,
@@ -723,6 +835,7 @@ export const InjectRequestSchema = z.strictObject({
     .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE),
   // `knownInfo` (butir 70): data perangkat SUDAH DIKETAHUI dari bacaan sebelum skrip — lihat `InjectRequest`.
   knownInfo: KnownDeviceInfoSchema.optional(),
+  record: InjectRecordSchema.optional(),
 });
 
 const IsoTimestamp = z.iso.datetime({ offset: true });
@@ -840,6 +953,46 @@ export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('multi'), mac: MacArgSchema }),
 ]);
 
+/** Sasaran terminal: router jump, perangkat mode Tunggal (merk), atau perangkat Multi (MAC). */
+export const TerminalTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('router') }),
+  ...DeviceWebTargetSchema.options,
+]);
+export type TerminalTarget = z.input<typeof TerminalTargetSchema>;
+
+const TerminalSizeSchema = z.number().int().min(1).max(1000);
+export const TerminalOpenSchema = z.strictObject({
+  id: InjectIdSchema,
+  target: TerminalTargetSchema,
+  cols: TerminalSizeSchema,
+  rows: TerminalSizeSchema,
+});
+export type TerminalOpenRequest = z.input<typeof TerminalOpenSchema>;
+
+export type TerminalReason =
+  /** Ditutup operator, diganti sesi lain, atau ditutup aplikasi. */
+  | 'closed'
+  /** Perangkat menutup sesi (mis. `exit` atau reboot). */
+  | 'ended'
+  | 'auth-failed'
+  | 'unreachable'
+  | 'login-prompt'
+  /** Perangkat sedang di-inject. */
+  | 'blocked'
+  /** Tak ada bundel, profil, atau perangkat untuk sasaran itu. */
+  | 'unavailable';
+
+export interface TerminalStatusDto {
+  id: string;
+  state: 'connecting' | 'connected' | 'closed';
+  reason?: TerminalReason;
+}
+
+export interface TerminalDataDto {
+  id: string;
+  data: Uint8Array;
+}
+
 const RectSize = z.number().int().min(0).max(20000);
 // Posisi boleh negatif: pada tata letak satu kolom badan penampil ikut tergulir dan dapat berada di atas tepi jendela.
 // Proses utama menjepitnya ke area konten.
@@ -944,6 +1097,11 @@ const RouterModeSchema = z.enum(['single', 'multi']);
 const RouterPasswordSchema = z.string().max(128);
 const RouterSerialSchema = z.string().min(1).max(100);
 
+const AppVersionArg = z
+  .string()
+  .max(64)
+  .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
@@ -954,6 +1112,9 @@ export const BRIDGE_ARGS = {
   deviceReadRouterInfo: z.tuple([RouterDeviceRequestSchema]),
   injectRun: z.tuple([InjectRequestSchema]),
   injectCancel: z.tuple([InjectIdSchema]),
+  injectActive: z.tuple([]),
+  injectPending: z.tuple([]),
+  injectAck: z.tuple([z.array(InjectIdSchema).max(100)]),
   pendingList: z.tuple([]),
   pendingAdd: z.tuple([PendingEntrySchema]),
   pendingRemove: z.tuple([SerialArgSchema]),
@@ -1009,6 +1170,11 @@ export const BRIDGE_ARGS = {
   routerSetupRun: z.tuple([RouterPasswordSchema, RouterSerialSchema]),
   routerSetupDeviceMode: z.tuple([]),
   routerSetupRequestAdvanced: z.tuple([]),
+  terminalOpen: z.tuple([TerminalOpenSchema]),
+  // Bukan `plain()`: ketikan terminal memuat karakter kontrol (Enter, Esc, Ctrl+C).
+  terminalWrite: z.tuple([InjectIdSchema, z.string().min(1).max(TERMINAL_WRITE_MAX)]),
+  terminalResize: z.tuple([InjectIdSchema, TerminalSizeSchema, TerminalSizeSchema]),
+  terminalClose: z.tuple([InjectIdSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),
@@ -1042,16 +1208,21 @@ export const BRIDGE_ARGS = {
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),
   multiOpenWeb: z.tuple([MacArgSchema]),
   appVersion: z.tuple([]),
-  appUpdate: z.union([
-    z.tuple([]),
-    z.tuple([
-      z
-        .string()
-        .max(64)
-        .regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
-    ]),
-  ]),
+  appUpdate: z.union([z.tuple([]), z.tuple([AppVersionArg])]),
   appCheck: z.tuple([]),
+  appDownload: z.union([z.tuple([]), z.tuple([AppVersionArg])]),
+  appInstall: z.tuple([]),
+  appState: z.tuple([]),
+  appReportUnsaved: z.tuple([
+    z
+      .object({
+        unsaved: z.boolean(),
+        writing: z.boolean(),
+        dialog: z.boolean(),
+        autoInject: z.boolean(),
+      })
+      .strict(),
+  ]),
   appOpenDownloads: z.tuple([]),
 } as const satisfies Record<keyof typeof BRIDGE_CHANNELS, z.ZodType>;
 

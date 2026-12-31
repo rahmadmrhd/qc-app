@@ -11,20 +11,26 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  APP_STOPPING_EVENT,
+  APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
   CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_CHANGE_EVENT,
+  INJECT_ACTIVE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
   ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
+  TERMINAL_DATA_EVENT,
+  TERMINAL_STATUS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
+import type { AuthStatus } from '@countrylock/bridge-contract';
 // `createRotationService` (task 4) + `openRotationStore` (task 3): rotasi interface Mode Tunggal, fase 6
 // potongan. `macKey` (`@countrylock/network`, SUDAH ADA) dipakai `computerPort` di bawah -- cocokkan MAC
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
@@ -44,6 +50,7 @@ import {
 } from 'electron';
 import { createApiProxy } from './api-proxy';
 import { APP_ORIGIN, APP_SCHEME, createAppHandler, isAppUrl } from './app-protocol';
+import { createAccountWatch } from './auth/account-watch';
 import { createHandoffFlow, type HandoffFlow, type HandoffInput } from './auth/handoff-flow';
 import { createLoginFlow, LOGIN_MAX_AGE_MS, type LoginFlow } from './auth/login-flow';
 import { closeLoginWindow, openLoginWindow } from './auth/login-window';
@@ -70,10 +77,18 @@ import {
   readBetaServer,
   writeBetaServer,
 } from './channel';
+import {
+  type ActivityState,
+  createCloseGuard,
+  createStopper,
+  installHoldOf,
+  restartHoldOf,
+  shouldResumeHidden,
+} from './close-guard';
 import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
-import { createRememberedCredentials } from './device/remembered-credentials';
+import { createRememberedCredentials, deviceMac } from './device/remembered-credentials';
 import { createRememberedDevices } from './device/remembered-devices';
 import { createElectronDeviceView } from './device-web/electron-view';
 import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
@@ -128,8 +143,15 @@ import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
 import { runInjectDetailed } from './ssh/inject-session';
+import { createTerminalHost, type TerminalHost } from './ssh/terminal-host';
+import { resolveTerminalTarget } from './ssh/terminal-target';
 import { type DraftStore, openDraftStore } from './store/draft-store';
-import { type MultiEventStore, openMultiEventStore } from './store/multi-event-store';
+import {
+  type MultiEventStore,
+  openMultiEventStore,
+  openSingleEventStore,
+  type SingleEventStore,
+} from './store/multi-event-store';
 import { openPendingStore } from './store/pending-store';
 import { UI_PUBLIC_KEY_PEM } from './ui/public-key';
 import { createReloadGate, type ReloadGate } from './ui/reload-gate';
@@ -138,6 +160,11 @@ import { createUiBundleManager } from './ui/ui-bundle';
 import { type AppUpdater, shouldRunAppUpdater } from './update/app-updater';
 import { downloadsPageUrl } from './update/downloads-url';
 import { loadAutoUpdater } from './update/load-updater';
+import {
+  clearRelaunchMarker,
+  consumeRelaunchMarker,
+  writeRelaunchMarker,
+} from './update/relaunch-marker';
 import { RELEASE_PUBLIC_KEY_PEM } from './update/release-public-key';
 import { startAppUpdate } from './update/start-app-update';
 import { createMainWindow, lockDownSession } from './window';
@@ -371,7 +398,7 @@ function runApp(): void {
     if (route && mainWindow && !mainWindow.isDestroyed()) {
       // Ditunda bila inject berjalan: memuat halaman baru membuang hasil inject dari renderer.
       const url = `app://qc${route}`;
-      if (reloadGate) reloadGate.load(url);
+      if (reloadGate) reloadGate.loadUnlessDirty(url);
       else void mainWindow.loadURL(url);
     }
   });
@@ -387,7 +414,30 @@ function runApp(): void {
 
   app.whenReady().then(() => {
     lockDownSession();
-    if (betaServer) {
+    // Mulai ulang sesudah pasang-saat-ditutup: jalan tersembunyi di tray (juga tanpa dialog pilih server beta).
+    const relaunchMarker = join(app.getPath('userData'), 'relaunch-hidden.json');
+    // Hanya peluncuran oleh installer (`--updated`); penanda tetap dibuang bila pengguna yang membuka lebih dulu.
+    const resumeHidden = shouldResumeHidden({
+      marker: consumeRelaunchMarker(relaunchMarker),
+      argv: process.argv,
+      deepLink: DEEP_LINK,
+    });
+    // Laporan renderer (jembatan v30); dibersihkan saat halaman dimuat ulang atau prosesnya mati.
+    const NOTHING = { unsaved: false, writing: false, dialog: false, autoInject: false };
+    let report = NOTHING;
+    const activityState = (): ActivityState => {
+      const multi = multiHost.isRunning();
+      return {
+        router: ipcHandle?.isRouterApplying() ?? false,
+        network: ipcHandle?.isNetworkApplying() ?? false,
+        // Batch Multi yang sudah dihentikan tetapi inject-nya belum tertutup juga dihitung.
+        inject: (ipcHandle?.isSingleInjecting() ?? false) || (!multi && multiHost.isInjecting()),
+        multi,
+        ...report,
+        terminal: terminal?.isOpen() ?? false,
+      };
+    };
+    if (betaServer && !resumeHidden) {
       const other = betaServer === 'staging' ? 'production' : 'staging';
       const choice = dialog.showMessageBoxSync({
         type: betaServer === 'production' ? 'warning' : 'question',
@@ -451,10 +501,15 @@ function runApp(): void {
           }
         : null,
     );
+    // Diisi sesudah host Multi dibuat; akun yang keluar atau berganti mematikan Auto Inject dan menjeda antreannya.
+    let stopMultiAuto = (): void => undefined;
+    const accountWatch = createAccountWatch(tokens.get()?.email ?? null, () => stopMultiAuto());
     const emitAuth = (status: unknown): void => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(AUTH_CHANGE_EVENT, status);
       }
+      // Sesudah status dikirim: tampilan masih sempat membaca Auto Inject yang menyala untuk memberi tahu operator.
+      accountWatch((status as AuthStatus).email);
       syncBackground();
     };
     // Login lewat peramban sistem (PKCE); hanya satu login berjalan.
@@ -585,6 +640,19 @@ function runApp(): void {
       multiEvents = { add: broken, list: broken, ack: broken, close: () => undefined };
     }
 
+    // Hasil inject Tunggal yang belum dicatat: gagal dibuka tidak menutup aplikasi, inject tetap jalan tanpa cadangan.
+    let injectEvents: SingleEventStore;
+    try {
+      injectEvents = openSingleEventStore(join(userData, 'draft.db'));
+    } catch {
+      injectEvents = {
+        add: () => undefined,
+        list: () => [],
+        ack: () => undefined,
+        close: () => undefined,
+      };
+    }
+
     reloadGate = createReloadGate({
       // Audit K13 (perbaikan final putaran whole-branch): GUARD -- `load()` memanggil `mainWindow.loadURL`, yang
       // MENGGANTI halaman (menutup/membuang dialog "Terapkan konfigurasi router" bila sedang terbuka). Dipakai
@@ -592,6 +660,10 @@ function runApp(): void {
       // cangkang basi -- SEMUANYA menyela render sekarang, bukan status tampilan saja.
       isInjecting: () =>
         (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
+      isDirty: () => {
+        const { unsaved, writing } = activityState();
+        return unsaved || writing;
+      },
       load: (url) => {
         if (mainWindow && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
       },
@@ -676,6 +748,7 @@ function runApp(): void {
     let router: RouterService | null = null;
     // Penampil web perangkat (ruang kerja): dibuat sesudah host Multi; pergantian bundel menutupnya.
     let deviceWeb: DeviceWebHost | null = null;
+    let terminal: TerminalHost | null = null;
     let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
@@ -695,6 +768,7 @@ function runApp(): void {
           network?.bundleChanged();
           router?.bundleChanged();
           deviceWeb?.closeFor('bundle');
+          terminal?.closeWhere(() => true);
         }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
@@ -769,6 +843,8 @@ function runApp(): void {
         // Penampil: IP perangkat yang dilihat berubah = ditutup; baris itu mulai/selesai inject = disembunyikan/ditampilkan.
         deviceWeb?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null);
         deviceWeb?.refreshBlocked();
+        terminal?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null);
+        terminal?.refreshBlocked();
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
@@ -782,9 +858,19 @@ function runApp(): void {
         // Mode berganti: tampilan perangkat Multi (MAC dari batch itu) tak berlaku lagi. `onStopped` juga datang terlambat
         // dari sesi inject yang baru tertutup; tampilan mode tunggal yang dibuka sesudah Multi berhenti tak ikut ditutup.
         if (deviceWeb?.target()?.kind === 'multi') deviceWeb.closeFor('mode');
+        terminal?.closeWhere((target) => target.kind === 'multi');
       },
-      onStarted: () => deviceWeb?.closeFor('mode'),
+      onStarted: () => {
+        deviceWeb?.closeFor('mode');
+        // Terminal router tidak ditahan oleh batch.
+        terminal?.closeWhere((target) => target.kind !== 'router');
+      },
     });
+    // `stopQueue` membatalkan yang antre dan menunggu coba ulang; yang sedang di-inject diselesaikan.
+    stopMultiAuto = () => {
+      void multiHost.handle('multiSetAutoInject', [false]);
+      void multiHost.handle('multiStopQueue', []);
+    };
 
     // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
     // `injectRun` membaca layanan yang sama (ipc.ts).
@@ -1058,6 +1144,37 @@ function runApp(): void {
           : multiHost.isDeviceInjecting(target.mac),
     });
 
+    terminal = createTerminalHost({
+      resolve: (target) =>
+        resolveTerminalTarget(target, {
+          router: () => {
+            const loaded = clBundles.peek();
+            return loaded ? routerOptionsOf(loaded) : null;
+          },
+          profiles: () => clBundles.peek()?.settings.profiles ?? [],
+          multiDevice: (mac) => multiHost.webTarget(mac),
+          candidates: (base) => credentialPool.candidates(base),
+          touch: (id) => credentialPool.touch(id),
+          remembered: rememberedCredentials,
+          mac: (host) => deviceMac(clBundles.peek()?.settings, host, readArp),
+        }),
+      blocked: (target) =>
+        target.kind === 'single'
+          ? (ipcHandle?.isSingleInjecting() ?? false)
+          : target.kind === 'multi' &&
+            (multiHost.isDeviceInjecting(target.mac) || multiHost.hasOpenSession(target.mac)),
+      emitData: (id, data) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(TERMINAL_DATA_EVENT, { id, data });
+        }
+      },
+      emitStatus: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(TERMINAL_STATUS_EVENT, status);
+        }
+      },
+    });
+
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
     // (tak terkemas, tanpa kunci rilis, `--smoke`).
     let appUpdater: AppUpdater | null = null;
@@ -1082,6 +1199,7 @@ function runApp(): void {
       network: networkService,
       router: routerService,
       deviceWeb,
+      terminal,
       // Terapkan selisih router jump, langkah 3 (jembatan v18): I/O nyata (REST, cadangan berkas) disuntik sama
       // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
       routerSync: {
@@ -1132,6 +1250,12 @@ function runApp(): void {
         logout: () => flow.logout(),
         requestAccess: () => flow.requestAccess(),
       },
+      injectEvents,
+      emitInjectActive: (active) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(INJECT_ACTIVE_EVENT, active);
+        }
+      },
       emitProgress: (event) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);
@@ -1139,6 +1263,7 @@ function runApp(): void {
         router?.injectionChanged();
         // Inject tunggal berjalan: penampil perangkat itu disembunyikan proses utama sendiri (tak hanya oleh renderer).
         deviceWeb?.refreshBlocked();
+        terminal?.refreshBlocked();
       },
       catalog: {
         snapshot: () => {
@@ -1153,13 +1278,30 @@ function runApp(): void {
           // Tidak berbuat apa-apa saat inject ATAU apply router (K13, perbaikan final putaran whole-branch, nama
           // eksplisit "ui.reload" pada keputusan): memuat ulang akan memutus tampilan sesi (dan membuang dialog
           // "Terapkan konfigurasi router" bila sedang terbuka) persis seperti saat inject berjalan.
-          if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return;
+          if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return false;
           bundles.applyReady();
           mainWindow?.webContents.reloadIgnoringCache();
+          return true;
         },
       },
       app: {
         version: () => app.getVersion(),
+        download: async (expectedVersion) =>
+          appUpdater
+            ? appUpdater.download(expectedVersion)
+            : {
+                status: 'unavailable' as const,
+                message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+              },
+        install: () =>
+          appUpdater?.installNow() ?? {
+            status: 'unavailable' as const,
+            message: 'Pembaruan otomatis tidak aktif di instalasi ini',
+          },
+        state: () => appUpdater?.state() ?? { status: 'idle' as const },
+        reportUnsaved: (next) => {
+          report = next;
+        },
         update: async (expectedVersion) =>
           appUpdater
             ? appUpdater.updateNow(expectedVersion)
@@ -1186,6 +1328,7 @@ function runApp(): void {
       onInjectStart: () => {
         router?.injectionChanged();
         deviceWeb?.refreshBlocked();
+        terminal?.refreshBlocked();
       },
       onInjectIdle: () => {
         router?.injectionChanged();
@@ -1216,9 +1359,19 @@ function runApp(): void {
       route: initialRoute,
       iconPath: devIconPath(),
       blockReload: () => gate.isReloadBlocked(),
+      // Tanpa token, `syncBackground` di bawah tetap menampilkannya.
+      show: !resumeHidden,
     });
+    // Halaman baru atau proses mati: tak ada lagi isian di sana (halaman baru melapor ulang sendiri).
+    const resetUnsaved = (): void => {
+      report = NOTHING;
+    };
+    mainWindow.webContents.on('did-navigate', resetUnsaved);
+    mainWindow.webContents.on('render-process-gone', resetUnsaved);
+    mainWindow.webContents.on('destroyed', resetUnsaved);
     mainWindow.on('closed', () => {
       deviceWeb?.closeFor('quit');
+      terminal?.closeWhere(() => true, true);
       mainWindow = null;
     });
     // Penampil ikut ditutup saat halaman utama dinavigasi (muat ulang, ganti rute lewat muat penuh) atau prosesnya mati;
@@ -1226,45 +1379,92 @@ function runApp(): void {
     mainWindow.webContents.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) deviceWeb?.closeFor('navigation');
     });
+    // Terminal ikut ditutup saat UI dimuat ulang atau crash, dan saat jendela hancur.
+    mainWindow.webContents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) terminal?.closeWhere(() => true);
+    });
+    mainWindow.webContents.on('render-process-gone', () => terminal?.closeWhere(() => true, true));
+    mainWindow.webContents.on('destroyed', () => terminal?.closeWhere(() => true, true));
     mainWindow.webContents.on('render-process-gone', () => deviceWeb?.closeFor('crash'));
     mainWindow.webContents.on('destroyed', () => deviceWeb?.closeFor('quit'));
 
     // Notifikasi latar (Web Push tidak tersedia di Electron; keputusan pemilik 2026-11-16): selama masuk, aliran
     // SSE dari server menjadi notifikasi OS dan menutup jendela hanya menyembunyikannya ke tray.
-    // Keluar sungguhan membatalkan inject Multi yang berjalan (mesinnya hidup di proses ini): tanyakan dulu.
-    let confirmingQuit = false;
-    const requestQuit = async (): Promise<void> => {
-      if (!multiHost.isInjecting()) {
-        app.quit();
-        return;
-      }
-      if (confirmingQuit) return;
-      confirmingQuit = true;
-      try {
+    const contents = mainWindow.webContents;
+    // Penjaga `beforeunload` di halaman diam-diam membatalkan tutup/muat ulang. Sesudah diputuskan, jangan.
+    let unloadAllowed = false;
+    contents.on('will-prevent-unload', (event) => {
+      if (quitting || unloadAllowed) event.preventDefault();
+    });
+    /** Renderer macet tak boleh menahan penutupan: paling lama 5 dtk. */
+    const reloadUi = async (): Promise<boolean> => {
+      unloadAllowed = true;
+      let timer: NodeJS.Timeout | undefined;
+      const loaded = new Promise<boolean>((done) => {
+        contents.once('did-finish-load', () => done(true));
+        timer = setTimeout(() => done(false), 5000);
+      });
+      contents.reloadIgnoringCache();
+      const ok = await loaded;
+      clearTimeout(timer);
+      unloadAllowed = false;
+      return ok;
+    };
+    const stopActivities = createStopper({
+      state: activityState,
+      refuseInjects: (on) => ipcHandle?.refuseInjects(on),
+      announce: (stopping) => {
+        if (!contents.isDestroyed()) contents.send(APP_STOPPING_EVENT, stopping);
+      },
+      stopWork: () => {
+        ipcHandle?.cancelInjects();
+        if (multiHost.isRunning()) void multiHost.handle('multiStop', []);
+        terminal?.closeWhere(() => true);
+      },
+      reload: reloadUi,
+      resetReport: () => {
+        report = NOTHING;
+      },
+      delay: (ms) => new Promise((done) => setTimeout(done, ms)),
+    });
+    const showMessage = (options: Electron.MessageBoxOptions) =>
+      mainWindow && !mainWindow.isDestroyed()
+        ? dialog.showMessageBox(mainWindow, options)
+        : dialog.showMessageBox(options);
+    const closeGuard = createCloseGuard({
+      state: activityState,
+      updateReady: () => appUpdater?.state().status === 'ready',
+      ask: async (prompt) => {
         focusWindow();
-        const options = {
-          type: 'warning' as const,
-          title: 'Keluar dari QC App?',
-          message: 'Inject Multi-Device masih berjalan.',
-          detail:
-            'Keluar membatalkan inject yang sedang berjalan; perangkat yang belum selesai perlu di-inject ulang.',
-          buttons: ['Keluar', 'Tetap berjalan'],
-          defaultId: 1,
+        const result = await showMessage({
+          type: 'warning',
+          title: 'Tutup QC App?',
+          message: prompt.message,
+          detail: prompt.detail,
+          buttons: prompt.choices.map((choice) => choice.label),
+          defaultId: 0,
           cancelId: 1,
           noLink: true,
-        };
-        const result =
-          mainWindow && !mainWindow.isDestroyed()
-            ? await dialog.showMessageBox(mainWindow, options)
-            : await dialog.showMessageBox(options);
-        if (result.response === 0) app.quit();
-      } finally {
-        confirmingQuit = false;
-      }
-    };
+        });
+        return prompt.choices[result.response]?.id ?? 'cancel';
+      },
+      stop: stopActivities,
+      stopFailed: (reason) => {
+        void showMessage({
+          type: 'warning',
+          title: APP_TITLE,
+          message: `${
+            reason === 'timeout' ? 'Kegiatan belum berhenti' : 'Ada kegiatan baru saat menghentikan'
+          }, jadi jendela tidak ditutup. Coba tutup lagi nanti.`,
+          buttons: ['OK'],
+        });
+      },
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    });
     const tray = createTrayController({
       openWindow: focusWindow,
-      quit: () => void requestQuit(),
+      quit: () => closeGuard.request(() => app.quit()),
       iconPath: devIconPath(),
     });
     const notifier = createNotifier({
@@ -1278,7 +1478,7 @@ function runApp(): void {
         mainWindow.isFocused(),
       show: showOsNotification,
       focusWindow,
-      openPath: (path) => gate.load(`${APP_ORIGIN}${path}`),
+      openPath: (path) => gate.loadUnlessDirty(`${APP_ORIGIN}${path}`),
     });
     const stream = createNotificationStream({
       serverUrl: () => settings.get().serverUrl,
@@ -1311,18 +1511,15 @@ function runApp(): void {
       }
     }
     let trayHinted = false;
-    mainWindow.on('close', (event) => {
-      if (quitting) return;
+    const finishClose = (): void => {
+      // Tanpa login tak ada tray: menutup jendela = keluar.
       if (!tokens.get()) {
-        // Tanpa login tak ada tray: menutup jendela = keluar. Bila Multi sedang meng-inject, tanyakan dulu.
-        if (multiHost.isInjecting()) {
-          event.preventDefault();
-          void requestQuit();
-        }
+        app.quit();
         return;
       }
-      event.preventDefault();
       mainWindow?.hide();
+      // Pembaruan terunduh: pasang senyap sekarang, lalu aplikasi jalan lagi tersembunyi.
+      if (appUpdater?.installOnClose()) return;
       if (!trayHinted) {
         trayHinted = true;
         tray.hint(
@@ -1330,12 +1527,19 @@ function runApp(): void {
           'Notifikasi tetap diterima. Klik ikon ini untuk membuka kembali.',
         );
       }
+    };
+    mainWindow.on('close', (event) => {
+      if (quitting) return;
+      if (!tokens.get() && closeGuard.idle()) return;
+      event.preventDefault();
+      closeGuard.request(finishClose);
     });
     mainWindow.on('session-end', () => {
       quitting = true;
     });
     app.on('will-quit', () => {
       deviceWeb?.closeFor('quit');
+      terminal?.closeWhere(() => true, true);
       networkService.stop();
       routerService.stop();
       stream.stop();
@@ -1346,6 +1550,7 @@ function runApp(): void {
       pending.close();
       draft.close();
       multiEvents.close();
+      injectEvents.close();
       rotationStore.close(); // Minor, review akhir: lupa ditutup saat shutdown (pola sama dengan tiga di atas)
     });
     syncBackground();
@@ -1356,7 +1561,6 @@ function runApp(): void {
 
     // Pemulihan UI: muat berhasil mereset hitungan; dua kegagalan berturut-turut kembali ke bundel
     // sebelumnya lalu ke UI dasar (dan memuat ulang).
-    const contents = mainWindow.webContents;
     const announceReady = (): void => {
       const uiVersion = bundles.readyVersion();
       if (uiVersion && !contents.isDestroyed()) {
@@ -1450,6 +1654,8 @@ function runApp(): void {
     // Jendela yang ditutup hanya sembunyi ke tray: menampilkannya lagi = aplikasi dibuka kembali, jadi bundel yang menunggu
     // dipakai (selama masih sibuk tetap menunggu).
     mainWindow.on('show', () => {
+      // Pasang-saat-ditutup yang gagal membiarkan aplikasi hidup: jendela dibuka lagi = penanda tak berlaku.
+      clearRelaunchMarker(relaunchMarker);
       try {
         clBundles.apply();
       } catch {
@@ -1484,6 +1690,16 @@ function runApp(): void {
         arch: process.arch === 'arm64' ? 'arm64' : 'x64',
         fetchImpl: net.fetch as typeof fetch,
         dialog: { showMessageBox: (options) => dialog.showMessageBox(options) },
+        cacheBase: process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local'),
+        onState: (state) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(APP_UPDATE_EVENT, state);
+          }
+        },
+        installHold: () => installHoldOf(activityState()),
+        restartHold: () => restartHoldOf(activityState()),
+        markRelaunch: () => writeRelaunchMarker(relaunchMarker),
+        clearRelaunch: () => clearRelaunchMarker(relaunchMarker),
         // Audit K13 (perbaikan final putaran whole-branch, nama eksplisit "restart auto-updater" pada
         // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
         // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab

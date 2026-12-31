@@ -1,7 +1,9 @@
+import type { AppUpdateState } from '@countrylock/bridge-contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
+import { resetAppUpdateStore } from '@/app/app-update-store';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { createFakeBridge } from '@/modules/countrylock/fake-bridge';
 import { mockMatchMedia } from '@/test/match-media';
@@ -9,6 +11,7 @@ import { AboutDialog } from './about-dialog';
 
 mockMatchMedia(false);
 afterEach(() => {
+  resetAppUpdateStore();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -47,7 +50,7 @@ test('desktop: periksa pembaruan menampilkan catatan rilis dan baru memasang set
     'fetch',
     vi.fn(async () => Response.json({ ok: true, version: '1.2.3', build: 'abc' })),
   );
-  const bridge = createFakeBridge();
+  const bridge = createFakeBridge({ version: 29 });
   const update = vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang' }));
   bridge.app.check = async () => ({ status: 'available', version: '9.9.9', notes: 'catatan baru' });
   bridge.app.update = update;
@@ -66,7 +69,8 @@ function desktopBridge() {
     'fetch',
     vi.fn(async () => Response.json({ ok: true, version: '1.2.3', build: 'abc' })),
   );
-  const bridge = createFakeBridge();
+  // Alur lama (jembatan 27-29): satu tombol "Unduh dan pasang" dengan dialog terkunci.
+  const bridge = createFakeBridge({ version: 29 });
   vi.stubGlobal('qcBridge', bridge);
   return bridge;
 }
@@ -142,4 +146,43 @@ test('desktop: isian belum tersimpan menahan pemasangan', async () => {
   expect(await screen.findByText('Simpan isian dulu sebelum memperbarui.')).toBeInTheDocument();
   expect(update).not.toHaveBeenCalled();
   dirty.unmount();
+});
+
+test('jembatan v30: unduh di latar dengan bilah kemajuan, dialog tak terkunci, lalu pasang sekarang', async () => {
+  const bridge = desktopBridge();
+  bridge.version = 30;
+  let emit: (state: AppUpdateState) => void = () => {};
+  bridge.app.onState = (cb) => {
+    emit = cb;
+    return () => {};
+  };
+  bridge.app.check = async () => offered('9.9.9');
+  const download = vi.fn(async () => ({ status: 'ready' as const, message: 'Siap' }));
+  const install = vi.fn(async () => ({ status: 'restarting' as const, message: 'Memasang' }));
+  bridge.app.download = download;
+  bridge.app.install = install;
+  show();
+  // Tanpa penanda ini, menutup jendela dengan dialog Tentang terbuka tak memasang pembaruan.
+  expect(screen.getByRole('dialog')).toHaveAttribute('data-close-safe');
+  await userEvent.click(screen.getByRole('button', { name: 'Periksa pembaruan' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Unduh' }));
+  expect(download).toHaveBeenCalledWith('9.9.9');
+  act(() =>
+    emit({ status: 'downloading', version: '9.9.9', transferred: 52428800, total: 104857600 }),
+  );
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+  act(() => emit({ status: 'ready', version: '9.9.9' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Pasang sekarang' }));
+  expect(install).toHaveBeenCalledOnce();
+});
+
+test('jembatan v30: penolakan proses utama ditampilkan dengan alasannya', async () => {
+  const bridge = desktopBridge();
+  bridge.app.state = async () => ({ status: 'ready', version: '9.9.9' });
+  bridge.app.install = async () => ({ status: 'busy', message: 'Data sedang disimpan' });
+  bridge.version = 30;
+  show();
+  await userEvent.click(await screen.findByRole('button', { name: 'Pasang sekarang' }));
+  expect(await screen.findByText('Data sedang disimpan')).toBeInTheDocument();
 });

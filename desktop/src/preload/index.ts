@@ -3,6 +3,8 @@
 // jalur berkas tidak pernah sampai ke renderer. Validasi ada di proses utama (`ipc.ts`).
 
 import {
+  APP_STOPPING_EVENT,
+  APP_UPDATE_EVENT,
   AUTH_CHANGE_EVENT,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
@@ -10,6 +12,7 @@ import {
   CATALOG_CHANGE_EVENT,
   CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_CHANGE_EVENT,
+  INJECT_ACTIVE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
@@ -17,6 +20,8 @@ import {
   ROUTER_CHANGE_EVENT,
   ROUTER_FILES_PROGRESS_EVENT,
   ROUTER_SYNC_PROGRESS_EVENT,
+  TERMINAL_DATA_EVENT,
+  TERMINAL_STATUS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import type { QcBridge } from '@countrylock/bridge-contract';
@@ -119,6 +124,26 @@ const bridge: QcBridge = {
     deviceMode: () => invoke(BRIDGE_CHANNELS.routerSetupDeviceMode),
     requestAdvanced: () => invoke(BRIDGE_CHANNELS.routerSetupRequestAdvanced),
   },
+  terminal: {
+    open: (request) => invoke(BRIDGE_CHANNELS.terminalOpen, request),
+    write: (id, data) => invoke(BRIDGE_CHANNELS.terminalWrite, id, data),
+    resize: (id, cols, rows) => invoke(BRIDGE_CHANNELS.terminalResize, id, cols, rows),
+    close: (id) => invoke(BRIDGE_CHANNELS.terminalClose, id),
+    onData: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(TERMINAL_DATA_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(TERMINAL_DATA_EVENT, listener);
+      };
+    },
+    onStatus: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(TERMINAL_STATUS_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(TERMINAL_STATUS_EVENT, listener);
+      };
+    },
+  },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
     reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),
@@ -164,6 +189,16 @@ const bridge: QcBridge = {
   inject: {
     run: (req) => invoke(BRIDGE_CHANNELS.injectRun, req),
     cancel: (id) => invoke(BRIDGE_CHANNELS.injectCancel, id),
+    active: () => invoke(BRIDGE_CHANNELS.injectActive),
+    pending: () => invoke(BRIDGE_CHANNELS.injectPending),
+    ack: (eventIds) => invoke(BRIDGE_CHANNELS.injectAck, [...eventIds]),
+    onActive: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(INJECT_ACTIVE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(INJECT_ACTIVE_EVENT, listener);
+      };
+    },
     onProgress: (cb) => {
       // Hanya data progres yang diteruskan; objek `event` Electron tidak bocor ke renderer.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
@@ -204,6 +239,25 @@ const bridge: QcBridge = {
       invoke(BRIDGE_CHANNELS.appUpdate, ...(expectedVersion ? [expectedVersion] : [])),
     check: () => invoke(BRIDGE_CHANNELS.appCheck),
     openDownloads: () => invoke(BRIDGE_CHANNELS.appOpenDownloads),
+    download: (expectedVersion) =>
+      invoke(BRIDGE_CHANNELS.appDownload, ...(expectedVersion ? [expectedVersion] : [])),
+    install: () => invoke(BRIDGE_CHANNELS.appInstall),
+    state: () => invoke(BRIDGE_CHANNELS.appState),
+    onState: (cb) => {
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(APP_UPDATE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(APP_UPDATE_EVENT, listener);
+      };
+    },
+    reportUnsaved: (report) => invoke(BRIDGE_CHANNELS.appReportUnsaved, report),
+    onStopping: (cb) => {
+      const listener = (_event: unknown, stopping: boolean): void => cb(stopping);
+      ipcRenderer.on(APP_STOPPING_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(APP_STOPPING_EVENT, listener);
+      };
+    },
   },
   catalog: {
     get: () => invoke(BRIDGE_CHANNELS.catalogGet),

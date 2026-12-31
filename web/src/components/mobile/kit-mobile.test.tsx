@@ -434,7 +434,7 @@ test('Urungkan yang gagal tidak terkunci: dapat ditekan lagi untuk id yang tersi
 test('StickyActionBar naik setinggi papan ketik layar (--kb) agar tak tertutup di iOS (review I8)', () => {
   render(<StickyActionBar label="Aksi">isi</StickyActionBar>);
   expect(screen.getByRole('region', { name: 'Aksi' }).className).toContain(
-    'bottom-[var(--kb,0px)]',
+    'bottom-[calc(var(--kb,0px)+var(--status-bar-h,0px))]',
   );
 });
 

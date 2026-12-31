@@ -1,6 +1,6 @@
 // Merangkai pembaruan otomatis di proses utama (spek desktop 5.5, rencana bagian 4): menyiapkan konfigurasi updater,
 // provider kustom ke server QC, dan pengendali berkala. Dipisah dari `index.ts` agar dapat diuji dengan updater palsu.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReleaseArch } from '@shared/desktop-release';
 import { UPDATER_CACHE_DIR } from '../channel';
@@ -34,6 +34,36 @@ export interface StartAppUpdateDeps {
   /** Diteruskan apa adanya ke `AppUpdaterDeps.busyMessage` (K13, perbaikan final putaran whole-branch). */
   busyMessage?: () => string;
   log: (message: string) => void;
+  /** `app.baseCachePath` electron-updater (Windows: `%LOCALAPPDATA%`), tempat berkas sementara unduhan. */
+  cacheBase?: string;
+  onState?: AppUpdaterDeps['onState'];
+  installHold?: AppUpdaterDeps['installHold'];
+  restartHold?: AppUpdaterDeps['restartHold'];
+  markRelaunch?: AppUpdaterDeps['markRelaunch'];
+  clearRelaunch?: AppUpdaterDeps['clearRelaunch'];
+}
+
+/**
+ * Ukuran berkas sementara terbesar di `<cache>/pending` yang berubah sejak `since`. electron-updater menamainya
+ * `temp-<installer>` (atau `<n>-temp-<installer>` bila yang lama terkunci). Tak ada berkas = 0.
+ */
+export function pendingBytes(pendingDir: string, since: number): number {
+  let size = 0;
+  let newest = -1;
+  try {
+    for (const name of readdirSync(pendingDir)) {
+      if (!name.includes('temp-')) continue;
+      const stat = statSync(join(pendingDir, name));
+      // Sisa unduhan lama tak dihitung; 2 dtk = ketelitian waktu berkas.
+      if (stat.mtimeMs >= since - 2000 && stat.mtimeMs > newest) {
+        newest = stat.mtimeMs;
+        size = stat.size;
+      }
+    }
+  } catch {
+    // Folder belum ada atau berkas baru saja diganti nama.
+  }
+  return size;
 }
 
 export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdater> {
@@ -71,6 +101,14 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
     busyMessage: deps.busyMessage,
     lastCheckFailed: () => checkFailed,
     log: deps.log,
+    onState: deps.onState,
+    installHold: deps.installHold,
+    restartHold: deps.restartHold,
+    markRelaunch: deps.markRelaunch,
+    clearRelaunch: deps.clearRelaunch,
+    downloadedBytes: deps.cacheBase
+      ? (since) => pendingBytes(join(deps.cacheBase as string, UPDATER_CACHE_DIR, 'pending'), since)
+      : undefined,
     setTimer: (fn, ms) => {
       const handle = setTimeout(fn, ms);
       handle.unref();

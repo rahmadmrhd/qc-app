@@ -381,6 +381,8 @@ describe('engine: sesi inject yang dibatalkan dihitung sampai benar-benar tertut
     expect(stopped).toBe(true);
     expect(engine.isBusy()).toBe(true);
     expect(engine.openSessions()).toEqual({ total: 1, serial: 0 });
+    // Terminal perangkat tetap diblokir walau tak ada lagi yang `injecting`.
+    expect(engine.hasOpenSession(MACS[0] as string)).toBe(true);
     await f.advance(3_600_000); // tak ada batas waktu yang melepasnya sendiri
     expect(engine.isBusy()).toBe(true);
     expect(f.pendingSleeps).toBe(0);
@@ -388,6 +390,7 @@ describe('engine: sesi inject yang dibatalkan dihitung sampai benar-benar tertut
     await f.advance(0);
     expect(engine.isBusy()).toBe(false);
     expect(engine.openSessions()).toEqual({ total: 0, serial: 0 });
+    expect(engine.hasOpenSession(MACS[0] as string)).toBe(false);
   });
 
   test.each(['close', 'fail'] as const)(

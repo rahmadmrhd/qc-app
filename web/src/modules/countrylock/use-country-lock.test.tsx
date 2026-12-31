@@ -543,6 +543,17 @@ describe('verifikasi inject sesudah perangkat memulai ulang (keputusan pemilik 2
     };
   }
 
+  test('"Hentikan" dari proses utama mematikan Auto Inject dan tak menyalakannya lagi', () => {
+    const bridge = createFakeBridge();
+    const { result } = renderHook(() => useCountryLock(bridge, useDraftRows(bridge)));
+    act(() => result.current.actions.toggleAuto(true));
+    expect(result.current.state.autoInject).toBe(true);
+    act(() => bridge.emitStopping(true));
+    expect(result.current.state.autoInject).toBe(false);
+    act(() => bridge.emitStopping(false));
+    expect(result.current.state.autoInject).toBe(false);
+  });
+
   test('perangkat hidup lagi dengan SN sama: hasil, draft, dan log menjadi berhasil', async () => {
     const { result, boot, injects } = await injectThenReboot();
     expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);

@@ -1,10 +1,12 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { expectLinkValue, pickLink } from '@/test/link-field';
+import type { StagingRow } from '../lib/draft';
 import { loadDraft } from '../lib/draft-store';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -363,87 +365,113 @@ test('Gagal kirim laporan rusak (penolakan server): batch dihentikan sebelum sav
   expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
 });
 
-test('W6: jaringan putus SETELAH server menulis laporan — Coba lagi mengirim ulang chunk dengan clientId sama sebelum lookupMany sehingga baris tidak menyangkut', async () => {
-  let committedOnServer = false;
-  let reportAttempt = 0;
-  const baseImpl = apiMock.getMockImplementation();
-  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
-    if (id === 'serials.lookupMany') {
-      const serials = (input.serials as string[]) ?? [];
-      // Begitu server sudah menulis laporan, lookupMany melaporkan S2 sudah punya laporan aktif!
-      if (committedOnServer && serials.includes('S2')) {
+test.each([
+  ['', false, false],
+  [' sesudah Detail → Terapkan tanpa perubahan', true, false],
+  [' sesudah serial diganti lalu dikembalikan', false, true],
+])(
+  'W6: jaringan putus SETELAH server menulis laporan%s — Coba lagi mengirim ulang chunk dengan clientId sama sebelum lookupMany sehingga baris tidak menyangkut',
+  async (_name, reopen, retype) => {
+    let committedOnServer = false;
+    let reportAttempt = 0;
+    const baseImpl = apiMock.getMockImplementation();
+    apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+      if (id === 'serials.lookupMany') {
+        const serials = (input.serials as string[]) ?? [];
+        // Begitu server sudah menulis laporan, lookupMany melaporkan S2 sudah punya laporan aktif!
+        if (committedOnServer && serials.includes('S2')) {
+          return Promise.resolve({
+            found: [
+              {
+                serial: 'S2',
+                id: 'sid-S2',
+                itemId: 'i7',
+                itemLabel: 'Zyra Berform',
+                buId: 'b1',
+                buCode: 'BU1',
+                status: 'reported',
+                hasOpenCase: true,
+                proofRequired: false,
+                proofMin: 1,
+                recheckBuIds: ['b1'],
+                qcForm: FORM,
+              },
+            ],
+          });
+        }
+        return Promise.resolve({ found: [] });
+      }
+      if (id === 'serialReports.create') {
+        reports.push(input);
+        reportAttempt += 1;
+        if (reportAttempt === 1) {
+          // Server berhasil commit tetapi respons hilang (jaringan putus).
+          committedOnServer = true;
+          return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+        }
+        // Server idempoten: clientId sama mengembalikan laporan yang sudah dibuat.
+        expect(input.clientId).toBe(reports[0]?.clientId);
         return Promise.resolve({
-          found: [
-            {
-              serial: 'S2',
-              id: 'sid-S2',
-              itemId: 'i7',
-              itemLabel: 'Zyra Berform',
-              buId: 'b1',
-              buCode: 'BU1',
-              status: 'reported',
-              hasOpenCase: true,
-              proofRequired: false,
-              proofMin: 1,
-              recheckBuIds: ['b1'],
-              qcForm: FORM,
-            },
-          ],
+          id: 'r1',
+          number: 'LP-001',
+          activeUnitCount: 1,
+          units: [{ serialId: 'sid-S2' }],
         });
       }
-      return Promise.resolve({ found: [] });
+      return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+    });
+
+    renderPage();
+    await pickFormDefaults();
+    await typeSerial('s1');
+    await completeForm('Lolos');
+    await typeSerial('s2');
+    await completeForm('Tidak lolos', 'Layar retak');
+
+    await clickSave(/^Simpan 2 serial/);
+    const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+    await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch pagi');
+    await userEvent.click(within(report1).getByRole('button', { name: 'Buat laporan & simpan' }));
+    await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+    expect(reports).toHaveLength(1);
+    expect(saved).toHaveLength(0);
+
+    // Coba lagi: chunk S2 dikirim ulang dulu dengan clientId sama (tanpa terblokir lookupMany laporan aktif),
+    // lalu S1 lanjut konfirmasi dan tersimpan lewat saveBatch.
+    if (reopen) {
+      await userEvent.click(screen.getByRole('button', { name: 'Detail S2' }));
+      const detail = await screen.findByRole('dialog', { name: /S2/ });
+      await userEvent.click(within(detail).getByRole('button', { name: 'Terapkan' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // Terapkan tidak boleh MEMBUAT penanda: baris laporan menggantung hanya punya `sentKey`.
+      window.dispatchEvent(new Event('pagehide'));
+      expect(loadDraft('a@gmail.com')[1]?.sentKey).toBeDefined();
+      expect(loadDraft('a@gmail.com')[1]).not.toHaveProperty('attempted');
     }
-    if (id === 'serialReports.create') {
-      reports.push(input);
-      reportAttempt += 1;
-      if (reportAttempt === 1) {
-        // Server berhasil commit tetapi respons hilang (jaringan putus).
-        committedOnServer = true;
-        return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+    if (retype) {
+      for (const serial of ['S3', 'S2']) {
+        const field = screen.getAllByRole('textbox', { name: /^Serial / })[1] as HTMLElement;
+        await userEvent.clear(field);
+        await userEvent.type(field, `${serial}{Enter}`);
       }
-      // Server idempoten: clientId sama mengembalikan laporan yang sudah dibuat.
-      expect(input.clientId).toBe(reports[0]?.clientId);
-      return Promise.resolve({
-        id: 'r1',
-        number: 'LP-001',
-        activeUnitCount: 1,
-        units: [{ serialId: 'sid-S2' }],
-      });
     }
-    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
-  });
-
-  renderPage();
-  await pickFormDefaults();
-  await typeSerial('s1');
-  await completeForm('Lolos');
-  await typeSerial('s2');
-  await completeForm('Tidak lolos', 'Layar retak');
-
-  await clickSave(/^Simpan 2 serial/);
-  const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
-  await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch pagi');
-  await userEvent.click(within(report1).getByRole('button', { name: 'Buat laporan & simpan' }));
-  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
-  expect(reports).toHaveLength(1);
-  expect(saved).toHaveLength(0);
-
-  // Coba lagi: chunk S2 dikirim ulang dulu dengan clientId sama (tanpa terblokir lookupMany laporan aktif),
-  // lalu S1 lanjut konfirmasi dan tersimpan lewat saveBatch.
-  await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
-  await waitFor(() => expect(reports).toHaveLength(2));
-  expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
-  const confirmS1 = await screen.findByRole('alertdialog');
-  await userEvent.click(
-    within(confirmS1).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
-  );
-  await waitFor(() => expect(saved).toHaveLength(1));
-  expect(saved[0]?.rows).toHaveLength(1);
-  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'S1' });
-  await waitFor(() => expect(screen.getByText(/Dibuat 2/)).toBeInTheDocument());
-  expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
-  await waitFor(() => expect(loadDraft('a@gmail.com')).toHaveLength(0));
-});
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^(Coba lagi|Simpan 2 serial)$/ }),
+    );
+    await waitFor(() => expect(reports).toHaveLength(2));
+    expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
+    const confirmS1 = await screen.findByRole('alertdialog');
+    await userEvent.click(
+      within(confirmS1).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+    );
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]?.rows).toHaveLength(1);
+    expect(saved[0]?.rows[0]).toMatchObject({ serial: 'S1' });
+    await waitFor(() => expect(screen.getByText(/Dibuat 2/)).toBeInTheDocument());
+    expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
+    await waitFor(() => expect(loadDraft('a@gmail.com')).toHaveLength(0));
+  },
+);
 
 test('W1: baris Cek ulang (existing) ber-verdict Tidak lolos ikut dialog laporan wajib dan dikirim sebagai kind=existing bersama qcForm, bukan lewat saveBatch', async () => {
   const baseImpl = apiMock.getMockImplementation();
@@ -1172,4 +1200,285 @@ test('Catat Baru: serial yang sudah tercatat tidak membuka dialog Form QC dan ti
   );
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
+});
+
+function Retargetable() {
+  const [rows, setRows] = useState<StagingRow[]>([]);
+  const latest = useRef(rows);
+  latest.current = rows;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          setRows(
+            latest.current.map(({ result: _r, message: _m, ...row }) => ({
+              ...row,
+              locationId: 'l2',
+            })),
+          )
+        }
+      >
+        retarget
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          setRows(
+            // Jejak inject A → B → A: Item, BU, dan lokasi kembali sama, hasil Form QC tak lagi "Tidak lolos".
+            latest.current.map(({ result: _r, message: _m, qcForm, ...row }) => ({
+              ...row,
+              ...(qcForm ? { qcForm: { ...qcForm, verdict: 'pass' as const, failNote: '' } } : {}),
+            })),
+          )
+        }
+      >
+        jadi lolos
+      </button>
+      <RecordPage
+        draft={{
+          rows,
+          replace: (change) => {
+            latest.current = typeof change === 'function' ? change(latest.current) : change;
+            setRows(latest.current);
+          },
+        }}
+      />
+    </>
+  );
+}
+
+test.each([
+  ['jadi lolos', 0],
+  ['tanpa perubahan', 1],
+])('galat tak pasti lalu %s -> laporan lama dikirim ulang %i kali', async (change, resent) => {
+  let attempt = 0;
+  const saved: { rows: { clientId: string }[] }[] = [];
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create' && attempt++ === 0) {
+      reports.push(input);
+      return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+    }
+    if (id === 'serials.saveBatch') saved.push(input as never);
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <Retargetable />
+    </QueryClientProvider>,
+  );
+  await pickFormDefaults();
+  await typeSerial('S2-LAMA');
+  await completeForm('Tidak lolos', 'Layar retak');
+  await clickSave(/^Simpan 1 serial/);
+  const first = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(first).getByLabelText(/Catatan laporan/), 'Batch');
+  await userEvent.click(within(first).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+
+  if (resent === 0) {
+    await userEvent.click(screen.getByRole('button', { name: change }));
+    await clickSave(/^Simpan 1 serial/);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(reports).toHaveLength(1);
+    const unit = (reports[0] as { units: { clientId: string }[] }).units[0];
+    expect(unit?.clientId).toBeDefined();
+    expect(saved[0]?.rows[0]?.clientId).not.toBe(unit?.clientId);
+  } else {
+    await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(reports).toHaveLength(2));
+    expect(reports[1]).toEqual(reports[0]);
+  }
+});
+
+test.each([
+  ['kiriman pertama', false],
+  ['kiriman ulang', true],
+])(
+  'baris berganti selagi laporan dikirim lalu ditolak (%s): alasan ditandai milik isi lama',
+  async (_name, replay) => {
+    let reject: ((error: unknown) => void) | undefined;
+    let attempt = 0;
+    const baseImpl = apiMock.getMockImplementation();
+    apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+      if (id !== 'serialReports.create') {
+        return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+      }
+      if (replay && attempt++ === 0) {
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+      }
+      return new Promise((_ok, fail) => {
+        reject = fail;
+      });
+    });
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <Retargetable />
+      </QueryClientProvider>,
+    );
+    await pickFormDefaults();
+    await typeSerial('S2-LAMA');
+    await completeForm('Tidak lolos', 'Layar retak');
+    await clickSave(/^Simpan 1 serial/);
+    const first = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+    await userEvent.type(within(first).getByLabelText(/Catatan laporan/), 'Batch');
+    await userEvent.click(within(first).getByRole('button', { name: 'Buat laporan & simpan' }));
+    if (replay) {
+      await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    }
+    await waitFor(() => expect(reject).toBeDefined());
+    fireEvent.click(screen.getByText('retarget'));
+    await act(async () => reject?.(new ApiError('CONFLICT', 'Sudah ada laporan aktif', '-')));
+    expect(
+      await screen.findAllByText(
+        'Baris berubah selagi dikirim. Isi lama ditolak: Sudah ada laporan aktif',
+      ),
+    ).not.toHaveLength(0);
+  },
+);
+
+test('galat tak pasti lalu target baris diganti inject ulang -> laporan lama tidak dikirim ulang', async () => {
+  let attempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create' && attempt++ === 0) {
+      reports.push(input);
+      return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <Retargetable />
+    </QueryClientProvider>,
+  );
+  await pickFormDefaults();
+  await typeSerial('S2-LAMA');
+  await completeForm('Tidak lolos', 'Layar retak');
+  await clickSave(/^Simpan 1 serial/);
+  const first = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(first).getByLabelText(/Catatan laporan/), 'Batch');
+  await userEvent.click(within(first).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole('button', { name: 'retarget' }));
+  await clickSave(/^Simpan 1 serial/);
+  const second = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  expect(reports).toHaveLength(1);
+  await userEvent.click(within(second).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]?.clientId).not.toBe(reports[0]?.clientId);
+});
+
+test.each([
+  ['saat kirim ulang chunk', false, 'FORBIDDEN', 'invalid'],
+  ['sesudah halaman dimuat ulang', true, 'FORBIDDEN', 'invalid'],
+  ['VALIDATION saat kirim ulang chunk', false, 'VALIDATION', 'error'],
+  ['VALIDATION sesudah halaman dimuat ulang', true, 'VALIDATION', 'error'],
+] as const)(
+  'laporan ditolak pasti %s: penanda kiriman lama dibuang',
+  async (_name, reload, code, result) => {
+    let attempt = 0;
+    const baseImpl = apiMock.getMockImplementation();
+    apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+      if (id !== 'serialReports.create') return baseImpl?.(id, input);
+      reports.push(input);
+      attempt += 1;
+      return Promise.reject(
+        attempt === 1
+          ? new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-')
+          : new ApiError(code, 'Ditolak', '-'),
+      );
+    });
+    const page = renderPage();
+    await pickFormDefaults();
+    await typeSerial('s2');
+    await completeForm('Tidak lolos', 'Layar retak');
+    const send = async () => {
+      const report = await screen.findByRole('dialog', {
+        name: 'Laporan rusak wajib untuk 1 unit',
+      });
+      await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'x');
+      await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+    };
+    await clickSave(/^Simpan 1 serial/);
+    await send();
+    await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.sentKey).toBeDefined());
+    if (reload) {
+      page.unmount();
+      renderPage();
+      await clickSave(/^(Simpan 1 serial|Coba lagi)/);
+      await send();
+    } else {
+      await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
+    }
+    await waitFor(() => expect(reports).toHaveLength(2));
+    await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.result).toBe(result));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(loadDraft('a@gmail.com')[0]).not.toHaveProperty('sentKey');
+    expect(loadDraft('a@gmail.com')[0]).not.toHaveProperty('attempted');
+  },
+);
+
+test.each([
+  ['galat tak pasti lalu isian Form QC diubah', []],
+  ['galat tak pasti lalu kirim ulang ditolak FORBIDDEN', ['FORBIDDEN']],
+  ['galat tak pasti lalu kirim ulang ditolak VALIDATION', ['VALIDATION']],
+] as const)('%s: Simpan berikutnya mengirim isi baru', async (_name, refusals) => {
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id !== 'serialReports.create') return baseImpl?.(id, input);
+    reports.push(input);
+    if (reports.length === 1) {
+      return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+    }
+    const refusal = refusals[reports.length - 2];
+    if (refusal) return Promise.reject(new ApiError(refusal, 'Ditolak', '-'));
+    return Promise.resolve({ id: 'r1', number: 'LP-1', activeUnitCount: 1, units: [] });
+  });
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Layar retak');
+  const send = async (button: RegExp) => {
+    await clickSave(button);
+    const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+    await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'x');
+    await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+  };
+  await send(/^Simpan 1 serial/);
+  await screen.findByText(/Penyimpanan terhenti/);
+  if (refusals.length > 0) {
+    await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
+    await waitFor(() => expect(reports).toHaveLength(2));
+  }
+
+  await userEvent.click(screen.getByRole('button', { name: 'Detail S2' }));
+  const edit = await screen.findByRole('dialog', { name: /Ubah baris S2/ });
+  await userEvent.click(within(edit).getByRole('button', { name: 'Ubah isian' }));
+  const qc = (await screen.findAllByRole('dialog')).find((el) =>
+    el.textContent?.includes('Catat Serial Number'),
+  ) as HTMLElement;
+  await userEvent.click(within(qc).getByRole('button', { name: 'Lanjut' }));
+  const failNote = within(qc).getByLabelText(/Catatan tidak lolos/);
+  await userEvent.clear(failNote);
+  await userEvent.type(failNote, 'Casing penyok');
+  await userEvent.click(within(qc).getByRole('button', { name: 'Simpan isian' }));
+  await userEvent.click(within(edit).getByRole('button', { name: 'Terapkan' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  const before = reports.length;
+  await send(/^(Simpan 1 serial|Coba lagi)/);
+  await waitFor(() => expect(reports).toHaveLength(before + 1));
+  expect(JSON.stringify(reports.at(-1)?.units)).toContain('Casing penyok');
+  // Sesudah penolakan pasti tak ada yang tersimpan, jadi `clientId` laporan boleh dipakai ulang.
+  if (refusals.length === 0) expect(reports.at(-1)?.clientId).not.toBe(reports[0]?.clientId);
 });

@@ -735,8 +735,8 @@ export function ReportPage({
           data-tour="report-message"
           className={
             desktop
-              ? 'sticky bottom-3 z-20 rounded-xl border bg-background/95 p-3.5 shadow-lg backdrop-blur-sm'
-              : 'sticky bottom-[var(--action-bar-h,0px)] z-10 rounded-xl border bg-background/95 p-3 shadow-md backdrop-blur-sm'
+              ? 'sticky bottom-[calc(0.75rem+var(--status-bar-h,0px))] z-20 rounded-xl border bg-background/95 p-3.5 shadow-lg backdrop-blur-sm'
+              : 'sticky bottom-[calc(var(--action-bar-h,0px)+var(--status-bar-h,0px))] z-10 rounded-xl border bg-background/95 p-3 shadow-md backdrop-blur-sm'
           }
         >
           {!desktop ? (

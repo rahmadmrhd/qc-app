@@ -159,3 +159,15 @@ describe('DesktopUpdateGate', () => {
     expect(await screen.findByText('Halaman unduhan gagal dibuka.')).toBeInTheDocument();
   });
 });
+
+test('layar penahan menampilkan progres unduhan (jembatan v30)', async () => {
+  installBridge({
+    app: {
+      version: async () => '1.0.0',
+      state: async () => ({ status: 'downloading', version: '2.0.0', transferred: 1, total: 4 }),
+    },
+  });
+  raiseOutdatedLevel('outdated');
+  renderGate();
+  expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+});

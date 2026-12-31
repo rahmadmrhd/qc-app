@@ -90,6 +90,7 @@ export function RouterCard({
   onApply,
   onSetup,
   onAddPort,
+  onTerminal,
 }: {
   router: UseRouter;
   onApply?: () => void;
@@ -97,6 +98,8 @@ export function RouterCard({
   onSetup?: () => void;
   /** Membuka konfirmasi memasukkan port tanpa IP ke bridge komputer. */
   onAddPort?: () => void;
+  /** Membuka terminal router jump (jembatan v29); tidak ditahan oleh inject. */
+  onTerminal?: () => void;
 }) {
   const { status } = router;
   if (!router.supported || status === null || status.verdict.kind === 'no-bundle') return null;
@@ -210,6 +213,11 @@ export function RouterCard({
           >
             {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
           </Button>
+          {onTerminal ? (
+            <Button type="button" variant="outline" color="primary" onClick={onTerminal}>
+              Terminal
+            </Button>
+          ) : null}
           {onSetup && SETUP_KINDS.has(verdict.kind) && !status.paused ? (
             <Button type="button" variant="outline" color="primary" onClick={onSetup}>
               Siapkan router baru…
