@@ -284,6 +284,8 @@ export type SerialPairMode = 'pairwise' | 'columns';
 
 /** Mode Catat Serial: `new` menolak serial yang sudah tercatat, `recheck` menjadikannya cek ulang. */
 export type SerialRecordMode = 'new' | 'recheck';
+/** Panjang maks. bukti pencatat pada baris (`recorder`). */
+export const SERIAL_RECORDER_TOKEN_MAX = 300;
 /** Penolakan server pada mode `new`; web memakai teks yang sama untuk membuang tanda basi saat mode diganti. */
 export const SERIAL_ALREADY_RECORDED_MESSAGE =
   'Serial Number sudah tercatat. Pakai mode Cek Ulang bila ingin mengeceknya lagi.';

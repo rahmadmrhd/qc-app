@@ -29,8 +29,10 @@ import {
   serialProblem,
 } from '@shared/serials';
 import {
+  RECORDER_MESSAGE,
   ROW_CLIENT_ID,
   readQcFormShape,
+  readRecorder,
   readStickerPicks,
   readUnitPhotoIds,
   SAME_SERIAL_MESSAGE,
@@ -192,6 +194,12 @@ function readReportUnits(
       SERIAL_REPORT_LIMITS.unitPhotosMax,
     );
 
+    const recorder = readRecorder(obj.recorder);
+    if (recorder === null) {
+      reader.fail('units', `${RECORDER_MESSAGE} pada baris #${i + 1}`);
+      return [];
+    }
+
     if (kind === 'existing') {
       if (!isText(obj.serialId, 100)) {
         reader.fail('units', `ID serial baris #${i + 1} wajib diisi`);
@@ -292,6 +300,7 @@ function readReportUnits(
         ...(note === undefined ? {} : { note }),
         ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
         ...(qcForm === undefined ? {} : { qcForm }),
+        ...(recorder === undefined ? {} : { recorder }),
         unitNote,
         unitPhotoIds,
       });
@@ -396,6 +405,7 @@ function readReportUnits(
         ...(stickers === undefined ? {} : { stickers }),
         ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
         ...(qcForm === undefined ? {} : { qcForm }),
+        ...(recorder === undefined ? {} : { recorder }),
         unitNote,
         unitPhotoIds,
       });

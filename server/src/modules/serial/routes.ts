@@ -1,3 +1,4 @@
+import { appError } from '@server/core/errors';
 import type { RouteTable } from '@server/core/router';
 import { expectNull, validateIdBatch } from '@server/core/validate';
 import { actOnSerial } from './act';
@@ -75,10 +76,12 @@ import {
   validateSerialAct,
   validateSerialCaseList,
   validateSerialHistory,
+  validateSerialImportPreview,
   validateSerialList,
   validateSerialLookup,
   validateSerialLookupMany,
   validateSerialReportNew,
+  validateSerialRowStickerOptions,
   validateSerialStickerOptions,
   validateUpdateSerial,
   validateUpdateSerialBatch,
@@ -90,6 +93,8 @@ type SerialMethod =
   | 'serials.creatorOptions'
   | 'serials.buOptions'
   | 'serials.stickerOptions'
+  | 'serials.rowStickerOptions'
+  | 'serials.importPreview'
   | 'serials.locationOptions'
   | 'serials.serviceLocations'
   | 'serials.lookup'
@@ -174,6 +179,22 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       },
       validate: validateSerialStickerOptions,
       handler: (input, ctx) => stickerOptions(ctx.env, ctx.user, input),
+    },
+    // Pilihan stiker baris draft milik pencatat lain (izin pencatat).
+    'serials.rowStickerOptions': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateSerialRowStickerOptions,
+      handler: () => {
+        throw appError('INTERNAL', 'Belum tersedia');
+      },
+    },
+    // Pratinjau halaman impor (menurut tanggal catat).
+    'serials.importPreview': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateSerialImportPreview,
+      handler: () => {
+        throw appError('INTERNAL', 'Belum tersedia');
+      },
     },
     // Setiap lokasi aktif boleh dipilih (tanpa filter penugasan lokasi): lokasi pencatatan. Hanya pencatat (`serial: edit`);
     // tim servis tidak lagi memilih lokasi (kembali ke QC otomatis ke lokasi QC asal; laporan rusak 2026-11-14 §3 butir h).

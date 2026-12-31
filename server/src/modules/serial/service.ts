@@ -625,7 +625,7 @@ export async function createSerialOnce(
   rowNumber?: number,
   mode?: SaveSerialBatchInput['mode'],
 ): Promise<SerialRowResult> {
-  const parsed = parseSerialRow(rawRow, today);
+  const parsed = parseSerialRow(rawRow, today, mode);
   if (!parsed.ok) {
     return { clientId: parsed.clientId, result: 'invalid', message: parsed.message };
   }
@@ -851,6 +851,8 @@ export async function saveSerialBatch(
   input: SaveSerialBatchInput,
   user: UserContext,
 ): Promise<SaveSerialBatchOutput> {
+  // Ditolak sebelum baris mana pun dinilai: tanpa ini `import` berjalan sebagai cek ulang dan menulis data.
+  if (input.mode === 'import') throw appError('VALIDATION', 'Mode impor belum tersedia');
   const today = wibDateIso(nowOf(env));
   const results: SerialRowResult[] = [];
   const memo = new SerialLookupMemo(env);

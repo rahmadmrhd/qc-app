@@ -21,7 +21,12 @@ import { POSTEL_LIMITS } from '@shared/postel';
 import { QC_FORM_LIMITS } from '@shared/qc-form';
 import { DEFAULT_QR_LAYOUT, DEFAULT_QR_STYLE, QR_LIMITS } from '@shared/qrcode';
 import { WAREHOUSE_BOX_LIMITS, WAREHOUSE_LIMITS } from '@shared/serial-warehouse';
-import { SERIAL_LIMITS, SERIAL_PROOF_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
+import {
+  SERIAL_LIMITS,
+  SERIAL_PROOF_LIMITS,
+  SERIAL_RECORDER_TOKEN_MAX,
+  SERIAL_REPORT_LIMITS,
+} from '@shared/serials';
 import { GUIDE_LIMITS, INSTRUCTION_LIMITS, STICKER_LIMITS } from '@shared/stickers';
 import { MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from './body';
 
@@ -35,6 +40,7 @@ const kanji = (chars: number) => '\u6f22'.repeat(chars);
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
 const ULID = '01j9z8x7w6v5t4s3r2q1p0n9m8';
 const STAMP = '2026-11-06T00:00:00.000Z';
+const RECORDER = 'r'.repeat(SERIAL_RECORDER_TOKEN_MAX);
 /** Batch terbesar yang sah: `BATCH_MAX` id (panjang id maksimum 100). */
 const BATCH_IDS = Array.from({ length: BATCH_MAX }, (_, index) => `${'i'.repeat(90)}-${index}`);
 
@@ -472,7 +478,10 @@ const WORST: Inputs = {
       stickers: longList(20, () => ({ stickerId: UUID, qty: SERIAL_LIMITS.stickerQtyMax })),
       // Foto bukti QC: lima id per baris (`SERIAL_PROOF_LIMITS.perEntryMax`).
       proofPhotoIds: longList(SERIAL_PROOF_LIMITS.perEntryMax, () => UUID),
+      recorder: RECORDER,
+      sameDate: 'keep' as const,
     })),
+    mode: 'import',
   },
   'serials.update': {
     id: UUID,
@@ -486,6 +495,7 @@ const WORST: Inputs = {
   },
   'serials.updateInject': {
     serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
+    recorder: RECORDER,
     inject: {
       outcome: 'success',
       at: '2026-11-12T00:00:00.000Z',
@@ -531,6 +541,15 @@ const WORST: Inputs = {
   },
   'serials.lookupMany': {
     serials: longList(SERIAL_LIMITS.batchRows, () => 'S'.repeat(SERIAL_LIMITS.serialMax)),
+  },
+  'serials.rowStickerOptions': { itemId: UUID, buId: UUID, serialId: UUID, recorder: RECORDER },
+  'serials.importPreview': {
+    buId: UUID,
+    rows: longList(SERIAL_LIMITS.batchRows, () => ({
+      serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
+      serial2: 'T'.repeat(SERIAL_LIMITS.serialMax),
+      testDate: '2026-11-12',
+    })),
   },
   'serialWarehouse.lookup': {
     serials: longList(WAREHOUSE_LIMITS.lookupMax, () => 'S'.repeat(SERIAL_LIMITS.serialMax)),
@@ -592,6 +611,7 @@ const WORST: Inputs = {
     note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
     photoIds: longList(SERIAL_REPORT_LIMITS.reportPhotosMax, () => UUID),
     units: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      recorder: RECORDER,
       kind: 'new' as const,
       serial: `${'S'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
       serial2: `${'T'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,

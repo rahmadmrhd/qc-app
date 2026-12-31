@@ -1,0 +1,116 @@
+import type { SerialChangeDto } from './contract';
+import type { SerialEventType, SerialStatus } from './serials';
+
+/** Apa yang terjadi pada satu baris pencatatan serial (dipakai simpan, laporan Tidak lolos, dan pratinjau impor). */
+export type EntryOutcome =
+  | 'create'
+  | 'revive'
+  | 'recheck'
+  | 'move'
+  | 'history'
+  | 'skip'
+  | 'choose'
+  | 'refuse-recorded'
+  | 'refuse-case'
+  | 'refuse-broken';
+
+export interface EntryState {
+  buId: string;
+  status: SerialStatus;
+  openCase: boolean;
+  deleted: boolean;
+  /** Tanggal catat terakhir (`lastEntryDate`). */
+  lastDate: string;
+  /** `<buId>|<tanggal>` yang sudah ada di riwayat. */
+  recorded: ReadonlySet<string>;
+}
+
+/** Urutan pemeriksaan di sini bermakna: cabang pertama yang cocok menang. */
+export function entryOutcome(
+  row: {
+    mode: 'new' | 'recheck' | 'import';
+    buId: string;
+    date: string;
+    sameDate?: 'keep' | 'move';
+  },
+  state: EntryState | null,
+): EntryOutcome {
+  if (state === null) return 'create';
+  if (state.deleted) return state.openCase ? 'refuse-case' : 'revive';
+  const sameBu = row.buId === state.buId;
+  if (row.mode === 'import') {
+    if (state.recorded.has(`${row.buId}|${row.date}`)) return 'skip';
+    if (row.date < state.lastDate) return 'history';
+    if (row.date === state.lastDate) {
+      if (sameBu || state.openCase || row.sameDate === 'keep') return 'history';
+      if (row.sameDate === undefined) return 'choose';
+    }
+  }
+  if (sameBu && row.mode === 'new') return 'refuse-recorded';
+  if (state.openCase) return 'refuse-case';
+  if (!sameBu) return 'move';
+  return state.status === 'broken' ? 'refuse-broken' : 'recheck';
+}
+
+export interface EntryEvent {
+  seq: number;
+  type: SerialEventType;
+  occurredOn: string;
+  changes: readonly SerialChangeDto[];
+  data: Record<string, unknown>;
+}
+
+/** Jenis kejadian yang memajukan tanggal catat terakhir. */
+const DATED_TYPES: ReadonlySet<SerialEventType> = new Set<SerialEventType>([
+  'recorded',
+  'recheck',
+  'recheck_pass',
+  'recheck_fail',
+  'report_failure',
+  'send',
+  'receive',
+  'service_diagnosis',
+  'declare_broken',
+  'stickers_applied',
+]);
+/** Jenis yang berarti "serial ini pernah dicatat di BU X tanggal Y". */
+const ENTRY_TYPES: ReadonlySet<SerialEventType> = new Set<SerialEventType>([
+  'recorded',
+  'recheck',
+  'report_failure',
+]);
+
+const moveOf = (data: Record<string, unknown>) =>
+  data.bu as { fromId: string; toId: string } | undefined;
+
+/**
+ * Tanggal terakhir dan pasangan BU+tanggal dari riwayat satu serial. Hanya membaca sejak `data.restored` terakhir
+ * (serial terhapus dianggap tidak pernah ada). `current` = isi baris serial sekarang.
+ */
+export function entryHistory(
+  events: readonly EntryEvent[],
+  current: { buId: string; testDate: string },
+): { lastDate: string; recorded: Set<string> } {
+  const sorted = [...events].sort((a, b) => a.seq - b.seq);
+  const restoredAt = sorted.map((e) => Boolean(e.data.restored)).lastIndexOf(true);
+  const window = sorted.slice(Math.max(0, restoredAt));
+  // BU awal jendela = asal perpindahan pertama; tanpa perpindahan = BU sekarang.
+  let buId = window.map((e) => moveOf(e.data)).find(Boolean)?.fromId ?? current.buId;
+  const firstTestDate = window.flatMap((e) => e.changes).find((c) => c.field === 'testDate')?.from;
+  let lastDate = current.testDate;
+  const recorded = new Set<string>();
+  for (const event of window) {
+    const historyOnly = event.data.historyOnly === true;
+    if (!historyOnly) buId = moveOf(event.data)?.toId ?? buId;
+    if (!DATED_TYPES.has(event.type)) continue;
+    const date =
+      event.type === 'recorded'
+        ? ((event.data.testDate as string | undefined) ?? firstTestDate ?? current.testDate)
+        : event.occurredOn;
+    if (date > lastDate) lastDate = date;
+    if (ENTRY_TYPES.has(event.type)) {
+      recorded.add(`${historyOnly ? (event.data.entryBuId as string) : buId}|${date}`);
+    }
+  }
+  return { lastDate, recorded };
+}

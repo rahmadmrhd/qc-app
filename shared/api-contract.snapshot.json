@@ -2001,6 +2001,12 @@
     "status": 200
   },
   {
+    "id": "serials.importPreview",
+    "verb": "POST",
+    "path": "/serials/import-preview",
+    "status": 200
+  },
+  {
     "id": "serials.itemOptions",
     "verb": "GET",
     "path": "/serials/item-options",
@@ -2095,6 +2101,12 @@
     "status": 200
   },
   {
+    "id": "serials.rowStickerOptions",
+    "verb": "POST",
+    "path": "/serials/row-sticker-options",
+    "status": 200
+  },
+  {
     "id": "serials.saveBatch",
     "verb": "POST",
     "path": "/serials/batch",
@@ -2129,6 +2141,12 @@
     "id": "serials.updateBatch",
     "verb": "POST",
     "path": "/serials/batch-update",
+    "status": 200
+  },
+  {
+    "id": "serials.updateInject",
+    "verb": "POST",
+    "path": "/serials/inject-result",
     "status": 200
   },
   {
