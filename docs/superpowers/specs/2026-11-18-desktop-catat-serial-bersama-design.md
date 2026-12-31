@@ -17,7 +17,7 @@ Pemilik produk ingin hasil inject Country Lock dicatat ke Daftar Serial Number l
 ## Bukan tujuan
 
 - Katalog offline TIDAK diperluas ke semua item. Dropdown Tipe di form inject tetap hanya item Country Lock (butuh Merk dan Firmware). Daftar **Item** di form Catat (baris manual, ubah baris, ubah massal) memuat **semua item** yang boleh dilihat pengguna lewat server (`serials.itemOptions`), sama dengan web. Konsekuensi: baris manual hanya dapat ditambah saat online dan login.
-- Draft web tidak berubah (tetap `localStorage` per email).
+- Draft web: IndexedDB per akun, tidak dibuang saat keluar; halaman Catat Serial di aplikasi desktop memakai draft bersama ini (diubah 2027-01-01, disetujui pemilik produk; alasan: draft tidak boleh hilang saat keluar, dan desktop memakai satu draft; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §6; semula "tetap `localStorage` per email").
 - Tidak ada isolasi draft per akun di desktop (draft per perangkat, seperti antrean pending sebelumnya).
 - Tidak ada foto bukti offline (unggah foto butuh server).
 
@@ -88,7 +88,7 @@ Memakai `FileDialog` terpadu (semula `ProofPhotoDialog`/`ProofCameraDialog`, dil
 3. `testDate` baris inject = tanggal WIB hari itu (bukan tanggal lokal komputer) agar sama dengan Default web.
 4. Hanya-baca serial juga berlaku bagi baris `countrylock` hasil impor `.qcsn` di web.
 5. Ringkasan hanya-baca saat belum login / tanpa izin, bukan menyembunyikan draft.
-6. **Logout tidak membuang draft desktop** (baris maupun rujukan foto): hasil inject adalah data perangkat dan tak boleh hilang karena keluar akun. `clearAllDrafts()` dan `draftWritesSuspended` hanya menyangkut `localStorage` web dan tak menyentuh penyimpanan SQLite. Foto bukti milik akun lain ditangani aturan penolakan server yang ada (`isProofRejection`).
+6. **Logout tidak membuang draft**, di desktop maupun peramban (diubah 2027-01-01, disetujui pemilik produk; alasan: draft tidak boleh hilang saat keluar, dan desktop memakai satu draft; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §6). Desktop: satu draft bersama di SQLite, dipakai juga `/serial/new`, dan semua akun di komputer itu melihat baris yang sama dengan nama pencatatnya. Peramban: IndexedDB per akun, akun lain tidak melihatnya. `clearAllDrafts()` tidak lagi dipakai saat keluar. Foto bukti milik akun lain boleh dipakai bila milik pencatat atau penyimpan.
 7. **Draft penuh (1000 baris) memblokir inject sebelum mulai**: tombol Inject dan Auto Inject nonaktif dengan alasan "Draft penuh (maks. 1000 baris): simpan atau hapus beberapa baris dulu". Serial hasil inject tak pernah dibuang diam-diam.
 8. **Catat dirender setelah draft termuat**; selama memuat tampil keterangan "Memuat draft...". Bila `draft.load` gagal (berkas rusak), tampil galat dan inject diblokir (draft tak boleh ditimpa snapshot kosong); pengguna diberi tahu lokasi berkas.
 9. **Baris inject tidak melewati verifikasi impor**: BU/Lokasi dari katalog (BU milik Tipe) dipakai apa adanya; bila akun tak punya `serial: edit` pada BU itu, server menolak saat Simpan dan pesannya tampil per baris di kolom Hasil (perilaku tabel yang ada).

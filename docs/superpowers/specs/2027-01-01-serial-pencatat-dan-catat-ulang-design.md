@@ -19,7 +19,7 @@ Bukan tujuan: mengubah hak Hapus/Pulihkan, mengubah cara Keluar Gudang mencatat 
 ## 1. Izin pencatat
 
 1. Setiap baris draft desktop menyimpan akun yang masuk saat baris itu dibuat (inject, ketik, scan, atau impor): nama dan bukti pencatat. Mengubah baris tidak mengganti pencatatnya. Baris yang dibuat tanpa akun masuk tidak punya pencatat.
-2. Bukti berasal dari `auth.me`, berlaku 30 hari sejak diterbitkan, dan hanya diterima untuk: menyimpan baris Catat (Lolos maupun Tidak lolos), pilihan stiker baris itu, dan mengirim hasil inject susulannya. Bukti bukan sesi dan tidak membuka data lain.
+2. Bukti berasal dari `auth.me`, berlaku sampai 30 hari (dihitung dari awal hari UTC saat diterbitkan), dan hanya diterima untuk: menyimpan baris Catat (Lolos maupun Tidak lolos), pilihan stiker baris itu, dan mengirim hasil inject susulannya. Bukti bukan sesi dan tidak membuka data lain.
 3. Saat menyimpan, server memuat izin pencatat **yang berlaku saat itu**, bukan izin saat baris dibuat.
 4. Izin penyimpan dipakai bila baris tidak punya pencatat, buktinya tidak sah atau kedaluwarsa, akun pencatat sudah tidak aktif, atau pencatat tidak lagi berhak di BU itu. Jadi aturan baru tidak pernah lebih ketat daripada sekarang.
 5. Penyimpan tetap harus masuk dan punya hak mencatat (`serial: edit`) di minimal satu BU.
@@ -89,6 +89,15 @@ Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Count
 - Tanpa migrasi basis data. Rute lama menerima satu isian opsional baru; klien lama tetap berjalan.
 - Draft desktop lama tanpa pencatat memakai izin penyimpan.
 - Server harus dirilis lebih dulu daripada tampilan desktop.
+
+## Rincian yang diputuskan saat pengerjaan (2027-01-01)
+
+1. Antrean hasil inject susulan di desktop menyimpan bukti pencatat di `localStorage` komputer itu. Diterima karena hanya jalur desktop yang menulisnya dan tingkat kepercayaannya sama dengan draft SQLite di komputer yang sama.
+2. Saat offline, pencatat hanya dikenali sampai 12 jam sejak terakhir tersambung (masa simpan data akun). Sesudah itu baris baru tidak punya pencatat.
+3. Membuka `/serial/new` di aplikasi desktop menyalakan runtime Country Lock, karena pemilik draft bersama ada di sana.
+4. SN 2 yang dipakai unit hidup tetap ditolak walau SN 1 milik catatan terhapus.
+5. Serial yang berulang dalam satu berkas impor dengan tanggal berbeda dibawa semua (terbaru dulu): kemunculan berikutnya hanya masuk riwayat. Tanggal sama = dilewati.
+6. Rute lama `serials.reportNew` tidak dipakai tampilan dan tidak ikut aturan baru.
 
 ## Keputusan lama yang berubah
 

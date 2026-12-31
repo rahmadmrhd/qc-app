@@ -649,8 +649,22 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AF2 | Sama seperti AF1 di Mode Tunggal, termasuk Simpan selagi tahap verifikasi | Sama | |
 | AF3 | SN yang belum pernah disimpan: hapus baris dari draft tanpa Simpan, lalu perangkat terbaca Indonesia | Tak ada kejadian di server | |
 | AF4 | Terverifikasi saat jaringan putus, tutup aplikasi, buka lagi, sambungkan jaringan | Terkirim tanpa membuka halaman Country Lock | |
-| AF5 | Keluar akun sebelum terkirim, masuk lagi | Terkirim; pelaku = akun yang baru masuk | |
-| AF6 | Kirim dengan akun tanpa hak `serial: edit` di BU serial | Tak ada toast berulang; lewat 7 hari muncul toast berisi SN | |
+| AF5 | Keluar akun sebelum terkirim, masuk akun lain | Terkirim; pelaku = pencatat barisnya (atau akun yang masuk bila baris tanpa pencatat atau buktinya tak berlaku) | |
+| AF6 | Kirim saat pencatat maupun akun yang masuk tanpa hak `serial: edit` di BU serial | Tak ada toast berulang; 7 hari sesudah penolakan pertama muncul toast berisi SN | |
 | AF7 | Simpan sebelum terverifikasi, inject ulang SN itu, hapus baris barunya, tunggu terbaca Indonesia | Hasil baru tetap masuk riwayat | |
 | AF8 | SN di-scan manual, perangkatnya di-inject, Simpan sebelum terverifikasi | Hasil menyusul ke riwayat | |
 | AF9 | Simpan sebelum terverifikasi, hentikan batch, mulai lagi (juga sesudah aplikasi dibuka ulang) dengan perangkat masih tercolok | Terverifikasi dan terkirim tanpa inject ulang | |
+
+## Izin pencatat dan draft bersama (2027-01-01; BELUM diuji di perangkat)
+
+Spek `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.md`. Akun A: `serial: edit` di BU X. Akun B: `serial: edit` di BU Y saja.
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| PD1 | A inject atau scan serial BU X, keluar; B masuk dan Simpan | Tersimpan; riwayat: pelaku A, "Disimpan oleh B"; baris menampilkan nama A sebelum disimpan |
+| PD2 | B menyunting baris milik A lalu Simpan | Pencatat tetap A |
+| PD3 | Nonaktifkan akun A sebelum B Simpan | Dinilai dengan izin B (ditolak bila B tak berhak di BU X) |
+| PD4 | Isi draft lewat `/serial/new`, tab Draft Serial, dan dialog Catat | Ketiganya menampilkan draft yang sama |
+| PD5 | Punya draft lama di `localStorage` (versi sebelumnya), buka `/serial/new` sebagai pemiliknya | Baris masuk draft bersama sekali, pencatat = akun itu, tanpa ganda |
+| PD6 | Putus jaringan, inject lebih dari 12 jam sejak terakhir tersambung | Baris tanpa pencatat; disimpan dengan izin penyimpan |
+| PD7 | Ekspor `.qcsn` dari draft berpencatat, buka berkasnya | Tidak memuat bukti pencatat |

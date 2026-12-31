@@ -408,16 +408,16 @@ Spek: `docs/superpowers/specs/2026-11-18-serial-unik-sistem-design.md`. Uji di s
 
 | # | Langkah | Hasil yang diharapkan | Spek |
 |---|---|---|---|
-| S1 | Di `/serial/new`, isi Default (lokasi, tanggal uji, item, BU A), lalu ketik serial yang sudah tercatat (Lolos, di A) dan Enter | Barisnya berlencana "Cek ulang" (tooltip menyebut BU saat ini); item terkunci mengikuti catatan; BU dibatasi pilihan yang boleh dan bawaannya BU saat ini; stiker TIDAK ada yang tercentang | 6, 5.1 |
-| S2 | Pada baris Cek ulang S1, centang satu stiker, isi catatan, lalu Simpan | Hasil "1 dicek ulang"; tidak ada serial baru di daftar; detail serial menampilkan kejadian Cek ulang dengan catatan tadi; tanggal uji pertama tidak berubah; lokasi unit pindah ke lokasi baris; stok stiker yang dicentang berkurang 1 di lokasi itu dan stiker yang tak dicentang tidak berubah | 5.1, 6 |
+| S1 | Di `/serial/new`, pilih mode **Cek Ulang**, isi Default (lokasi, tanggal uji, item, BU A, stiker), lalu ketik serial yang sudah tercatat (Lolos, di A) dan Enter | Barisnya berlencana "Cek ulang" (tooltip menyebut BU saat ini); Item, BU, lokasi, tanggal uji, sample, dan stiker mengikuti Default dan dapat diubah; yang berbeda dari data tersimpan diberi badge peringatan | 2026-12-26 bagian 8 |
+| S2 | Pada baris Cek ulang S1, sisakan satu stiker tercentang, ganti tanggal uji, isi catatan, lalu Simpan | Hasil "1 dicek ulang"; tidak ada serial baru di daftar; detail serial menampilkan kejadian Cek ulang dengan catatan tadi; tanggal uji tersimpan ikut berganti dan perubahannya tercatat di riwayat; lokasi unit pindah ke lokasi baris; stok stiker yang dicentang berkurang 1 di lokasi itu dan stiker yang tak dicentang tidak berubah | 2026-12-26 bagian 8 |
 | S3 | Simpan ulang draft yang sama setelah memutus jaringan sesaat di tengah simpan (atau kirim ulang dari tab Network) | Tidak ada kejadian cek ulang ganda dan stok tidak terpotong dua kali | 4.3 |
 | S4 | Catat serial yang sudah tercatat di A, tetapi pilih BU B di baris Cek ulang lalu Simpan | Serial pindah ke B: kolom BU di daftar = B; linimasa memuat "Pindah BU: A → B"; detail memuat "Pernah di: A"; pencatat tanpa hak tulis di A tetap bisa melakukannya | 5.1, 5.3 |
-| S5 | Setelah S4, catat serial yang sama lagi dan buka daftar BU di baris Cek ulang | Hanya B dan BU yang belum pernah terlibat (mis. C bila boleh ditulis); A TIDAK ada di pilihan; mencoba mengirim BU A lewat permintaan manual ditolak | 1 butir 4, 5.1 |
+| S5 | Setelah S4, catat serial yang sama lagi dan buka daftar BU di baris Cek ulang | Semua BU aktif yang boleh ditulis, termasuk A yang sudah ditinggalkan; memilih A lalu Simpan memindahkan serial kembali ke A | 2027-01-01 §3 |
 | S6 | Login sebagai akun yang hanya punya hak di A: buka daftar `/serial` dan detail serial S4 | Serial tetap terlihat (BU A pernah memegangnya) beserta seluruh riwayat sesudah pindah; semua tombol aksi dan Ubah tidak tersedia (hanya baca); mencoba menulis lewat permintaan manual dijawab `NOT_FOUND`/ditolak | 5.3, 7 |
 | S7 | Di daftar `/serial`, isi Filter BU dengan A, lalu dengan B | Filter A menampilkan serial yang pernah di A (termasuk yang kini di B) dan menyebut "Termasuk serial yang pernah di BU ini"; filter B menampilkan yang pernah di B; kolom BU tetap BU saat ini | 5.3 |
 | S8 | Catat serial yang punya laporan aktif (Dilaporkan sampai Menunggu cek ulang), di BU saat ini maupun BU lain | Baris langsung bermasalah dengan pesan "Serial ini sedang ada laporan aktif; selesaikan lewat halaman laporannya."; tidak bisa disimpan; tidak ada efek di data | 5.1 |
-| S9 | Catat serial yang berstatus Rusak | Baris bermasalah "Unit ini sudah dinyatakan rusak."; tidak bisa disimpan | 5.1 |
-| S10 | Kirim `serials.saveBatch` (permintaan manual, karena item baris Cek ulang terkunci di UI) untuk serial yang sudah ada dengan item yang berbeda dari catatannya | Ditolak dengan pesan yang menyebut item catatan; item catatan tidak berubah | 5.1 |
+| S9 | Catat serial berstatus Rusak (laporan sudah ditutup), sekali di BU yang sama, sekali di BU lain | BU sama: ditolak "Unit ini sudah dinyatakan rusak."; BU lain: tersimpan, serial pindah, status mengikuti hasil baru, riwayat Rusak tetap ada | 2027-01-01 §3 |
+| S10 | Mode Cek Ulang: simpan serial yang sudah ada dengan Item lain yang aktif dan tertaut ke BU baris; ulangi dengan Item yang ditolak gerbang Barang Masuk | Yang pertama tersimpan, Item catatan berganti, dan riwayat memuat perubahannya; yang kedua ditolak dan Item catatan tidak berubah | 2026-12-26 bagian 8 |
 | S11 | Catat dua serial baru yang sama dari dua BU berbeda hampir bersamaan (dua akun, dua tab) | Tepat satu menjadi serial baru; yang lain menjadi Cek ulang (atau duplikat bila kalah balapan); stok stiker tidak terpotong ganda | 5.1, 9 |
 | S12 | Serial di BU tempat kamu tidak punya hak tulis: buka `/serial/report`, ketik serialnya | Muncul peringatan "Serial ini ada di BU <kode> dan Anda tidak punya akses untuk melaporkannya"; tidak ada pemilih BU dan tidak ada formulir lapor; serial yang belum tercatat tetap menampilkan formulir | 5.4 |
 | S13 | Di detail serial, jalankan aksi Cek ulang atau Cek ulang: lolos (laporan aktif) dan pilih BU lain di field BU; ulangi dengan hasil tidak lolos | Hasil lolos: field BU tampil (bawaan BU saat ini; hanya BU yang boleh menurut S5) dan serial pindah; laporan ditutup dengan BU laporan tetap BU saat dibuka. Hasil tidak lolos: field BU tidak ada | 5.2 |
@@ -433,7 +433,7 @@ Spek: `docs/superpowers/specs/2026-11-20-soft-delete-design.md`, rencana `docs/s
 | H1 | Setelah deploy, cek `SHOW INDEX FROM serials` dan `SHOW INDEX FROM brands` di basis data staging | `serials` hanya punya `serials_serial_live` (bukan `serials_serial`/`serials_bu_serial`) bila tak ada serial ganda; `brands` hanya `brands_key_live`; `users_email` tetap ada | 5.7 |
 | H2 | Di `/serial` (akun `serial: manage` di semua BU), centang satu serial lalu Hapus | Dialog menyebut jumlah dan memperingatkan stok tidak dikembalikan; serial hilang dari daftar, muncul di tampilan Terhapus dengan lencana "Terhapus" | 12-13 |
 | H3 | Dengan akun `serial: edit` saja, buka daftar dan detail serial yang sama | Tidak ada checkbox/aksi Hapus; tidak ada "Ubah massal" di daftar | 13 |
-| H4 | Catat ulang serial yang sama (Tambah Serial Number) saat yang lama terhapus, lalu coba Pulihkan yang lama | Pencatatan membuat serial BARU; Pulihkan ditolak "Serial Number ini sudah dicatat ulang" | 7 |
+| H4 | Catat ulang serial yang sama (Tambah Serial Number) saat ia terhapus, dengan akun tanpa hak Pulihkan | Catatan LAMA hidup lagi (riwayat, laporan, foto utuh; kejadian menyebut kapan dihapus), status Lolos di QC; tidak ada catatan kedua | 2027-01-01 §2 |
 | H5 | Serial terhapus punya laporan rusak aktif: buka halaman Laporan, tautan surel/halaman publik laporan itu | Laporan tidak tampil di daftar Laporan; halaman publik 404 seragam; setelah Pulihkan laporan muncul lagi | 12 |
 | H6 | Di papan Serah Terima (akun `handover: manage`), hapus satu task lewat View; buka filter Terhapus; Pulihkan | Task hilang dari kolom, tampil di Terhapus; setelah Pulihkan kembali ke kolom statusnya; nomor ST tidak dipakai ulang | 14 |
 | H7 | Ulangi H6 dengan akun `handover: edit` | Tombol Hapus/Pulihkan tidak tersedia; komentar ke task terhapus lewat tab lain menjawab "tidak ditemukan" | 14 |
@@ -587,9 +587,9 @@ Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
 | PB9 | Halaman publik hasil | Tanpa keterangan "Data terbatas", nama pemeriksa, dan versi; teks isian kontras di terang dan gelap |
 | PB10 | Daftar Serial setelah menyimpan hasil | Lencana "PDF diproses" berubah menjadi "PDF siap" |
 | PB11 | Pilih beberapa serial: Cetak PDF dan Unduh PDF | Satu PDF gabungan; yang gagal disebut dalam toast |
-| PB12 | Catat Baru: masukkan serial yang sudah tercatat | Ditolak dengan alasan; mode Cek Ulang menerimanya |
+| PB12 | Catat Baru: masukkan serial yang sudah tercatat di BU baris, lalu serial yang tercatat di BU lain | BU sama ditolak dengan alasan (mode Cek Ulang menerimanya); BU lain berlencana "Pindah dari BU <kode>" dan tersimpan pindah |
 | PB13 | Cek Ulang: masukkan serial tercatat dengan Item/BU/lokasi default yang berbeda | Lencana peringatan "beda" pada baris dan toast; Simpan menimpa data tersimpan |
-| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; di halaman `/serial/import`, baris tersimpan langsung. Serial yang sudah tercatat (SN 1 atau SN 2) "Ditolak: Sudah tercatat; dilewati"; tidak ada pilihan Mode/Cek Ulang |
+| PB14 | Impor Excel per bulan (tab = tanggal) dan per tahun (tab = bulan) | Tanggal uji setiap baris benar; di halaman `/serial/import`, baris tersimpan langsung. Serial yang sudah tercatat mengikuti tanggal catat (lihat PC4-PC6); tidak ada pilihan Mode/Cek Ulang |
 | PB15 | Impor dari tautan Google Spreadsheet publik dan tidak publik | Publik terbaca; tidak publik ditolak dengan petunjuk membagikan |
 | PB16 | Cubit foto instruksi stiker di ponsel (form Item) | Foto membesar, halaman tidak |
 | PB17 | Tambah stiker tanpa foto pada instruksi Item, simpan, buka View | Stiker tampil di instruksi tanpa foto |
@@ -607,3 +607,19 @@ Spek: `docs/superpowers/specs/2026-12-25-perbaikan-qc-form-serial-bu-design.md`.
 | PB24 | Catat serial berform dengan foto, buka fotonya lalu cetak PDF | Cap tanpa nama, terbaca di kertas, QR membuka halaman publik hasil QC |
 | PB25 | Ubah Tipe serial lewat Ubah data, lalu "Perbarui cap foto" (akun manage) | Foto lama tetap tampil sampai cap baru siap; cap dan PDF memuat Tipe baru serta BU dan lokasi serial saat ini; buka foto: tombol "Sampai <waktu>" menampilkan foto lama |
 | PB26 | "Perbarui cap foto" pada foto lama (dicap sebelum 2026-12-26) | Cap lama terpotong rapi, tidak bertumpuk, isi foto utuh |
+
+## Izin pencatat dan mencatat ulang serial (2027-01-01)
+
+Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.md`. Siapkan akun A (`serial: edit` di BU X), akun B (`serial: edit` di BU Y saja), dan tiga BU. Skenario pencatat lintas akun dan draft bersama ada di `e2e-checklist-desktop.md`.
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| PC1 | Hapus satu serial yang punya laporan tertutup dan foto, lalu catat lagi (Catat Baru) sebagai akun tanpa `serial: manage` | Catatan lama hidup dengan riwayat, laporan, foto, dan hasil QC; kejadian menyebut kapan dihapus |
+| PC2 | Serial Lolos di BU X dicatat di BU Y dengan hasil Tidak lolos | Serial pindah ke Y; laporan dibuka bernomor BU Y; BU X masih dapat membaca riwayat |
+| PC3 | Serial berlaporan aktif dicatat di BU lain (Catat Baru dan Cek Ulang) | Ditolak, BU tidak berubah |
+| PC4 | Impor tiga berkas berisi serial yang sama: BU X 5 Januari, BU Y 10 Maret, BU Z 2 Februari, dalam urutan acak | BU saat ini Y; riwayat memuat X, Z, Y menurut tanggal; "Pernah di" lengkap |
+| PC5 | Impor ulang salah satu berkas | Semua "Dilewati" (sudah tercatat); tidak ada kejadian atau stok ganda |
+| PC6 | Impor berkas BU lain bertanggal sama dengan kejadian terakhir | Halaman meminta memilih BU (semua sekaligus, bisa diubah per serial); mulai tertahan sampai dipilih |
+| PC7 | Di peramban: isi draft sebagai A, keluar, masuk sebagai B, keluar, masuk lagi sebagai A | B tidak melihat draft A; A mendapat draftnya utuh |
+| PC8 | Sunting draft lalu langsung tutup tab, buka lagi | Suntingan terakhir ada |
+| PC9 | Buka halaman laporan publik untuk serial yang disimpan orang lain dari pencatat | Tidak ada nama penyimpan |

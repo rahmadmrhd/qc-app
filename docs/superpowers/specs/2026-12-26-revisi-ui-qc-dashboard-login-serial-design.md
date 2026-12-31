@@ -4,7 +4,7 @@ Tanggal: 2026-12-26. Diminta dan disetujui pemilik produk. Dokumen ini mengganti
 
 ## Keputusan pemilik (2026-12-26)
 
-1. Halaman Impor Serial Number menyimpan **langsung** (tidak lewat draft Catat). Butir 2 dan 3 di bawah hanya berlaku di form Catat: impor tidak punya Cek Ulang (keputusan 2026-12-28, bagian 7).
+1. Halaman Impor Serial Number menyimpan **langsung** (tidak lewat draft Catat). Butir 2 dan 3 di bawah hanya berlaku di form Catat: impor tidak punya Cek Ulang (keputusan 2026-12-28, bagian 7; aturan serial yang sudah tercatat diubah 2027-01-01).
 2. Cek Ulang dengan Item berbeda: Item tersimpan **ditimpa**, baris diberi badge warning; **ditolak penuh** bila gagal gerbang Barang Masuk.
 3. Cek Ulang memakai **semua** nilai Default, **termasuk stiker** (stok terpotong lagi).
 4. Request akses tersedia di **web dan desktop**.
@@ -49,7 +49,7 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 
 - Rute `/serial/import` (`serial: edit`), tata letak sama dengan Impor Barang Masuk (stepper, pilih berkas, pemetaan kolom, periksa, simpan); komponen stepper, pemilih sumber, dan pemetaan kolom dipakai bersama.
 - Sumber: Excel dan Google Spreadsheet (aturan keamanan lama `serials.fetchSheet` tidak berubah). Impor dan ekspor `.qcsn` **tetap di form Catat** (bagian draft), termasuk di dialog Country Lock desktop.
-- Impor hanya Catat Baru (keputusan pemilik produk 2026-12-28, menggantikan pilihan mode Catat Baru/Cek Ulang: impor tidak boleh menimpa data tersimpan). Baris yang nomornya (SN 1 atau SN 2) sudah tercatat **ditolak** "Sudah tercatat; dilewati"; Cek Ulang hanya lewat form Catat (bagian 8). Pengguna memilih Default (BU, lokasi, stiker). Simpan langsung lewat `serials.saveBatch` `mode: 'new'`, bertahap, `clientId` per baris stabil saat diulang.
+- Impor tidak punya pilihan Cek Ulang. Serial yang sudah tercatat **tidak lagi ditolak**: tanggal baris dibandingkan dengan tanggal kejadian terakhir (lebih baru = pindah ke BU impor dan menimpa seperti Catat Baru lintas BU; lebih lama = hanya riwayat; tanggal sama di BU lain = pengguna memilih; sudah ada di riwayat = dilewati) (diubah 2027-01-01, disetujui pemilik produk; alasan: BU saat ini harus ditentukan tanggal catat terbaru, bukan urutan impor; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §4; menggantikan keputusan 2026-12-28). Pengguna memilih Default (BU, lokasi, stiker). Simpan lewat `serials.saveBatch` `mode: 'import'`, bertahap, terbaru dulu, `clientId` per baris stabil saat diulang.
 - Maksimal 10.000 baris per berkas (keputusan pemilik 2026-12-28): lebih dari itu alasan tampil di langkah 1 dan Lanjut tertahan.
 - Bawaan stiker di halaman impor = "Tanpa stiker" (disetujui pemilik produk 2026-12-28). Tabel pratinjau dan hasil merender 100 baris dengan "Muat lebih banyak", baris bermasalah didahulukan (agar berkas besar tidak membekukan halaman).
 - Tipe wajib foto atau berform QC aktif tidak dapat diimpor: baris ditolak dengan alasan (catat manual). Hasil per baris ditampilkan.
@@ -59,7 +59,7 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 
 - Kolom Aksi tabel draft di kiri (setelah kotak centang), tombol ikon berwarna sesuai makna.
 - Setiap baris menyimpan `mode` (`new` | `recheck`); tampil hanya di dialog ubah baris. Draft lama tanpa `mode` memakai mode draft tersimpan.
-- Catat Baru online: dicek dulu, baru ditambahkan (satu toast). Offline: tetap ditambahkan.
+- Catat Baru online: dicek dulu, baru ditambahkan (satu toast). Offline: tetap ditambahkan. "Sudah tercatat" hanya berlaku bila BU-nya sama; BU lain ditandai "Pindah dari BU <kode>" (diubah 2027-01-01, disetujui pemilik produk; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §3).
 - Saat online kembali, baris yang belum dicek diperiksa di latar menurut mode barisnya. Baris `new` yang ternyata sudah ada tetap di tabel, dan saat Simpan dilewati dengan toast galat duplikat (baris lain tetap tersimpan). Baris `recheck` yang sudah ada mendapat badge "Cek ulang" (dan badge warning bila berbeda). Baris `recheck` yang ternyata baru disimpan sebagai baru, tanpa badge "Catat Baru".
 - Mengganti mode layar tidak mengubah atau menolak baris yang sudah ada.
 - Badge "Beda dari default" dihapus.
