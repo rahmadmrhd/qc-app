@@ -47,6 +47,8 @@ export const SERIAL_EVENT_TYPES = [
   'recheck_fail',
   'stickers_applied',
   'removed_from_report',
+  /** Hasil inject Country Lock terverifikasi yang menyusul (`serials.updateInject`). */
+  'inject_updated',
 ] as const;
 export type SerialEventType = (typeof SERIAL_EVENT_TYPES)[number];
 
@@ -201,7 +203,7 @@ export const SERIAL_HISTORY_GROUPS: {
   changes: readonly SerialEventType[];
 } = {
   checks: ['recorded', 'recheck', 'recheck_pass', 'recheck_fail', 'removed_from_report'],
-  changes: ['data_changed', 'stickers_applied'],
+  changes: ['data_changed', 'stickers_applied', 'inject_updated'],
 };
 
 /**

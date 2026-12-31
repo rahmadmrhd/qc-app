@@ -23,6 +23,7 @@ import type {
   SerialStickerOptionsInput,
   UpdateSerialBatchInput,
   UpdateSerialBatchRowInput,
+  UpdateSerialInjectInput,
   UpdateSerialInput,
 } from '@shared/contract';
 import { extractFileRefs } from '@shared/items';
@@ -44,6 +45,7 @@ import {
   SERVICE_DIAGNOSIS_STAGES,
   type SerialAction,
   type SerialCustody,
+  type SerialInject,
   type SerialStatus,
   serialProblem,
 } from '@shared/serials';
@@ -947,6 +949,21 @@ export function validateSerialLookup(raw: unknown): SerialLookupInput {
   if (text !== '' && serialProblem(serial) !== null) reader.fail('serial', 'Serial tidak valid');
   reader.done();
   return { serial };
+}
+
+/** Hasil inject susulan: hanya yang sukses; bentuknya sama dengan `data.inject` kejadian lain. */
+export function validateUpdateSerialInject(raw: unknown): UpdateSerialInjectInput {
+  const reader = readObject(raw);
+  const text = reader.str('serial', { required: true, max: 100 });
+  const serial = normalizeSerial(text);
+  if (text !== '' && serialProblem(serial) !== null) reader.fail('serial', 'Serial tidak valid');
+  const inject = readSerialInject(reader.raw('inject'));
+  if (inject === null) reader.fail('inject', 'Hasil inject tidak valid');
+  else if (inject.outcome !== 'success') {
+    reader.fail('inject', 'Hanya hasil inject yang berhasil');
+  }
+  reader.done();
+  return { serial, inject: inject as SerialInject };
 }
 
 /**

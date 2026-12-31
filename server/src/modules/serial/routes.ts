@@ -6,6 +6,7 @@ import { getSerialCase, listSerialCases } from './case-list';
 import { queryCreatorOptions } from './creator-options';
 import { serialHistory } from './history';
 import { fetchSheet, validateFetchSheet } from './import-sheet';
+import { updateSerialInject } from './inject-update';
 import {
   getProof,
   removeProof,
@@ -81,6 +82,7 @@ import {
   validateSerialStickerOptions,
   validateUpdateSerial,
   validateUpdateSerialBatch,
+  validateUpdateSerialInject,
 } from './validate';
 
 type SerialMethod =
@@ -95,6 +97,7 @@ type SerialMethod =
   | 'serials.fetchSheet'
   | 'serials.reportNew'
   | 'serials.saveBatch'
+  | 'serials.updateInject'
   | 'serials.get'
   | 'serials.list'
   | 'serials.remove'
@@ -406,6 +409,11 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       permission: { module: 'serial', level: 'manage' },
       validate: validateSaveSerialServiceSettings,
       handler: (input, ctx) => saveServiceSettings(ctx.env, input, ctx.user),
+    },
+    'serials.updateInject': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateUpdateSerialInject,
+      handler: (input, ctx) => updateSerialInject(ctx.env, input, ctx.user),
     },
     'serials.saveBatch': {
       permission: { module: 'serial', level: 'edit' },

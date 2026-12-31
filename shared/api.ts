@@ -523,6 +523,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   },
   'serials.reportNew': { verb: 'POST', path: '/serials/report', status: 200 },
   'serials.saveBatch': { verb: 'POST', path: '/serials/batch', status: 200 },
+  'serials.updateInject': { verb: 'POST', path: '/serials/inject-result', status: 200 },
   'serials.list': {
     verb: 'GET',
     path: '/serials',

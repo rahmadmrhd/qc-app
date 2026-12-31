@@ -2770,6 +2770,7 @@ export interface ApiContract {
   'serials.fetchSheet': { input: FetchSheetInput; output: FetchSheetResult };
   'serials.reportNew': { input: SerialReportNewInput; output: SerialDto };
   'serials.saveBatch': { input: SaveSerialBatchInput; output: SaveSerialBatchOutput };
+  'serials.updateInject': { input: UpdateSerialInjectInput; output: UpdateSerialInjectOutput };
   'serials.get': { input: GetSerialInput; output: GetSerialOutput };
   'serials.list': { input: SerialListInput; output: SerialListOutput };
   'serials.remove': { input: GetSerialInput; output: RemoveResult };
@@ -3396,6 +3397,18 @@ export type SerialRowResult = {
   id?: string;
   serial?: string;
 };
+/** Hasil inject terverifikasi yang baru diketahui sesudah serial tersimpan. */
+export interface UpdateSerialInjectInput {
+  /** Nomor ke-1 atau ke-2 unit. */
+  serial: string;
+  inject: SerialInject;
+}
+
+export interface UpdateSerialInjectOutput {
+  /** `false` = hasil yang sama atau lebih baru sudah tercatat. */
+  recorded: boolean;
+}
+
 export interface SaveSerialBatchInput {
   rows: SerialRowInput[];
   /**
