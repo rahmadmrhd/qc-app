@@ -1,11 +1,7 @@
 /** Aturan halaman impor Serial Number: baris yang ditolak sebelum dikirim dan pembagian kiriman. Murni. */
-import type {
-  SerialExistingDto,
-  SerialItemOptionDto,
-  SerialRowInput,
-  SerialStickerPick,
-} from '@shared/contract';
-import { SERIAL_LIMITS } from '@shared/serials';
+import type { SerialItemOptionDto, SerialRowInput, SerialStickerPick } from '@shared/contract';
+import type { EntryOutcome } from '@shared/serial-outcome';
+import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 
 export type ImportItemRule = Pick<SerialItemOptionDto, 'proofRequired' | 'qcForm' | 'serialCount'>;
 
@@ -44,11 +40,91 @@ export function stickerPicks(choice: ReadonlyMap<string, number>): SerialSticker
 
 export const TOO_MANY_STICKERS_MESSAGE = `Maksimal ${SERIAL_LIMITS.picksMax} stiker per Tipe; kurangi pilihan stiker`;
 
-/** Data tersimpan per nomor (`serials.lookupMany`); tiap nomor unit menjadi kunci. */
-export function existingByNumber(
-  found: readonly SerialExistingDto[],
-): Map<string, SerialExistingDto> {
-  return new Map(
-    found.flatMap((dto) => (dto.serials ?? [dto.serial]).map((number) => [number, dto] as const)),
-  );
+/** Dikirim dari tanggal terbaru, agar stiker hanya dipotong sekali untuk serial yang muncul beberapa kali. */
+export function newestFirst<T extends { testDate: string }>(rows: readonly T[]): T[] {
+  return [...rows].sort((left, right) => right.testDate.localeCompare(left.testDate));
+}
+
+export interface PlannedRow {
+  outcome: EntryOutcome;
+  currentBuCode?: string | undefined;
+}
+
+/** Hasil yang membuat serial tercatat pada tanggal itu, sehingga baris lebih lama dalam berkas tinggal riwayat. */
+const WRITES: ReadonlySet<EntryOutcome> = new Set([
+  'create',
+  'revive',
+  'recheck',
+  'move',
+  'choose',
+]);
+
+/**
+ * Pratinjau server dibaca per kiriman, jadi serial yang muncul lagi di kiriman lain diputuskan di sini. `rows` urut
+ * terbaru dulu, `preview` sejajar dengannya.
+ */
+export function planImport(
+  rows: readonly {
+    clientId: string;
+    serial: string;
+    serial2?: string | undefined;
+    testDate: string;
+  }[],
+  preview: readonly (PlannedRow | undefined)[],
+): Map<string, PlannedRow> {
+  const seen = new Map<string, { date: string; outcome: EntryOutcome }>();
+  const plan = new Map<string, PlannedRow>();
+  rows.forEach((row, index) => {
+    const numbers = [row.serial, row.serial2 ?? ''].map(normalizeSerial).filter(Boolean);
+    const newer = numbers.map((number) => seen.get(number)).find(Boolean);
+    const planned: PlannedRow | undefined =
+      newer && WRITES.has(newer.outcome)
+        ? { outcome: newer.date === row.testDate ? 'skip' : 'history' }
+        : preview[index];
+    if (!planned) return;
+    plan.set(row.clientId, planned);
+    if (newer) return;
+    for (const number of numbers)
+      seen.set(number, { date: row.testDate, outcome: planned.outcome });
+  });
+  return plan;
+}
+
+export type SameDate = 'keep' | 'move';
+
+/** Baris bertanggal sama di BU beda mengikuti pilihan pengguna; tanpa pilihan tetap `choose`. */
+export function chosenOutcome(outcome: EntryOutcome, choice: SameDate | ''): EntryOutcome {
+  if (outcome !== 'choose' || choice === '') return outcome;
+  return choice === 'keep' ? 'history' : 'move';
+}
+
+const SENDABLE: ReadonlySet<EntryOutcome> = new Set([
+  'create',
+  'revive',
+  'recheck',
+  'move',
+  'history',
+]);
+export const isSendable = (outcome: EntryOutcome) => SENDABLE.has(outcome);
+
+export interface ImportSummary {
+  created: number;
+  moved: number;
+  updated: number;
+  history: number;
+  skipped: number;
+  unchosen: number;
+}
+
+export function summarizeImport(outcomes: readonly EntryOutcome[]): ImportSummary {
+  const count = (...wanted: EntryOutcome[]) =>
+    outcomes.filter((outcome) => wanted.includes(outcome)).length;
+  return {
+    created: count('create', 'revive'),
+    moved: count('move'),
+    updated: count('recheck'),
+    history: count('history'),
+    skipped: count('skip', 'refuse-recorded', 'refuse-case', 'refuse-broken'),
+    unchosen: count('choose'),
+  };
 }

@@ -5,7 +5,8 @@ import type {
   SerialStickerPick,
 } from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
-import { normalizeSerial, SERIAL_ALREADY_RECORDED_MESSAGE, SERIAL_LIMITS } from '@shared/serials';
+import type { EntryOutcome } from '@shared/serial-outcome';
+import { SERIAL_LIMITS } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { type FormEvent, useDeferredValue, useMemo, useState } from 'react';
@@ -31,10 +32,16 @@ import {
 } from '@/modules/arrival/lib/read-sheet';
 import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import {
-  existingByNumber,
+  chosenOutcome,
   importChunks,
   importRejection,
+  isSendable,
+  newestFirst,
+  type PlannedRow,
+  planImport,
+  type SameDate,
   stickerPicks,
+  summarizeImport,
   TOO_MANY_STICKERS_MESSAGE,
 } from '../lib/import-save';
 import { todayWib } from '../lib/locations';
@@ -46,9 +53,9 @@ import {
   type SheetRow,
 } from '../lib/sheet-import';
 import {
+  serialImportPreviewQueryOptions,
   serialItemMatchQueryOptions,
   serialItemsByIdQueryOptions,
-  serialLookupManyQueryOptions,
   serialStickerOptionsQueryOptions,
   useSaveSerialBatch,
 } from '../queries';
@@ -90,6 +97,40 @@ type ImportRow = SheetRow & { clientId: string };
 const ROWS_PER_PAGE = 100;
 
 class TooManyStickers extends Error {}
+
+/** Pilihan "tanggal sama, BU beda": satu untuk semua, tiap baris dapat menimpanya. */
+interface SameDateChoice {
+  all: SameDate | '';
+  rows: Record<string, SameDate>;
+}
+const NO_CHOICE: SameDateChoice = { all: '', rows: {} };
+/** Awal pesan server untuk baris yang baru ketahuan perlu dipilih saat disimpan. */
+const CHOOSE_MESSAGE = 'Tanggal catat sama dengan BU';
+
+function outcomeText(outcome: EntryOutcome, buCode: string): string {
+  switch (outcome) {
+    case 'create':
+      return 'Baru';
+    case 'revive':
+      return 'Baru (pernah dihapus)';
+    case 'recheck':
+      return 'Diperbarui';
+    case 'move':
+      return `Pindah dari BU ${buCode}`;
+    case 'history':
+      return 'Hanya masuk riwayat';
+    case 'skip':
+      return 'Dilewati: sudah tercatat';
+    case 'choose':
+      return `Tanggal sama dengan BU ${buCode}: pilih BU`;
+    case 'refuse-case':
+      return 'Ditolak: laporan rusaknya masih terbuka';
+    case 'refuse-broken':
+      return 'Ditolak: serialnya Rusak';
+    case 'refuse-recorded':
+      return 'Ditolak: sudah tercatat';
+  }
+}
 
 function ItemStickers({
   item,
@@ -147,6 +188,9 @@ export function SerialImportPage() {
   const [stickerChoice, setStickerChoice] = useState<Record<string, Map<string, number>>>({});
   // Kiriman dibekukan saat Simpan pertama: pengulangan memakai isi dan `clientId` yang sama (idempoten di server).
   const [payload, setPayload] = useState<SerialRowInput[] | null>(null);
+  // Nasib baris saat Simpan pertama; pratinjau tidak dipakai lagi sesudahnya.
+  const [frozen, setFrozen] = useState<ReadonlyMap<string, PlannedRow> | null>(null);
+  const [sameDate, setSameDate] = useState<SameDateChoice>(NO_CHOICE);
   const [results, setResults] = useState<ReadonlyMap<string, SerialRowResult>>(new Map());
   const [preparing, setPreparing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -213,31 +257,6 @@ export function SerialImportPage() {
   const loadingItems = matching || itemQueries.some((query) => query.isPending);
   const itemsFailed = itemQueries.some((query) => query.isError);
 
-  // Nomor yang sudah tercatat. Berhenti setelah kiriman pertama: baris yang baru tersimpan bukan "sudah tercatat".
-  const numbers = [
-    ...new Set(
-      rows.flatMap((row) =>
-        [row.serial, row.serial2 ?? ''].map(normalizeSerial).filter((number) => number !== ''),
-      ),
-    ),
-  ];
-  const lookups = useQueries({
-    queries: Array.from(
-      { length: Math.ceil(numbers.length / SERIAL_LIMITS.batchRows) },
-      (_, index) => ({
-        ...serialLookupManyQueryOptions(
-          numbers.slice(index * SERIAL_LIMITS.batchRows, (index + 1) * SERIAL_LIMITS.batchRows),
-        ),
-        enabled: step === 2 && payload === null,
-        refetchInterval: false as const,
-        refetchOnWindowFocus: false,
-      }),
-    ),
-  });
-  const existing = existingByNumber(lookups.flatMap((query) => query.data?.found ?? []));
-  const lookupPending = lookups.some((query) => query.isPending);
-  const lookupFailed = lookups.some((query) => query.isError);
-
   const gate = useArrivalSerialCheck(
     rows.flatMap((row) => {
       const { itemId } = itemFor(row.type);
@@ -250,19 +269,58 @@ export function SerialImportPage() {
   if (!loadingItems) {
     for (const row of rows) {
       const { itemId } = itemFor(row.type);
-      const recorded =
-        existing.has(normalizeSerial(row.serial)) ||
-        existing.has(normalizeSerial(row.serial2 ?? ''));
-      // Impor hanya Catat Baru; serial terdaftar ditolak, bukan cek ulang (keputusan pemilik 2026-12-28).
       const reason =
-        (recorded ? 'Sudah tercatat; dilewati' : null) ??
         importRejection(row, items.get(itemId)) ??
         gate.messageOf(row.serial, itemId) ??
         gate.messageOf(row.serial2 ?? '', itemId);
       if (reason) rejections.set(row.clientId, reason);
     }
   }
-  const sendable = rows.filter((row) => !rejections.has(row.clientId));
+  const candidates = newestFirst(rows.filter((row) => !rejections.has(row.clientId)));
+  const previewing = step === 2 && payload === null && bu.buId !== '';
+  // Kunci kueri memuat BU dan isi baris: jawaban untuk BU atau berkas lama tidak pernah dipakai.
+  const previews = useQueries({
+    queries: Array.from(
+      { length: Math.ceil(candidates.length / SERIAL_LIMITS.batchRows) },
+      (_, index) => ({
+        ...serialImportPreviewQueryOptions(
+          bu.buId,
+          candidates
+            .slice(index * SERIAL_LIMITS.batchRows, (index + 1) * SERIAL_LIMITS.batchRows)
+            .map((row) => ({
+              serial: row.serial,
+              ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
+              testDate: row.testDate,
+            })),
+        ),
+        enabled: previewing && !loadingItems && !gate.pending,
+      }),
+    ),
+  });
+  const previewPending = previewing && previews.some((query) => query.isPending);
+  const previewFailed = previewing && previews.some((query) => query.isError);
+  const plan =
+    frozen ??
+    planImport(
+      candidates,
+      candidates.map(
+        (_, index) =>
+          previews[Math.floor(index / SERIAL_LIMITS.batchRows)]?.data?.rows[
+            index % SERIAL_LIMITS.batchRows
+          ],
+      ),
+    );
+  const choiceOf = (clientId: string) => sameDate.rows[clientId] ?? sameDate.all;
+  const outcomeOf = (clientId: string): EntryOutcome | undefined => {
+    const planned = plan.get(clientId);
+    return planned && chosenOutcome(planned.outcome, choiceOf(clientId));
+  };
+  const sendable = candidates.filter((row) => {
+    const outcome = outcomeOf(row.clientId);
+    return outcome !== undefined && isSendable(outcome);
+  });
+  const summary = summarizeImport(candidates.flatMap((row) => outcomeOf(row.clientId) ?? []));
+  const hasChoices = [...plan.values()].some((planned) => planned.outcome === 'choose');
   // `error` = gagal sementara di server: boleh dikirim ulang.
   const unsent = (payload ?? []).filter((row) => {
     const result = results.get(row.clientId);
@@ -319,6 +377,7 @@ export function SerialImportPage() {
     if (!canNext || !extract) return;
     setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
     setShown(ROWS_PER_PAGE);
+    setSameDate(NO_CHOICE);
     setStep(2);
   }
 
@@ -351,8 +410,11 @@ export function SerialImportPage() {
         locationId: location.id,
         sample: row.sample ?? sample,
         note: row.note || note,
-        // Selalu eksplisit: pada Catat Baru, tanpa field ini server menempel semua stiker.
+        // Selalu eksplisit: tanpa field ini server menempel semua stiker.
         stickers: stickers.get(itemId) ?? [],
+        ...(plan.get(row.clientId)?.outcome === 'choose'
+          ? { sameDate: choiceOf(row.clientId) as SameDate }
+          : {}),
       };
     });
   }
@@ -366,10 +428,11 @@ export function SerialImportPage() {
       if (!current) {
         current = await buildPayload();
         todo = current;
+        setFrozen(plan);
         setPayload(current);
       }
       for (const chunk of importChunks(todo)) {
-        const output = await save.mutateAsync({ rows: chunk, mode: 'new' });
+        const output = await save.mutateAsync({ rows: chunk, mode: 'import' });
         setResults((prev) => {
           const merged = new Map(prev);
           for (const result of output.results) merged.set(result.clientId, result);
@@ -389,21 +452,23 @@ export function SerialImportPage() {
     setStep(1);
     setBook(null);
     setRows([]);
+    setFrozen(null);
+    setSameDate(NO_CHOICE);
     setPayload(null);
     setResults(new Map());
     setSaveError(null);
   }
 
   const leave = () => stack.pop({ to: '/serial' });
-  const checking = payload === null && (lookupPending || gate.pending);
+  const checking = payload === null && (previewPending || gate.pending);
   const ready =
     !loadingItems &&
     !itemsFailed &&
     !checking &&
-    !(payload === null && lookupFailed) &&
+    !previewFailed &&
     bu.buId !== '' &&
     location.id !== '' &&
-    sendable.length > 0;
+    (payload !== null || (summary.unchosen === 0 && sendable.length > 0));
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -412,28 +477,67 @@ export function SerialImportPage() {
     else if (!preparing && ready) void submit();
   }
 
+  const sent = new Set(payload?.map((row) => row.clientId));
   const statusOf = (row: ImportRow): { text: string; tone: string } => {
+    const danger = 'text-destructive-text';
+    const muted = 'text-muted-foreground';
     const result = results.get(row.clientId);
-    if (result?.result === 'created') return { text: 'Tersimpan', tone: 'text-success-text' };
-    if (result) {
-      // Pesan server menyebut mode Cek Ulang, yang tidak ada di halaman ini.
-      const text =
-        result.message === SERIAL_ALREADY_RECORDED_MESSAGE
-          ? 'Ditolak: Sudah tercatat; dilewati'
-          : result.message;
-      return { text, tone: 'text-destructive-text' };
+    const planned = plan.get(row.clientId);
+    if (result?.result === 'created' || result?.result === 'rechecked') {
+      const note =
+        planned && outcomeOf(row.clientId) === 'history'
+          ? ' (masuk riwayat)'
+          : result.result === 'rechecked'
+            ? ' (data lama diperbarui)'
+            : '';
+      return { text: `Tersimpan${note}`, tone: 'text-success-text' };
     }
+    if (result?.result === 'duplicate') return { text: `Dilewati: ${result.message}`, tone: muted };
+    if (result) return { text: result.message, tone: danger };
     const rejected = rejections.get(row.clientId);
-    if (rejected) return { text: `Ditolak: ${rejected}`, tone: 'text-destructive-text' };
-    if (payload) return { text: 'Belum terkirim', tone: 'text-muted-foreground' };
-    return { text: 'Siap disimpan', tone: 'text-muted-foreground' };
+    if (rejected) return { text: `Ditolak: ${rejected}`, tone: danger };
+    if (sent.has(row.clientId)) return { text: 'Belum terkirim', tone: muted };
+    const outcome = outcomeOf(row.clientId);
+    if (!outcome) return { text: 'Belum diperiksa', tone: muted };
+    return {
+      text: outcomeText(outcome, planned?.currentBuCode ?? ''),
+      tone: outcome.startsWith('refuse')
+        ? danger
+        : outcome === 'choose'
+          ? 'text-warning-text'
+          : muted,
+    };
   };
-  const saved = [...results.values()].filter((result) => result.result === 'created').length;
+  /** Baris yang perlu dipilih BU-nya: sebelum Simpan menurut pratinjau, sesudahnya menurut jawaban server. */
+  const needsChoice = (row: ImportRow) => {
+    if (payload === null) return plan.get(row.clientId)?.outcome === 'choose';
+    const result = results.get(row.clientId);
+    return result?.result === 'invalid' && result.message.startsWith(CHOOSE_MESSAGE);
+  };
+  function chooseRow(clientId: string, value: SameDate) {
+    setSameDate((prev) => ({ ...prev, rows: { ...prev.rows, [clientId]: value } }));
+    if (payload === null) return;
+    // Ditolak server = belum tersimpan: baris yang sama (clientId tetap) dikirim ulang dengan pilihannya.
+    setPayload(
+      (prev) =>
+        prev?.map((row) => (row.clientId === clientId ? { ...row, sameDate: value } : row)) ?? null,
+    );
+    setResults((prev) => new Map([...prev].filter(([id]) => id !== clientId)));
+  }
+  const sameDateOptions = (buCode: string) => [
+    { value: 'keep', label: `Tetap di ${buCode || 'BU sekarang'}` },
+    { value: 'move', label: `Pindah ke ${bu.buLabel}` },
+  ];
+  const saved = [...results.values()].filter(
+    (result) => result.result === 'created' || result.result === 'rechecked',
+  ).length;
   // Hanya sebagian baris yang dirender; baris bermasalah didahulukan agar tak tersembunyi.
   const needsLook = (row: ImportRow) => {
     const result = results.get(row.clientId);
-    if (result) return result.result !== 'created';
-    return rejections.has(row.clientId);
+    if (result) return result.result !== 'created' && result.result !== 'rechecked';
+    if (rejections.has(row.clientId) || needsChoice(row)) return true;
+    const outcome = outcomeOf(row.clientId);
+    return outcome !== undefined && !isSendable(outcome);
   };
   const shownRows = [...rows.filter(needsLook), ...rows.filter((row) => !needsLook(row))].slice(
     0,
@@ -509,6 +613,7 @@ export function SerialImportPage() {
                   if (locked) return;
                   setBu(value);
                   setStickerChoice({});
+                  setSameDate(NO_CHOICE);
                 }}
               />
               <SerialLocationField
@@ -597,7 +702,7 @@ export function SerialImportPage() {
 
             {loadingItems ? <p role="status">Mencocokkan tipe…</p> : null}
             {checking && !loadingItems ? <p role="status">Memeriksa data tersimpan…</p> : null}
-            {payload === null && lookupFailed ? (
+            {previewFailed ? (
               <Alert color="destructive">
                 <AlertDescription className="space-y-2">
                   <p>Data serial tersimpan gagal diperiksa.</p>
@@ -607,7 +712,7 @@ export function SerialImportPage() {
                     variant="outline"
                     color="primary"
                     onClick={() => {
-                      for (const query of lookups) void query.refetch();
+                      for (const query of previews) void query.refetch();
                     }}
                   >
                     Coba lagi
@@ -641,10 +746,32 @@ export function SerialImportPage() {
               </Alert>
             ) : null}
 
+            {hasChoices && payload === null ? (
+              <Select
+                id="serial-import-same-date"
+                label="Serial bertanggal sama"
+                placeholder="Pilih BU"
+                value={sameDate.all}
+                disabled={locked}
+                options={[
+                  { value: 'keep', label: 'Tetap di BU sekarang' },
+                  { value: 'move', label: `Pindah ke ${bu.buLabel}` },
+                ]}
+                onValueChange={(value) => setSameDate({ all: value as SameDate, rows: {} })}
+              />
+            ) : null}
+            {payload === null && summary.unchosen > 0 ? (
+              <p role="alert" className="text-sm text-warning-text">
+                Pilih BU untuk {summary.unchosen} serial bertanggal sama.
+              </p>
+            ) : null}
+
             <p role="status" className="text-sm font-medium">
               {payload
-                ? `${saved} tersimpan, ${rows.length - saved - unsent.length} ditolak, ${unsent.length} belum terkirim`
-                : `${sendable.length} baris siap, ${rejections.size} ditolak`}
+                ? `${saved} tersimpan, ${rows.length - saved - unsent.length} tidak disimpan, ${unsent.length} belum terkirim`
+                : previewing && !previewPending && !loadingItems
+                  ? `${summary.created} baru, ${summary.moved} pindah BU, ${summary.updated} diperbarui, ${summary.history} hanya masuk riwayat, ${summary.skipped + rejections.size} dilewati`
+                  : `${rows.length} baris`}
             </p>
             <div className="max-h-[60dvh] overflow-auto rounded-lg border bg-card">
               <table
@@ -675,7 +802,20 @@ export function SerialImportPage() {
                           {itemFor(row.type).itemLabel || row.type || '—'}
                         </td>
                         <td className="border-b px-3 py-2 whitespace-nowrap">{row.testDate}</td>
-                        <td className={`border-b px-3 py-2 ${status.tone}`}>{status.text}</td>
+                        <td className={`border-b px-3 py-2 ${status.tone}`}>
+                          {status.text}
+                          {needsChoice(row) ? (
+                            <Select
+                              id={`serial-import-same-${row.clientId}`}
+                              label={`BU untuk ${row.serial}`}
+                              hideLabel
+                              placeholder="Pilih BU"
+                              value={payload === null ? choiceOf(row.clientId) : ''}
+                              options={sameDateOptions(plan.get(row.clientId)?.currentBuCode ?? '')}
+                              onValueChange={(value) => chooseRow(row.clientId, value as SameDate)}
+                            />
+                          ) : null}
+                        </td>
                       </tr>
                     );
                   })}

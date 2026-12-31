@@ -122,6 +122,23 @@ export function serialLookupQueryOptions(serial: string) {
   });
 }
 
+/** Nasib tiap baris impor bila disimpan sekarang (maks. `SERIAL_LIMITS.batchRows` per permintaan). */
+export function serialImportPreviewQueryOptions(
+  buId: string,
+  rows: readonly { serial: string; serial2?: string; testDate: string }[],
+) {
+  return queryOptions({
+    queryKey: [...serialKeys.all, 'importPreview', buId, rows] as const,
+    queryFn: () => api('serials.importPreview', { buId, rows: [...rows] }),
+    networkMode: 'always',
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /**
  * Serial yang sudah tercatat, dicari sekaligus untuk draft Catat (maks. `SERIAL_LIMITS.batchRows` per permintaan;
  * pemanggil memecahnya). Selalu segar: status serial (laporan aktif, Rusak) berubah-ubah.

@@ -410,11 +410,6 @@ export function extractSheetRows(input: {
         problem(raw, SERIAL_REASONS[bad]);
         continue;
       }
-      const seen = numbers.find((number) => firstSeen.has(number));
-      if (seen !== undefined) {
-        problem(seen, `Ganda, sudah ada di ${firstSeen.get(seen)}`);
-        continue;
-      }
       const note = stripControlChars(textOf('note'));
       if ([...note].length > SERIAL_LIMITS.noteMax) {
         problem(raw, `Catatan lebih dari ${SERIAL_LIMITS.noteMax} karakter`);
@@ -431,7 +426,14 @@ export function extractSheetRows(input: {
         problem(numbers[0] as string, `Tanggal uji ${resolved.date} di masa depan`);
         continue;
       }
-      for (const number of numbers) firstSeen.set(number, `tab "${tab}" baris ${excelRow}`);
+      // Serial yang sama bertanggal beda tetap dibawa (riwayat); ganda hanya bila tanggalnya juga sama.
+      const seen = numbers.find((number) => firstSeen.has(`${number}|${resolved.date}`));
+      if (seen !== undefined) {
+        problem(seen, `Ganda, sudah ada di ${firstSeen.get(`${seen}|${resolved.date}`)}`);
+        continue;
+      }
+      for (const number of numbers)
+        firstSeen.set(`${number}|${resolved.date}`, `tab "${tab}" baris ${excelRow}`);
       const [serial, serial2] = numbers as [string, string | undefined];
       out.rows.push({
         serial,

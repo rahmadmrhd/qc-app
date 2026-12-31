@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { meQueryKey } from '@/modules/auth/queries';
-import { pickLink } from '@/test/link-field';
+import { pickLink, pickSelect } from '@/test/link-field';
 import { SerialImportPage } from './import-page';
 
 vi.mock('@/lib/api', async () => ({
@@ -34,19 +34,30 @@ describe('SerialImportPage', () => {
     }
   });
 
+  /** `preview`: jawaban `serials.importPreview` per serial (bawaan `create`); `reply`: jawaban simpan per baris. */
   async function toReview(
     sent: unknown[],
-    stored: unknown[] = [],
+    preview: Record<string, { outcome: string; currentBuCode?: string }> = {},
     csv = 'Serial Number,Tipe\nABC1,X1\nABC2,X1\n',
+    reply?: (row: { clientId: string; serial: string; sameDate?: string }) => object,
   ) {
     vi.mocked(api).mockImplementation((async (id: string, input: unknown) => {
       if (id === 'serials.saveBatch') {
         sent.push(structuredClone(input));
-        if (sent.length === 1) throw new Error('Tidak ada koneksi');
-        const { rows } = input as { rows: { clientId: string }[] };
-        return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+        if (!reply && sent.length === 1) throw new Error('Tidak ada koneksi');
+        const { rows } = input as { rows: { clientId: string; serial: string }[] };
+        return {
+          results: rows.map((row) => ({
+            clientId: row.clientId,
+            message: '',
+            ...(reply ? reply(row) : { result: 'created' }),
+          })),
+        };
       }
-      if (id === 'serials.lookupMany') return { found: stored };
+      if (id === 'serials.importPreview') {
+        const { rows } = input as { rows: { serial: string }[] };
+        return { rows: rows.map((row) => preview[row.serial] ?? { outcome: 'create' }) };
+      }
       if (id === 'arrivals.checkSerials') {
         return (input as { items: unknown[] }).items.map(() => ({ ok: true }));
       }
@@ -54,7 +65,10 @@ describe('SerialImportPage', () => {
         return { items: [{ id: 'i1', label: 'X1', model: 'X1', proofRequired: false }] };
       }
       return {
-        businessUnits: [{ id: 'b1', code: 'BU', name: 'Satu' }],
+        businessUnits: [
+          { id: 'b1', code: 'BU', name: 'Satu' },
+          { id: 'b2', code: 'LAIN', name: 'Dua' },
+        ],
         locations: [{ id: 'l1', code: 'L1', name: 'Gudang' }],
       };
     }) as typeof api);
@@ -76,7 +90,7 @@ describe('SerialImportPage', () => {
     const next = () => screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement;
     await vi.waitFor(() => expect(next()).toBeEnabled(), { timeout: 20_000 });
     await user.click(next());
-    await pickLink(screen, /Business Unit/, /BU/);
+    await pickLink(screen, /Business Unit/, /Satu/);
     await pickLink(screen, /Lokasi/, /Gudang/);
     return user;
   }
@@ -97,44 +111,120 @@ describe('SerialImportPage', () => {
     expect(sent[1]).toEqual(sent[0]);
   }, 60_000);
 
-  const STORED = [
-    {
-      serial: 'ABC1',
-      itemId: 'i1',
-      buId: 'b0',
-      unitLocationId: 'l0',
-      status: 'good',
-      hasOpenCase: false,
-      recheckBuIds: ['b0', 'b1'],
-    },
-  ];
+  const text = (value: string | RegExp) =>
+    vi.waitFor(() => expect(screen.getByText(value)).toBeInTheDocument());
 
-  test('serial yang sudah tercatat ditolak, tidak jadi Cek Ulang (juga lewat SN 2)', async () => {
+  test('ringkasan menghitung tiap nasib baris; yang dilewati tidak dikirim', async () => {
     const sent: unknown[] = [];
-    const user = await toReview(sent, [{ ...STORED[0], serial: 'ZZZ', serials: ['ZZZ', 'ABC1'] }]);
-    await vi.waitFor(() =>
-      expect(screen.getByText('Ditolak: Sudah tercatat; dilewati')).toBeInTheDocument(),
+    const csv = `Serial Number,Tipe\n${['N1', 'R1', 'M1', 'U1', 'H1', 'S1', 'C1'].map((n) => `${n},X1`).join('\n')}\n`;
+    const user = await toReview(
+      sent,
+      {
+        R1: { outcome: 'revive' },
+        M1: { outcome: 'move', currentBuCode: 'GDG' },
+        U1: { outcome: 'recheck' },
+        H1: { outcome: 'history', currentBuCode: 'GDG' },
+        S1: { outcome: 'skip' },
+        C1: { outcome: 'refuse-case' },
+      },
+      csv,
+      () => ({ result: 'created' }),
     );
-    expect(screen.queryByLabelText(/^Mode/)).not.toBeInTheDocument();
-    await save(user, /^Simpan 1 baris/);
-    expect(sent[0]).toMatchObject({ mode: 'new', rows: [{ serial: 'ABC2' }] });
-    expect((sent[0] as { rows: unknown[] }).rows).toHaveLength(1);
+    await text('2 baru, 1 pindah BU, 1 diperbarui, 1 hanya masuk riwayat, 2 dilewati');
+    expect(screen.getByText('Pindah dari BU GDG')).toBeInTheDocument();
+    expect(screen.getByText('Hanya masuk riwayat')).toBeInTheDocument();
+    expect(screen.getByText('Dilewati: sudah tercatat')).toBeInTheDocument();
+    expect(screen.getByText('Ditolak: laporan rusaknya masih terbuka')).toBeInTheDocument();
+    await save(user, /^Simpan 5 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ mode: 'import' });
+    expect((sent[0] as { rows: { serial: string }[] }).rows.map((row) => row.serial)).toEqual([
+      'N1',
+      'R1',
+      'M1',
+      'U1',
+      'H1',
+    ]);
+  }, 60_000);
+
+  test('tanggal sama: Mulai tertahan sampai dipilih; pilihan massal lalu satu baris ditimpa', async () => {
+    const sent: unknown[] = [];
+    const choose = { outcome: 'choose', currentBuCode: 'GDG' };
+    const user = await toReview(sent, { ABC1: choose, ABC2: choose }, undefined, () => ({
+      result: 'rechecked',
+    }));
+    await text('Pilih BU untuk 2 serial bertanggal sama.');
+    expect(screen.getAllByRole('button', { name: /^Simpan/ })[0]).toBeDisabled();
+    await pickSelect(screen, 'Serial bertanggal sama', /^Pindah ke/);
+    await pickSelect(screen, 'BU untuk ABC2', 'Tetap di GDG');
+    await text(/0 baru, 1 pindah BU, 0 diperbarui, 1 hanya masuk riwayat/);
+    await save(user, /^Simpan 2 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      rows: [
+        { serial: 'ABC1', sameDate: 'move' },
+        { serial: 'ABC2', sameDate: 'keep' },
+      ],
+    });
+  }, 60_000);
+
+  test('mengganti BU impor menghapus pilihan tanggal sama', async () => {
+    await toReview([], { ABC1: { outcome: 'choose', currentBuCode: 'GDG' } });
+    await pickSelect(screen, 'Serial bertanggal sama', 'Tetap di BU sekarang');
+    await vi.waitFor(() => expect(screen.queryByText(/^Pilih BU untuk/)).not.toBeInTheDocument());
+    await pickLink(screen, /Business Unit/, /LAIN/);
+    await text('Pilih BU untuk 1 serial bertanggal sama.');
+  }, 60_000);
+
+  test('kiriman diurutkan dari tanggal terbaru; baris lama serial yang sama hanya riwayat', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(
+      sent,
+      {},
+      'Serial Number,Tipe,Tanggal\nDUA,X1,2026-01-05\nSATU,X1,2026-02-01\nDUA,X1,2026-03-10\n',
+      () => ({ result: 'created' }),
+    );
+    await text('2 baru, 0 pindah BU, 0 diperbarui, 1 hanya masuk riwayat, 0 dilewati');
+    await save(user, /^Simpan 3 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect((sent[0] as { rows: { testDate: string }[] }).rows.map((row) => row.testDate)).toEqual([
+      '2026-03-10',
+      '2026-02-01',
+      '2026-01-05',
+    ]);
+  }, 60_000);
+
+  test('keadaan berubah sejak pratinjau: alasan server tampil di barisnya; tanggal sama dapat dipilih lalu dikirim ulang', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(sent, {}, undefined, (row) => {
+      if (row.serial === 'ABC2') return { result: 'duplicate', message: 'Sudah tercatat' };
+      return row.sameDate
+        ? { result: 'rechecked' }
+        : { result: 'invalid', message: 'Tanggal catat sama dengan BU GDG; pilih BU saat ini' };
+    });
+    await save(user, /^Simpan 2 baris/);
+    await text('Dilewati: Sudah tercatat');
+    await text('Tanggal catat sama dengan BU GDG; pilih BU saat ini');
+    await pickSelect(screen, 'BU untuk ABC1', /^Pindah ke/);
+    await save(user, /^Coba lagi/);
+    await text('Tersimpan (data lama diperbarui)');
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent as { rows: { clientId: string; sameDate?: string }[] }[];
+    expect(second?.rows).toEqual([{ ...first?.rows[0], sameDate: 'move' }]);
   }, 60_000);
 
   test('hanya 100 baris dirender; baris bermasalah didahulukan', async () => {
     const lines = Array.from({ length: 101 }, (_, i) => (i === 100 ? 'ABC1,X1' : `N${i},X1`));
-    const user = await toReview([], STORED, `Serial Number,Tipe\n${lines.join('\n')}\n`);
-    await vi.waitFor(() =>
-      expect(screen.getByText('Ditolak: Sudah tercatat; dilewati')).toBeInTheDocument(),
-    );
+    await toReview([], { ABC1: { outcome: 'skip' } }, `Serial Number,Tipe\n${lines.join('\n')}\n`);
+    await text('Dilewati: sudah tercatat');
     expect(screen.getByText('100 dari 101 baris ditampilkan')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Muat lebih banyak' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }));
     expect(screen.queryByText(/baris ditampilkan/)).not.toBeInTheDocument();
   }, 60_000);
 
   test('berkas lebih dari 10.000 baris ditolak di langkah 1', async () => {
     const lines = Array.from({ length: 10_001 }, (_, i) => `N${i},X1`);
-    await expect(toReview([], [], `Serial Number,Tipe\n${lines.join('\n')}\n`)).rejects.toThrow();
+    await expect(toReview([], {}, `Serial Number,Tipe\n${lines.join('\n')}\n`)).rejects.toThrow();
     expect(screen.getByText(/maksimal 10000 per impor/)).toBeInTheDocument();
   }, 60_000);
 });
