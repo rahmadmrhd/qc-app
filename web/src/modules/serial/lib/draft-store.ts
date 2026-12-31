@@ -15,7 +15,13 @@ import {
   type SerialStatus,
 } from '@shared/serials';
 import type { RowRecorder, StagingExisting, StagingRow, StagingSticker } from './draft';
-import { deleteDraftRecord, hasDraftDb, readDraftRecord, writeDraftRecord } from './draft-db';
+import {
+  type DraftRecord,
+  deleteDraftRecord,
+  hasDraftDb,
+  readDraftRecord,
+  writeDraftRecord,
+} from './draft-db';
 import { type ProofPhotoRef, proofThumbUrl } from './proof-source';
 import { parseStagingQcForm } from './qc-form';
 
@@ -452,6 +458,8 @@ export function clearDraft(ownerKey: string): void {
 export interface StoredDraft {
   rows: StagingRow[];
   mode: SerialRecordMode;
+  /** Baris yang belum muat di tabel (hasil gabungan); tetap tersimpan dan masuk lagi saat ada tempat. */
+  held?: number;
 }
 
 /** Draft yang hanya dari localStorage (IndexedDB tidak ada): dapat dibaca seketika. */
@@ -467,6 +475,9 @@ let syncWrites = 0;
 const localOnly = new Set<string>();
 
 const usesDb = (ownerKey: string) => hasDraftDb() && !localOnly.has(ownerKey);
+/** Penanda: isi localStorage ditulis tanpa sempat membaca rekaman IndexedDB, jadi keduanya digabung, bukan diganti. */
+const mergeKey = (ownerKey: string) => `qc.serial.merge:${ownerKey}`;
+const heldKey = (ownerKey: string) => `${ownerKey}#sisa`;
 
 function writeLocal(
   ownerKey: string,
@@ -474,6 +485,13 @@ function writeLocal(
   mode: SerialRecordMode,
 ): boolean {
   saveDraftMode(ownerKey, rows.length > 0 ? mode : 'new');
+  if (localOnly.has(ownerKey)) {
+    try {
+      localStorage.setItem(mergeKey(ownerKey), '1');
+    } catch {
+      // Storage diblokir: tak ada yang tertulis juga.
+    }
+  }
   if (rows.length > 0 || !usesDb(ownerKey)) return saveDraft(ownerKey, rows);
   // `[]` tersimpan = "sekarang kosong", agar rekaman IndexedDB yang lebih lama tidak muncul lagi.
   try {
@@ -535,6 +553,28 @@ function localOverride(ownerKey: string): boolean {
   }
 }
 
+function mergePending(ownerKey: string): boolean {
+  try {
+    return localStorage.getItem(mergeKey(ownerKey)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Baris `extra` yang nomor dan `clientId`-nya belum ada di `base` ditambahkan di belakang. */
+function union(base: StagingRow[], extra: StagingRow[]): StagingRow[] {
+  const known = new Set(base.flatMap((row) => [row.clientId, row.serial, row.serial2]));
+  known.delete(undefined);
+  known.delete('');
+  return [
+    ...base,
+    ...extra.filter((row) => ![row.clientId, row.serial, row.serial2].some((id) => known.has(id))),
+  ];
+}
+
+const recordMode = (record: DraftRecord): SerialRecordMode =>
+  record.mode === 'recheck' ? 'recheck' : 'new';
+
 /**
  * Draft akun ini. Isi localStorage (draft lama, atau tulis terakhir saat tab ditutup) selalu lebih baru, jadi didahulukan
  * lalu dipindahkan ke IndexedDB.
@@ -542,18 +582,50 @@ function localOverride(ownerKey: string): boolean {
 export async function loadStoredDraft(ownerKey: string): Promise<StoredDraft> {
   if (!hasDraftDb()) return loadLocalDraft(ownerKey);
   await queue;
-  if (localOverride(ownerKey)) {
-    const draft = loadLocalDraft(ownerKey);
-    if (usesDb(ownerKey)) await writeDb(ownerKey, draft.rows, draft.mode);
-    return draft;
-  }
-  const record = await readDraftRecord(ownerKey);
-  if (record === undefined) {
+  const local = localOverride(ownerKey) ? loadLocalDraft(ownerKey) : null;
+  const merging = mergePending(ownerKey);
+  const record = local && !merging ? null : await readDraftRecord(ownerKey);
+  const held = record === undefined ? undefined : await readDraftRecord(heldKey(ownerKey));
+  if (record === undefined || held === undefined) {
     localOnly.add(ownerKey);
     return loadLocalDraft(ownerKey);
   }
   localOnly.delete(ownerKey);
-  if (record === null) return { rows: [], mode: 'new' };
-  const mode: SerialRecordMode = record.mode === 'recheck' ? 'recheck' : 'new';
-  return { rows: restoreRows(record.rows, mode), mode };
+  const stored: StoredDraft = record
+    ? { rows: restoreRows(record.rows, recordMode(record)), mode: recordMode(record) }
+    : { rows: [], mode: 'new' };
+  const base = local ?? stored;
+  const extra = [
+    ...(local ? stored.rows : []),
+    ...(held ? restoreRows(held.rows, recordMode(held)) : []),
+  ];
+  const all = union(base.rows, extra);
+  const rows = all.slice(0, SERIAL_LIMITS.tableRows);
+  const rest = all.slice(SERIAL_LIMITS.tableRows);
+  // Sisanya diamankan dulu; gagal = rekaman utama jangan ditimpa.
+  if (rest.length > 0 || held) {
+    const ok =
+      rest.length > 0
+        ? await writeDraftRecord({
+            owner: heldKey(ownerKey),
+            rows: rest.map(withoutRecorder),
+            mode: base.mode,
+            savedAt: new Date().toISOString(),
+          })
+        : true;
+    if (!ok) {
+      localOnly.add(ownerKey);
+      return base;
+    }
+  }
+  if (local || held) {
+    await writeDb(ownerKey, rows, base.mode);
+    if (rest.length === 0 && held) await deleteDraftRecord(heldKey(ownerKey));
+  }
+  try {
+    localStorage.removeItem(mergeKey(ownerKey));
+  } catch {
+    // Storage diblokir.
+  }
+  return { rows, mode: base.mode, held: rest.length };
 }

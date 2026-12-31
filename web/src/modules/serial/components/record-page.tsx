@@ -18,6 +18,7 @@ import { SelectModeProvider, useSelectMode } from '@/components/page/select-mode
 import { StickyActionBar } from '@/components/page/sticky-action-bar';
 import { Select } from '@/components/select';
 import { BusyLabel } from '@/components/spinner';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -433,7 +434,18 @@ function StoredDraftPage({ owner, ...props }: RecordPageProps & { owner: string 
       </p>
     );
   }
-  return <RecordPageInner {...props} initial={initial} />;
+  return (
+    <>
+      {initial.held ? (
+        <Alert color="warning">
+          <AlertDescription>
+            {initial.held} baris draft lain belum muat. Kurangi draft lalu buka halaman ini lagi.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <RecordPageInner {...props} initial={initial} />
+    </>
+  );
 }
 
 function RecordPageInner({

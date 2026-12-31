@@ -1,3 +1,4 @@
+import { SERIAL_LIMITS } from '@shared/serials';
 import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -100,4 +101,44 @@ test('IndexedDB gagal dibuka: pemilik itu tetap di localStorage, rekaman yang be
   vi.resetModules();
   const fresh = await import('./draft-store');
   expect((await fresh.loadStoredDraft(owner)).rows.map((row) => row.serial)).toEqual(['SN1']);
+});
+
+/** Rekaman lama ada, IndexedDB gagal dibuka saat memuat, lalu pengguna menulis draft baru dan halaman dimuat ulang. */
+async function unreadableThenReload(old: string[], fresh: string[]) {
+  const make = (list: string[]) => list.map((serial) => makeRow(serial, { mode: 'new' }));
+  await writeDraftRecord({ owner, rows: make(old), mode: 'new', savedAt: '' });
+  resetDraftDbForTests();
+  const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  vi.resetModules();
+  const broken = await import('./draft-store');
+  await broken.loadStoredDraft(owner);
+  await broken.storeDraft(owner, make(fresh), 'new');
+  open.mockRestore();
+  vi.resetModules();
+  return import('./draft-store');
+}
+
+test('rekaman yang tadi tak terbaca digabung, bukan diganti; serial ganda sekali', async () => {
+  const store = await unreadableThenReload(['LAMA', 'SAMA'], ['BARU', 'SAMA']);
+  const loaded = await store.loadStoredDraft(owner);
+  expect(loaded.rows.map((row) => row.serial)).toEqual(['BARU', 'SAMA', 'LAMA']);
+  expect(localStorage.length).toBe(0);
+  // Sesudah tergabung, tulis sinkron kembali menggantikan: baris yang dihapus tidak muncul lagi.
+  store.saveDraftNow(owner, loaded.rows.slice(0, 1), 'new');
+  await vi.waitFor(() => expect(localStorage.length).toBe(0));
+  expect((await store.loadStoredDraft(owner)).rows.map((row) => row.serial)).toEqual(['BARU']);
+});
+
+test('gabungan melebihi batas: sisanya disimpan dan muncul lagi setelah ada tempat', async () => {
+  const many = Array.from({ length: SERIAL_LIMITS.tableRows }, (_, n) => `L${n}`);
+  const store = await unreadableThenReload(many, ['BARU']);
+  const loaded = await store.loadStoredDraft(owner);
+  expect(loaded.rows).toHaveLength(SERIAL_LIMITS.tableRows);
+  expect(loaded.held).toBe(1);
+  await store.storeDraft(owner, loaded.rows.slice(1), 'new');
+  const again = await store.loadStoredDraft(owner);
+  expect(again.held ?? 0).toBe(0);
+  expect(again.rows.at(-1)?.serial).toBe(`L${SERIAL_LIMITS.tableRows - 1}`);
 });
