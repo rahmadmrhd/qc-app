@@ -1,6 +1,6 @@
 # Izin pencatat pada draft dan mencatat ulang serial
 
-Empat perubahan perilaku disetujui pemilik produk 2027-01-01. Rincian bertanda **(usul)** adalah pilihan penyusun dan ikut berlaku bila dokumen ini disetujui.
+Disetujui seluruhnya oleh pemilik produk 2027-01-01, termasuk rincian yang semula diusulkan penyusun.
 
 ## Tujuan
 
@@ -21,7 +21,7 @@ Bukan tujuan: mengubah hak Hapus/Pulihkan, mengubah cara Keluar Gudang mencatat 
 1. Setiap baris draft desktop menyimpan akun yang masuk saat baris itu dibuat (inject, ketik, scan, atau impor): nama dan bukti pencatat. Mengubah baris tidak mengganti pencatatnya. Baris yang dibuat tanpa akun masuk tidak punya pencatat.
 2. Bukti berasal dari `auth.me`, berlaku 30 hari sejak diterbitkan, dan hanya diterima untuk: menyimpan baris Catat (Lolos maupun Tidak lolos), pilihan stiker baris itu, dan mengirim hasil inject susulannya. Bukti bukan sesi dan tidak membuka data lain.
 3. Saat menyimpan, server memuat izin pencatat **yang berlaku saat itu**, bukan izin saat baris dibuat.
-4. **(usul)** Izin penyimpan dipakai bila baris tidak punya pencatat, buktinya tidak sah atau kedaluwarsa, akun pencatat sudah tidak aktif, atau pencatat tidak lagi berhak di BU itu. Jadi aturan baru tidak pernah lebih ketat daripada sekarang.
+4. Izin penyimpan dipakai bila baris tidak punya pencatat, buktinya tidak sah atau kedaluwarsa, akun pencatat sudah tidak aktif, atau pencatat tidak lagi berhak di BU itu. Jadi aturan baru tidak pernah lebih ketat daripada sekarang.
 5. Penyimpan tetap harus masuk dan punya hak mencatat (`serial: edit`) di minimal satu BU.
 6. Riwayat menulis pencatat sebagai pelaku. Bila penyimpannya berbeda, ditambah "Disimpan oleh Y". Nama penyimpan tidak tampil di halaman publik.
 7. Foto bukti pada baris boleh milik pencatat atau milik penyimpan.
@@ -34,18 +34,18 @@ Bukan tujuan: mengubah hak Hapus/Pulihkan, mengubah cara Keluar Gudang mencatat 
 1. Catat Baru maupun Cek Ulang atas nomor yang hanya ada pada catatan terhapus menghidupkan catatan itu. Riwayat, laporan, foto, dan hasil QC lama tetap ada. Kejadian baru menulis kapan catatan itu dihapus.
 2. Hak yang dibutuhkan hanya hak mencatat di BU baris. Hak Pulihkan tidak diperlukan.
 3. Isi baris berlaku seperti Cek Ulang: Item, BU, lokasi, tanggal uji, sample, dan stiker mengikuti baris. Catatan kosong tidak menghapus catatan lama.
-4. Statusnya kembali Lolos dengan posisi di QC walau sebelum dihapus berstatus Rusak atau Dilaporkan. Disetujui pemilik produk 2027-01-01. **(usul)** Laporan lama yang masih terbuka menolak penyimpanan.
-5. **(usul)** Bila ada beberapa catatan terhapus bernomor sama, yang terakhir dihapus yang dihidupkan.
-6. **(usul)** Untuk unit dua nomor, catatan lama dihidupkan hanya bila nomor-nomornya cocok dengan baris dan tidak dipakai unit lain. Selain itu dibuat catatan baru seperti sekarang, supaya pencatatan tidak buntu.
+4. Statusnya kembali Lolos dengan posisi di QC walau sebelum dihapus berstatus Rusak atau Dilaporkan. Disetujui pemilik produk 2027-01-01. Laporan lama yang masih terbuka menolak penyimpanan.
+5. Bila ada beberapa catatan terhapus bernomor sama, yang terakhir dihapus yang dihidupkan.
+6. Untuk unit dua nomor, catatan lama dihidupkan hanya bila nomor-nomornya cocok dengan baris dan tidak dipakai unit lain. Selain itu dibuat catatan baru seperti sekarang, supaya pencatatan tidak buntu.
 7. Kiriman ulang baris yang sama sesudah serialnya dihapus tetap ditolak seperti sekarang. Tanpa ini, jawaban jaringan yang terlambat dapat menghidupkan serial yang sengaja dihapus.
 
 ## 3. Serial yang ada di BU lain
 
 1. **Catat Baru** menerima serial yang BU saat ininya berbeda dari BU baris. Serial pindah ke BU baris dan riwayatnya menulis perpindahan itu. Serial yang sudah ada di BU baris tetap ditolak "sudah tercatat".
 2. **Cek Ulang** boleh memilih BU yang dulu pernah ditinggalkan. Ini juga berlaku untuk Cek Ulang di halaman detail serial.
-3. Serial berlaporan aktif atau Rusak tetap ditolak di kedua mode.
-4. **(usul)** Laporan selalu dibuka di BU serial saat ini. Bila baris Catat sendiri berhasil Tidak lolos, serial pindah ke BU baris lebih dulu, lalu laporannya dibuka di BU itu. Contoh: serial Lolos di BU A dicatat di BU B dengan hasil Tidak lolos; serial menjadi milik BU B dan laporannya bernomor BU B.
-5. **(usul)** Form menandai baris seperti ini "Pindah dari BU <kode>" sebelum disimpan.
+3. Serial berlaporan aktif tetap ditolak di kedua mode. Serial Rusak yang laporannya sudah ditutup diterima **bila pindah BU**, dan statusnya mengikuti hasil pencatatan baru; riwayat Rusak-nya tetap ada (disetujui pemilik produk 2027-01-01). Di BU yang sama, serial Rusak tetap ditolak.
+4. Laporan selalu dibuka di BU serial saat ini. Bila baris Catat sendiri berhasil Tidak lolos, serial pindah ke BU baris lebih dulu, lalu laporannya dibuka di BU itu. Contoh: serial Lolos di BU A dicatat di BU B dengan hasil Tidak lolos; serial menjadi milik BU B dan laporannya bernomor BU B.
+5. Form menandai baris seperti ini "Pindah dari BU <kode>" sebelum disimpan.
 6. BU lama tetap dapat membaca riwayat serial, seperti sekarang.
 
 ## 4. Impor Excel atau Google Spreadsheet
@@ -58,22 +58,18 @@ Satu impor tetap untuk satu BU, jadi serial yang ada di beberapa BU datang dari 
    - **Lebih baru:** serial pindah ke BU impor, dan isi baris menimpa data tersimpan seperti Catat Baru lintas BU.
    - **Lebih lama:** baris hanya masuk riwayat dengan tanggal dan BU-nya, dan BU itu tercatat "Pernah di". BU saat ini, Item, lokasi, dan status tidak berubah.
 2. Contoh: berkas BU A bertanggal 5 Januari, BU B 10 Maret, BU C 2 Februari. Apa pun urutan impornya, BU saat ini adalah B dan riwayatnya memuat A, C, lalu B.
-3. **(usul)** Tanggal yang sama tidak memindahkan BU; barisnya masuk riwayat.
-4. **(usul)** Serial, BU, dan tanggal yang sudah ada di riwayat dilewati "sudah tercatat", sehingga mengimpor berkas yang sama dua kali tidak menggandakan apa pun.
-5. **(usul)** Aturan 1 juga berlaku untuk BU yang sama dengan tanggal berbeda, dan untuk serial yang muncul beberapa kali dalam satu berkas.
-6. **(usul)** Baris yang hanya masuk riwayat tidak menempel stiker dan tidak memotong stok. Baris itu juga diterima untuk serial berlaporan aktif atau Rusak karena tidak mengubah keadaannya.
-7. **(usul)** Riwayat serial diurutkan menurut tanggal kejadian, lalu urutan pencatatan, supaya berkas lama yang diimpor belakangan tidak tampil sebagai kejadian terbaru.
-8. **(usul)** Sebelum mulai, halaman impor menampilkan jumlah serial baru, pindah BU, hanya masuk riwayat, dan dilewati.
+3. Tanggal yang sama tetapi BU berbeda: halaman impor meminta pengguna memilih BU mana yang menjadi BU saat ini (tetap di BU sekarang, atau pindah ke BU impor), untuk semua serial seperti itu sekaligus dan dapat diubah per serial. Impor tidak dapat dimulai sebelum dipilih. BU yang tidak dipilih tetap masuk riwayat.
+4. Serial, BU, dan tanggal yang sudah ada di riwayat dilewati "sudah tercatat", sehingga mengimpor berkas yang sama dua kali tidak menggandakan apa pun.
+5. Aturan 1 juga berlaku untuk BU yang sama dengan tanggal berbeda, dan untuk serial yang muncul beberapa kali dalam satu berkas.
+6. Baris yang hanya masuk riwayat tidak menempel stiker dan tidak memotong stok. Baris itu juga diterima untuk serial berlaporan aktif atau Rusak karena tidak mengubah keadaannya.
+7. Riwayat serial diurutkan menurut tanggal kejadian, lalu urutan pencatatan, supaya berkas lama yang diimpor belakangan tidak tampil sebagai kejadian terbaru.
+8. Sebelum mulai, halaman impor menampilkan jumlah serial baru, pindah BU, hanya masuk riwayat, dan dilewati.
 
 ## 5. Hasil inject susulan
 
 1. Dikirim dengan izin pencatat barisnya, dengan aturan cadangan yang sama (bagian 1 butir 4).
 2. Hanya menambah riwayat: tidak memindahkan BU dan tidak menghidupkan serial terhapus.
-3. **(usul)** Batas 7 hari dihitung sejak server **pertama kali menolak** hasil itu, bukan sejak waktu inject. Dengan aturan sekarang, hasil yang berumur lebih dari 7 hari langsung dibuang pada penolakan pertamanya.
-
-## Pertanyaan terbuka
-
-Serial berstatus Rusak (laporannya sudah ditutup, serial tidak dihapus) di BU A lalu dicatat di BU B: ditolak seperti sekarang (bagian 3 butir 3), atau diterima menurut hasil baris. Menunggu keputusan pemilik produk.
+3. Batas 7 hari dihitung sejak server **pertama kali menolak** hasil itu, bukan sejak waktu inject. Dengan aturan sekarang, hasil yang berumur lebih dari 7 hari langsung dibuang pada penolakan pertamanya.
 
 ## Data dan kompatibilitas
 
