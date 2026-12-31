@@ -72,6 +72,18 @@ Satu impor tetap untuk satu BU, jadi serial yang ada di beberapa BU datang dari 
 2. Hanya menambah riwayat: tidak memindahkan BU dan tidak menghidupkan serial terhapus.
 3. Batas 7 hari dihitung sejak server **pertama kali menolak** hasil itu, bukan sejak waktu inject. Dengan aturan sekarang, hasil yang berumur lebih dari 7 hari langsung dibuang pada penolakan pertamanya.
 
+## 6. Tempat penyimpanan draft Catat Serial
+
+Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Country Lock disatukan di aplikasi desktop; di web draft pindah ke IndexedDB, tidak dihapus saat keluar, dan hanya tampil bagi akun yang mencatatnya.
+
+1. **Aplikasi desktop:** halaman Catat Serial (`/serial/new`), tab Draft Serial, dan dialog Catat di Country Lock memakai satu draft yang sama milik komputer itu. Semua akun di komputer itu melihat baris yang sama, dengan nama pencatat pada baris milik akun lain. Pemiliknya tetap satu (`useDraftRows`).
+2. **Peramban:** draft tersimpan di IndexedDB per akun. Keluar tidak menghapusnya. Akun lain yang masuk di peramban yang sama tidak melihatnya; begitu akun pencatatnya masuk lagi, draftnya tampil kembali.
+3. Draft lama di `localStorage` dipindahkan sekali saat halaman dibuka oleh akun pemiliknya: di peramban ke IndexedDB, di aplikasi desktop ditambahkan ke draft bersama dengan akun itu sebagai pencatat (serial yang sudah ada tidak digandakan). Data lama baru dihapus sesudah pemindahan tersimpan.
+4. Bila IndexedDB tidak tersedia, `localStorage` dipakai seperti semula. Suntingan terakhir tidak boleh hilang saat tab ditutup atau dimuat ulang.
+5. Draft yang tertinggal berarti data serialnya tetap tersimpan di peramban itu sesudah keluar. Penyembunyian per akun hanya di tampilan, bukan pengaman terhadap orang yang membuka data peramban di komputer yang sama. Draft tidak memuat bukti pencatat maupun sesi.
+6. Foto bukti yang belum disimpan tetap dibuang server sesudah 7 hari, jadi draft yang lebih lama meminta fotonya diunggah lagi, seperti sekarang.
+7. Draft Catat Riwayat Gudang tidak berubah.
+
 ## Data dan kompatibilitas
 
 - Tanpa migrasi basis data. Rute lama menerima satu isian opsional baru; klien lama tetap berjalan.
@@ -84,6 +96,7 @@ Satu impor tetap untuk satu BU, jadi serial yang ada di beberapa BU datang dari 
 - Serial unik se-sistem 2026-11-18 §1 butir 4: BU yang pernah ditinggalkan boleh dimasuki lagi.
 - Perbaikan 2026-12-25 dan revisi 2026-12-26: Catat Baru menolak serial yang sudah tercatat hanya bila BU-nya sama. Untuk impor, keputusan 2026-12-28 (serial tercatat ditolak) diganti bagian 4.
 - Hasil inject susulan 2026-12-31 bagian B butir 5 dan 8.
+- Catat Serial Number bersama 2026-11-18 keputusan 6: draft peramban tidak lagi dibuang saat keluar, dan halaman Catat Serial di aplikasi desktop memakai draft bersama (bagian 6).
 
 Butir-butir itu diubah di dokumennya masing-masing saat pengerjaan.
 
@@ -93,4 +106,5 @@ Butir-butir itu diubah di dokumennya masing-masing saat pengerjaan.
 - Menghidupkan: riwayat utuh, status, unit dua nomor, nomor dipakai unit lain, dua kiriman serentak, kiriman ulang.
 - Pindah BU: A ke B ke A, Lolos dan Tidak lolos, laporan aktif, dua BU mencatat serentak.
 - Impor: tiga berkas BU berbeda dalam semua urutan impor menghasilkan BU saat ini dan riwayat yang sama; impor ulang; tanggal sama; serial Rusak.
+- Draft: akun A keluar, B masuk (kosong), A masuk lagi (utuh); pindahan dari `localStorage`; IndexedDB tidak tersedia; tutup tab segera sesudah menyunting; satu draft di desktop dari ketiga tempat.
 - Halaman publik dan `.qcsn` tidak memuat penyimpan maupun bukti.

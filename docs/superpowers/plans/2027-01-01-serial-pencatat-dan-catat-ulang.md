@@ -313,6 +313,32 @@ test('linimasa menampilkan keempat teks di atas')
 
 - [ ] **Step 2:** Kerjakan. **Commit:** `feat(serial): pencatat per baris draft dan tanda pindah BU`
 
+### Task 6b: Tempat penyimpanan draft (spek bagian 6)
+
+**Files:** Modify `web/src/modules/serial/lib/{draft-store,leave-guard}.ts`, `components/record-page.tsx`, `routes/_app/serial/new.tsx`, `modules/auth/use-logout.ts`, `modules/countrylock/` seperlunya; Create `web/src/modules/serial/lib/draft-db.ts`; tes di sampingnya.
+
+Keputusan:
+- IndexedDB memakai basis data TERSENDIRI `qc-serial-draft` v1 (satu toko berkunci akun: `{ owner, rows, mode, savedAt }`), bukan `qc-device`: menaikkan versi `qc-device` membuat tab lama dan service worker gagal membuka antrean Serah Terima. Tidak pernah melempar; batas tunggu buka seperti `device-db.ts`.
+- Memuat menjadi async: daftar baru tampil dan baru boleh menulis sesudah draft termuat, supaya draft tersimpan tidak tertimpa daftar kosong.
+- Penulisan berurutan (yang lambat tidak menimpa yang lebih baru). Saat `pagehide`/dilepas dengan perubahan yang belum tersimpan, isi terakhir juga ditulis sinkron ke kunci `localStorage` lama; pemuatan berikutnya mengutamakan isi `localStorage` itu (selalu lebih baru), menyimpannya ke IndexedDB, lalu menghapusnya. Jalur yang sama memindahkan draft lama dan menjadi cadangan bila IndexedDB tidak tersedia.
+- `useLogout` tidak lagi menghapus draft Catat Serial. Isi terakhir halaman yang dilepas karena keluar tetap tersimpan atas nama akun lama, dan navigasi keluar tetap tidak ditahan penjaga halaman. Draft Gudang tetap dihapus seperti sekarang.
+- Desktop (`getBridge()` ada): rute `/serial/new` meminta runtime (`wantCountryLock`) dan memakai draft miliknya beserta antrean fotonya, dengan `frame` halaman tetap. Belum siap = keterangan memuat; draft rusak = pesan galatnya, tanpa menulis. Penjaga keluar halaman tidak menahan karena draft tidak hilang, kecuali penyimpanan gagal. Jangan membuat pemilik draft kedua, dan jangan menarik kode Country Lock ke bundel awal peramban.
+
+- [ ] **Step 1: Tes:**
+
+```ts
+test('A keluar, B masuk melihat kosong, A masuk lagi melihat drafnya')
+test('draft localStorage lama pindah ke IndexedDB dan baru dihapus sesudah tersimpan')
+test('IndexedDB tidak tersedia: draft tetap tersimpan dan termuat')
+test('menyunting lalu pagehide sebelum jeda simpan: suntingan ada saat dimuat ulang')
+test('menulis sebelum draft termuat tidak menimpa draft tersimpan')
+test('desktop: baris di /serial/new sama dengan draft Country Lock; localStorage dan IndexedDB tidak ditulis')
+test('desktop: draft localStorage lama masuk ke draft bersama sekali, pencatatnya akun itu, serial ganda dilewati')
+test('desktop: draft bersama penuh: baris yang tidak muat tetap di localStorage')
+```
+
+- [ ] **Step 2:** Kerjakan. **Commit:** `feat(serial): draft Catat Serial tetap ada sesudah keluar dan satu di aplikasi desktop`
+
 ### Task 7: Halaman impor
 
 **Files:** Modify `web/src/modules/serial/components/import-page.tsx`, `lib/import-save.ts`, `queries.ts`; tes `import-page.test.tsx`, `import-save.test.ts`.
