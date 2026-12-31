@@ -33,6 +33,7 @@ import { injectEventData } from './inject-at';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
 import { loadActiveQcFormsByItemIds, loadLatestQcResultSeeds } from './qc-result-read';
+import { type SerialActor, savedByData } from './recorder';
 import {
   insertNextEventStmt,
   insertSerialNumberStmt,
@@ -90,12 +91,13 @@ const SERIAL_STATUS_SET: readonly string[] = SERIAL_STATUSES;
  */
 export async function planRecheckFromRow(
   env: Env,
-  user: UserContext,
+  actor: SerialActor,
   existing: SerialRow,
   row: SerialRowInput,
   memo: SerialLookupMemo,
 ): Promise<RecheckPlan> {
   const fail = (message: string): RecheckPlan => ({ ok: false, message });
+  const user = actor.effective;
   const serialId = existing.id.trim();
   const currentBuId = existing.bu_id.trim();
   if (!canWriteBu(user, row.buId)) return fail(GENERIC_ITEM_MESSAGE);
@@ -189,7 +191,7 @@ export async function planRecheckFromRow(
       new Map(picks.map((pick) => [pick.stickerId, pick.qty])),
     );
     const proofStatements = await planProofAttach(env, row.proofPhotoIds, {
-      user,
+      actor,
       serialId,
       eventId,
       snapshot: {
@@ -239,8 +241,10 @@ export async function planRecheckFromRow(
     changes.push(...raise.changes);
     const data: Record<string, unknown> = {
       result: 'pass',
+      testDate: row.testDate,
       locationId: row.locationId,
       locationName,
+      ...savedByData(actor),
     };
     if (raise.raised.length > 0) data.stickers = raise.raised;
     if (moves) {
@@ -382,10 +386,11 @@ export async function findRecheckReplay(
  */
 export async function recheckExistingSerial(
   env: Env,
-  user: UserContext,
+  actor: SerialActor,
   row: SerialRowInput,
   memo: SerialLookupMemo,
 ): Promise<SerialRowResult | null> {
+  const user = actor.effective;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const existing = await loadSerialRowByNumber(env.DB, row.serial);
     // Nomor ke-2 baris: milik unit lain dari nomor pertama = galat jelas; nomor pertama baru tetapi nomor ke-2 sudah
@@ -462,7 +467,7 @@ export async function recheckExistingSerial(
         serial: row.serial,
       };
     }
-    const plan = await planRecheckFromRow(env, user, existing, row, memo);
+    const plan = await planRecheckFromRow(env, actor, existing, row, memo);
     if (!plan.ok) {
       return {
         clientId: row.clientId,

@@ -252,7 +252,7 @@ export async function prepareReportUnits(
       if (unit.proofPhotoIds && unit.proofPhotoIds.length > 0) {
         try {
           proofStatements = await planProofAttach(env, unit.proofPhotoIds, {
-            user,
+            actor: { effective: user, saver: user },
             serialId,
             eventId,
             snapshot: {
@@ -475,7 +475,7 @@ export async function prepareReportUnits(
     if (unit.proofPhotoIds && unit.proofPhotoIds.length > 0) {
       try {
         proofStatements = await planProofAttach(env, unit.proofPhotoIds, {
-          user,
+          actor: { effective: user, saver: user },
           serialId,
           eventId: recordedEventId,
           snapshot: {

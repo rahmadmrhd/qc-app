@@ -791,7 +791,7 @@ async function applyAct(
   // SESUDAH kejadian (cek ulang dari `transit` memakai lokasi tujuan lewat Terima otomatis di atas).
   const planProofs = () =>
     planProofAttach(env, 'proofPhotoIds' in input ? input.proofPhotoIds : undefined, {
-      user,
+      actor: { effective: user, saver: user },
       serialId,
       eventId,
       snapshot: {

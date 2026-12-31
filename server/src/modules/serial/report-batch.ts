@@ -405,7 +405,7 @@ export async function actSerialReportBatch(
         const attachProofs = async (): Promise<DbStatement[]> => {
           try {
             return await planProofAttach(env, item.proofPhotoIds, {
-              user,
+              actor: { effective: user, saver: user },
               serialId,
               eventId: mainId,
               snapshot: {

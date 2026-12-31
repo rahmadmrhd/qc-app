@@ -25,6 +25,7 @@ import {
   validateUploadSerialProof,
 } from './proof/validate';
 import { lookupSerialsMany } from './recheck-entry';
+import { RecorderResolver } from './recorder';
 import { lookupSerials, reportNewSerial } from './report';
 import { actSerialReportBatch, serviceBatchSerialReport } from './report-batch';
 import { createSerialReport } from './report-create';
@@ -184,8 +185,10 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
     'serials.rowStickerOptions': {
       permission: { module: 'serial', level: 'edit' },
       validate: validateSerialRowStickerOptions,
-      handler: () => {
-        throw appError('INTERNAL', 'Belum tersedia');
+      handler: async ({ recorder, ...input }, ctx) => {
+        const resolver = new RecorderResolver(ctx.env, ctx.user);
+        const actor = await resolver.actorFor(recorder, input.buId);
+        return stickerOptions(ctx.env, actor.effective, input);
       },
     },
     // Pratinjau halaman impor (menurut tanggal catat).

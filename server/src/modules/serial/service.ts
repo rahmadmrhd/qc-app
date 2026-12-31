@@ -91,6 +91,7 @@ import {
   recheckExistingSerial,
   recheckStickerTargetAllowed,
 } from './recheck-entry';
+import { RecorderResolver, savedByData } from './recorder';
 import {
   activeItemWritableForBu,
   activeLocationName,
@@ -482,9 +483,9 @@ export class SerialLookupMemo {
     this.writtenUnits.set(serialId, used);
   }
 
-  /** Syarat item bagi serial di BU itu (`activeItemWritableForBu`); user sama selama satu permintaan. */
+  /** Syarat item bagi serial di BU itu (`activeItemWritableForBu`). Per user: satu permintaan dapat memuat beberapa pencatat. */
   activeItemWritableForBu(itemId: string, buId: string, user: UserContext): Promise<boolean> {
-    const key = `${itemId}\u0000${buId}`;
+    const key = `${user.email}\u0000${itemId}\u0000${buId}`;
     let found = this.items.get(key);
     if (!found) {
       found = activeItemWritableForBu(this.env.DB, itemId, buId, user);
@@ -551,10 +552,11 @@ export class SerialLookupMemo {
     itemId: string,
     user: UserContext,
   ): Promise<{ model: string; writable: boolean } | null> {
-    let found = this.arrivalItems.get(itemId);
+    const key = `${user.email}\u0000${itemId}`;
+    let found = this.arrivalItems.get(key);
     if (!found) {
       found = itemForArrivalGate(this.env.DB, itemId, writableBuIds(user));
-      this.arrivalItems.set(itemId, found);
+      this.arrivalItems.set(key, found);
     }
     return found;
   }
@@ -618,9 +620,9 @@ export class SerialLookupMemo {
 export async function createSerialOnce(
   env: Env,
   rawRow: unknown,
-  user: UserContext,
+  recorders: RecorderResolver,
   today: string,
-  memo: SerialLookupMemo = new SerialLookupMemo(env),
+  memo: SerialLookupMemo,
   /** Nomor baris (1-based) dalam permintaan, untuk pesan "Baris N: ... sudah dihapus" (keputusan T7). */
   rowNumber?: number,
   mode?: SaveSerialBatchInput['mode'],
@@ -630,6 +632,9 @@ export async function createSerialOnce(
     return { clientId: parsed.clientId, result: 'invalid', message: parsed.message };
   }
   const row = parsed.row;
+  // Izin dan pelaku baris ini = pencatatnya bila buktinya berlaku, selain itu penyimpan.
+  const actor = await recorders.actorFor(row.recorder, row.buId);
+  const user = actor.effective;
   // Hak tulis BU lebih dulu: baris di luar hak dijawab generik tanpa membaca apa pun tentang BU/item itu.
   if (!canWriteBu(user, row.buId)) return failRow(row, ITEM_MESSAGE);
   const existing = await findSerialByClientId(env.DB, row.clientId);
@@ -672,7 +677,7 @@ export async function createSerialOnce(
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
   // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu. Mode Catat Baru tak pernah cek ulang: serial yang
   // tercatat serentak sesudah pemeriksaan di atas ditolak indeks unik saat komit.
-  const rechecked = mode === 'new' ? null : await recheckExistingSerial(env, user, row, memo);
+  const rechecked = mode === 'new' ? null : await recheckExistingSerial(env, actor, row, memo);
   if (rechecked) return rechecked;
   // Kiriman ulang baris CEK ULANG ke serial yang kemudian terhapus: kejadiannya sudah ada (`client_id`), jadi bukan
   // serial baru (T8).
@@ -726,7 +731,7 @@ export async function createSerialOnce(
   // Klaim dan job cap ikut batch yang sama dengan kejadian, jadi tak ada celah komit tanpa job.
   const planProofs = async (): Promise<DbStatement[]> =>
     planProofAttach(env, row.proofPhotoIds, {
-      user,
+      actor,
       serialId,
       eventId,
       snapshot: {
@@ -772,6 +777,8 @@ export async function createSerialOnce(
         picked.map(({ pick, sticker }) => [pick.stickerId, sticker?.name ?? '']),
       ),
       eventData: {
+        testDate: row.testDate,
+        ...savedByData(actor),
         ...(row.source === undefined ? {} : { source: row.source }),
         ...(row.inject === undefined ? {} : injectEventData(env, row.inject)),
         ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
@@ -821,7 +828,7 @@ export async function createSerialOnce(
         return idempotent(row, again.id);
       }
       // Serial yang sama dicatat serentak dari tempat lain dan pemenangnya sudah komit: baris ini menjadi cek ulang.
-      const fallback = mode === 'new' ? null : await recheckExistingSerial(env, user, row, memo);
+      const fallback = mode === 'new' ? null : await recheckExistingSerial(env, actor, row, memo);
       if (fallback) return fallback;
       const mapped = mapDuplicateError(error, SERIAL_CONFLICTS) as { message?: string };
       const recorded = mode === 'new' && (await hasRecordedNumber(env, row));
@@ -856,6 +863,7 @@ export async function saveSerialBatch(
   const today = wibDateIso(nowOf(env));
   const results: SerialRowResult[] = [];
   const memo = new SerialLookupMemo(env);
+  const recorders = new RecorderResolver(env, user);
   const preload: { serial: string; itemId: string }[] = [];
   for (const raw of input.rows) {
     if (typeof raw !== 'object' || raw === null) continue;
@@ -873,7 +881,7 @@ export async function saveSerialBatch(
   }
   await memo.preloadArrivals(preload);
   for (const [index, row] of input.rows.entries()) {
-    results.push(await createSerialOnce(env, row, user, today, memo, index + 1, input.mode));
+    results.push(await createSerialOnce(env, row, recorders, today, memo, index + 1, input.mode));
   }
   return { results };
 }
