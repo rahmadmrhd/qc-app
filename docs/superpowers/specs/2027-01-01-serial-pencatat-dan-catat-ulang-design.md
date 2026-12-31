@@ -62,8 +62,9 @@ Satu impor tetap untuk satu BU, jadi serial yang ada di beberapa BU datang dari 
 4. Serial, BU, dan tanggal yang sudah ada di riwayat dilewati "sudah tercatat", sehingga mengimpor berkas yang sama dua kali tidak menggandakan apa pun.
 5. Aturan 1 juga berlaku untuk BU yang sama dengan tanggal berbeda, dan untuk serial yang muncul beberapa kali dalam satu berkas.
 6. Baris yang hanya masuk riwayat tidak menempel stiker dan tidak memotong stok. Baris itu juga diterima untuk serial berlaporan aktif atau Rusak karena tidak mengubah keadaannya.
-7. Riwayat serial diurutkan menurut tanggal kejadian, lalu urutan pencatatan, supaya berkas lama yang diimpor belakangan tidak tampil sebagai kejadian terbaru.
+7. Riwayat serial diurutkan menurut tanggal kejadian, lalu urutan pencatatan, supaya berkas lama yang diimpor belakangan tidak tampil sebagai kejadian terbaru. Akibatnya cek ulang bertanggal mundur pada serial lama dapat pindah ke bawah kejadian yang dicatat lebih dulu; diterima pemilik produk 2027-01-01.
 8. Sebelum mulai, halaman impor menampilkan jumlah serial baru, pindah BU, hanya masuk riwayat, dan dilewati.
+9. Serial yang sudah dihapus lalu ada di berkas impor dihidupkan dengan data dari berkas, walau tanggalnya lebih lama daripada riwayat sebelum dihapus, karena dianggap tidak pernah ada. Riwayat sebelum dihapus tetap tersimpan, tetapi tidak dipakai saat membandingkan tanggal. Disetujui pemilik produk 2027-01-01.
 
 ## 5. Hasil inject susulan
 
