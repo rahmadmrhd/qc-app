@@ -209,8 +209,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       const key = normalizeSerial(serial);
       if (!readyRef.current) return true;
       const matches = rowsRef.current.filter((row) => row.serial === key);
-      // Baris tanpa hasil (SN di-scan lagi sesudah tersimpan) juga tidak boleh menelan hasil yang ditunggu.
-      if (!matches.some((row) => row.inject)) noteLateInject(key, inject);
+      // SN yang sudah tersimpan tetap menerima hasil baru, walau barisnya di draft nanti dihapus (yang tak ditunggu diabaikan).
+      noteLateInject(key, inject);
       if (matches.length === 0) return true;
       setNow(rowsRef.current.map((row) => (row.serial === key ? { ...row, inject } : row)));
       return persist();
@@ -220,7 +220,9 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
 
   const saved = useCallback((list: SavedRow[]) => {
     for (const { row, mayDiffer } of list) {
-      if (row.source === 'countrylock') noteSavedInject(row.serial, row.inject, mayDiffer);
+      if (row.source === 'countrylock' || row.inject) {
+        noteSavedInject(row.serial, row.inject, mayDiffer);
+      }
     }
   }, []);
 
@@ -282,6 +284,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         now: new Date(),
       });
       unsavedRef.current.add(row.clientId);
+      // SN yang pernah tersimpan lalu di-inject ulang: baris barunya boleh dihapus tanpa menghilangkan hasilnya.
+      if (input.inject) noteLateInject(row.serial, input.inject);
       setNow([...current, row]);
       return (await persist()) ? 'added' : 'unsaved';
     },

@@ -253,3 +253,67 @@ test('Multi: waktu verifikasi tetap sesudah waktu lama walau jam PC mundur', asy
   const [, input] = apiMock.mock.calls[0] as [string, { inject: SerialInject }];
   expect(Date.parse(input.inject.at)).toBe(Date.parse(ahead) + 1);
 });
+
+/** Draft termuat tanpa sesi kirim, agar antrean bisa diperiksa. */
+async function loadedDraft(rows: unknown[] = []) {
+  const bridge = createFakeBridge();
+  bridge.draftRows.push(...(rows as never[]));
+  const view = renderHook(() => useDraftRows(bridge));
+  await waitFor(() => expect(view.result.current.status).toBe('ready'));
+  return view.result;
+}
+
+const unverified = () => inject({ at: new Date(Date.now() - 60_000).toISOString(), country: '' });
+
+const injectedInput = (patch: object) => ({
+  clientId: 'multi-evt-00000000',
+  serial: 'ABC123',
+  itemId: 'item-1',
+  itemLabel: 'RB941',
+  buId: 'bu-1',
+  buLabel: 'BU',
+  locationId: 'loc-1',
+  locationLabel: 'QC',
+  inject: inject(),
+  ...patch,
+});
+
+test('baris ber-hasil sendiri: hasil baru SN yang ditunggu tetap diantrekan; SN tak ditunggu tidak', async () => {
+  noteSavedInject('ABC123', unverified(), false);
+  const draft = await loadedDraft([
+    { ...scanned('ABC123'), inject: unverified() },
+    { ...scanned('XYZ999'), inject: unverified() },
+  ]);
+  await act(async () => {
+    await draft.current.recordInject('ABC123', inject());
+    await draft.current.recordInject('XYZ999', inject());
+  });
+  act(() => draft.current.replace([]));
+  expect(queuedInjects().map(([serial]) => serial)).toEqual(['ABC123']);
+});
+
+test('inject ulang sebagai baris baru lalu dihapus: hasil SN yang ditunggu tetap diantrekan', async () => {
+  noteSavedInject('ABC123', unverified(), false);
+  const draft = await loadedDraft();
+  await act(async () => {
+    await draft.current.addInjected(injectedInput({}));
+    await draft.current.addInjected(
+      injectedInput({ clientId: 'multi-lain-000000', serial: 'XYZ999' }),
+    );
+  });
+  act(() => draft.current.replace([]));
+  expect(queuedInjects().map(([serial]) => serial)).toEqual(['ABC123']);
+});
+
+test('tersimpan: baris manual ber-hasil ikut dicatat; baris manual tanpa hasil tidak', async () => {
+  const draft = await loadedDraft();
+  act(() =>
+    draft.current.saved([
+      { row: { ...scanned('AAA111'), inject: unverified() } as never, mayDiffer: false },
+      { row: scanned('BBB222') as never, mayDiffer: false },
+    ]),
+  );
+  expect(waitingInject('AAA111')).toBeDefined();
+  act(() => noteLateInject('BBB222', inject()));
+  expect(queuedInjects()).toEqual([]);
+});

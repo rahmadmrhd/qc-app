@@ -577,3 +577,31 @@ test('saved tidak dipanggil untuk baris yang dihapus operator', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Hapus 1 baris' }));
   expect(saved).not.toHaveBeenCalled();
 });
+
+test('saved: baris yang dilepas dari kirimannya selagi berjalan tetap tercatat tersimpan', async () => {
+  const handle: { replace?: DraftControl['replace'] } = {};
+  const saved = vi.fn();
+  apiMock.mockImplementation(async (id: string, input: unknown) => {
+    if (id !== 'serials.saveBatch') return optionsApi(id as never, input as never);
+    act(() =>
+      handle.replace?.((current) => current.map((row) => ({ ...row, itemId: 'item-lain' }))),
+    );
+    const { rows } = input as { rows: { clientId: string }[] };
+    return { results: rows.map((row) => ({ clientId: row.clientId, result: 'created' })) };
+  });
+  const onReplace = vi.fn();
+  renderHarness({ initial: seedRows(['AAA111'], 'countrylock'), onReplace, saved, handle });
+  await screen.findAllByRole('row');
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() =>
+    expect(saved).toHaveBeenCalledWith([
+      expect.objectContaining({ row: expect.objectContaining({ serial: 'AAA111' }) }),
+    ]),
+  );
+  // Barisnya memang masih di tabel (dilepas, bukan dibuang).
+  expect(onReplace.mock.lastCall?.[0]).toHaveLength(1);
+});

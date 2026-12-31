@@ -289,8 +289,11 @@ export function useMulti(
     if (draftStatus !== 'ready') return;
     for (const device of snapshot?.devices ?? []) {
       // `ready` + `injectedThisSession`: perangkat hilang lebih lama dari masa tenggang lalu muncul lagi sesudah reboot.
+      // `ready`: negaranya dibaca batch yang berjalan (bukan ingatan perangkat), dan tak ada inject Tunggal selama batch
+      // berjalan, jadi bacaan itu sesudah inject dari batch atau sesi sebelumnya.
       const injected =
-        device.status === 'success' || (device.status === 'ready' && device.injectedThisSession);
+        device.status === 'success' ||
+        (device.status === 'ready' && (device.injectedThisSession || snapshot?.running));
       if (!injected || !isIndonesia(device.country)) continue;
       const key = normalizeSerial(device.serial);
       const row = draftRows.find((entry) => entry.serial === key);

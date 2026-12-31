@@ -183,6 +183,9 @@ test.each([
   render(<App bridge={bridge} page={false} />);
   await waitFor(() => expect(currentCountryLock()?.lock.state.injecting).toBe(true));
   expect(currentCountryLock()?.lock.injectBlocker).toBe('Inject masih berjalan');
+  // Status batch Multi terbaca sesudahnya (pemeriksaan Tunggal dimulai): progres inject tetap.
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(currentCountryLock()?.lock.progress?.running).toBe(true);
   expect(bridge.singleEvents).toHaveLength(1);
   expect(await bridge.draft.load()).toHaveLength(saved ? 1 : 0);
 

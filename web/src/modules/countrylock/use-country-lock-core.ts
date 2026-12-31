@@ -30,6 +30,8 @@ export function useCountryLockCore(bridge: QcBridge) {
   const [mode, setMode] = useState<'single' | 'multi'>('single');
   const [routerModeStatus, setRouterModeStatus] = useState<RouterModeStatus | null>(null);
   const routerModeBlocker = routerModeBlockerOf(routerModeStatus);
+  // Status batch belum terbaca (baru dimuat ulang): perangkat Tunggal jangan disentuh dulu.
+  const [multiUnknown, setMultiUnknown] = useState(true);
   const lock = useCountryLock(
     bridge,
     draft,
@@ -37,6 +39,7 @@ export function useCountryLockCore(bridge: QcBridge) {
     router.status,
     mode,
     routerModeBlocker,
+    multiUnknown,
   );
   const { state, bundle, brandId, profile, tipe, routerRotation, heldCount, actions } = lock;
   const catalog = useCatalog(bridge);
@@ -53,6 +56,11 @@ export function useCountryLockCore(bridge: QcBridge) {
     }, []),
   );
   const multiRunning = multi.snapshot?.running === true;
+  const multiKnown = !multi.supported || multi.snapshot !== null || multi.error !== null;
+  // Lewat efek agar berubah bersama `mode` saat batch ternyata berjalan.
+  useEffect(() => {
+    if (multiKnown) setMultiUnknown(false);
+  }, [multiKnown]);
   useMultiToasts(multi.snapshot);
   useDismissMultiToast();
   // Perangkat Multi yang sudah hilang dari mesin (batch berhenti) tetap dapat dilihat datanya; `at` = terakhir terhubung.

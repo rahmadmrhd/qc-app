@@ -638,6 +638,8 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 | AE3 | Saat batch berjalan, muat ulang tampilan sebelum Data Tipe tersinkron | Halaman kembali ke Multi, tombol Hentikan ada; sesudah katalog termuat isian sama dengan batch dan terkunci | |
 | AE4 | Saat batch berjalan, cabut centang "Boleh inject paralel" lalu sinkronkan Data Tipe | Tetap Multi sampai dihentikan, sesudah itu kembali ke Tunggal | |
 | AE5 | Cabut kabel Ethernet adapter, di Tunggal dan di Multi | Pesan penahan yang sama tampil di bawah form pada kedua mode; Inject/Mulai nonaktif | |
+| AE6 | Di Tunggal perangkat terbaca, pindah ke Multi, lalu cabut/ganti perangkat dan kembali ke Tunggal (2027-01-01) | Selama Multi tak ada ping/login/dialog kredensial Tunggal (periksa log perangkat); router jump tetap terpantau; kembali = perangkat dibaca lagi dari nol | |
+| AE7 | Muat ulang tampilan selagi batch Multi berjalan, dan selagi inject Tunggal berjalan | Multi: tak ada login Tunggal; Tunggal: progres diteruskan seperti biasa | |
 
 ## AF. Hasil inject susulan ke server (spek 2026-12-31 bagian B; belum diuji di perangkat nyata)
 
@@ -645,7 +647,10 @@ Butuh dua rilis nyata (N terpasang, N+1 terbit). Uji di komputer uji, bukan komp
 |---|---|---|---|
 | AF1 | Multi: inject, Simpan sebelum negara terbaca, tunggu perangkat terbaca Indonesia | Riwayat Serial Number memuat "Hasil inject diperbarui" satu kali | |
 | AF2 | Sama seperti AF1 di Mode Tunggal, termasuk Simpan selagi tahap verifikasi | Sama | |
-| AF3 | Hapus baris dari draft tanpa Simpan, lalu perangkat terbaca Indonesia | Tak ada kejadian di server | |
+| AF3 | SN yang belum pernah disimpan: hapus baris dari draft tanpa Simpan, lalu perangkat terbaca Indonesia | Tak ada kejadian di server | |
 | AF4 | Terverifikasi saat jaringan putus, tutup aplikasi, buka lagi, sambungkan jaringan | Terkirim tanpa membuka halaman Country Lock | |
 | AF5 | Keluar akun sebelum terkirim, masuk lagi | Terkirim; pelaku = akun yang baru masuk | |
 | AF6 | Kirim dengan akun tanpa hak `serial: edit` di BU serial | Tak ada toast berulang; lewat 7 hari muncul toast berisi SN | |
+| AF7 | Simpan sebelum terverifikasi, inject ulang SN itu, hapus baris barunya, tunggu terbaca Indonesia | Hasil baru tetap masuk riwayat | |
+| AF8 | SN di-scan manual, perangkatnya di-inject, Simpan sebelum terverifikasi | Hasil menyusul ke riwayat | |
+| AF9 | Simpan sebelum terverifikasi, hentikan batch, mulai lagi (juga sesudah aplikasi dibuka ulang) dengan perangkat masih tercolok | Terverifikasi dan terkirim tanpa inject ulang | |

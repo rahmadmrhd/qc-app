@@ -505,29 +505,31 @@ function RecordPageInner({
   const removeSavedRows = useCallback(
     (change: RowsUpdate, sent: readonly StagingRow[], serverMayDiffer = false) => {
       let gone: StagingRow[] = [];
-      let remaining = new Set<string>();
       setAllRows((current) => {
         const next = change(current);
         const kept = new Set(next.map((row) => row.clientId));
-        remaining = new Set(next.map((row) => row.serial));
         gone = current.filter((row) => !kept.has(row.clientId));
         return next;
       });
       cancelRowUploads(gone.map((row) => row.clientId));
       const before = new Map(sent.map((row) => [row.clientId, row]));
+      // `gone` = semuanya sudah di server, termasuk baris yang dilepas dari kirimannya (ber-`clientId` baru).
       onSavedRef.current?.(
-        gone
-          // Baris yang dilepas dari kirimannya (ber-`clientId` baru) masih di tabel.
-          .filter((row) => !remaining.has(row.serial))
-          .map((row) => {
-            const was = before.get(row.clientId);
-            const mayDiffer =
-              serverMayDiffer ||
-              !!was?.attempted ||
-              was?.sentKey !== undefined ||
-              was?.inject !== row.inject;
-            return { row, mayDiffer };
-          }),
+        gone.map((row) => {
+          const was = before.get(row.clientId);
+          const mayDiffer =
+            serverMayDiffer ||
+            !!was?.attempted ||
+            was?.sentKey !== undefined ||
+            was?.inject !== row.inject;
+          // Yang tersimpan adalah nomor yang DIKIRIM, bukan suntingan sesudahnya.
+          // Nomor berganti = hasil pada baris sekarang milik nomor baru.
+          const renamed = was !== undefined && was.serial !== row.serial;
+          return {
+            row: renamed ? { ...row, serial: was.serial, inject: was.inject } : row,
+            mayDiffer,
+          };
+        }),
       );
     },
     [setAllRows, cancelRowUploads],

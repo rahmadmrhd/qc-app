@@ -331,6 +331,8 @@ export function useCountryLock(
   mode: 'single' | 'multi' = 'single',
   /** Router belum dalam mode layar (`routerModeBlockerOf`). */
   modeBlocker: string | null = null,
+  /** Status batch Multi belum diketahui (baru dimuat ulang): pemeriksaan perangkat Tunggal ditunda. */
+  multiUnknown = false,
 ): UseCountryLock {
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -639,6 +641,8 @@ export function useCountryLock(
   // --- Loop ping perangkat dan baca info --------------------------------------------------
   const deviceHost = profile?.modes.single.ip ?? '';
   const routerHost = bundle?.settings.router.ip ?? '';
+  // Hanya satu mode yang hidup: selama Multi perangkat Tunggal tidak di-ping, dibaca, atau dicoba login.
+  const singlePaused = mode === 'multi' || multiUnknown;
   useEffect(() => {
     const host = deviceHost;
     if (!brand || brandId === null || host === '') return;
@@ -656,6 +660,11 @@ export function useCountryLock(
     selectDevice(null);
     deniedRef.current = false;
     setCredentialsExhausted(false);
+    if (singlePaused) {
+      askedRef.current.clear();
+      setCredentialPrompt(null);
+      return;
+    }
 
     const deviceRead = (read: DeviceInfo, credential: string) => {
       setInfo(read);
@@ -786,6 +795,7 @@ export function useCountryLock(
 
     return () => {
       tryTargetRef.current = null;
+      readInfoRef.current = () => undefined;
       alive = false;
       if (timer) clearTimeout(timer);
     };
@@ -794,6 +804,7 @@ export function useCountryLock(
     brand,
     brandId,
     deviceHost,
+    singlePaused,
     apply,
     requestCredentials,
     credentialQueue.supported,
@@ -1254,7 +1265,25 @@ export function useCountryLock(
     if (info === null || state.injecting || draft.status !== 'ready') return;
     if (confirmingRef.current || unsavedInfoRef.current === info) return;
     const record = awaitingReboot(records, info.serial);
-    if (!record?.last) return;
+    if (!record?.last) {
+      // SN yang tergeser dari catatan perangkat (`RECORDS_MAX`): hasil di draft atau yang ditunggu tetap diverifikasi.
+      const serial = normalizeSerial(info.serial);
+      if (!isIndonesia(info.country)) return;
+      if (records.some((entry) => entry.last && normalizeSerial(entry.serial) === serial)) return;
+      const inject =
+        draft.rows.find((entry) => entry.serial === serial)?.inject ?? waitingInject(serial);
+      if (inject?.outcome !== 'success' || isIndonesia(inject.country)) return;
+      // Sebelum efek Auto Inject: perangkat yang baru dipastikan tidak di-inject ulang.
+      injectedSerialsRef.current.add(serial);
+      void draft
+        .recordInject(serial, {
+          ...inject,
+          at: nextInjectAt(inject.at, Date.now()),
+          country: injectText(countryLabel(info.country)),
+        })
+        .catch(() => undefined);
+      return;
+    }
     const { last } = record;
     if (!isIndonesia(info.country)) return;
     const now = Date.now();
@@ -1563,6 +1592,8 @@ export function useCountryLock(
           .catch(() => ({ ok: false as const, error: 'UNAVAILABLE' as const }))
           .then((result) => {
             tryingRef.current = false;
+            // Mode sudah berganti selagi diuji.
+            if (modeRef.current !== 'single') return;
             if (!result.ok) {
               // Operator sudah menutup dialog selagi diuji: jangan dibuka lagi.
               if (dismissedRef.current) return;

@@ -17,7 +17,7 @@ import {
   type FakeOverrides,
 } from './fake-bridge';
 import { countryLabel } from './lib/device-records';
-import { queuedInjects } from './lib/inject-queue';
+import { noteSavedInject, queuedInjects } from './lib/inject-queue';
 import {
   blockerOf,
   ROTATION_DRIFT_BLOCK,
@@ -542,6 +542,10 @@ describe('verifikasi inject sesudah perangkat memulai ulang (keputusan pemilik 2
       setUp: (up: boolean) => {
         device.up = up;
       },
+      setMode: (mode: 'single' | 'multi') => {
+        page.mode = mode;
+        hook.rerender();
+      },
     };
   }
 
@@ -732,18 +736,20 @@ describe('verifikasi inject sesudah perangkat memulai ulang (keputusan pemilik 2
     expect(switchCalls).toEqual([]);
   }, 15_000);
 
-  test('halaman sudah di mode Multi: hasil dipastikan, tetapi port router tidak dipindah', async () => {
+  test('di mode Multi perangkat tidak dibaca; dipastikan sesudah kembali ke Tunggal', async () => {
     const { switchCalls, rotation } = twoPorts();
-    const { result, boot } = await injectThenReboot({ rotation, mode: 'multi' });
-    boot({ ...BEFORE, country: 'indonesia' });
-    await waitFor(() => expect(result.current.lock.lastResult?.unverified).toBeUndefined(), {
+    const hook = await injectThenReboot({ rotation, mode: 'multi' });
+    hook.boot({ ...BEFORE, country: 'indonesia' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+    });
+    expect(hook.result.current.lock.lastResult?.unverified).toBe(true);
+    expect(switchCalls).toEqual([]);
+    hook.setMode('single');
+    await waitFor(() => expect(hook.result.current.lock.lastResult?.unverified).toBeUndefined(), {
       timeout: 8000,
     });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    });
-    expect(switchCalls).toEqual([]);
-  }, 15_000);
+  }, 20_000);
 
   test('sesudah dipastikan berhasil, interface maju seperti inject yang langsung berhasil', async () => {
     const switchCalls: string[] = [];
@@ -1221,4 +1227,133 @@ describe('kredensial perangkat ditolak (keputusan pemilik 2026-12-28)', () => {
       act(() => result.current.actions.dismissCredentials());
     }
   }, 30_000);
+});
+
+describe('hanya satu mode hidup: pemeriksaan perangkat Tunggal berhenti selama Multi', () => {
+  const INFO = { model: 'RB941', serial: 'ABC123', country: 'indonesia' };
+  const pause = (ms: number) =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+
+  function watched(readInfo?: () => Promise<{ ok: true; info: typeof INFO }>) {
+    const calls = { ping: [] as string[], readInfo: 0 };
+    const bridge = createFakeBridge({
+      device: {
+        ping: async (host) => {
+          calls.ping.push(host);
+          return { ok: true, kind: 'success' as const };
+        },
+        readInfo: async () => {
+          calls.readInfo += 1;
+          return readInfo ? readInfo() : { ok: true as const, info: INFO };
+        },
+      },
+    });
+    const view = renderHook(
+      ({ mode, unknown }: { mode: 'single' | 'multi'; unknown: boolean }) =>
+        useCountryLock(bridge, useDraftRows(bridge), null, null, mode, null, unknown),
+      { initialProps: { mode: 'single' as 'single' | 'multi', unknown: false } },
+    );
+    return { ...view, calls };
+  }
+
+  async function select(view: ReturnType<typeof watched>) {
+    await waitFor(() => expect(view.result.current.bundle).not.toBeNull());
+    act(() => view.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+  }
+
+  test('pindah ke Multi: perangkat tidak di-ping, router tetap; kembali = baca ulang dari nol', async () => {
+    const view = watched();
+    await select(view);
+    await waitFor(() => expect(view.result.current.state.serial).toBe('ABC123'));
+    const device = view.result.current.profile?.modes.single.ip;
+    const router = view.result.current.bundle?.settings.router.ip;
+    view.rerender({ mode: 'multi', unknown: false });
+    expect(view.result.current.info).toBeNull();
+    expect(view.result.current.state.devicePingable).toBe(false);
+    view.calls.ping.length = 0;
+    const reads = view.calls.readInfo;
+    await pause(6000);
+    expect(view.calls.ping).not.toContain(device);
+    expect(view.calls.ping).toContain(router);
+    expect(view.calls.readInfo).toBe(reads);
+    view.rerender({ mode: 'single', unknown: false });
+    await waitFor(() => expect(view.result.current.state.serial).toBe('ABC123'));
+    expect(view.calls.readInfo).toBeGreaterThan(reads);
+  }, 20_000);
+
+  test('bacaan yang sedang berjalan saat mode berganti dibuang', async () => {
+    let finish = () => {};
+    const view = watched(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, info: INFO });
+        }),
+    );
+    await select(view);
+    await waitFor(() => expect(view.calls.readInfo).toBe(1));
+    view.rerender({ mode: 'multi', unknown: false });
+    await act(async () => finish());
+    expect(view.result.current.info).toBeNull();
+    expect(view.result.current.state.serial).toBe('');
+  });
+
+  test('status batch belum diketahui: perangkat Tunggal belum disentuh', async () => {
+    const view = watched();
+    view.rerender({ mode: 'single', unknown: true });
+    await select(view);
+    await pause(1500);
+    expect(view.calls.readInfo).toBe(0);
+    expect(view.calls.ping).not.toContain(view.result.current.profile?.modes.single.ip);
+    view.rerender({ mode: 'single', unknown: false });
+    await waitFor(() => expect(view.calls.readInfo).toBeGreaterThan(0));
+  }, 20_000);
+});
+
+describe('SN tergeser dari catatan perangkat (maks. 20) tetap diverifikasi', () => {
+  test.each([
+    ['success', 1],
+    ['failed', 0],
+  ] as const)('hasil yang ditunggu %s: antrean %i', async (outcome, queued) => {
+    localStorage.clear();
+    noteSavedInject(
+      'ABC123',
+      {
+        outcome,
+        at: new Date(Date.now() - 60_000).toISOString(),
+        model: 'RB941',
+        country: '',
+        firmware: 'AC',
+        interface: '',
+      },
+      false,
+    );
+    let injects = 0;
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async () => ({
+          ok: true,
+          info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+        }),
+      },
+      inject: {
+        run: async () => {
+          injects += 1;
+          return { ok: true, stage: 'completed', message: 'Inject selesai' };
+        },
+      },
+    });
+    const { result } = renderHook(() => useCountryLock(bridge, useDraftRows(bridge)));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.toggleAuto(true));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(result.current.info?.serial).toBe('ABC123'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(queuedInjects()).toHaveLength(queued);
+    // Hasil gagal boleh diulang Auto Inject; yang baru dipastikan berhasil tidak.
+    expect(injects).toBe(outcome === 'success' ? 0 : 1);
+  });
 });
