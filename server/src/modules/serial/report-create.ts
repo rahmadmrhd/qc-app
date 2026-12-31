@@ -13,12 +13,22 @@ import { wibDateIso } from '@shared/postel';
 import { caseNumberPeriod } from '@shared/serials';
 import { canWriteBu } from './access';
 import { reserveCaseNumber, runWithCaseNumber } from './case-repo';
+import { RecorderResolver } from './recorder';
 import { getSerialReport } from './report-read';
 import { insertReportStmt, loadReportByClientId, type SerialReportRow } from './report-repo';
 import { prepareReportUnits } from './report-units';
 import { SERIAL_CONFLICTS, validationError } from './service';
 
 const REPLAY_CONFLICT = 'Permintaan ini sudah dipakai';
+
+function unitClientIdOf(data: string | null): string {
+  try {
+    const parsed = JSON.parse(data ?? '{}') as { unitClientId?: unknown };
+    return typeof parsed.unitClientId === 'string' ? parsed.unitClientId : '';
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Memastikan kiriman ulang ber-`clientId` sama benar-benar milik pelaku, BU, dan serial yang pernah menjadi unit
@@ -36,14 +46,21 @@ async function assertReportReplayMatches(
     throw appError('CONFLICT', REPLAY_CONFLICT);
   }
   const stored = await env.DB.prepare(
-    `SELECT c.serial_id, s.client_id, s.serial, COALESCE(sn2.serial, '') AS serial2 FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN serial_numbers sn2 ON sn2.serial_id = s.id AND sn2.slot = 2 WHERE c.report_id = ?`,
+    `SELECT c.serial_id, s.client_id, (SELECT e.data_json FROM serial_events e WHERE e.case_id = c.id AND e.type = 'report_failure' ORDER BY e.seq LIMIT 1) AS opened_data, s.serial, COALESCE(sn2.serial, '') AS serial2 FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN serial_numbers sn2 ON sn2.serial_id = s.id AND sn2.slot = 2 WHERE c.report_id = ?`,
   )
     .bind(existing.id.trim())
-    .all<{ serial_id: string; client_id: string; serial: string; serial2: string }>();
+    .all<{
+      serial_id: string;
+      client_id: string;
+      opened_data: string | null;
+      serial: string;
+      serial2: string;
+    }>();
 
   interface StoredUnit {
     serialId: string;
-    clientId: string;
+    /** `serials.client_id` dan `data.unitClientId` (catatan yang diambil alih memakai `client_id` lamanya). */
+    clientIds: Set<string>;
     serial: string;
     serial2: string;
     knownSerials: Set<string>;
@@ -52,14 +69,19 @@ async function assertReportReplayMatches(
   const unitsById = new Map<string, StoredUnit>();
   for (const row of stored.results) {
     const sid = row.serial_id.trim();
-    if (unitsById.has(sid)) continue;
+    const claimedId = unitClientIdOf(row.opened_data);
+    const known = unitsById.get(sid);
+    if (known) {
+      if (claimedId !== '') known.clientIds.add(claimedId);
+      continue;
+    }
     const sn1 = row.serial.trim();
     const sn2 = row.serial2.trim();
     const knownSerials = new Set<string>([sn1]);
     if (sn2 !== '') knownSerials.add(sn2);
     unitsById.set(sid, {
       serialId: sid,
-      clientId: row.client_id.trim(),
+      clientIds: new Set([row.client_id.trim(), ...(claimedId === '' ? [] : [claimedId])]),
       serial: sn1,
       serial2: sn2,
       knownSerials,
@@ -107,7 +129,7 @@ async function assertReportReplayMatches(
     if (unit.clientId !== undefined) {
       for (const candidate of unitsById.values()) {
         if (claimed.has(candidate.serialId)) continue;
-        if (candidate.clientId === unit.clientId) {
+        if (candidate.clientIds.has(unit.clientId)) {
           return matchesNumbers(candidate) ? candidate.serialId : null;
         }
       }
@@ -179,18 +201,29 @@ export async function createSerialReport(
   user: UserContext,
   input: CreateSerialReportInput,
 ): Promise<SerialReportDetailDto> {
+  const recorders = new RecorderResolver(env, user);
+  // Jawaban dibaca dengan izin pencatat unit pertama: penyimpan bisa tak berhak membaca BU laporan.
+  const respond = async (id: string): Promise<SerialReportDetailDto> =>
+    getSerialReport(
+      env,
+      (await recorders.actorFor(input.units[0]?.recorder, input.buId)).effective,
+      { id },
+    );
+
   const preExisting = await loadReportByClientId(env.DB, input.clientId);
   if (preExisting) {
     await assertReportReplayMatches(env, preExisting, user, input);
-    return getSerialReport(env, user, { id: preExisting.id.trim() });
+    return respond(preExisting.id.trim());
   }
 
   const today = wibDateIso(nowOf(env));
   if (input.openedOn > today) {
     throw validationError('openedOn', 'Tanggal tidak boleh di masa depan');
   }
-  if (!canWriteBu(user, input.buId)) {
-    throw appError('FORBIDDEN', 'Kamu tidak punya hak Lapor Rusak pada BU ini');
+  for (const unit of input.units) {
+    if (!canWriteBu((await recorders.actorFor(unit.recorder, input.buId)).effective, input.buId)) {
+      throw appError('FORBIDDEN', 'Kamu tidak punya hak Lapor Rusak pada BU ini');
+    }
   }
   const buRow = await env.DB.prepare(
     `SELECT code FROM business_units WHERE ${liveWhere()} AND id = ? AND status = 'active'`,
@@ -287,12 +320,12 @@ export async function createSerialReport(
       const raced = await loadReportByClientId(env.DB, input.clientId);
       if (raced) {
         await assertReportReplayMatches(env, raced, user, input);
-        return getSerialReport(env, user, { id: raced.id.trim() });
+        return respond(raced.id.trim());
       }
       throw mapDuplicateError(error, SERIAL_CONFLICTS);
     }
     throw error;
   }
 
-  return getSerialReport(env, user, { id: createdReportId });
+  return respond(createdReportId);
 }

@@ -274,6 +274,15 @@ async function resolvePublicTarget(c: PublicContext, token: string): Promise<Pub
           .bind(reporterEmail)
           .first<{ name: string }>();
 
+  // Laporan yang disimpan orang lain (`data.savedBy`): pelapor = pencatat, nama penyimpan tak boleh tampil di publik.
+  const openedBy = await c.env.DB.prepare(
+    `SELECT e.actor_name, e.data_json FROM serial_events e JOIN serial_cases sc ON sc.id = e.case_id JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.type = 'report_failure' AND (sc.report_id = ? OR sc.id = ?) ORDER BY e.created_at, e.seq, e.id LIMIT 1`,
+  )
+    .bind(report?.id.trim() ?? '-', legacyCase?.id.trim() ?? '-')
+    .first<{ actor_name: string; data_json: string }>();
+  const recorderName =
+    openedBy && safeParseObj(openedBy.data_json).savedBy ? openedBy.actor_name : '';
+
   const buRow =
     report && report.bu_id.trim() !== first.bu_id.trim()
       ? await c.env.DB.prepare('SELECT code, name FROM business_units WHERE id = ?')
@@ -291,7 +300,7 @@ async function resolvePublicTarget(c: PublicContext, token: string): Promise<Pub
     closedOn,
     isOpen,
     outcome,
-    reporterName: publicActorName(reporterUser?.name ?? reporterEmail),
+    reporterName: publicActorName(recorderName || (reporterUser?.name ?? reporterEmail)),
     expiresOn,
     note: report?.note ?? '',
     photoIds: report ? parsePhotoIdsJson(report.photo_ids) : [],

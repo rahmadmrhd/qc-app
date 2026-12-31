@@ -23,6 +23,7 @@ import {
   hasEarlierCase,
   loadCasesByReport,
   markCaseRemovedStmt,
+  RECORDED_BEFORE_CASE_SQL,
   type SerialCaseRow,
   updateCaseUnitContentStmt,
 } from './case-repo';
@@ -449,8 +450,14 @@ export async function removeSerialReportUnits(
         recordedFromReport = false;
       }
     }
+    const recordedBefore = await env.DB.prepare(
+      `SELECT 1 AS ok FROM serial_cases c WHERE c.id = ? AND ${RECORDED_BEFORE_CASE_SQL}`,
+    )
+      .bind(caseId)
+      .first<{ ok: number }>();
     const bornFromReport =
       recordedFromReport &&
+      recordedBefore === null &&
       !(await hasEarlierCase(env.DB, serialId, activeCase.created_at, caseId));
     const serialNow = nextStamp(now, serialRow.updated_at);
 

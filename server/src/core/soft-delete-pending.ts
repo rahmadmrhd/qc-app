@@ -420,9 +420,9 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: pemuat unit tunggal fallback halaman publik menampilkan lokasi serial tersaring `liveWhere(s)`.',
   'server/src/modules/serial/public-routes.ts#business_units@3#df1acfd3':
     'Penampil rujukan: membaca kode/nama BU dari `serial_reports.bu_id` untuk header halaman publik LP.',
-  'server/src/modules/serial/public-routes.ts#serial_events@1#a2706e12':
+  'server/src/modules/serial/public-routes.ts#serial_events@2#a2706e12':
     'Kejadian publik LP dimuat hanya untuk unit aktif non-dikeluarkan pada LP itu yang sudah lolos pemeriksaan `liveWhere(s)`.',
-  'server/src/modules/serial/public-routes.ts#serial_events@2#49d22f56':
+  'server/src/modules/serial/public-routes.ts#serial_events@3#49d22f56':
     'Otorisasi berkas halaman publik memeriksa rujukan berkas pada kejadian milik unit hidup non-dikeluarkan yang sudah lolos pemeriksaan.',
   'server/src/modules/serial/recheck-entry.ts#business_units@2#71a9e696':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
@@ -464,21 +464,21 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: `getSerialReport` menampilkan kode/nama BU induk laporan walau BU sudah dihapus lunak (soft delete 9).',
   'server/src/modules/serial/report-read.ts#serial_events@4#511018bb':
     'Memuat kejadian unit milik LP menurut `case_id` yang SUDAH lolos penyaringan visibilitas unit pada `visibleRows`.',
-  'server/src/modules/serial/report-read.ts#serial_events@5#0b162b00':
+  'server/src/modules/serial/report-read.ts#serial_events@5#315bd7ba':
     'Subkueri penanda perubahan status pada `loadReportUnitRows`; terikat ke `c.serial_id` milik LP tertentu.',
-  'server/src/modules/serial/report-read.ts#serial_events@6#0b162b00':
+  'server/src/modules/serial/report-read.ts#serial_events@6#315bd7ba':
     'Subkueri asal pencatatan (`source: report`) pada `loadReportUnitRows`; termasuk unit dihapus karena dikeluarkan dari LP (`removed_at <> ""`).',
-  'server/src/modules/serial/report-read.ts#serial_cases@5#0b162b00':
+  'server/src/modules/serial/report-read.ts#serial_cases@5#315bd7ba':
     '`loadReportUnitRows` sengaja memuat semua unit anggota LP termasuk unit yang dikeluarkan (`removed_at <> ""`); filter unit terhapus manual ditangani di aplikasi.',
-  'server/src/modules/serial/report-read.ts#serials@2#0b162b00':
+  'server/src/modules/serial/report-read.ts#serials@2#315bd7ba':
     'Sengaja memuat serial yang terhapus karena dikeluarkan dari laporan terbuka (`removed_at <> ""`) agar unit dikeluarkan tetap tampil redup di halaman detail LP; penghapusan manual tetap disembunyikan dari non-pengelola.',
-  'server/src/modules/serial/report-read.ts#items@1#0b162b00':
+  'server/src/modules/serial/report-read.ts#items@1#315bd7ba':
     'Penampil rujukan: detail LP menampilkan nama model item pada unit laporan (LEFT JOIN).',
-  'server/src/modules/serial/report-read.ts#brands@1#0b162b00':
+  'server/src/modules/serial/report-read.ts#brands@1#315bd7ba':
     'Penampil rujukan: detail LP menampilkan nama merk item pada unit laporan (LEFT JOIN).',
-  'server/src/modules/serial/report-read.ts#locations@1#0b162b00':
+  'server/src/modules/serial/report-read.ts#locations@1#315bd7ba':
     'Penampil rujukan: detail LP menampilkan nama lokasi unit laporan (LEFT JOIN).',
-  'server/src/modules/serial/report-read.ts#locations@2#0b162b00':
+  'server/src/modules/serial/report-read.ts#locations@2#315bd7ba':
     'Penampil rujukan: detail LP menampilkan nama lokasi tujuan transit unit laporan (LEFT JOIN).',
   'server/src/modules/serial/report-repo.ts#serial_events@1#6f7af016':
     'Pengisian ulang idempoten `serial_reports` saat server start membaca semua kasus tanpa `report_id` termasuk milik serial terhapus agar skema konsisten.',
@@ -712,13 +712,13 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama Form QC tertaut pada item tetap tampil walau form terhapus (qcFormDeleted menandainya); hanya label, bukan keputusan hak atau aturan.',
   'server/src/modules/serial/qc-pdf/repo.ts#business_units@1#c047d343':
     'Penampil rujukan: memuat kode/nama BU asal atau tujuan kejadian hasil QC walau BU sudah dihapus lunak (soft delete 9); hanya label tampilan, bukan hak atau pilihan.',
-  'server/src/modules/serial/report-create.ts#serial_cases@1#ffb4f5ed':
+  'server/src/modules/serial/report-create.ts#serial_cases@1#21eed123':
     'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca seluruh unit yang pernah masuk laporan tanpa saringan hidup agar replay sah setelah hapus lunak / removeUnits tidak ditolak CONFLICT palsu (keputusan pemilik 2026-11-23).',
-  'server/src/modules/serial/report-create.ts#serials@1#ffb4f5ed':
+  'server/src/modules/serial/report-create.ts#serials@1#21eed123':
     'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca `serials` tanpa `liveWhere` agar replay sah atas serial yang kemudian dihapus lunak tetap cocok; hak baca tetap diperiksa oleh `getSerialReport`.',
-  'server/src/modules/serial/report-create.ts#serial_numbers@1#ffb4f5ed':
+  'server/src/modules/serial/report-create.ts#serial_numbers@1#21eed123':
     'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca slot 2 `serial_numbers` tanpa `liveWhere` agar unit berpasangan yang kemudian dihapus lunak tetap cocok pada replay.',
-  'server/src/modules/serial/report-create.ts#serial_events@1#18182b92':
+  'server/src/modules/serial/report-create.ts#serial_events@2#18182b92':
     'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): membaca riwayat ganti nomor `data_changed` milik serial anggota laporan (termasuk yang terhapus lunak) agar replay setelah `serials.update` tetap cocok.',
   'server/src/modules/arrival/repo.ts#items@4#deb46a51':
     'Penampil rujukan: daftar serial lintas entry Barang Masuk tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
@@ -738,4 +738,16 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     "Turunan 'punya instruksi' menurut id item halaman daftar yang sudah disaring oleh kueri daftarnya.",
   'server/src/modules/serial/proof/repo.ts#serial_proof_photos@5#23762823':
     'Foto selesai satu serial untuk Perbarui cap foto: restampProofs sudah memuat serialnya lewat loadReadableSerialRow dan menolak yang terhapus sebelum kueri ini.',
+  'server/src/modules/serial/soft-delete.ts#serial_events@2#38d1a6b8':
+    'Penanda data.restored pada riwayat serial yang SEDANG dipulihkan (terhapus); hak sudah diperiksa pemuat.',
+  'server/src/modules/serial/take-over.ts#serial_events@1#8d691e0f':
+    'Riwayat satu serial hidup atau terhapus yang akan dihidupkan, menurut id dari baris serial yang sudah dipilih.',
+  'server/src/modules/serial/take-over.ts#serial_cases@1#21ac4b73':
+    'Laporan terbuka milik catatan TERHAPUS yang akan dihidupkan; menyaring serial hidup justru meloloskannya.',
+  'server/src/modules/serial/report-create.ts#serial_events@1#21eed123':
+    'Pemeriksaan idempotensi replay serialReports.create (assertReportReplayMatches): sengaja membaca kejadian report_failure unit laporan tanpa saringan hidup untuk data.unitClientId, agar replay sah atas serial yang kemudian terhapus tetap cocok.',
+  'server/src/modules/serial/report-manage.ts#serial_cases@1#5fd0301b':
+    'bornFromReport pada removeUnits: membaca kejadian kasus itu sendiri (RECORDED_BEFORE_CASE_SQL) untuk menentukan asal catatan; serial induk sudah dimuat hidup lebih dulu.',
+  'server/src/modules/serial/report-units.ts#serial_events@1#f224a6ac':
+    'Penjaga idempotensi clientId: kejadian milik serial terhapus sengaja ikut dihitung agar kiriman ulang tidak menghidupkan atau menulis ulang serial.',
 };
