@@ -14,6 +14,7 @@ import {
   TERMINAL_WRITE_MAX,
 } from './bridge-channels';
 import type { BundleDto, BundleStatus } from './bundle-types';
+import type { CredentialSource, RowState, ScanEntry, ScanOutcome } from './credentials/pool';
 import type { DeviceInfo } from './device-info';
 import type { DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 import { isValidHost } from './host';
@@ -79,6 +80,7 @@ export {
   NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_BRIDGE_VERSION,
   NOTIFICATIONS_CHANGE_EVENT,
+  OCR_BRIDGE_VERSION,
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
   ROUTER_BRIDGE_VERSION,
@@ -158,6 +160,8 @@ export interface DeviceRequest {
    */
   username?: string;
   password?: string;
+  /** Sesi percobaan (jembatan v32): UUID agar pasangan ditolak tidak diulang dalam satu sesi perangkat. */
+  attemptSession?: string;
 }
 
 /** `readRouterInfo`: kredensial router tetap wajib (tak memakai antrean). */
@@ -230,6 +234,8 @@ export interface InjectRequest {
   knownInfo?: { model: string; serial: string; country: string };
   /** Jembatan v31; tak dikirim ke jembatan lama (skema mereka menolaknya). */
   record?: InjectRecord;
+  /** Sesi percobaan (jembatan v32). */
+  attemptSession?: string;
 }
 
 export interface InjectResult {
@@ -260,7 +266,7 @@ export type DeviceInfoResult =
       /** Kredensial yang diterima perangkat, tanpa sandi: `id` 0 = bawaan Merk, selain itu entri antrean. */
       credential?: { id: number; username: string };
     }
-  | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' };
+  | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE'; hint?: 'similar-exhausted' };
 
 export type RouterInfoResult =
   | { ok: true; serial: string; model: string }
@@ -351,6 +357,12 @@ export interface CredentialListDto {
   password: string;
   /** Perangkat yang pernah berhasil masuk dengan pasangan ini; tiada dari desktop lama. */
   devices?: { serial: string; mac?: string }[];
+  source?: CredentialSource;
+  state?: RowState;
+  serial?: string;
+  altIndex?: number;
+  altTotal?: number;
+  original?: string;
 }
 
 /**
@@ -567,6 +579,8 @@ export interface QcBridge {
    */
   credentials: {
     add(cred: MultiCredentialDto): Promise<void>;
+    /** Jembatan v32 (`OCR_BRIDGE_VERSION`). */
+    addScan?(entry: ScanEntry): Promise<ScanOutcome>;
     status(): Promise<CredentialStatusDto>;
     onChange(cb: (s: CredentialStatusDto) => void): () => void;
     list(): Promise<CredentialListDto[]>;
@@ -797,6 +811,7 @@ export const DeviceRequestSchema = z
     username: UsernameSchema.optional(),
     password: PasswordSchema.optional(),
     port: z.string().regex(SAFE_INTERFACE_NAME).optional(),
+    attemptSession: z.uuid().optional(),
   })
   .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE);
 
@@ -836,6 +851,7 @@ export const InjectRequestSchema = z.strictObject({
   // `knownInfo` (butir 70): data perangkat SUDAH DIKETAHUI dari bacaan sebelum skrip — lihat `InjectRequest`.
   knownInfo: KnownDeviceInfoSchema.optional(),
   record: InjectRecordSchema.optional(),
+  attemptSession: z.uuid().optional(),
 });
 
 const IsoTimestamp = z.iso.datetime({ offset: true });
@@ -936,6 +952,15 @@ export const MultiCredentialSchema = z.strictObject({
 
 /** Kredensial untuk antrean bersama (jembatan v17): skema yang sama dengan `multi.addCredential`. */
 export const CredentialAddSchema = MultiCredentialSchema;
+
+/** Hasil scan OCR untuk antrean bersama (jembatan v32): ketat dan terpisah dari `CredentialAddSchema`. */
+export const CredentialAddScanSchema = z.strictObject({
+  username: UsernameSchema,
+  password: plain(256, 1),
+  seen: z.array(plain(256, 1)).max(10),
+  charset: z.enum(['upper', 'mixed']),
+  source: z.literal('ocr-computer'),
+});
 
 /** ID entri antrean kredensial tambahan (Task 15); id 0 = bawaan profil Merk, bukan entri antrean, jadi minimal 1. */
 export const CredentialIdSchema = z.number().int().min(1);
@@ -1183,6 +1208,7 @@ export const BRIDGE_ARGS = {
   deviceWebStatus: z.tuple([]),
   deviceWebOpenExternal: z.tuple([]),
   credentialAdd: z.tuple([CredentialAddSchema]),
+  credentialAddScan: z.tuple([CredentialAddScanSchema]),
   credentialStatus: z.tuple([]),
   credentialList: z.tuple([]),
   credentialUpdate: z.tuple([CredentialUpdateSchema]),
