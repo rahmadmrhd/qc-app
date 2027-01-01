@@ -10,6 +10,7 @@ import {
   carryRecheckSeed,
   collectPendingFailedRows,
   failNoteProblem,
+  handOverReportPhotos,
   parseStagingQcForm,
   photosProblem,
   qcFormSummary,
@@ -17,6 +18,7 @@ import {
   rowFailNoteMissing,
   rowVerdict,
   type StagingQcForm,
+  splitReportByRecorder,
   toPendingFailedUnits,
   toRowQcForm,
 } from './qc-form';
@@ -493,5 +495,37 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
     const unit = chunk?.input.units[0];
     expect(unit).toMatchObject({ kind: 'new', unitNote: 'LAN mati' });
     expect(unit && 'qcForm' in unit).toBe(false);
+  });
+});
+
+describe('pemecahan laporan per pencatat', () => {
+  const by = (id: string, email: string) =>
+    row(id, {
+      serial: id,
+      buId: 'b1',
+      qcForm: qc({ verdict: 'fail', failNote: 'rusak' }),
+      recorder: { name: email, email, proof: `bukti-${email}` },
+    });
+  const build = (rows: StagingRow[]) => {
+    let seq = 0;
+    const nextId = () => `rep-${++seq}`;
+    const [chunk] = buildNewReportChunks(
+      rows,
+      { note: 'n', openedOn: '2026-12-18', photoIds: ['p'] },
+      nextId,
+    );
+    return chunk && splitReportByRecorder(chunk, nextId);
+  };
+
+  it('satu pencatat: tidak dipecah', () => {
+    expect(build([by('a', 'x'), by('b', 'x')])).toBeNull();
+  });
+
+  it('foto di bagian pertama; ditolak pasti = pindah ke bagian berikutnya', () => {
+    const parts = build([by('a', 'x'), by('b', 'y')]) ?? [];
+    expect(parts.map((part) => part.input.photoIds)).toEqual([['p'], []]);
+    expect(parts.map((part) => part.input.clientId)).toEqual(['rep-2', 'rep-3']);
+    handOverReportPhotos(parts, 0);
+    expect(parts[1]?.input.photoIds).toEqual(['p']);
   });
 });

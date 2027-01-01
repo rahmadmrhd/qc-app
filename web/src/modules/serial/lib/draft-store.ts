@@ -24,6 +24,7 @@ import {
 } from './draft-db';
 import { type ProofPhotoRef, proofThumbUrl } from './proof-source';
 import { parseStagingQcForm } from './qc-form';
+import { announceSavedRows, markRowsSaved, unsaved } from './saved-rows';
 
 const PREFIX = 'qc.serial.draft:';
 
@@ -464,8 +465,32 @@ export interface StoredDraft {
 
 /** Draft yang hanya dari localStorage (IndexedDB tidak ada): dapat dibaca seketika. */
 export function loadLocalDraft(ownerKey: string): StoredDraft {
-  const rows = loadDraft(ownerKey);
+  const rows = unsaved(loadDraft(ownerKey));
   return { rows, mode: rows.length > 0 ? loadDraftMode(ownerKey) : 'new' };
+}
+
+/**
+ * Buang baris yang sudah tersimpan dari draft yang SEKARANG tersimpan, bukan menulis ulang daftar milik pengirimnya
+ * (halaman itu mungkin sudah ditinggalkan dan halaman lain sudah menambah baris).
+ */
+export function dropSavedRows(ownerKey: string, sent: readonly StagingRow[]): void {
+  if (sent.length === 0) return;
+  markRowsSaved(sent);
+  if (localOverride(ownerKey)) {
+    writeLocal(ownerKey, loadDraft(ownerKey), loadDraftMode(ownerKey));
+  }
+  if (usesDb(ownerKey)) {
+    queue = queue.then(async () => {
+      for (const owner of [ownerKey, heldKey(ownerKey)]) {
+        const record = await readDraftRecord(owner);
+        if (!record) continue;
+        const rows = unsaved(record.rows);
+        if (rows.length === record.rows.length) continue;
+        await (rows.length > 0 ? writeDraftRecord({ ...record, rows }) : deleteDraftRecord(owner));
+      }
+    });
+  }
+  announceSavedRows(sent);
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -484,6 +509,7 @@ function writeLocal(
   rows: readonly StagingRow[],
   mode: SerialRecordMode,
 ): boolean {
+  rows = unsaved(rows);
   saveDraftMode(ownerKey, rows.length > 0 ? mode : 'new');
   if (localOnly.has(ownerKey)) {
     try {
@@ -506,6 +532,7 @@ function writeLocal(
 function writeDb(ownerKey: string, rows: readonly StagingRow[], mode: SerialRecordMode) {
   const seen = syncWrites;
   const run = queue.then(async () => {
+    rows = unsaved(rows);
     const ok =
       rows.length === 0
         ? await deleteDraftRecord(ownerKey)
@@ -599,7 +626,7 @@ export async function loadStoredDraft(ownerKey: string): Promise<StoredDraft> {
     ...(local ? stored.rows : []),
     ...(held ? restoreRows(held.rows, recordMode(held)) : []),
   ];
-  const all = union(base.rows, extra);
+  const all = unsaved(union(base.rows, extra));
   const rows = all.slice(0, SERIAL_LIMITS.tableRows);
   const rest = all.slice(SERIAL_LIMITS.tableRows);
   // Sisanya diamankan dulu; gagal = rekaman utama jangan ditimpa.

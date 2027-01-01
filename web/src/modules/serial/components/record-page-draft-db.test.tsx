@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
@@ -133,4 +133,94 @@ test('suntingan tersimpan sendiri ke IndexedDB sesudah jeda', async () => {
     expect(await readDraftRecord('a@x.com')).toMatchObject({ rows: [{ serial: 'LAMA2' }] }),
   );
   expect(localStorage.length).toBe(0);
+});
+
+/** `saveBatch` tertahan sampai `answer` dipanggil; panggilan ke-n memakai jawaban ke-n. */
+function holdSaves() {
+  const held: { resolve(): void; reject(error: Error): void }[] = [];
+  const base = apiMock.getMockImplementation() as (id: string) => Promise<unknown>;
+  apiMock.mockImplementation((id: string, input: { rows: { clientId: string }[] }) => {
+    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+    if (id !== 'serials.saveBatch') return base(id);
+    return new Promise((resolve, reject) => {
+      held.push({
+        reject,
+        resolve: () =>
+          resolve({
+            results: input.rows.map((row) => ({
+              clientId: row.clientId,
+              result: 'created',
+              id: 's1',
+              message: '',
+              serial: '',
+            })),
+          }),
+      });
+    });
+  });
+  return held;
+}
+
+const storedSerials = async () => {
+  const record = await readDraftRecord('a@x.com');
+  return ((record?.rows ?? []) as { serial: string }[]).map((row) => row.serial);
+};
+
+const saveStored = async (rows: ReturnType<typeof makeRow>[]) => {
+  await writeDraftRecord({ owner: 'a@x.com', rows, mode: 'new', savedAt: '' });
+};
+
+async function saveAndLeave(held: unknown[]) {
+  const view = renderPage();
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: /^Simpan/ }));
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(within(confirm).getByRole('button', { name: /^Simpan/ }));
+  await waitFor(() => expect(held).toHaveLength(1));
+  view.unmount();
+}
+
+async function addSerial(serial: string) {
+  await pickLink(screen, 'Tipe', 'Cisco C9200');
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Lokasi' })).toHaveValue('Jakarta (JKT)'),
+  );
+  await userEvent.click(await ready());
+  await userEvent.paste(serial);
+  await userEvent.keyboard('{Enter}');
+}
+
+test('ditinggalkan saat mengirim: baris baru di halaman kedua tidak hilang, yang tersimpan tidak kembali', async () => {
+  await saveStored([makeRow('SATU', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  renderPage();
+  await ready();
+  await addSerial('BARU1');
+  held[0]?.resolve();
+  await waitFor(() => expect(serialInput('SATU')).not.toBeInTheDocument());
+  expect(serialInput('BARU1')).toBeInTheDocument();
+  window.dispatchEvent(new Event('pagehide'));
+  await waitFor(async () => expect(await storedSerials()).toEqual(['BARU1']));
+});
+
+test('jawaban tiba selagi halaman kedua masih memuat: baris tersimpan tidak tampil', async () => {
+  await saveStored([makeRow('SATU', { mode: 'new' }), makeRow('LAIN', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  renderPage();
+  held[0]?.resolve();
+  await ready();
+  await waitFor(() => expect(serialInput('SATU')).not.toBeInTheDocument());
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
+});
+
+test('ditinggalkan lalu sebagian gagal: hanya baris yang tersimpan yang dibuang', async () => {
+  await saveStored([makeRow('TIGA', { mode: 'new' }), makeRow('DUA', { mode: 'recheck' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  held[0]?.resolve();
+  await waitFor(() => expect(held).toHaveLength(2));
+  held[1]?.reject(new Error('putus'));
+  await waitFor(async () => expect(await storedSerials()).toEqual(['DUA']));
 });

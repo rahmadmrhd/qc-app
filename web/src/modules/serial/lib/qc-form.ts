@@ -300,6 +300,47 @@ export interface NewReportChunk {
   key: string;
   rows: StagingRow[];
   input: CreateSerialReportInput;
+  /** `key` laporan asal bila kiriman ini hasil pemecahan per pencatat. */
+  splitOf?: string;
+}
+
+const reportKeyOf = (rows: readonly StagingRow[]) =>
+  rows
+    .map((row) => row.clientId)
+    .sort()
+    .join('|');
+
+/**
+ * Laporan ditolak `FORBIDDEN` bisa karena satu pencatat saja: pecah per pencatat dengan `clientId` baru agar hanya
+ * baris tanpa hak yang gagal. `null` = satu pencatat, tidak ada yang bisa dipecah. Foto laporan ikut bagian pertama.
+ */
+export function splitReportByRecorder(
+  chunk: NewReportChunk,
+  reportClientIdFor: (key: string) => string,
+): NewReportChunk[] | null {
+  const groups = new Map<string, number[]>();
+  for (const [index, row] of chunk.rows.entries()) {
+    const recorder = row.recorder?.email ?? '';
+    const group = groups.get(recorder);
+    if (group) group.push(index);
+    else groups.set(recorder, [index]);
+  }
+  if (groups.size < 2) return null;
+  return [...groups.values()].map((indexes, part) => {
+    const rows = indexes.flatMap((index) => chunk.rows[index] ?? []);
+    const key = reportKeyOf(rows);
+    return {
+      key,
+      rows,
+      splitOf: chunk.key,
+      input: {
+        ...chunk.input,
+        clientId: reportClientIdFor(key),
+        units: indexes.flatMap((index) => chunk.input.units[index] ?? []),
+        photoIds: part === 0 ? chunk.input.photoIds : [],
+      },
+    };
+  });
 }
 
 /**
@@ -326,10 +367,7 @@ export function buildNewReportChunks(
   for (const [buId, list] of byBu.entries()) {
     for (let at = 0; at < list.length; at += SERIAL_REPORT_LIMITS.unitsMax) {
       const slice = list.slice(at, at + SERIAL_REPORT_LIMITS.unitsMax);
-      const key = slice
-        .map((row) => row.clientId)
-        .sort()
-        .join('|');
+      const key = reportKeyOf(slice);
       chunks.push({
         key,
         rows: slice,
@@ -402,4 +440,12 @@ export function buildNewReportChunks(
     }
   }
   return chunks;
+}
+
+/** Bagian laporan yang ditolak pasti menyerahkan foto laporan ke bagian berikutnya dari pecahan yang sama. */
+export function handOverReportPhotos(queue: readonly NewReportChunk[], index: number): void {
+  const chunk = queue[index];
+  const next = queue[index + 1];
+  if (!chunk?.splitOf || next?.splitOf !== chunk.splitOf) return;
+  next.input = { ...next.input, photoIds: chunk.input.photoIds };
 }

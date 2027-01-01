@@ -80,6 +80,7 @@ import {
 } from '../lib/draft';
 import { hasDraftDb } from '../lib/draft-db';
 import {
+  dropSavedRows,
   loadLocalDraft,
   loadStoredDraft,
   resumeDraftGuard,
@@ -101,16 +102,19 @@ import {
   applyRowVerdict,
   buildNewReportChunks,
   collectPendingFailedRows,
+  handOverReportPhotos,
   type NewReportChunk,
   type PendingFailedUnit,
   type QcReportFormData,
   type QcVerdict,
   rowFailNoteMissing,
+  splitReportByRecorder,
   toPendingFailedUnits,
 } from '../lib/qc-form';
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
 import { type SaveConfirmSummary, saveConfirmSummaryOf } from '../lib/save-confirm';
+import { forgetSavedRows, onRowsSaved } from '../lib/saved-rows';
 import { useDraftProofUploads } from '../lib/use-draft-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
@@ -503,6 +507,30 @@ function RecordPageInner({
   // (F4 & F5; juga saat baris dihapus) agar payload usang tidak dikirim ulang. Suntingan yang dikembalikan tetap mengulang.
   const ambiguousReportChunksRef = useRef(new Map<string, NewReportChunk>());
   const reportClientIdsRef = useRef(new Map<string, string>());
+  const reportClientIdFor = useCallback((key: string) => {
+    const known = reportClientIdsRef.current.get(key);
+    if (known !== undefined) return known;
+    const fresh = newUuid();
+    reportClientIdsRef.current.set(key, fresh);
+    return fresh;
+  }, []);
+  /**
+   * Penolakan `FORBIDDEN` yang pasti pada laporan berisi beberapa pencatat: kiriman per pencatat disisipkan tepat
+   * sesudah posisi ini. Galat tak pasti tidak pernah dipecah (`clientId` dan isi harus tetap sama).
+   */
+  const splitRefusedReport = useCallback(
+    (queue: NewReportChunk[], index: number, error: unknown): number => {
+      const chunk = queue[index];
+      if (!chunk || !(error instanceof ApiError) || error.code !== 'FORBIDDEN') return 0;
+      const parts = splitReportByRecorder(chunk, reportClientIdFor);
+      if (!parts) return 0;
+      queue.splice(index + 1, 0, ...parts);
+      ambiguousReportChunksRef.current.delete(chunk.key);
+      reportClientIdsRef.current.delete(chunk.key);
+      return parts.length;
+    },
+    [reportClientIdFor],
+  );
   const dropAmbiguousFor = useCallback((clientIds: ReadonlySet<string>) => {
     for (const [key, chunk] of ambiguousReportChunksRef.current.entries()) {
       if (chunk.rows.some((row) => clientIds.has(row.clientId))) {
@@ -558,6 +586,13 @@ function RecordPageInner({
       });
       cancelRowUploads(gone.map((row) => row.clientId));
       const before = new Map(sent.map((row) => [row.clientId, row]));
+      if (!draftRef.current) {
+        const ids = new Set(gone.map((row) => row.clientId));
+        dropSavedRows(
+          ownerKey,
+          sent.filter((row) => ids.has(row.clientId)),
+        );
+      }
       // `gone` = semuanya sudah di server, termasuk baris yang dilepas dari kirimannya (ber-`clientId` baru).
       onSavedRef.current?.(
         gone.map((row) => {
@@ -577,7 +612,7 @@ function RecordPageInner({
         }),
       );
     },
-    [setAllRows, cancelRowUploads],
+    [setAllRows, cancelRowUploads, ownerKey],
   );
   // Foto yang belum selesai (berjalan, menunggu, atau gagal) menahan Simpan; yang berjalan juga menahan keluar halaman.
   const uploadsPending = proofUploads.entries.length;
@@ -893,6 +928,20 @@ function RecordPageInner({
   };
   const desktop = useIsDesktop();
   const modeName = useId();
+
+  // Halaman lain (yang sudah ditinggalkan saat mengirim) baru saja menyimpan baris yang juga ada di sini.
+  useEffect(() => {
+    if (draftRef.current) return;
+    return onRowsSaved((sent) => {
+      const ids = new Set(sent.map((row) => row.clientId));
+      if (!rowsRef.current.some((row) => ids.has(row.clientId))) return;
+      setAllRows((current) =>
+        detachRetargeted(current, sent, RETARGETED_SAVED_MESSAGE, true).filter(
+          (row) => !ids.has(row.clientId),
+        ),
+      );
+    });
+  }, [setAllRows]);
 
   // Halaman dibuka: penjaga keluar aktif lagi (dilepas saat keluar dari aplikasi).
   useEffect(() => {
@@ -1715,6 +1764,7 @@ function RecordPageInner({
 
   async function handleImported(result: QcsnImport, fileName: string) {
     setImporting(true);
+    forgetSavedRows(result.rows.map((row) => row.clientId));
     try {
       const loadLocations = async () => {
         try {
@@ -1851,8 +1901,7 @@ function RecordPageInner({
       tally.skipped === 0 &&
       rowsRef.current.length === 0;
     if (!mountedRef.current) {
-      // Halaman sudah ditinggalkan: draf yang ditulis saat unlock masih memuat baris yang kini tersimpan; sinkronkan.
-      if (!draftRef.current) saveDraftNow(ownerKey, rowsRef.current, modeRef.current);
+      // Halaman sudah ditinggalkan: draft milik halaman ini basi. Baris tersimpan sudah dibuang `dropSavedRows`.
       return allSaved;
     }
     if (allSaved && (external || onAllSaved)) {
@@ -1996,11 +2045,16 @@ function RecordPageInner({
               true,
             );
           } catch (error) {
-            if (!isAmbiguousReportError(error)) {
+            if (splitRefusedReport(toReplay, index, error) > 0) continue;
+            // Bagian pecahan belum tersimpan di sini: kirim ulang harus memakai clientId dan isi yang sama.
+            if (isAmbiguousReportError(error)) {
+              ambiguousReportChunksRef.current.set(chunk.key, chunk);
+            } else {
               ambiguousReportChunksRef.current.delete(chunk.key);
               if (error instanceof ApiError && error.code === 'CONFLICT') {
                 reportClientIdsRef.current.delete(chunk.key);
               }
+              handOverReportPhotos(toReplay, index);
             }
             const message = describeError(error);
             if (isChunkScopedReportError(error)) {
@@ -2396,15 +2450,7 @@ function RecordPageInner({
     };
     try {
       const reportChunks =
-        reportData === null
-          ? []
-          : buildNewReportChunks(failedRows, reportData, (key) => {
-              const known = reportClientIdsRef.current.get(key);
-              if (known !== undefined) return known;
-              const fresh = newUuid();
-              reportClientIdsRef.current.set(key, fresh);
-              return fresh;
-            });
+        reportData === null ? [] : buildNewReportChunks(failedRows, reportData, reportClientIdFor);
       // `saveBatch.mode` berlaku per permintaan: kelompokkan menurut mode baris.
       const batches = (['new', 'recheck'] as const).flatMap((rowMode) =>
         toBatches(
@@ -2415,7 +2461,7 @@ function RecordPageInner({
         ).map((chunk) => ({ rows: chunk, mode: rowMode })),
       );
       const totalRows = failedRows.length + batchRows.length;
-      const totalSteps = reportChunks.length + batches.length;
+      let totalSteps = reportChunks.length + batches.length;
       let step = 0;
       let sentRows = 0;
       let stopped = false;
@@ -2448,9 +2494,15 @@ function RecordPageInner({
             true,
           );
         } catch (error) {
+          const parts = splitRefusedReport(reportChunks, index, error);
+          if (parts > 0) {
+            totalSteps += parts;
+            continue;
+          }
           if (isAmbiguousReportError(error)) {
             ambiguousReportChunksRef.current.set(chunk.key, chunk);
           } else {
+            handOverReportPhotos(reportChunks, index);
             ambiguousReportChunksRef.current.delete(chunk.key);
             if (error instanceof ApiError && error.code === 'CONFLICT') {
               reportClientIdsRef.current.delete(chunk.key);

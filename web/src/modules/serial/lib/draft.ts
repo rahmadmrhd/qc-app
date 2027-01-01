@@ -948,7 +948,8 @@ export function applyLookupCounted(
       touched = true;
       return { ...base, existing };
     }
-    // Baris Catat Baru tidak dihitung "berubah": Simpan melewatinya sebagai duplikat, bukan membatalkan.
+    // Baris Catat Baru tidak dihitung "berubah" dan tidak membatalkan Simpan: di BU baris ia dilewati sebagai duplikat,
+    // dari BU lain ia dipindahkan.
     if (base.mode === 'recheck') changed++;
     touched = true;
     return withExisting(base, existing);
