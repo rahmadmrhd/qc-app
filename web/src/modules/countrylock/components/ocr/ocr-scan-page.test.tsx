@@ -49,8 +49,8 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
 
-function renderPage() {
-  const engine: OcrEngine = { recognize: vi.fn(async () => WORDS), dispose: vi.fn() };
+function renderPage(recognize = vi.fn(async () => WORDS)) {
+  const engine: OcrEngine = { recognize, dispose: vi.fn() };
   render(
     <OcrScanPage
       createEngine={async () => engine}
@@ -69,7 +69,7 @@ describe('OcrScanPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
     await waitFor(() => expect(results()).not.toBeNull());
-    await screen.findByText('Sudah ada di antrean');
+    await screen.findByText('Sudah ada di daftar');
     const list = results() as HTMLElement;
     expect(within(list).getAllByRole('listitem', { hidden: true })).toHaveLength(1);
     expect(list.textContent).toContain('admin');
@@ -91,5 +91,16 @@ describe('OcrScanPage', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Mulai scan' }));
     await waitFor(() => expect(results()).not.toBeNull());
     expect(JSON.stringify(setItem.mock.calls)).not.toContain('A0B1X9K2');
+  });
+
+  test('kandidat yang diketuk ditandai manual, tanpa lama baca', async () => {
+    let calls = 0;
+    renderPage(vi.fn(async () => (calls++ === 0 ? WORDS : [])));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
+    await user.click(await screen.findByRole('button', { name: /admin \// }));
+    await waitFor(() => expect(results()).not.toBeNull());
+    expect(results()?.textContent).toContain('dipilih manual');
+    expect(results()?.textContent).not.toContain('dtk');
   });
 });

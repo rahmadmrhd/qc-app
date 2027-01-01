@@ -48,7 +48,8 @@ export interface UseOcrScanOptions {
   cameraId: string;
   rotate: OcrRotate;
   format: LabelFormat;
-  onAddScan: (entry: ScanEntry) => Promise<ScanOutcome>;
+  /** `picked` = kandidat diketuk operator, bukan lolos 5 bacaan. */
+  onAddScan: (entry: ScanEntry, picked?: boolean) => Promise<ScanOutcome>;
   onFrame?: (info: OcrFrameInfo) => void;
   /** Suntikan pembuat mesin OCR untuk tes. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
@@ -209,16 +210,17 @@ export function useOcrScan({
   }, [engineAttempt]);
 
   const submitAccepted = useCallback(
-    async (accepted: { username: string; password: string; seen: string[] }) => {
+    async (accepted: { username: string; password: string; seen: string[] }, picked?: boolean) => {
       let outcome: ScanOutcome = 'invalid';
       try {
-        outcome = await onAddScanRef.current({
+        const entry: ScanEntry = {
           username: accepted.username,
           password: accepted.password,
           seen: accepted.seen,
           charset: formatRef.current.charset,
           source: 'ocr-computer',
-        });
+        };
+        outcome = await (picked ? onAddScanRef.current(entry, true) : onAddScanRef.current(entry));
       } catch {
         // Teks tetap: pesan galat jembatan bisa memuat sandi.
         outcomeUntilRef.current = Date.now() + OUTCOME_HOLD_MS;
@@ -364,7 +366,7 @@ export function useOcrScan({
       });
       setCandidates([]);
       setMsLeft(0);
-      await submitAccepted(accepted);
+      await submitAccepted(accepted, true);
     },
     [submitAccepted],
   );

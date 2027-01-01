@@ -635,7 +635,7 @@ Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §10
 |---|---|---|
 | OS1 | Menu > Operasional > OCR Scan > Mulai scan, izinkan kamera | Model termuat dengan persen, lalu kamera belakang tampil |
 | OS2 | Jauhkan dari teks, lalu arahkan ke satu stiker yang jelas | Hasil masuk daftar dalam **5 detik** atau kurang; username dan password sama dengan stiker |
-| OS3 | Hapus semua, ulangi OS2 sepuluh kali dengan beberapa stiker dan pencahayaan | Catat berapa yang lulus 5 detik dan berapa yang salah baca |
+| OS3 | Catat hasil segera (hilang bila halaman dimuat ulang). Ketuk "Hapus hasil" di bawah kamera, ulangi OS2 sepuluh kali dengan beberapa stiker dan pencahayaan | Catat berapa yang lulus 5 detik dan berapa yang salah baca |
 | OS4 | Stiker dengan label selain `User`/`Password` | Atur "Format label"; hasil terbaca |
 | OS5 | Tombol kembali ponsel saat kamera terbuka | Kamera mati, kembali ke daftar hasil |
 | OS6 | Muat ulang halaman | Daftar hasil kosong |

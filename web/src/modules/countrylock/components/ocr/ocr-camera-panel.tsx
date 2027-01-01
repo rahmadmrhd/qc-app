@@ -8,13 +8,14 @@ import type { LabelFormat } from '@countrylock/ocr/label-format';
 import { RotateCw, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { formatZoom } from '@/components/camera/camera-caps';
+import { CAMERA_ERROR_TEXT } from '@/components/camera/use-camera-stream';
 import { ZoomSlider } from '@/components/camera/zoom-slider';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import type { OcrRotate } from '../../ocr/ocr-prefs';
-import { type OcrFrameInfo, useOcrScan } from '../../ocr/use-ocr-scan';
+import { type OcrFrameInfo, type OcrScanPhase, useOcrScan } from '../../ocr/use-ocr-scan';
 import { PANEL_BAR_CLASS } from '../workbench/bar';
 import { SimilarPassword } from './similar-password';
 
@@ -25,7 +26,9 @@ export interface OcrCameraPanelProps {
   onCameraChange(deviceId: string): void;
   onRotate(): void;
   onClose(): void;
-  onAddScan(entry: ScanEntry): Promise<ScanOutcome>;
+  onAddScan(entry: ScanEntry, picked?: boolean): Promise<ScanOutcome>;
+  /** Ganti teks status bawaan (bawaannya berbicara soal antrean desktop). */
+  phaseText?: Partial<Record<OcrScanPhase, string>>;
   onFrame?: (info: OcrFrameInfo) => void;
   /** Suntikan untuk tes unit. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
@@ -42,6 +45,7 @@ export function OcrCameraPanel({
   onClose,
   onAddScan,
   onFrame,
+  phaseText,
   createEngine,
   captureFrame,
   frameIntervalMs,
@@ -58,6 +62,12 @@ export function OcrCameraPanel({
   });
 
   const { camera } = scan;
+  // Izin ditolak dan kamera sibuk bisa diperbaiki operator, jadi sebabnya ditulis.
+  const cameraKind = camera.state.status === 'error' ? camera.state.kind : null;
+  const statusText =
+    cameraKind === 'denied' || cameraKind === 'busy'
+      ? CAMERA_ERROR_TEXT[cameraKind]
+      : (phaseText?.[scan.phase] ?? scan.statusText);
   // Kamera tersimpan sudah dicabut (`exact` gagal, daftar kamera kosong): kosongkan pilihan agar kamera bawaan dicoba.
   // Izin ditolak atau kamera sibuk tidak menghapus pilihan.
   const cameraMissing = camera.state.status === 'error' && camera.state.kind === 'notfound';
@@ -169,7 +179,7 @@ export function OcrCameraPanel({
             role="alert"
             className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/90 p-4 text-center"
           >
-            <p className="text-sm font-medium text-destructive-text">{scan.statusText}</p>
+            <p className="text-sm font-medium text-destructive-text">{statusText}</p>
             {scan.canRetry ? (
               <Button
                 type="button"
@@ -185,7 +195,7 @@ export function OcrCameraPanel({
         ) : scan.phase === 'loading-model' || scan.phase === 'loading-camera' ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-background/80 p-4 text-center">
             <p className="text-sm text-muted-foreground">
-              {progressPct !== null ? `${scan.statusText} (${progressPct}%)` : scan.statusText}
+              {progressPct !== null ? `${statusText} (${progressPct}%)` : scan.statusText}
             </p>
           </div>
         ) : null}
@@ -195,7 +205,7 @@ export function OcrCameraPanel({
         {scan.phase !== 'outdated' && scan.phase !== 'error' ? (
           <div className="flex items-center justify-between gap-2 text-xs">
             <p role="status" className={`min-w-0 truncate font-medium ${statusToneClass}`}>
-              {scan.statusText}
+              {statusText}
             </p>
             {scan.candidates.length > 0 && secondsLeft > 0 ? (
               <span className="shrink-0 text-muted-foreground">Reset {secondsLeft} dtk</span>

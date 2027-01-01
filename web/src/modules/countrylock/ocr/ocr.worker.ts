@@ -26,6 +26,15 @@ class OutdatedAssetError extends Error {
 
 let service: PaddleOcrService | null = null;
 
+// Pustaka menelan galat deteksi/pengenalan (hanya `console.error`) lalu mengembalikan []: tanpa ini mesin rusak
+// (mis. kehabisan memori) tampak sebagai "Belum ada teks".
+let swallowed = false;
+const logError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  if (/^(Error (during|processing)|Text detection failed)/.test(String(args[0]))) swallowed = true;
+  logError(...args);
+};
+
 function post(msg: OcrWorkerResponse): void {
   self.postMessage(msg);
 }
@@ -149,7 +158,9 @@ async function recognizeBitmap(id: number, bitmap: ImageBitmap): Promise<void> {
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close();
 
+    swallowed = false;
     const result = await service.recognize(canvas, { flatten: true, noCache: true });
+    if (swallowed && result.results.length === 0) throw new Error('Pembacaan OCR gagal');
     const words: OcrWord[] = result.results.map((item) => ({
       text: item.text,
       x: item.box.x,
