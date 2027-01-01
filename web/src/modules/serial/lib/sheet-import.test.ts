@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ParsedSheet } from '@/modules/arrival/lib/read-sheet';
+import { rowKeyOf } from './sheet-edits';
 import {
   extractSheetRows,
   guessPattern,
@@ -88,7 +89,7 @@ describe('extractSheetRows', () => {
       { sheet: sheet('29', ['SN'], [['AABBCCDDEEFF'], ['sn2']]), date: { day: 29 } },
       { sheet: sheet('31', ['SN'], [['SN3']]), date: { day: 31 } },
     ]);
-    expect(out.rows.map((row) => [row.serial, row.testDate, row.type])).toEqual([
+    expect(out.rows.map((row) => [row.first, row.testDate, row.type])).toEqual([
       ['AABBCCDDEEFF', '2024-02-28', 'C9200'],
       ['AABBCCDDEEFF', '2024-02-29', ''],
       ['SN2', '2024-02-29', ''],
@@ -109,7 +110,7 @@ describe('extractSheetRows', () => {
       ['SN4', 'besok'],
     ];
     const out = run([{ sheet: sheet('1', ['SN', 'Tanggal'], rows), date: { day: 1 } }]);
-    expect(out.rows.map((row) => [row.serial, row.testDate])).toEqual([
+    expect(out.rows.map((row) => [row.first, row.testDate])).toEqual([
       ['SN3', '2024-02-01'],
       ['SN4', '2024-02-01'],
     ]);
@@ -127,7 +128,7 @@ describe('extractSheetRows', () => {
       date1904: false,
       today: '2026-12-25',
     });
-    expect(out.rows[0]).toMatchObject({ serial: 'A1', serial2: 'B1' });
+    expect(out.rows[0]).toMatchObject({ first: 'A1', second: 'B1' });
   });
 
   test('tahunan: hari dari kolom tanggal, cadangan hari tab, bulan yang bertentangan jadi masalah', () => {
@@ -142,7 +143,7 @@ describe('extractSheetRows', () => {
     expect(without.rows.map((row) => row.testDate)).toEqual(['2024-03-05']);
     expect(without.problems).toHaveLength(3);
     const withDay = run([{ sheet: tab, date: { month: 3, day: 9 } }], { pattern: 'yearly' });
-    expect(withDay.rows.map((row) => [row.serial, row.testDate])).toEqual([
+    expect(withDay.rows.map((row) => [row.first, row.testDate])).toEqual([
       ['SN1', '2024-03-05'],
       ['SN2', '2024-03-09'],
     ]);
@@ -163,7 +164,7 @@ describe('extractSheetRows', () => {
     const out = run([{ sheet: tab, date: {} }], { pattern: 'single', year: 2026 });
     expect(out.rows).toEqual([
       expect.objectContaining({
-        serial: 'SN1',
+        first: 'SN1',
         testDate: '2026-01-01',
         sample: true,
         note: 'lecet',
@@ -192,5 +193,70 @@ describe('extractSheetRows', () => {
       numericMeta: [[{ v: 7_881_120_000_000_000, w: '7.88112E+15', z: 'General' }]],
     };
     expect(run([{ sheet: tab, date: { day: 1 } }]).warnings).toHaveLength(1);
+  });
+
+  const one = (rows: string[][], over: Partial<Parameters<typeof extractSheetRows>[0]> = {}) =>
+    extractSheetRows({
+      tabs: [{ sheet: sheet('1', ['SN', 'SN 2'], rows), date: { day: 1 } }],
+      roles: {},
+      period: period(),
+      date1904: false,
+      today: '2026-12-25',
+      ...over,
+    });
+
+  test('N/A dan - di SN 1 = kosong; SN 2 buruk tidak jadi masalah Langkah 1; baris tanpa nomor dilewati', () => {
+    const out = one([
+      ['N/A', 'b1'],
+      ['-', ''],
+      ['a1', '1.2E+11'],
+      ['aa:bb:cc:dd:ee:ff', '123456789012'],
+    ]);
+    expect(out.problems).toEqual([]);
+    expect(out.blank).toEqual([rowKeyOf('1', 3)]);
+    expect(out.rows.map((row) => [row.first, row.second, row.firstMac])).toEqual([
+      ['', 'B1', false],
+      ['A1', '1.2E+11', false],
+      ['AABBCCDDEEFF', '123456789012', true],
+    ]);
+  });
+
+  test('dua nomor dalam satu sel: ditahan; apa adanya meloloskan garis miring, bukan baris baru', () => {
+    const rows = [['a/b'], ['c\nd']];
+    expect(one(rows).problems.map((p) => [p.kind, p.column])).toEqual([
+      ['two_numbers', 'serial'],
+      ['two_numbers', 'serial'],
+    ]);
+    const asIs = new Set([rowKeyOf('1', 2), rowKeyOf('1', 3)]);
+    const out = one(rows, { asIs });
+    expect(out.rows.map((row) => row.first)).toEqual(['A/B']);
+    expect(out.problems).toHaveLength(1);
+  });
+
+  test('baris pertama dari pasangan ganda diabaikan: baris kedua tidak lagi ganda', () => {
+    expect(one([['s1'], ['s1']]).problems[0]?.kind).toBe('duplicate');
+    const out = one([['s1'], ['s1']], { ignored: new Set([rowKeyOf('1', 2)]) });
+    expect(out.problems).toEqual([]);
+    expect(out.rows.map((row) => row.excelRow)).toEqual([3]);
+  });
+
+  test('angka lebih dari 15 digit ditahan di SN 1, dan hanya ditandai di SN 2', () => {
+    const tab: ParsedSheet = {
+      ...sheet(
+        '1',
+        ['SN', 'SN 2'],
+        [
+          ['7.88112E+15', ''],
+          ['s1', '7.88112E+15'],
+        ],
+      ),
+      numericMeta: [
+        [{ v: 7_881_120_000_000_000, w: '7.88112E+15', z: 'General' }],
+        [undefined, { v: 7_881_120_000_000_000, w: '7.88112E+15', z: 'General' }],
+      ],
+    };
+    const out = run([{ sheet: tab, date: { day: 1 } }]);
+    expect(out.problems.map((p) => p.kind)).toEqual(['precision']);
+    expect(out.rows[0]).toMatchObject({ first: 'S1', secondBad: true });
   });
 });

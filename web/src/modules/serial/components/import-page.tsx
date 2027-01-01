@@ -96,7 +96,12 @@ interface PickedItem {
 }
 const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
-type ImportRow = SheetRow & { clientId: string; serial2Error?: string | undefined };
+type ImportRow = SheetRow & {
+  clientId: string;
+  serial: string;
+  serial2?: string | undefined;
+  serial2Error?: string | undefined;
+};
 
 const ROWS_PER_PAGE = 100;
 
@@ -472,7 +477,14 @@ export function SerialImportPage() {
 
   function next() {
     if (!canNext || !extract) return;
-    setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
+    setRows(
+      extract.rows.map((row) => ({
+        ...row,
+        clientId: newUuid(),
+        serial: row.first || row.second,
+        ...(row.first && row.second && row.first !== row.second ? { serial2: row.second } : {}),
+      })),
+    );
     setShown(ROWS_PER_PAGE);
     setSameDate(NO_CHOICE);
     setTyped({});

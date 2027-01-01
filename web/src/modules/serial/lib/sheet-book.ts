@@ -1,5 +1,6 @@
 /** Keadaan satu berkas impor bertab (per bulan/tahun/tanggal) di atas `extractSheetRows`. Murni. */
 import { applyHeaderMode, type ParsedSheet } from '@/modules/arrival/lib/read-sheet';
+import { applyEdits, type CellEdits } from './sheet-edits';
 import {
   extractSheetRows,
   headerNamesOf,
@@ -68,7 +69,7 @@ const dayNumber = (text: string) => {
 
 const yearNumberOf = (year: string) => (/^20\d\d$/.test(year) ? Number(year) : 0);
 
-export function tabsOf(book: SheetBook, settings: BookSettings) {
+export function tabsOf(book: SheetBook, settings: BookSettings, edits: CellEdits = {}) {
   const { pattern, hasHeader } = settings;
   const month = Number(settings.month) || 0;
   const year = yearNumberOf(settings.year);
@@ -90,7 +91,7 @@ export function tabsOf(book: SheetBook, settings: BookSettings) {
       ready &&
       !otherPeriod &&
       (settings.toggled[name] ?? (pattern === 'single' ? index === 0 : true));
-    const sheet = applyHeaderMode(raw, hasHeader);
+    const sheet = applyEdits(applyHeaderMode(raw, hasHeader), edits);
     return { name, sheet, day, month: tabMonth, ready, checked, otherPeriod };
   });
 }
@@ -104,6 +105,7 @@ export function extractBook(
   settings: BookSettings,
   roles: Readonly<Record<string, SheetRole>>,
   today: string,
+  decided: { ignored?: ReadonlySet<string>; asIs?: ReadonlySet<string> } = {},
 ) {
   const { pattern, date } = settings;
   const month = Number(settings.month) || 0;
@@ -128,6 +130,7 @@ export function extractBook(
     },
     date1904: book.date1904,
     today,
+    ...decided,
   });
 }
 
