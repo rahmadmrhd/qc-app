@@ -48,8 +48,8 @@ Diuji dengan stiker buatan (password acak 10 karakter, 40% huruf mirip, buram, m
 
 - Dipilih: pustaka `ppu-paddle-ocr` (MIT) di atas `onnxruntime-web`, deteksi PP-OCRv6 Tiny dan pengenal PP-OCRv6 Small (Apache-2.0) [Usulan]. Pemilik meminta akurasi tinggi; pengenal yang menentukan akurasi, deteksi kecil menghemat ukuran dan waktu. Contoh ujinya tidak sama dengan baris lain, jadi angkanya tidak bisa dibandingkan persis.
 - Ditolak: PARSeq, karena memakai konteks bahasa yang dapat "membetulkan" teks acak secara salah.
-- **Membaca berulang tidak memperbaiki huruf mirip.** Pada 48 password, 5 tetap salah walau bacaan yang sama menang (3 dari 5 gambar atau lebih), karena kamera konsisten salah di huruf yang sama. Karena itu ada §5 (kemungkinan lain).
-- Kecepatan `onnxruntime-web` WASM satu thread di komputer pengembang: deteksi 640x384 366 ms, 480x192 123 ms, pengenalan satu baris 107 ms. Ponsel belum diukur (§10).
+- **Membaca berulang tidak memperbaiki huruf mirip.** Pada model terpilih, dua uji berisi 16 password masing-masing tetap punya 1 password salah walau bacaan yang sama muncul 3 dari 5 gambar atau lebih, karena kamera konsisten salah di huruf yang sama. Karena itu ada §5 (kemungkinan lain).
+- Kecepatan `onnxruntime-web` WASM satu thread di komputer pengembang: deteksi Tiny 640x384 121 ms, 480x192 42 ms; pengenalan satu baris (Small) 107 ms. Ponsel belum diukur (§10).
 
 ### 2.3 Letak penghubung di komputer
 - **Dipilih [Usulan]: renderer halaman Country Lock**, memakai proksi `app://qc/api/*` yang sudah ada. Renderer sudah memegang daftar antrean lengkap lewat `bridge.credentials`, dan token login tetap hanya di proses utama. Komputer tampil "online" hanya selama halaman Country Lock terbuka, sesuai kebutuhan.
@@ -91,7 +91,9 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Mengetuk kandidat langsung memasukkannya ke antrean.
 - "Baris yang sama" = username sama dan password persis sama atau hanya berbeda di huruf mirip [Usulan]:
   - baris masih **Menunggu**, **Dicoba**, atau **Berhasil**: tidak ditambah ("Sudah ada di antrean"); bila passwordnya berbeda di huruf mirip, bacaan baru menjadi alternatif pertama baris yang belum berhasil;
-  - baris **Ditolak**: bacaan baru menggantikan passwordnya, alternatif dibuat ulang, kembali ke Menunggu dan dicoba lagi. Memindai ulang adalah cara operator meminta coba lagi.
+  - baris **Ditolak** dan bacaannya password yang sudah pernah ditolak: baris tidak berubah ("Sudah dicoba, ditolak");
+  - baris **Ditolak** dan bacaannya password yang belum pernah dicoba: menggantikan passwordnya, alternatif dibuat ulang tanpa password yang sudah ditolak, kembali ke Menunggu.
+  Mencoba ulang pasangan yang sama hanya lewat tindakan operator (ubah atau hapus lalu tambah).
 - Paling banyak 3 kandidat teratas yang ditampilkan.
 - Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**).
 
@@ -113,7 +115,9 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
   1. bacaan lain yang muncul di daftar kandidat dan hanya berbeda di huruf mirip, urut jumlah kemunculan;
   2. lalu satu huruf ditukar, urut `0/O`, `1/I`, `8/B`, `5/S`, `2/Z` (pada "huruf besar, kecil, dan angka" ditambah `l/I/1`, `o/O/0`, `s/S/5`, `z/Z/2`, `9/g`).
 - Urutan percobaan di perangkat: bawaan Merk, semua password utama di antrean, kredensial yang diingat, baru alternatif. Alasan: alternatif adalah tebakan.
-- Paling banyak **6 percobaan alternatif** per perangkat per sesi IP [Usulan]. Sesudahnya berhenti dan menunggu operator.
+- Paling banyak **6 percobaan alternatif** per perangkat per sesi IP [Usulan]. Urutannya bergiliran: alternatif pertama semua baris yang belum berhasil, lalu alternatif kedua, dan seterusnya, supaya jatah tidak habis pada satu stiker.
+- Alternatif sebuah baris dibuang begitu baris itu berhasil di perangkat mana pun, lewat password utama maupun alternatif.
+- Bila jatah perangkat habis, baris yang alternatifnya belum semua dicoba tidak ditandai Ditolak; perangkatnya menampilkan "Jatah huruf mirip habis" dan menunggu operator.
 - Perubahan antrean atau kemajuan alternatif tidak boleh mengulang daftar dari awal: pasangan yang sudah ditolak perangkat itu pada sesi ini tidak dikirim lagi (di Tunggal sekarang daftar diulang tiap antrean berubah).
 - Alternatif hanya dicoba setelah login ditolak. Galat jaringan tidak memicunya.
 - Alternatif yang berhasil menjadi password baris itu, dan bacaan asalnya ditampilkan. Alternatif lainnya dibuang.
@@ -163,6 +167,8 @@ Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`,
 - Model, kamus, dan WASM OCR **tidak masuk manifest pembaruan UI desktop** [Usulan]. Di desktop ikut installer dan disajikan lewat `app://qc`; ponsel mengambilnya dari server QC. Alasan: pembaruan UI mengunduh ulang semua berkas manifest dengan batas 60 detik per berkas, sehingga installer lama akan ikut terbebani tiap pembaruan. Akibatnya mengganti model perlu installer baru. Tidak ada unduhan dari Hugging Face atau CDN saat aplikasi berjalan (bawaan pustaka menguduh dari sana dan harus dimatikan).
 - Berkas model (23 MB) disimpan di repositori dengan berkas lisensinya [Usulan: build production tidak boleh bergantung pada situs luar].
 - Dimuat hanya saat kamera OCR pertama dibuka, dengan kemajuan unduhan, lalu disimpan peramban. Tidak masuk pra-cache PWA; anggaran pra-cache tetap 5,5 MB.
+- Runtime, WASM, dan model adalah satu **versi aset OCR**. JavaScript OCR ikut pembaruan UI sedangkan WASM ikut installer, jadi versinya diperiksa saat dimuat; tidak cocok = "Perbarui aplikasi desktop", Kamera komputer nonaktif.
+- `app://qc` menyajikan aset ini dari installer juga saat UI aktif berupa bundel unduhan.
 - OCR berjalan di Web Worker supaya kamera tetap lancar, satu gambar pada satu waktu, gambar terbaru yang diambil. CSP desktop tidak dilonggarkan selain yang dibutuhkan worker dari asal sendiri.
 - WebGPU dipakai hanya bila terbukti hasilnya sama dengan WASM; bila ragu, WASM.
 - Installer desktop bertambah sebesar model ditambah WASM.
@@ -180,7 +186,7 @@ Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`,
 ## 10. Pengujian dan gerbang
 
 - **Gerbang 1, sebelum mengerjakan UI:** percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Yang menunggu gerbang ponsel hanya UI ponsel; kamera komputer cukup diuji dengan webcam [Usulan].
-- Gerbang yang sama memastikan: `ppu-paddle-ocr` berjalan di Web Worker pada Chrome, Safari iOS, dan Electron; SSE dapat dibaca lewat `app://qc`; dan jeda login yang ditolak 4 kali berturut-turut di Mikrotik dan Ubiquiti tidak mengunci akun.
+- Gerbang yang sama memastikan: `ppu-paddle-ocr` berjalan di Web Worker pada Chrome, Safari iOS, dan Electron; SSE dapat dibaca lewat `app://qc`; dan percobaan login ditolak sebanyak kasus terburuk (bawaan Merk + antrean + yang diingat + 6 alternatif) di Mikrotik dan Ubiquiti tidak mengunci akun. Bila mengunci, jatah diturunkan dan dilaporkan ke pemilik.
 - Tes murni: penguraian format, hitungan kandidat, pembersihan 5 detik, alternatif, urutan percobaan di Tunggal dan Multi.
 - Tes server: isolasi antarakun, kode sekali pakai, izin dicabut saat aliran terbuka, batas, sentinel password.
 - Tes web: sinkron dua arah, kirim ulang, ganti sumber, putus dan sambung.
