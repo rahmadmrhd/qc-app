@@ -731,11 +731,12 @@ export async function createSerialOnce(
   // Item wajib foto bukti: jumlah foto kurang dari minimum = baris `invalid` (mencakup draft lama dan impor `.qcsn`).
   // Pesan sengaja tidak diawali kalimat penolakan foto web (`isProofRejection`), supaya foto baris tak dikosongkan.
   const proofMin = await memo.proofMinOf(row.itemId);
-  if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
+  // Impor tidak terhalang kewajiban foto dan Form QC (keputusan pemilik 2027-01-01); yang tetap dikirim diperiksa.
+  if (mode !== 'import' && proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return failRow(row, `Tipe ini wajib foto bukti minimal ${proofMin}`);
   }
   // Form QC (item berform wajib, item tanpa form menolak); divalidasi sebelum menulis apa pun.
-  const qc = await resolveQcResult(env, row.itemId, row.qcForm);
+  const qc = await resolveQcResult(env, row.itemId, row.qcForm, mode === 'import');
   if (!qc.ok) return failRow(row, qc.message);
   // Keputusan pemilik 2026-12-18: serial baru Tidak lolos wajib lahir `reported` bersama laporan rusak (lewat
   // `serialReports.create`), tidak boleh lahir berstatus `good` lewat `saveBatch`.

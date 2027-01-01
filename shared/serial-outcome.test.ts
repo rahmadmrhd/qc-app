@@ -117,6 +117,48 @@ const move = (fromId: string, toId: string) => ({
   bu: { fromId, fromCode: fromId, toId, toCode: toId },
 });
 
+describe('entryHistory: koreksi tanggal uji', () => {
+  const A10 = event(1, { data: { testDate: '2026-11-10' } });
+  const fix = (seq: number, from: string, to: string) =>
+    event(seq, { type: 'data_changed', changes: [{ field: 'testDate', from, to }] });
+  const read = (events: EntryEvent[], testDate: string) =>
+    entryHistory(events, { buId: 'A', testDate });
+
+  test('lastDate memakai tanggal koreksi; pasangan asli tetap dianggap tercatat', () => {
+    const out = read([A10, fix(2, '2026-11-10', '2026-11-01')], '2026-11-01');
+    expect(out.lastDate).toBe('2026-11-01');
+    expect([...out.recorded].sort()).toEqual(['A|2026-11-01', 'A|2026-11-10']);
+  });
+
+  test('koreksi beruntun', () => {
+    const events = [A10, fix(2, '2026-11-10', '2026-11-08'), fix(3, '2026-11-08', '2026-11-02')];
+    const out = read(events, '2026-11-02');
+    expect(out.lastDate).toBe('2026-11-02');
+    expect(out.recorded.has('A|2026-11-10')).toBe(true);
+    expect(out.recorded.has('A|2026-11-02')).toBe(true);
+  });
+
+  test('cek ulang sesudah koreksi menentukan lastDate', () => {
+    const events = [
+      A10,
+      fix(2, '2026-11-10', '2026-11-01'),
+      event(3, { type: 'recheck', occurredOn: '2026-11-08' }),
+    ];
+    expect(read(events, '2026-11-08').lastDate).toBe('2026-11-08');
+  });
+
+  test('tanpa pencatatan bertanggal X (atau hanya riwayat) tak ada yang dikoreksi', () => {
+    const history = event(2, {
+      type: 'recheck',
+      occurredOn: '2026-11-03',
+      data: { historyOnly: true, entryBuId: 'B' },
+    });
+    const out = read([A10, history, fix(3, '2026-11-03', '2026-11-20')], '2026-11-10');
+    expect(out.lastDate).toBe('2026-11-10');
+    expect([...out.recorded].sort()).toEqual(['A|2026-11-10', 'B|2026-11-03']);
+  });
+});
+
 describe('entryHistory', () => {
   test('recheck_pass dan recheck_fail dihitung sudah ada di riwayat', () => {
     const events = [
@@ -144,7 +186,11 @@ describe('entryHistory', () => {
       type: 'data_changed',
       changes: [{ field: 'testDate', from: '2026-01-02', to: '2026-03-03' }],
     });
-    expect([...entryHistory([changed, event(1)], current).recorded]).toEqual(['A|2026-01-02']);
+    // Pasangan asli, ditambah hasil koreksinya.
+    expect([...entryHistory([changed, event(1)], current).recorded]).toEqual([
+      'A|2026-01-02',
+      'A|2026-03-03',
+    ]);
   });
 
   test('inject_updated, note, dan data_changed tidak memajukan lastDate', () => {

@@ -116,7 +116,9 @@ const moveOf = (data: Record<string, unknown>) =>
 
 /**
  * Tanggal terakhir dan pasangan BU+tanggal dari riwayat satu serial. Hanya membaca sejak `data.restored` terakhir
- * (serial terhapus dianggap tidak pernah ada). `current` = isi baris serial sekarang.
+ * (serial terhapus dianggap tidak pernah ada). `current` = isi baris serial sekarang. Koreksi tanggal uji
+ * (`data_changed`) memindahkan pencatatan terakhir yang bertanggal lama; pasangan aslinya tetap dianggap tercatat,
+ * agar mengimpor ulang berkas yang sama tidak menimpa koreksi.
  */
 export function entryHistory(
   events: readonly EntryEvent[],
@@ -129,19 +131,37 @@ export function entryHistory(
   let buId = window.map((e) => moveOf(e.data)).find(Boolean)?.fromId ?? current.buId;
   const firstTestDate = window.flatMap((e) => e.changes).find((c) => c.field === 'testDate')?.from;
   let lastDate = current.testDate;
+  const dated: { entryBuId: string | null; date: string }[] = [];
   const recorded = new Set<string>();
   for (const event of window) {
     const historyOnly = event.data.historyOnly === true;
     if (!historyOnly) buId = moveOf(event.data)?.toId ?? buId;
+    for (const change of event.type === 'data_changed' ? event.changes : []) {
+      if (change.field !== 'testDate') continue;
+      const entry = [...dated]
+        .reverse()
+        .find((d) => d.entryBuId !== null && d.date === change.from);
+      if (entry) entry.date = change.to as string;
+    }
     if (!DATED_TYPES.has(event.type)) continue;
     const date =
       event.type === 'recorded'
         ? ((event.data.testDate as string | undefined) ?? firstTestDate ?? current.testDate)
         : event.occurredOn;
+    // `entryBuId` null = bukan pencatatan (tak dikoreksi, tak masuk `recorded`); baris hanya-riwayat tak dikoreksi.
+    const entryBuId = !ENTRY_TYPES.has(event.type)
+      ? null
+      : historyOnly
+        ? (event.data.entryBuId as string)
+        : buId;
+    if (entryBuId !== null) recorded.add(`${entryBuId}|${date}`);
+    if (historyOnly) {
+      if (date > lastDate) lastDate = date;
+    } else dated.push({ entryBuId, date });
+  }
+  for (const { entryBuId, date } of dated) {
     if (date > lastDate) lastDate = date;
-    if (ENTRY_TYPES.has(event.type)) {
-      recorded.add(`${historyOnly ? (event.data.entryBuId as string) : buId}|${date}`);
-    }
+    if (entryBuId !== null) recorded.add(`${entryBuId}|${date}`);
   }
   return { lastDate, recorded };
 }

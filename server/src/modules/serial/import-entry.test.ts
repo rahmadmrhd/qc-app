@@ -1,5 +1,7 @@
 // Impor menurut tanggal catat, pratinjau, dan riwayat urut tanggal kejadian (spek 2027-01-01 §4-5).
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { loadUserContext, type UserContext } from '@server/modules/access/context';
+import { saveQcForm } from '@server/modules/qcform/service';
 import { seedBusinessUnit, seedUser } from '@server-test/access-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
@@ -351,5 +353,78 @@ describe('pratinjau', () => {
     expect((await preview([{ serial: 'AB12', testDate: '2026-11-15' }])).error?.code).toBe(
       'VALIDATION',
     );
+  });
+});
+
+describe('koreksi tanggal uji ikut dibandingkan', () => {
+  test('serials.update lalu impor: BU B pindah, berkas asal dilewati', async () => {
+    const first = await one({ testDate: '2026-11-10' });
+    const updated = await call(ABC, 'serials.update', {
+      id: first.id,
+      expectedUpdatedAt: (await serialRow()).updated_at,
+      serial: 'AB12',
+      itemId: 'i-a2',
+      testDate: '2026-11-01',
+      sample: false,
+      note: '',
+      locationId: 'loc-sby',
+    });
+    expect(updated.error).toBeUndefined();
+    expect(await one({ buId: 'bu-b', testDate: '2026-11-05' })).toMatchObject({
+      result: 'rechecked',
+    });
+    expect((await serialRow()).bu_id).toBe('bu-b');
+    expect(await one({ testDate: '2026-11-10' })).toMatchObject({
+      result: 'duplicate',
+      message: 'Sudah tercatat',
+    });
+  });
+});
+
+describe('impor tidak terhalang wajib foto atau Form QC', () => {
+  const requireProof = () =>
+    env.DB.prepare("UPDATE items SET proof_required = 1, proof_min = 2 WHERE id = 'i-a2'").run();
+  const requireForm = async (): Promise<void> => {
+    const admin = (await loadUserContext(env, 'admin@gmail.com')) as UserContext;
+    await saveQcForm(
+      env,
+      {
+        name: 'Form A',
+        description: '',
+        fields: [
+          {
+            key: 'a',
+            type: 'text',
+            label: 'Catatan visual',
+            help: '',
+            required: false,
+            unit: '',
+            options: [],
+          },
+        ],
+        itemIds: ['i-a2'],
+      },
+      admin,
+    );
+  };
+
+  test.each([
+    ['wajib foto', requireProof],
+    ['berform QC', requireForm],
+  ] as const)('Tipe %s: impor diterima (baru dan pindah BU), mode new ditolak', async (_n, set) => {
+    await set();
+    expect(await one({ serial: 'BARU-1' }, 'new')).toMatchObject({ result: 'invalid' });
+    expect(await one({ testDate: '2026-11-01' })).toMatchObject({ result: 'created' });
+    expect(await one({ buId: 'bu-b', testDate: '2026-11-05' })).toMatchObject({
+      result: 'rechecked',
+    });
+    expect(await one({ buId: 'bu-c', testDate: '2026-11-06' }, 'recheck')).toMatchObject({
+      result: 'invalid',
+    });
+  });
+
+  test('Tipe dua nomor tanpa SN 2 tetap ditolak', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a2'").run();
+    expect(await one()).toMatchObject({ result: 'invalid' });
   });
 });

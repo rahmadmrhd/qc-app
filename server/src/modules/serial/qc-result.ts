@@ -123,10 +123,12 @@ export async function resolveQcResult(
   env: Env,
   itemId: string,
   qcForm: SerialRowQcForm | undefined,
+  /** Impor: baris tanpa isian diterima walau item berform. */
+  optional = false,
 ): Promise<QcResolve> {
   const state = await itemQcFormState(env.DB, itemId);
   if (qcForm === undefined) {
-    return state?.active
+    return state?.active && !optional
       ? { ok: false, message: QC_FORM_REQUIRED_MESSAGE }
       : { ok: true, plan: null };
   }

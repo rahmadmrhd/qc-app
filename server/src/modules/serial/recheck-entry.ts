@@ -156,10 +156,10 @@ export async function planRecheckFromRow(
   }
 
   const proofMin = await memo.proofMinOf(row.itemId);
-  if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
+  if (mode !== 'import' && proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return fail(`Tipe ini wajib foto bukti minimal ${proofMin}`);
   }
-  const qc = await resolveQcResult(env, row.itemId, row.qcForm);
+  const qc = await resolveQcResult(env, row.itemId, row.qcForm, mode === 'import');
   if (!qc.ok) return fail(qc.message);
   // Keputusan pemilik 2026-12-18: cek ulang serial yang sudah ada dengan verdict Tidak lolos wajib dilaporkan lewat
   // Lapor Rusak (`serialReports.create` `kind: 'existing'`), tidak boleh disimpan sebagai cek ulang lolos (`good`).
