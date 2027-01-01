@@ -150,25 +150,22 @@ describe('involvedBuIds dan moveBuStatements', () => {
     expect([...(await involvedBuIds(env.DB, 's1'))].sort()).toEqual(['bu-a', 'bu-b']);
   });
 
-  test('kembali ke BU yang pernah terlibat (A lalu B lalu A) gagal seluruhnya tanpa mengubah apa pun', async () => {
+  test('kembali ke BU lama (A lalu B lalu A): baris A hidup lagi, first_at dipertahankan', async () => {
     await seedSerial(env, { id: 's1', serial: 'SN1', buId: 'bu-a' });
     await env.DB.batch(
       moveBuStatements(env, { serialId: 's1', fromBuId: 'bu-a', toBuId: 'bu-b', now: 't1' }),
     );
-    const error = await env.DB.batch(
+    await env.DB.batch(
       moveBuStatements(env, { serialId: 's1', fromBuId: 'bu-b', toBuId: 'bu-a', now: 't2' }),
-    ).catch((e) => e);
-    expect(error).toBeInstanceOf(DbError);
-    expect((error as DbError).kind).toBe('duplicate');
-    expect((error as DbError).key).toBe('PRIMARY');
-    expect((await rowsOf('s1')).map((r) => [r.bu_id, r.left_at])).toEqual([
-      ['bu-a', 't1'],
-      ['bu-b', ''],
+    );
+    expect(await rowsOf('s1')).toEqual([
+      { bu_id: 'bu-a', first_at: '2026-11-12T00:00:00.000Z', left_at: '' },
+      { bu_id: 'bu-b', first_at: 't1', left_at: 't2' },
     ]);
     const serial = await env.DB.prepare('SELECT bu_id FROM serials WHERE id = ?')
       .bind('s1')
       .first<{ bu_id: string }>();
-    expect(serial?.bu_id).toBe('bu-b');
+    expect(serial?.bu_id).toBe('bu-a');
   });
 
   test('BU asal sudah bukan BU saat ini (penulis lain mendahului): batch dibatalkan penjaga', async () => {

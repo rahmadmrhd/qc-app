@@ -20,7 +20,7 @@ import {
   isItemSending,
   resetSendingForTests,
 } from '@/modules/handover/lib/outbox-status';
-import { draftWritesSuspended, resumeDraftWrites } from '@/modules/serial/lib/draft-store';
+import { draftLogoutPending, resumeDraftGuard } from '@/modules/serial/lib/draft-store';
 import { resetOutboxEnv } from '@/test/outbox-env';
 import { ANONYMOUS_SESSION, clearSession, initSession, PERSISTED_CACHE_KEY } from './session';
 import { postLogout, useLogout } from './use-logout';
@@ -56,7 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   deviceDb.resetDeviceDbForTests();
   (globalThis as { indexedDB?: unknown }).indexedDB = undefined;
-  resumeDraftWrites();
+  resumeDraftGuard();
   resumeOutboxWrites();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -113,32 +113,26 @@ test('M-f: POST /auth/logout dan pembersihan menandai registri sibuk sampai sele
   await waitFor(() => expect(isBusy()).toBe(false));
 });
 
-test('keluar membuang draf tabel sementara Serial Number semua pemilik', async () => {
+test('keluar tidak membuang draft Catat Serial akun mana pun', async () => {
   localStorage.setItem('qc.serial.draft:a@x.com', '[]');
   localStorage.setItem('qc.serial.draft:b@x.com', '[]');
-  localStorage.setItem('tema', 'gelap');
   const { result } = renderHook(() => useLogout(), { wrapper });
   act(() => result.current());
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/login' }));
-  expect(localStorage.getItem('qc.serial.draft:a@x.com')).toBeNull();
-  expect(localStorage.getItem('qc.serial.draft:b@x.com')).toBeNull();
-  expect(localStorage.getItem('tema')).toBe('gelap');
+  expect(localStorage.getItem('qc.serial.draft:a@x.com')).toBe('[]');
+  expect(localStorage.getItem('qc.serial.draft:b@x.com')).toBe('[]');
 });
 
-test('draf dibuang dan penulisan ditahan SEBELUM navigasi ke /login (halaman Catat yang dilepas tak menulis ulang)', async () => {
-  localStorage.setItem('qc.serial.draft:a@x.com', '[]');
-  let suspendedAtNavigate: boolean | null = null;
-  let draftAtNavigate: string | null = 'belum';
+test('penjaga halaman Catat dilepas SEBELUM navigasi ke /login', async () => {
+  let releasedAtNavigate: boolean | null = null;
   navigate.mockImplementationOnce(() => {
-    suspendedAtNavigate = draftWritesSuspended();
-    draftAtNavigate = localStorage.getItem('qc.serial.draft:a@x.com');
+    releasedAtNavigate = draftLogoutPending();
     return Promise.resolve();
   });
   const { result } = renderHook(() => useLogout(), { wrapper });
   act(() => result.current());
   await waitFor(() => expect(navigate).toHaveBeenCalled());
-  expect(suspendedAtNavigate).toBe(true);
-  expect(draftAtNavigate).toBeNull();
+  expect(releasedAtNavigate).toBe(true);
 });
 
 const checkEntry = {

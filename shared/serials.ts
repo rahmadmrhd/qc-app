@@ -284,6 +284,8 @@ export type SerialPairMode = 'pairwise' | 'columns';
 
 /** Mode Catat Serial: `new` menolak serial yang sudah tercatat, `recheck` menjadikannya cek ulang. */
 export type SerialRecordMode = 'new' | 'recheck';
+/** Panjang maks. bukti pencatat pada baris (`recorder`). */
+export const SERIAL_RECORDER_TOKEN_MAX = 300;
 /** Penolakan server pada mode `new`; web memakai teks yang sama untuk membuang tanda basi saat mode diganti. */
 export const SERIAL_ALREADY_RECORDED_MESSAGE =
   'Serial Number sudah tercatat. Pakai mode Cek Ulang bila ingin mengeceknya lagi.';
@@ -459,25 +461,6 @@ export function publicActorName(name: string): string {
  */
 export function proofMinimumOf(item: { proofRequired: boolean; proofMin: number }): number {
   return item.proofRequired ? item.proofMin : 0;
-}
-
-/**
- * BU yang boleh dipilih pada cek ulang lolos (spek serial unik se-sistem §1 butir 4): BU tulis pengguna yang sama
- * dengan BU saat ini atau BU yang belum pernah terlibat pada serial itu. BU yang pernah dilewati dan sudah
- * ditinggalkan (A lalu B: A) tidak boleh. Urutan `writableBuIds` dipertahankan, duplikat dibuang.
- */
-export function recheckBuCandidates(input: {
-  currentBuId: string;
-  involvedBuIds: readonly string[];
-  writableBuIds: readonly string[];
-}): string[] {
-  const involved = new Set(input.involvedBuIds);
-  const out: string[] = [];
-  for (const buId of input.writableBuIds) {
-    if (out.includes(buId)) continue;
-    if (buId === input.currentBuId || !involved.has(buId)) out.push(buId);
-  }
-  return out;
 }
 
 /** Hasil inject Country Lock terakhir satu perangkat, disimpan di `data.inject` kejadian `recorded`/`recheck`. */

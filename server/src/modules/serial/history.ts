@@ -16,7 +16,8 @@ interface CountRow {
 }
 
 /**
- * Riwayat per serial (tab linimasa): terbaru di atas (`seq` menurun), berkursor `seq` (kejadian dengan `seq` < kursor),
+ * Riwayat per serial (tab linimasa): menurut tanggal kejadian lalu `seq`, terbaru di atas (impor berkas lama tak tampil
+ * sebagai kejadian terbaru); kursor = `seq` kejadian terakhir halaman (tanggalnya dibaca ulang dari baris itu),
  * dapat disaring per kelompok jenis dan per kasus. `counts` dihitung dari SATU kueri agregat atas seluruh kejadian
  * serial (tidak terpengaruh filter) agar badge tab tetap utuh. Kasus milik serial lain = hasil kosong, bukan galat.
  *
@@ -45,11 +46,13 @@ export async function serialHistory(
     binds.push(input.caseId);
   }
   if (input.cursor !== undefined) {
-    where.push('seq < ?');
-    binds.push(Number(input.cursor));
+    where.push(
+      '(occurred_on, seq) < ((SELECT occurred_on FROM serial_events WHERE serial_id = ? AND seq = ?), ?)',
+    );
+    binds.push(serialId, Number(input.cursor), Number(input.cursor));
   }
   const rows = await env.DB.prepare(
-    `SELECT id, case_id, seq, type, occurred_on, created_at, actor_name, actor_team, message, changes_json, data_json FROM serial_events WHERE ${where.join(' AND ')} ORDER BY seq DESC LIMIT ?`,
+    `SELECT id, case_id, seq, type, occurred_on, created_at, actor_name, actor_team, message, changes_json, data_json FROM serial_events WHERE ${where.join(' AND ')} ORDER BY occurred_on DESC, seq DESC LIMIT ?`,
   )
     .bind(...binds, limit + 1)
     .all<SerialEventRow>();

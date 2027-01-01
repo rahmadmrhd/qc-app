@@ -12,12 +12,26 @@ export const INJECT_QUEUE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 interface Waiting {
   savedAt: string;
   inject: SerialInject | null;
+  /** Bukti pencatat baris; dikirim bersama hasilnya. */
+  recorder?: string;
+}
+
+interface Queued {
+  inject: SerialInject;
+  recorder?: string;
+  /** Penolakan pertama server; batas 7 hari dihitung dari sini. */
+  rejectedAt?: string;
 }
 
 interface Store {
   waiting: Map<string, Waiting>;
-  queue: Map<string, SerialInject>;
+  queue: Map<string, Queued>;
 }
+
+const optional = <K extends string>(name: K, value: unknown) =>
+  (typeof value === 'string' && value !== '' ? { [name]: value } : {}) as Partial<
+    Record<K, string>
+  >;
 
 /** Salinan memori bila `localStorage` menolak ditulis. */
 let memory: string | null = null;
@@ -35,13 +49,24 @@ function read(): Store {
   try {
     const raw = JSON.parse(memory ?? localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     for (const [serial, value] of entries(raw?.waiting)) {
-      const { savedAt, inject } = (value ?? {}) as { savedAt?: unknown; inject?: unknown };
+      const { savedAt, inject, recorder } = (value ?? {}) as Record<string, unknown>;
       if (typeof savedAt !== 'string') continue;
-      store.waiting.set(serial, { savedAt, inject: readSerialInject(inject) });
+      store.waiting.set(serial, {
+        savedAt,
+        inject: readSerialInject(inject),
+        ...optional('recorder', recorder),
+      });
     }
     for (const [serial, value] of entries(raw?.queue)) {
-      const inject = readSerialInject(value);
-      if (inject) store.queue.set(serial, inject);
+      const wrapped = (value ?? {}) as Record<string, unknown>;
+      // Bentuk lama: hasilnya langsung, tanpa pembungkus.
+      const inject = readSerialInject(wrapped.inject ?? value);
+      if (!inject) continue;
+      store.queue.set(serial, {
+        inject,
+        ...optional('recorder', wrapped.recorder),
+        ...optional('rejectedAt', wrapped.rejectedAt),
+      });
     }
   } catch {
     // Rusak atau tak terbaca = kosong.
@@ -59,10 +84,11 @@ function write(store: Store): void {
   }
 }
 
-function enqueue(store: Store, serial: string, inject: SerialInject): void {
+/** Hasil yang lebih baru menggantikan, sekaligus mengulang hitungan penolakan. */
+function enqueue(store: Store, serial: string, inject: SerialInject, recorder?: string): void {
   const known = store.queue.get(serial);
-  if (known && Date.parse(known.at) >= Date.parse(inject.at)) return;
-  store.queue.set(serial, inject);
+  if (known && Date.parse(known.inject.at) >= Date.parse(inject.at)) return;
+  store.queue.set(serial, { inject, ...optional('recorder', recorder) });
 }
 
 function announce(): void {
@@ -74,14 +100,19 @@ export function noteSavedInject(
   serial: string,
   inject: SerialInject | undefined,
   mayDiffer: boolean,
+  recorder?: string,
 ): void {
   const key = normalizeSerial(serial);
   const store = read();
   store.waiting.delete(key);
   const unverified = !inject || injectNeedsRecheck(inject);
   if (unverified) {
-    store.waiting.set(key, { savedAt: new Date().toISOString(), inject: inject ?? null });
-  } else if (mayDiffer) enqueue(store, key, inject);
+    store.waiting.set(key, {
+      savedAt: new Date().toISOString(),
+      inject: inject ?? null,
+      ...optional('recorder', recorder),
+    });
+  } else if (mayDiffer) enqueue(store, key, inject, recorder);
   write(store);
   if (!unverified && mayDiffer) announce();
 }
@@ -97,7 +128,7 @@ export function noteLateInject(serial: string, inject: SerialInject): void {
   if (unverified) store.waiting.set(key, { ...waiting, inject });
   else {
     store.waiting.delete(key);
-    enqueue(store, key, inject);
+    enqueue(store, key, inject, waiting.recorder);
   }
   write(store);
   if (!unverified) announce();
@@ -107,20 +138,35 @@ export function waitingInject(serial: string): SerialInject | undefined {
   return read().waiting.get(normalizeSerial(serial))?.inject ?? undefined;
 }
 
-export function queuedInjects(): [string, SerialInject][] {
-  return [...read().queue];
+/** `[serial, hasil]`, ditambah bukti pencatat bila ada. */
+export function queuedInjects(): [string, SerialInject, string?][] {
+  return [...read().queue].map(([serial, { inject, recorder }]) =>
+    recorder ? [serial, inject, recorder] : [serial, inject],
+  );
 }
 
 /** Hanya membuang entri yang sama: hasil lebih baru dapat masuk selagi kiriman berjalan. */
 export function dropQueuedInject(serial: string, at: string): void {
   const store = read();
-  if (store.queue.get(serial)?.at !== at) return;
+  if (store.queue.get(serial)?.inject.at !== at) return;
   store.queue.delete(serial);
   write(store);
 }
 
 export const isInjectExpired = (at: string, now: number): boolean =>
   !(now - Date.parse(at) <= INJECT_QUEUE_MAX_AGE_MS);
+
+/** Server menolak hasil ini. `expired` = sudah 7 hari sejak penolakan pertama, dan entrinya dibuang. */
+export function markInjectRejected(serial: string, at: string, now: number): 'kept' | 'expired' {
+  const store = read();
+  const entry = store.queue.get(serial);
+  if (entry?.inject.at !== at) return 'kept';
+  const expired = entry.rejectedAt !== undefined && isInjectExpired(entry.rejectedAt, now);
+  if (expired) store.queue.delete(serial);
+  else entry.rejectedAt ??= new Date(now).toISOString();
+  write(store);
+  return expired ? 'expired' : 'kept';
+}
 
 /** Yang tak kunjung terverifikasi dalam 7 hari dibuang diam-diam. */
 export function purgeWaitingInjects(now: number): void {

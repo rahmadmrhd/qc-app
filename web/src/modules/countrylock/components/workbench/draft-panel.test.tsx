@@ -1,9 +1,10 @@
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { StagingRow } from '@/modules/serial/lib/draft';
+import { markSending } from '@/modules/serial/lib/saved-rows';
 import { makeRow } from '@/modules/serial/test-support';
 import { mockMatchMedia } from '@/test/match-media';
 import { DraftPanel } from './draft-panel';
@@ -109,4 +110,44 @@ test('Tipe berform di katalog: ditandai belum diisi', () => {
   } as never);
   expect(screen.getByText('Form belum diisi')).toBeInTheDocument();
   expect(screen.getByText('Lengkapi Form QC')).toBeInTheDocument();
+});
+
+test('baris yang masih dikirim tidak bisa dihapus dari daftar hanya-baca', async () => {
+  setup(TWO());
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua baris' }));
+  await userEvent.click(
+    within(screen.getByRole('region', { name: 'Aksi baris terpilih' })).getByRole('button', {
+      name: 'Hapus',
+    }),
+  );
+  // Kiriman mulai selagi dialog konfirmasi terbuka.
+  let release = () => {};
+  act(() => {
+    release = markSending(['a']);
+  });
+  await userEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: /^Hapus/ }),
+  );
+  expect(latest.map((r) => r.serial)).toEqual(['AAA111']);
+  // Pilihan lama pada baris terkunci tidak memunculkan bar aksi yang tak melakukan apa-apa.
+  expect(screen.queryByRole('region', { name: 'Aksi baris terpilih' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Hapus AAA111' })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: 'Pilih baris AAA111' })).toBeDisabled();
+  expect(screen.getByText(/Sedang dikirim/)).toBeInTheDocument();
+  act(() => release());
+  expect(screen.getByRole('button', { name: 'Hapus AAA111' })).toBeEnabled();
+});
+
+test('baris terpilih yang terkunci lalu tersaring keluar: tidak merender tanpa henti, dilepas sesudah kunci lepas', async () => {
+  setup([row('a', 'AAA111', { selected: true }), row('b', 'BBB222')]);
+  let release = () => {};
+  act(() => {
+    release = markSending(['a']);
+  });
+  await userEvent.type(search(), 'BBB');
+  const before = latest;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(latest).toBe(before);
+  act(() => release());
+  expect(latest.every((r) => !r.selected)).toBe(true);
 });

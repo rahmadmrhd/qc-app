@@ -1,7 +1,7 @@
 import type { DbStatement, Preparer } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { appError } from '@server/core/errors';
-import type { UserContext } from '@server/modules/access/context';
+import type { SerialActor } from '@server/modules/serial/recorder';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { serialProofJobStmt } from './job';
 import { claimDraftStmts, findProofsByIds } from './repo';
@@ -18,7 +18,8 @@ export const PROOF_UNKNOWN_MESSAGE = 'Ada foto yang tidak dikenal atau sudah dip
 export const PROOF_EXPIRED_MESSAGE = 'Foto sudah kedaluwarsa, unggah ulang';
 
 export interface ProofAttachContext {
-  user: UserContext;
+  /** Foto boleh milik pencatat (`effective`) atau penyimpan (`saver`). */
+  actor: SerialActor;
   serialId: string;
   eventId: string;
   /** Data cap tanpa waktu; `savedAt` diisi dari `now` (waktu server saat Simpan). */
@@ -41,22 +42,29 @@ export async function planProofAttach(
   }
   if (new Set(ids).size !== ids.length) invalid(PROOF_UNKNOWN_MESSAGE);
   const found = new Map((await findProofsByIds(env.DB, ids)).map((row) => [row.id, row] as const));
+  const { effective, saver, recorderEmail = saver.email } = ctx.actor;
+  const owners = new Set([effective.email, saver.email, recorderEmail]);
+  // Klaim CAS memakai email pemilik fotonya, jadi dikelompokkan per pemilik.
+  const byOwner = new Map<string, string[]>();
   for (const id of ids) {
     const row = found.get(id);
     // Baris tak ada = sudah disapu (atau id sembarang): jawaban yang sama tidak membuka apa pun tentang foto orang lain.
     if (!row) invalid(PROOF_EXPIRED_MESSAGE);
-    if (row.state !== 'draft' || row.createdBy !== ctx.user.email) invalid(PROOF_UNKNOWN_MESSAGE);
+    if (row.state !== 'draft' || !owners.has(row.createdBy)) invalid(PROOF_UNKNOWN_MESSAGE);
+    byOwner.set(row.createdBy, [...(byOwner.get(row.createdBy) ?? []), id]);
   }
   const snapshotJson = JSON.stringify({ ...ctx.snapshot, savedAt: ctx.now });
   return [
-    ...claimDraftStmts(env.DB, {
-      ids,
-      email: ctx.user.email,
-      serialId: ctx.serialId,
-      eventId: ctx.eventId,
-      snapshotJson,
-      now: ctx.now,
-    }),
+    ...[...byOwner].flatMap(([email, owned]) =>
+      claimDraftStmts(env.DB, {
+        ids: owned,
+        email,
+        serialId: ctx.serialId,
+        eventId: ctx.eventId,
+        snapshotJson,
+        now: ctx.now,
+      }),
+    ),
     ...ids.map((id) => serialProofJobStmt(env, id)),
   ];
 }

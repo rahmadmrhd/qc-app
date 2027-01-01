@@ -193,10 +193,14 @@ beforeEach(() => {
   });
 });
 
-test('Cek ulang lolos: field BU bawaan BU saat ini; BU yang pernah ditinggalkan tidak ditawarkan', async () => {
+test('Cek ulang lolos: field BU bawaan BU saat ini; BU yang pernah ditinggalkan boleh dipilih lagi', async () => {
   renderDialog(MOVED);
   await expectLinkValue(screen, 'Business Unit', 'BU2 - BU2');
-  expect(await linkOptionNames(screen, 'Business Unit')).toEqual(['BU2 - BU2', 'BU3 - BU3']);
+  expect(await linkOptionNames(screen, 'Business Unit')).toEqual([
+    'BU2 - BU2',
+    'BU1 - BU1',
+    'BU3 - BU3',
+  ]);
 });
 
 test('tanpa mengganti BU, buId tidak dikirim (kosong = BU saat ini)', async () => {

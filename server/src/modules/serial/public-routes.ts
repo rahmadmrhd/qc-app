@@ -59,6 +59,18 @@ const NOT_FOUND_MESSAGE = 'Laporan tidak ditemukan atau tautan sudah tidak berla
 const EVENTS_MAX = 500;
 const FILE_ID_MAX_LENGTH = 100;
 const FILE_REF_MESSAGES_MAX = 200;
+/** Field perubahan yang boleh tampil publik; field lain (catatan, Item, sample, tanggal uji) tetap internal. */
+const PUBLIC_CHANGE_FIELDS = new Set([
+  'status',
+  'stickers',
+  'custody',
+  'location',
+  'serial',
+  'bu',
+  'units',
+]);
+/** Saat mengambil alih catatan lama, lokasi dan posisinya ikut internal. */
+const TAKE_OVER_PUBLIC_FIELDS = new Set(['status', 'stickers']);
 
 const STATUS_SET: readonly string[] = SERIAL_STATUSES;
 const CUSTODY_SET: readonly string[] = SERIAL_CUSTODIES;
@@ -274,6 +286,15 @@ async function resolvePublicTarget(c: PublicContext, token: string): Promise<Pub
           .bind(reporterEmail)
           .first<{ name: string }>();
 
+  // Laporan yang disimpan orang lain (`data.savedBy`): pelapor = pencatat, nama penyimpan tak boleh tampil di publik.
+  const openedBy = await c.env.DB.prepare(
+    `SELECT e.actor_name, e.data_json FROM serial_events e JOIN serial_cases sc ON sc.id = e.case_id JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.type = 'report_failure' AND (sc.report_id = ? OR sc.id = ?) ORDER BY e.created_at, e.seq, e.id LIMIT 1`,
+  )
+    .bind(report?.id.trim() ?? '-', legacyCase?.id.trim() ?? '-')
+    .first<{ actor_name: string; data_json: string }>();
+  const recorderName =
+    openedBy && safeParseObj(openedBy.data_json).savedBy ? openedBy.actor_name : '';
+
   const buRow =
     report && report.bu_id.trim() !== first.bu_id.trim()
       ? await c.env.DB.prepare('SELECT code, name FROM business_units WHERE id = ?')
@@ -291,7 +312,7 @@ async function resolvePublicTarget(c: PublicContext, token: string): Promise<Pub
     closedOn,
     isOpen,
     outcome,
-    reporterName: publicActorName(reporterUser?.name ?? reporterEmail),
+    reporterName: publicActorName(recorderName || (reporterUser?.name ?? reporterEmail)),
     expiresOn,
     note: report?.note ?? '',
     photoIds: report ? parsePhotoIdsJson(report.photo_ids) : [],
@@ -409,7 +430,13 @@ publicSerialApp.get('/serial-reports/:token', async (c) => {
         : [];
       const rawType = row.type.trim();
       const type = (EVENT_SET.includes(rawType) ? rawType : 'note') as SerialEventType;
-      const changes = event.changes.map((ch) => ({ field: ch.field, from: ch.from, to: ch.to }));
+      // Daftar putih: pindah BU atau hidup lagi mencatat isi catatan lama (hanya untuk linimasa internal).
+      const takenOver =
+        event.type === 'report_failure' && Boolean(event.data.bu || event.data.restored);
+      const publicFields = takenOver ? TAKE_OVER_PUBLIC_FIELDS : PUBLIC_CHANGE_FIELDS;
+      const changes = event.changes
+        .filter((ch) => publicFields.has(ch.field))
+        .map((ch) => ({ field: ch.field, from: ch.from, to: ch.to }));
       const stage =
         type === 'declare_broken'
           ? 'broken'

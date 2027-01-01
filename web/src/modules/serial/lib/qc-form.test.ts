@@ -10,6 +10,7 @@ import {
   carryRecheckSeed,
   collectPendingFailedRows,
   failNoteProblem,
+  handOverReportPhotos,
   parseStagingQcForm,
   photosProblem,
   qcFormSummary,
@@ -17,6 +18,7 @@ import {
   rowFailNoteMissing,
   rowVerdict,
   type StagingQcForm,
+  splitReportByRecorder,
   toPendingFailedUnits,
   toRowQcForm,
 } from './qc-form';
@@ -267,17 +269,15 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
       failNote: 'port LAN mati',
     });
     expect(units[1]?.serial2).toBe('S2');
-    // Cek ulang memakai BU serial saat ini, menandai isExisting, membawa testDate baris, dan mencatat BU tujuan yang diabaikan.
+    // Cek ulang pindah BU: dilaporkan sebagai unit baru di BU baris.
     expect(units[2]).toEqual({
       clientId: 'd',
       serial: 'SN-d',
-      buId: 'bu1',
-      buLabel: 'NET - Networking',
+      buId: 'bu-other',
+      buLabel: 'OTH - Other',
       itemLabel: 'Zyra AX3000',
       testDate: '2026-12-18',
       failNote: 'cek ulang gagal',
-      isExisting: true,
-      ignoredTargetBuLabel: 'OTH - Other',
     });
   });
 });
@@ -306,8 +306,8 @@ describe('buildNewReportChunks', () => {
       }),
       row('cid-ex', {
         serial: 'EX2',
-        buId: 'b2',
-        buLabel: 'B2',
+        buId: 'b1',
+        buLabel: 'B1',
         testDate: '2026-12-15',
         locationId: 'loc-jkt',
         note: 'catatan cek ulang',
@@ -460,7 +460,7 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
     expect(withForm.verdict).toBeUndefined();
   });
 
-  it('applyRowVerdict: cek ulang Tidak lolos kembali ke BU serial saat ini', () => {
+  it('applyRowVerdict: cek ulang Tidak lolos tetap di BU baris (pindah BU)', () => {
     const existingRow = row('c', {
       buId: 'bu2',
       buLabel: 'X - Lain',
@@ -479,8 +479,8 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
       },
     });
     const next = applyRowVerdict(existingRow, 'fail', 'x');
-    expect(next.buId).toBe('bu1');
-    expect(next.stickers).toBeNull();
+    expect(next.buId).toBe('bu2');
+    expect(next.stickers).toEqual(existingRow.stickers);
   });
 
   it('baris tanpa Form QC yang Tidak lolos masuk laporan rusak tanpa qcForm', () => {
@@ -495,5 +495,46 @@ describe('hasil baris (Lolos / Tidak lolos) untuk semua item', () => {
     const unit = chunk?.input.units[0];
     expect(unit).toMatchObject({ kind: 'new', unitNote: 'LAN mati' });
     expect(unit && 'qcForm' in unit).toBe(false);
+  });
+});
+
+describe('pemecahan laporan per pencatat', () => {
+  const by = (id: string, email: string) =>
+    row(id, {
+      serial: id,
+      buId: 'b1',
+      qcForm: qc({ verdict: 'fail', failNote: 'rusak' }),
+      recorder: { name: email, email, proof: `bukti-${email}` },
+    });
+  const build = (rows: StagingRow[]) => {
+    let seq = 0;
+    const nextId = () => `rep-${++seq}`;
+    const [chunk] = buildNewReportChunks(
+      rows,
+      { note: 'n', openedOn: '2026-12-18', photoIds: ['p'] },
+      nextId,
+    );
+    return chunk && splitReportByRecorder(chunk, nextId);
+  };
+
+  it('satu pencatat: tidak dipecah', () => {
+    expect(build([by('a', 'x'), by('b', 'x')])).toBeNull();
+  });
+
+  it('dikelompokkan menurut bukti: bukti kedaluwarsa tidak menggagalkan bukti sah orang yang sama', () => {
+    const stale = by('b', 'x');
+    const parts = build([
+      by('a', 'x'),
+      { ...stale, recorder: { name: 'x', email: 'x', proof: 'bukti-lama' } },
+    ]);
+    expect(parts?.map((part) => part.rows.map((entry) => entry.serial))).toEqual([['a'], ['b']]);
+  });
+
+  it('foto di bagian pertama; ditolak pasti = pindah ke bagian berikutnya', () => {
+    const parts = build([by('a', 'x'), by('b', 'y')]) ?? [];
+    expect(parts.map((part) => part.input.photoIds)).toEqual([['p'], []]);
+    expect(parts.map((part) => part.input.clientId)).toEqual(['rep-2', 'rep-3']);
+    handOverReportPhotos(parts, 0);
+    expect(parts[1]?.input.photoIds).toEqual(['p']);
   });
 });

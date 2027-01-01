@@ -1,10 +1,9 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectLinkValue, pickLink } from '@/test/link-field';
-import { clearAllDrafts } from '../lib/draft-store';
 import { testMe } from '../test-support';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -94,7 +93,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  clearAllDrafts();
+  cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   apiMock.mockReset();
 });

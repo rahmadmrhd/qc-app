@@ -142,6 +142,7 @@ export interface QcResultView {
 }
 
 interface EventRow {
+  seq: number | string;
   type: string;
   occurred_on: string;
   created_at: string;
@@ -162,6 +163,29 @@ function parseData(text: string): Record<string, unknown> {
   } catch {
     return out;
   }
+}
+
+/**
+ * BU serial pada urutan kejadian `seq` menurut perpindahan (`data.bu`): tujuan pindah terakhir sebelum itu, atau asal
+ * pindah pertama sesudahnya; `''` bila serial tak pernah pindah. Rentang `first_at`/`left_at` tak cukup karena serial
+ * boleh kembali ke BU lama.
+ */
+async function buIdAtSeq(db: Db, serialId: string, seq: number): Promise<string> {
+  const rows = await db
+    .prepare(
+      `SELECT e.seq, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.serial_id = ? AND LOCATE('"bu":', e.data_json) > 0 ORDER BY e.seq`,
+    )
+    .bind(serialId)
+    .all<{ seq: number | string; data_json: string }>();
+  let found = '';
+  for (const row of rows.results) {
+    const move = parseData(row.data_json).bu as { fromId?: unknown; toId?: unknown } | undefined;
+    const after = Number(row.seq) > seq;
+    const id = after ? move?.fromId : move?.toId;
+    if (after) return found !== '' ? found : typeof id === 'string' ? id.trim() : '';
+    if (typeof id === 'string') found = id.trim();
+  }
+  return found;
 }
 
 /** Foto bukti entri ini: hanya untuk serial hidup (tabel anak diperiksa lewat induknya). */
@@ -196,7 +220,7 @@ export async function loadQcResultView(
   const live = serial.deleted_at === '';
   const event = live
     ? await env.DB.prepare(
-        `SELECT e.type, e.occurred_on, e.created_at, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
+        `SELECT e.seq, e.type, e.occurred_on, e.created_at, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
       )
         .bind(record.eventId, record.serialId)
         .first<EventRow>()
@@ -255,8 +279,11 @@ export async function loadQcResultView(
     const eventTs = (event?.created_at ?? '').trim() || record.createdAt.trim();
     if (eventTs !== '') {
       const history = await loadBuHistory(env.DB, record.serialId);
-      const matched = history.find(
-        (entry) => entry.first_at <= eventTs && (entry.left_at === '' || entry.left_at > eventTs),
+      const movedTo = event ? await buIdAtSeq(env.DB, record.serialId, Number(event.seq)) : '';
+      const matched = history.find((entry) =>
+        movedTo !== ''
+          ? entry.bu_id.trim() === movedTo
+          : entry.first_at <= eventTs && (entry.left_at === '' || entry.left_at > eventTs),
       );
       if (matched) {
         buId = matched.bu_id.trim();

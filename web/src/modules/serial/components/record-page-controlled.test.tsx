@@ -26,7 +26,13 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: apiMock,
 }));
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+  toast: {
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
 }));
 
 let me: MeDto;
@@ -642,3 +648,180 @@ test('saved: nomor yang diganti selagi kiriman berjalan tidak mengambil hasil in
   expect(entry.row.serial).toBe('AAA111');
   expect(entry.row.inject).toBeUndefined();
 });
+
+const failedRows = (serials: string[], recorders: string[]) =>
+  seedRows(serials).map((row, index) => ({
+    ...row,
+    verdict: 'fail' as const,
+    failNote: 'Mati',
+    recorder: {
+      name: recorders[index] ?? '',
+      email: `${recorders[index]}@x.y`,
+      proof: `bukti-${recorders[index]}`,
+    },
+  }));
+
+type SentReport = { clientId: string; units: { serial: string; recorder?: string }[] };
+
+function reportApi(refuse: (report: SentReport) => ApiError | null) {
+  const reports: SentReport[] = [];
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id !== 'serialReports.create') return optionsApi(id, input);
+    const report = structuredClone(input) as unknown as SentReport;
+    reports.push(report);
+    const error = refuse(report);
+    return error
+      ? Promise.reject(error)
+      : Promise.resolve({ id: 'r1', number: 'LP-1', activeUnitCount: 1, units: [] });
+  });
+  return reports;
+}
+
+async function sendReport(count: number) {
+  const [save] = await screen.findAllByRole('button', {
+    name: new RegExp(`^Simpan ${count} serial`),
+  });
+  await userEvent.click(save as HTMLElement);
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: /^Laporan rusak wajib/ });
+  await userEvent.type(within(dialog).getByLabelText(/Catatan laporan/), 'Catatan');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Buat laporan & simpan' }));
+}
+
+test('laporan campuran ditolak FORBIDDEN dipecah per pencatat; hanya baris tanpa hak yang gagal', async () => {
+  const reports = reportApi((report) =>
+    report.units.some((unit) => unit.recorder === 'bukti-b')
+      ? new ApiError('FORBIDDEN', 'Pencatat tidak punya hak', '-')
+      : null,
+  );
+  const replace = vi.fn();
+  renderHarness({
+    initial: failedRows(['AAA111', 'BBB222', 'CCC333'], ['a', 'b', 'a']),
+    onReplace: replace,
+  });
+  await sendReport(3);
+  await waitFor(() => expect(reports).toHaveLength(3));
+  expect(reports.map((report) => report.units.map((unit) => unit.serial).sort())).toEqual([
+    ['AAA111', 'BBB222', 'CCC333'],
+    ['AAA111', 'CCC333'],
+    ['BBB222'],
+  ]);
+  expect(new Set(reports.map((report) => report.clientId)).size).toBe(3);
+  const kept = () => (replace.mock.lastCall?.[0] ?? []) as StagingRow[];
+  await waitFor(() => expect(kept().map((row) => row.serial)).toEqual(['BBB222']));
+  expect(await screen.findByText('Pencatat tidak punya hak')).toBeInTheDocument();
+});
+
+test('galat tak pasti tidak dipecah: kiriman ulang memakai clientId dan isi yang sama', async () => {
+  const reports = reportApi(() => new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+  renderHarness({ initial: failedRows(['AAA111', 'BBB222'], ['a', 'b']), onReplace: vi.fn() });
+  await sendReport(2);
+  await screen.findByText(/Penyimpanan terhenti/);
+  await userEvent.click(screen.getAllByRole('button', { name: 'Coba lagi' })[0] as HTMLElement);
+  const confirm = screen.queryByRole('alertdialog');
+  if (confirm) {
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+    );
+  }
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]).toEqual(reports[0]);
+});
+
+test('bagian pecahan yang putus saat kirim ulang tetap disimpan: clientId dan isi sama', async () => {
+  const errors = [
+    new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'),
+    new ApiError('FORBIDDEN', 'Pencatat tidak punya hak', '-'),
+    new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'),
+  ];
+  const reports = reportApi(() => errors.shift() ?? null);
+  renderHarness({ initial: failedRows(['AAA111', 'BBB222'], ['a', 'b']), onReplace: vi.fn() });
+  const retry = async () => {
+    await screen.findByText(/Penyimpanan terhenti/);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Coba lagi' })[0] as HTMLElement);
+    const confirm = screen.queryByRole('alertdialog');
+    if (confirm) {
+      await userEvent.click(
+        within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+      );
+    }
+  };
+  await sendReport(2);
+  await waitFor(() => expect(reports).toHaveLength(1));
+  await retry();
+  await waitFor(() => expect(reports).toHaveLength(3));
+  await retry();
+  await waitFor(() => expect(reports.length).toBeGreaterThan(3));
+  expect(reports[3]).toEqual(reports[2]);
+});
+
+test.each(['sukses', 'putus'])(
+  'terkontrol: ditinggalkan saat mengirim, baris terkunci lalu mengikuti jawaban (%s)',
+  async (answer) => {
+    const held: { resolve(): void; reject(error: Error): void }[] = [];
+    apiMock.mockImplementation((id: string, input: { rows: { clientId: string }[] }) => {
+      if (id !== 'serials.saveBatch') return optionsApi(id, input);
+      return new Promise((resolve, reject) => {
+        held.push({
+          reject,
+          resolve: () =>
+            resolve({
+              results: input.rows.map((row) => ({
+                clientId: row.clientId,
+                result: 'created',
+                id: 's1',
+                message: '',
+                serial: '',
+              })),
+            }),
+        });
+      });
+    });
+    // Pemilik draft hidup lebih lama daripada halamannya, seperti runtime Country Lock.
+    const owner = { rows: seedRows(['AAA111']) };
+    function Owner({ show }: { show: boolean }) {
+      const [rows, setRows] = useState(owner.rows);
+      const draft: DraftControl = {
+        rows,
+        replace: (change) => {
+          owner.rows = typeof change === 'function' ? change(owner.rows) : change;
+          setRows(owner.rows);
+        },
+      };
+      return show ? <RecordPage draft={draft} /> : null;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (show: boolean) => (
+      <QueryClientProvider client={client}>
+        <Owner show={show} />
+      </QueryClientProvider>
+    );
+    const view = render(tree(true));
+    await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Simpan/ }),
+    );
+    await waitFor(() => expect(held).toHaveLength(1));
+    view.rerender(tree(false));
+    view.rerender(tree(true));
+    expect(screen.getByRole('button', { name: 'Detail AAA111' })).toBeDisabled();
+    await act(async () => {
+      if (answer === 'sukses') held[0]?.resolve();
+      else held[0]?.reject(new Error('putus'));
+    });
+    if (answer === 'sukses') {
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Detail AAA111' })).not.toBeInTheDocument(),
+      );
+      expect(owner.rows).toEqual([]);
+    } else {
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Detail AAA111' })).toBeEnabled(),
+      );
+      expect(owner.rows[0]?.sentKey).toContain('AAA111');
+    }
+  },
+);

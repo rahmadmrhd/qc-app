@@ -20,7 +20,13 @@ import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
 import { QcFormBadge } from './qc-form-badge';
 import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
-import { RowBadges, rowStatus, type StagingTableProps, TONE_CLASS } from './staging-table';
+import {
+  RowBadges,
+  rowStatus,
+  SENDING_STATUS,
+  type StagingTableProps,
+  TONE_CLASS,
+} from './staging-table';
 
 export type StagingCardsProps = Pick<
   StagingTableProps,
@@ -30,9 +36,11 @@ export type StagingCardsProps = Pick<
   | 'onSelectMany'
   | 'onOpenDetail'
   | 'disabled'
+  | 'lockedIds'
   | 'readOnly'
   | 'positions'
   | 'defaultStickers'
+  | 'ownEmail'
   | 'qcFormByItem'
   | 'failReportProblems'
 > & {
@@ -57,6 +65,7 @@ interface CardViewProps {
   onOpenDetail: StagingTableProps['onOpenDetail'];
   onVerdict?: StagingTableProps['onVerdict'];
   disabled: boolean;
+  locked: boolean;
   readOnly: boolean;
   /** Mode pilih (tekan lama): kotak centang tampil dan ketukan kartu mengubah pilihan. */
   selecting: boolean;
@@ -69,6 +78,7 @@ interface CardViewProps {
   defaultStickers: readonly StagingSticker[] | undefined;
   formRequired: boolean;
   failReportProblem: string | null;
+  ownEmail: string | undefined;
 }
 
 const CardView = memo(function CardView({
@@ -77,7 +87,8 @@ const CardView = memo(function CardView({
   onSelect,
   onOpenDetail,
   onVerdict,
-  disabled,
+  disabled: busy,
+  locked,
   readOnly,
   selecting,
   bind,
@@ -89,8 +100,12 @@ const CardView = memo(function CardView({
   defaultStickers,
   formRequired,
   failReportProblem,
+  ownEmail,
 }: CardViewProps) {
-  const status = rowStatus(row, { formRequired, failReportProblem });
+  const disabled = busy || locked;
+  const status = locked
+    ? SENDING_STATUS
+    : rowStatus(row, { formRequired, failReportProblem, ownEmail });
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
@@ -210,7 +225,7 @@ const CardView = memo(function CardView({
               <QcFormBadge qcForm={row.qcForm} />
             </span>
           ) : null}
-          <RowBadges row={row} defaultStickers={defaultStickers} />
+          <RowBadges row={row} defaultStickers={defaultStickers} ownEmail={ownEmail} />
         </button>
       }
       footer={
@@ -278,6 +293,7 @@ export function StagingCards({
   onOpenDetail,
   onVerdict,
   disabled = false,
+  lockedIds,
   readOnly = false,
   positions,
   uploadEntries,
@@ -288,6 +304,7 @@ export function StagingCards({
   defaultStickers,
   qcFormByItem,
   failReportProblems,
+  ownEmail,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -344,6 +361,7 @@ export function StagingCards({
             onOpenDetail={onOpenDetail}
             {...(onVerdict ? { onVerdict } : {})}
             disabled={disabled}
+            locked={lockedIds?.has(row.clientId) === true}
             readOnly={readOnly}
             selecting={selecting}
             bind={bind}
@@ -352,7 +370,8 @@ export function StagingCards({
             onCancelUpload={onCancelUpload}
             onUploadFiles={onUploadFiles}
             showStamp={showStamp}
-            defaultStickers={defaultStickers?.get(stickerPairOf(row).key)}
+            ownEmail={ownEmail}
+            defaultStickers={defaultStickers?.get(stickerPairOf(row, ownEmail).key)}
             formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
             failReportProblem={failReportProblems?.get(row.clientId) ?? null}
           />

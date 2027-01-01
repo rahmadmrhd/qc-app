@@ -220,3 +220,48 @@ describe('serials.updateInject', () => {
     expect(await events()).toHaveLength(0);
   });
 });
+
+describe('serials.updateInject dengan bukti pencatat', () => {
+  const B = SERIAL_USERS.both;
+  const sendAs = async (email: string, recorder: string, serial = 'AB12') =>
+    (await restCall(env, email, 'serials.updateInject', {
+      serial,
+      inject: inject(),
+      recorder,
+    })) as { ok: boolean; data?: Json; error?: Json };
+  const proofOf = async (email: string): Promise<string> =>
+    ((await restCall(env, email, 'auth.me', undefined)) as { data: { recorder: string } }).data
+      .recorder;
+  const actor = () =>
+    env.DB.prepare(
+      "SELECT e.actor_name, e.data_json, s.updated_by, s.bu_id FROM serial_events e JOIN serials s ON s.id = e.serial_id WHERE e.type = 'inject_updated'",
+    ).first<{ actor_name: string; data_json: string; updated_by: string; bu_id: string }>();
+  const nameOf = async (email: string): Promise<string> =>
+    (
+      await env.DB.prepare('SELECT name FROM users WHERE email = ?')
+        .bind(email)
+        .first<{ name: string }>()
+    )?.name ?? '';
+
+  test('dikirim akun lain: pelaku = pencatat, penyimpan dicatat, BU tetap', async () => {
+    expect((await sendAs(B, await proofOf(W))).data).toEqual({ recorded: true });
+    const row = await actor();
+    expect(row).toMatchObject({ actor_name: await nameOf(W), updated_by: W, bu_id: 'bu-a' });
+    expect(JSON.parse(row?.data_json ?? '{}').savedBy).toBe(await nameOf(B));
+  });
+
+  test('bukti tak sah: pelaku = penyimpan', async () => {
+    expect((await sendAs(B, 'bukan-bukti')).data).toEqual({ recorded: true });
+    expect(await actor()).toMatchObject({ actor_name: await nameOf(B), updated_by: B });
+  });
+
+  test('serial terhapus tetap NOT_FOUND dan tidak hidup lagi', async () => {
+    const proof = await proofOf(W);
+    await env.DB.prepare("UPDATE serials SET deleted_at = ? WHERE id = 'sn1'").bind(AT).run();
+    await env.DB.prepare("UPDATE serial_numbers SET deleted_at = ? WHERE serial_id = 'sn1'")
+      .bind(AT)
+      .run();
+    expect((await sendAs(B, proof)).error?.code).toBe('NOT_FOUND');
+    expect(await events()).toEqual([]);
+  });
+});

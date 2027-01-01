@@ -3,6 +3,7 @@ import { readMailLists } from '@server/core/mail-lists';
 import { readFilterList, readObject } from '@server/core/validate';
 import { BATCH_MAX } from '@shared/batch';
 import type {
+  ApiInput,
   ApplyStickersBatchInput,
   GetSerialCaseInput,
   GetSerialInput,
@@ -40,6 +41,7 @@ import {
   SERIAL_CUSTODIES,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  SERIAL_RECORDER_TOKEN_MAX,
   SERIAL_REPORT_LIMITS,
   SERIAL_STATUSES,
   SERVICE_DIAGNOSIS_STAGES,
@@ -143,6 +145,61 @@ export function validateSerialStickerOptions(raw: unknown): SerialStickerOptions
   return serialId === '' ? { itemId, buId } : { itemId, buId, serialId };
 }
 
+export function validateSerialRowStickerOptions(
+  raw: unknown,
+): ApiInput<'serials.rowStickerOptions'> {
+  const reader = readObject(raw);
+  const recorder = readRecorder(reader.raw('recorder'));
+  if (recorder === null) reader.fail('recorder', RECORDER_MESSAGE);
+  else if (recorder === undefined) reader.fail('recorder', 'Wajib diisi');
+  reader.done();
+  return { ...validateSerialStickerOptions(raw), recorder: recorder as string };
+}
+
+/**
+ * Pratinjau impor: jawabannya sejajar dengan masukan, jadi baris tak sah menolak SELURUH permintaan dan baris ganda
+ * dipertahankan.
+ */
+export function validateSerialImportPreview(raw: unknown): ApiInput<'serials.importPreview'> {
+  const reader = readObject(raw);
+  const buId = reader.str('buId', { required: true, max: 100 });
+  const list = reader.raw('rows');
+  const rows: ApiInput<'serials.importPreview'>['rows'] = [];
+  if (!Array.isArray(list) || list.length === 0) {
+    reader.fail('rows', 'Minimal satu baris');
+  } else if (list.length > SERIAL_LIMITS.batchRows) {
+    reader.fail('rows', `Maksimal ${SERIAL_LIMITS.batchRows} baris per permintaan`);
+  } else {
+    for (const [index, entry] of list.entries()) {
+      const source = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<
+        string,
+        unknown
+      >;
+      const read = (value: unknown): string | null => {
+        if (typeof value !== 'string' || value.length > 100) return null;
+        const serial = normalizeSerial(value);
+        return serialProblem(serial) === null ? serial : null;
+      };
+      const serial = read(source.serial);
+      const serial2 = (source.serial2 ?? '') === '' ? undefined : read(source.serial2);
+      const testDate = source.testDate;
+      if (
+        serial === null ||
+        serial2 === null ||
+        serial2 === serial ||
+        typeof testDate !== 'string' ||
+        !isIsoDate(testDate)
+      ) {
+        reader.fail('rows', `Baris #${index + 1} tidak valid`);
+        break;
+      }
+      rows.push({ serial, ...(serial2 === undefined ? {} : { serial2 }), testDate });
+    }
+  }
+  reader.done();
+  return { buId, rows };
+}
+
 export const ROW_CLIENT_ID = /^[A-Za-z0-9-]{8,100}$/;
 /** Batas pilihan stiker per baris (menjaga muatan terburuk 200 baris di bawah batas badan JSON). */
 export const SERIAL_PICKS_MAX = SERIAL_LIMITS.picksMax;
@@ -157,14 +214,14 @@ export function validateSaveSerialBatch(raw: unknown): SaveSerialBatchInput {
     reader.fail('rows', `Maksimal ${SERIAL_LIMITS.batchRows} baris per permintaan`);
   }
   const mode = reader.raw('mode');
-  if (mode !== undefined && mode !== 'new' && mode !== 'recheck') {
+  if (mode !== undefined && mode !== 'new' && mode !== 'recheck' && mode !== 'import') {
     reader.fail('mode', 'Mode tidak dikenal');
   }
   reader.done();
   if (!Array.isArray(rows)) throw appError('VALIDATION', 'Input tidak valid');
   return {
     rows: rows as SerialRowInput[],
-    ...(mode === 'new' || mode === 'recheck' ? { mode } : {}),
+    ...(mode === 'new' || mode === 'recheck' || mode === 'import' ? { mode } : {}),
   };
 }
 
@@ -184,6 +241,15 @@ export function readUnitPhotoIds(value: unknown, max: number): string[] | null {
   return ids;
 }
 
+/** Pesan tetap: bukti pencatat tidak pernah ikut pesan galat. */
+export const RECORDER_MESSAGE = 'Bukti pencatat tidak valid';
+
+/** Bukti pencatat opsional: kosong = tidak ada (`undefined`); bentuk tak sah = `null`. */
+export function readRecorder(value: unknown): string | undefined | null {
+  if (value === undefined || value === null || value === '') return undefined;
+  return typeof value === 'string' && value.length <= SERIAL_RECORDER_TOKEN_MAX ? value : null;
+}
+
 export type ParsedSerialRow =
   | { ok: true; row: SerialRowInput }
   | { ok: false; clientId: string; message: string };
@@ -199,7 +265,11 @@ export const SAME_SERIAL_MESSAGE = 'Serial ke-2 tidak boleh sama dengan serial p
 const noteHasImages = (note: string): boolean => extractFileRefs(note).length > 0;
 
 /** Validasi bentuk satu baris (aturan 1): serial dinormalisasi; tanggal uji tidak boleh di masa depan menurut `today` WIB. */
-export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
+export function parseSerialRow(
+  raw: unknown,
+  today: string,
+  mode?: SaveSerialBatchInput['mode'],
+): ParsedSerialRow {
   const source =
     typeof raw === 'object' && raw !== null && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
@@ -287,6 +357,15 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
     qcForm = readQcFormShape(source.qcForm) ?? undefined;
     if (qcForm === undefined) return fail('Form QC tidak valid');
   }
+  const recorder = readRecorder(source.recorder);
+  if (recorder === null) return fail(RECORDER_MESSAGE);
+  const sameDate = source.sameDate ?? undefined;
+  if (
+    sameDate !== undefined &&
+    (mode !== 'import' || (sameDate !== 'keep' && sameDate !== 'move'))
+  ) {
+    return fail('Pilihan BU untuk tanggal sama tidak valid');
+  }
   return {
     ok: true,
     row: {
@@ -304,6 +383,8 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
       ...(source.stickers === undefined ? {} : { stickers }),
       ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
       ...(qcForm === undefined ? {} : { qcForm }),
+      ...(recorder === undefined ? {} : { recorder }),
+      ...(sameDate === undefined ? {} : { sameDate }),
     },
   };
 }
@@ -962,8 +1043,10 @@ export function validateUpdateSerialInject(raw: unknown): UpdateSerialInjectInpu
   else if (inject.outcome !== 'success') {
     reader.fail('inject', 'Hanya hasil inject yang berhasil');
   }
+  const recorder = readRecorder(reader.raw('recorder'));
+  if (recorder === null) reader.fail('recorder', RECORDER_MESSAGE);
   reader.done();
-  return { serial, inject: inject as SerialInject };
+  return { serial, inject: inject as SerialInject, ...(recorder ? { recorder } : {}) };
 }
 
 /**

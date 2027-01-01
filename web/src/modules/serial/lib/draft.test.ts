@@ -425,7 +425,7 @@ test('modeProblem: hanya baris Country Lock Catat Baru yang tercatat dan belum p
   const recorded: StagingRow = {
     ...fresh,
     source: 'countrylock',
-    existing: { id: 'sn-1' } as StagingRow['existing'],
+    existing: { id: 'sn-1', buId: fresh.buId } as StagingRow['existing'],
   };
   expect(modeProblem(fresh)).toBeNull();
   expect(modeProblem(recorded)).toBe(RECORDED_ROW_MESSAGE);

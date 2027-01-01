@@ -49,6 +49,7 @@ import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
 import type { QcAnswers, QcFormField } from './qc-form';
 import type { QrExportStatus, QrLayout, QrLinkSource, QrNamePlacement, QrStyle } from './qrcode';
+import type { EntryOutcome } from './serial-outcome';
 import type { SerialQcPhotoDto } from './serial-qc-public';
 import type {
   WarehouseDispatchKind,
@@ -135,6 +136,8 @@ export interface MeDto {
    * perangkat (bukan di server), jadi ditawarkan lagi di tiap perangkat.
    */
   sharedAccount: boolean;
+  /** Bukti pencatat (30 hari) untuk baris draft desktop; bukan sesi, jangan masuk URL atau log. */
+  recorder?: string;
 }
 
 export interface UserDto {
@@ -2762,6 +2765,16 @@ export interface ApiContract {
     output: SerialCreatorOptionsPageDto;
   };
   'serials.stickerOptions': { input: SerialStickerOptionsInput; output: SerialStickerOptionsDto };
+  'serials.rowStickerOptions': {
+    input: SerialStickerOptionsInput & { recorder: string };
+    output: SerialStickerOptionsDto;
+  };
+  'serials.importPreview': {
+    /** Maks. 200 baris. */
+    input: { buId: string; rows: { serial: string; serial2?: string; testDate: string }[] };
+    /** Urut masukan. */
+    output: { rows: { outcome: EntryOutcome; currentBuCode?: string }[] };
+  };
   'serials.locationOptions': { input: null; output: SerialLocationOptionsDto };
   'serials.buOptions': { input: null; output: SerialBuOptionsDto };
   'serials.serviceLocations': { input: null; output: SerialLocationOptionsDto };
@@ -3381,6 +3394,10 @@ export interface SerialRowInput {
   proofPhotoIds?: string[];
   /** Hasil Form QC: WAJIB pada item berform, ditolak pada item tanpa form. Satu hasil per unit (pair = satu baris). */
   qcForm?: SerialRowQcForm;
+  /** Bukti pencatat baris (`MeDto.recorder` saat baris dibuat). */
+  recorder?: string;
+  /** Hanya mode `import`: tanggal sama di BU beda, tetap di BU sekarang atau pindah. */
+  sameDate?: 'keep' | 'move';
 }
 /** Jawaban Form QC satu baris; `versionId` boleh versi lama (versi usang diterima). */
 export interface SerialRowQcForm {
@@ -3402,6 +3419,8 @@ export interface UpdateSerialInjectInput {
   /** Nomor ke-1 atau ke-2 unit. */
   serial: string;
   inject: SerialInject;
+  /** Bukti pencatat baris (`MeDto.recorder` saat baris dibuat). */
+  recorder?: string;
 }
 
 export interface UpdateSerialInjectOutput {
@@ -3414,8 +3433,9 @@ export interface SaveSerialBatchInput {
   /**
    * Mode Catat. `new`: serial yang sudah tercatat dijawab `duplicate` (kiriman ulang ber-`clientId` sama tetap sukses);
    * `recheck` atau tidak dikirim: serial yang sudah ada menjadi cek ulang (perilaku klien lama).
+   * `import`: keputusan menurut tanggal catat (`entryOutcome`).
    */
-  mode?: SerialRecordMode;
+  mode?: SerialRecordMode | 'import';
 }
 export interface SaveSerialBatchOutput {
   results: SerialRowResult[];
@@ -3558,8 +3578,8 @@ export type SerialActInput =
       /** Bawaan `pass`. `fail` membuka laporan (catatan wajib). */
       result?: 'pass' | 'fail';
       /**
-       * Hanya hasil `pass`: BU tujuan (kosong = BU saat ini). Harus BU saat ini atau BU yang belum pernah terlibat pada
-       * serial (`recheckBuCandidates`) dan BU yang boleh ditulis pengguna. Hasil `fail` menolak field ini.
+       * Hanya hasil `pass`: BU tujuan (kosong = BU saat ini). BU aktif mana pun yang boleh ditulis pengguna,
+       * atau BU saat ini. Hasil `fail` menolak field ini.
        */
       buId?: string;
       /** Stiker yang DICENTANG: tiap id menambah 1 pada jumlah tempel dan memotong stok 1 di lokasi cek ulang. */
@@ -3871,6 +3891,7 @@ export type SerialReportUnitInput =
       qcForm?: SerialRowQcForm;
       unitNote: string;
       unitPhotoIds: string[];
+      recorder?: string;
     }
   | {
       kind: 'new';
@@ -3893,6 +3914,7 @@ export type SerialReportUnitInput =
       qcForm?: SerialRowQcForm;
       unitNote: string;
       unitPhotoIds: string[];
+      recorder?: string;
     };
 
 export interface CreateSerialReportInput {

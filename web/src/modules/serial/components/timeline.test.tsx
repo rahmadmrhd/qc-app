@@ -378,3 +378,35 @@ test('kejadian inject_updated berjudul "Hasil inject diperbarui" dan menampilkan
   expect(screen.getByText('Hasil inject diperbarui')).toBeInTheDocument();
   expect(screen.getByText(/Inject Country Lock berhasil: negara indonesia/)).toBeInTheDocument();
 });
+
+test('pencatatan baru, sesudah dihapus, riwayat impor, dan penyimpan lain diberi judulnya', () => {
+  render(
+    <Timeline
+      foldPrevious={false}
+      events={[
+        event(1, { type: 'recorded', data: { asNew: true, savedBy: 'Budi Simpan' } }),
+        event(2, {
+          type: 'recorded',
+          data: { restored: { deletedAt: '2026-12-01T01:00:00.000Z' } },
+        }),
+        event(3, { type: 'recheck', data: { historyOnly: true, entryBuCode: 'GDG' } }),
+      ]}
+    />,
+  );
+  expect(screen.getByText('Dicatat')).toBeInTheDocument();
+  expect(screen.getByText('Disimpan oleh Budi Simpan')).toBeInTheDocument();
+  expect(screen.getByText(/^Dicatat lagi sesudah dihapus 1 Des 2026/)).toBeInTheDocument();
+  expect(screen.getByText('Dicatat di BU GDG')).toBeInTheDocument();
+  expect(screen.getByText('Riwayat dari impor')).toBeInTheDocument();
+});
+
+test('order="date": impor berkas lama tidak menjadi "Terbaru"; halaman publik tetap menurut seq', () => {
+  const events = [event(1, { occurredOn: '2026-03-01' }), event(2, { occurredOn: '2026-01-05' })];
+  const { unmount } = render(
+    <Timeline events={events} order="date" foldPrevious={false} markLatest />,
+  );
+  expect(seqsShown()).toEqual(['2', '1']);
+  unmount();
+  render(<Timeline events={events} foldPrevious={false} markLatest />);
+  expect(seqsShown()).toEqual(['1', '2']);
+});

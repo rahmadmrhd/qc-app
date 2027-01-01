@@ -71,7 +71,7 @@ test('bulan/tahun dari nama berkas dan pola dari nama tab', () => {
 });
 
 describe('extractSheetRows', () => {
-  test('bulanan: tanggal dari tab, serial dinormalisasi, ganda lintas tab dan tanggal tak ada dilaporkan', () => {
+  test('bulanan: tanggal dari tab, serial dinormalisasi, ganda setanggal dilaporkan (beda tanggal dibawa), tanggal tak ada dilaporkan', () => {
     const out = run([
       {
         sheet: sheet(
@@ -80,6 +80,7 @@ describe('extractSheetRows', () => {
           [
             ['aa:bb:cc:dd:ee:ff', 'C9200'],
             ['', ''],
+            ['AA-BB-CC-DD-EE-FF', 'C9200'],
           ],
         ),
         date: { day: 28 },
@@ -89,6 +90,7 @@ describe('extractSheetRows', () => {
     ]);
     expect(out.rows.map((row) => [row.serial, row.testDate, row.type])).toEqual([
       ['AABBCCDDEEFF', '2024-02-28', 'C9200'],
+      ['AABBCCDDEEFF', '2024-02-29', ''],
       ['SN2', '2024-02-29', ''],
     ]);
     expect(out.rows[0]?.sample).toBeUndefined();
@@ -96,7 +98,7 @@ describe('extractSheetRows', () => {
       'Ganda, sudah ada di tab "28" baris 2',
       'Tanggal tidak sah',
     ]);
-    expect(out.perTab.map((tab) => tab.count)).toEqual([1, 1, 0]);
+    expect(out.perTab.map((tab) => tab.count)).toEqual([1, 2, 0]);
   });
 
   test('bulanan: kolom tanggal dari bulan atau tahun lain jadi masalah; hari saja mengikuti tab', () => {

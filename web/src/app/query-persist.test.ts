@@ -223,3 +223,20 @@ test('amplop versi 2 di bawah kunci sekarang juga ditolak', () => {
   expect(restoreQueryCache(client, owner)).toBe(0);
   expect(client.getQueryData(['qrcodes', 'list'])).toBeUndefined();
 });
+
+test.each([
+  ['peramban', false],
+  ['desktop', true],
+])('bukti pencatat di me tersimpan hanya di desktop (%s)', (_name, desktop) => {
+  if (desktop) window.qcBridge = {} as never;
+  login('a@x.com');
+  const client = new QueryClient();
+  const me = { email: 'a@x.com', recorder: 'bukti-rahasia' };
+  client.setQueryData(['auth', 'me'], me);
+  savePersistedQueryCache(client);
+  const raw = localStorage.getItem(PERSISTED_CACHE_KEY) ?? '';
+  expect(raw).toContain('a@x.com');
+  expect(raw.includes('bukti-rahasia')).toBe(desktop);
+  expect(client.getQueryData(['auth', 'me'])).toEqual(me);
+  delete (window as { qcBridge?: unknown }).qcBridge;
+});

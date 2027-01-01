@@ -235,6 +235,12 @@ export async function loadCase(db: Preparer, caseId: string): Promise<SerialCase
 export const EARLIER_CASE_EXISTS_SQL =
   'EXISTS (SELECT 1 FROM serial_cases c2 WHERE c2.serial_id = c.serial_id AND (c2.created_at < c.created_at OR (c2.created_at = c.created_at AND c2.id < c.id)))';
 
+/**
+ * Kondisi SQL (`c` = `serial_cases`): catatan serialnya sudah ada SEBELUM laporan kasus ini dibuka (ada kejadian selain
+ * `recorded`), pernah dihidupkan (`data.restored`), atau punya riwayat impor (kapan pun), jadi bukan "lahir dari laporan".
+ */
+export const RECORDED_BEFORE_CASE_SQL = `EXISTS (SELECT 1 FROM serial_events o JOIN serial_events p ON p.serial_id = o.serial_id WHERE o.serial_id = c.serial_id AND o.case_id = c.id AND o.type = 'report_failure' AND ((p.seq < o.seq AND p.type <> 'recorded') OR (p.seq <= o.seq AND LOCATE('"restored":', p.data_json) > 0) OR LOCATE('"historyOnly":true', p.data_json) > 0))`;
+
 /** Memeriksa apakah serial memiliki kasus lain yang dibuat lebih awal sebelum (`createdAt`, `caseId`). */
 export async function hasEarlierCase(
   db: Preparer,

@@ -123,15 +123,14 @@ describe('serials.act: cek ulang lolos dengan buId', () => {
     expect(event.data.bu).toMatchObject({ fromId: 'bu-a', toId: 'bu-b' });
   });
 
-  test('BU yang pernah ditinggalkan tidak bisa dipilih lagi', async () => {
+  test('BU yang pernah ditinggalkan boleh dimasuki lagi', async () => {
     await seedGood({ buId: 'bu-b' });
     await env.DB.prepare(
       "INSERT INTO serial_business_units (serial_id, bu_id, first_at, left_at) VALUES ('sn1', 'bu-a', '2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z')",
     ).run();
-    const out = await act('recheck', { buId: 'bu-a' });
-    expect(out.error?.code).toBe('VALIDATION');
-    expect(out.error?.fields?.buId ?? out.error?.message).toBeTruthy();
-    expect((await serialRow())?.bu_id).toBe('bu-b');
+    expect((await act('recheck', { buId: 'bu-a' })).ok).toBe(true);
+    expect((await serialRow())?.bu_id).toBe('bu-a');
+    expect((await lastEvent()).data.bu).toMatchObject({ fromId: 'bu-b', toId: 'bu-a' });
   });
 
   test('pengguna tanpa hak tulis di BU tujuan ditolak (VALIDATION generik), tanpa efek', async () => {

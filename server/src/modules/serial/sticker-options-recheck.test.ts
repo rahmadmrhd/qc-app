@@ -79,12 +79,12 @@ describe('penolakan: perilaku lama (NOT_FOUND) dengan jawaban seragam', () => {
     );
   });
 
-  test('BU yang pernah ditinggalkan', async () => {
-    // sn-b kini di BU B dan pernah di BU A (ditinggalkan): BU A tidak boleh dimasuki lagi.
+  test('BU yang pernah ditinggalkan boleh menjadi tujuan lagi', async () => {
+    // sn-b kini di BU B dan pernah di BU A (ditinggalkan).
     await env.DB.prepare(
       "INSERT INTO serial_business_units (serial_id, bu_id, first_at, left_at) VALUES ('sn-b', 'bu-a', '2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z')",
     ).run();
-    expectRejected(await options(W, { itemId: 'i-b', buId: 'bu-a', serialId: 'sn-b' }));
+    expect((await options(W, { itemId: 'i-b', buId: 'bu-a', serialId: 'sn-b' })).ok).toBe(true);
   });
 
   test('BU tujuan nonaktif (bukan BU saat ini); BU saat ini nonaktif tetap diizinkan', async () => {

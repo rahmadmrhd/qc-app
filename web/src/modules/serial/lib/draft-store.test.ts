@@ -2,13 +2,11 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { makeRow } from '../test-support';
 import { addSerials, type Defaults, type StagingRow } from './draft';
 import {
-  clearAllDrafts,
   clearDraft,
   loadDraft,
   loadDraftMode,
   NOT_GOOD_MESSAGE,
   parseDraftRows,
-  resumeDraftWrites,
   saveDraft,
   saveDraftMode,
 } from './draft-store';
@@ -37,7 +35,6 @@ function rows(count: number): StagingRow[] {
 }
 
 afterEach(() => {
-  resumeDraftWrites();
   vi.restoreAllMocks();
   localStorage.clear();
 });
@@ -97,7 +94,7 @@ test('JSON rusak, bukan larik, atau baris tak valid dan kembar menghasilkan sisa
   expect(loadDraft('a@x.com')).toEqual([row]);
 });
 
-test('draf kosong menghapus kunci; clearDraft dan clearAllDrafts hanya menyentuh kunci draf', () => {
+test('draf kosong menghapus kunci; clearDraft hanya menyentuh draf pemilik itu', () => {
   saveDraft('a@x.com', rows(1));
   saveDraft('b@x.com', rows(1));
   localStorage.setItem('qc.cache.v3', '{}');
@@ -107,10 +104,6 @@ test('draf kosong menghapus kunci; clearDraft dan clearAllDrafts hanya menyentuh
   clearDraft('a@x.com');
   expect(localStorage.getItem('qc.serial.draft:a@x.com')).toBeNull();
   expect(localStorage.getItem('qc.serial.draft:b@x.com')).not.toBeNull();
-  saveDraft('a@x.com', rows(1));
-  clearAllDrafts();
-  expect(localStorage.getItem('qc.serial.draft:a@x.com')).toBeNull();
-  expect(localStorage.getItem('qc.serial.draft:b@x.com')).toBeNull();
   expect(localStorage.getItem('qc.cache.v3')).toBe('{}');
 });
 
@@ -123,17 +116,6 @@ test('storage yang melempar tidak membuat apa pun gagal', () => {
   });
   expect(loadDraft('a@x.com')).toEqual([]);
   expect(() => clearDraft('a@x.com')).not.toThrow();
-  expect(() => clearAllDrafts()).not.toThrow();
-});
-
-test('setelah clearAllDrafts penulisan draf ditahan sampai resumeDraftWrites', () => {
-  const data = rows(2);
-  clearAllDrafts();
-  expect(saveDraft('a@x.com', data)).toBe(true);
-  expect(localStorage.getItem('qc.serial.draft:a@x.com')).toBeNull();
-  resumeDraftWrites();
-  expect(saveDraft('a@x.com', data)).toBe(true);
-  expect(loadDraft('a@x.com')).toEqual(data);
 });
 
 test('draf lama tanpa status dipulihkan; baris berstatus selain Lolos (draf 5b) menjadi baris bermasalah, tidak dibuang', () => {
@@ -277,8 +259,7 @@ test('mode tersimpan bersama draf; draf lama tanpa mode = Catat Baru; ikut terha
   clearDraft('a@x.id');
   expect(loadDraftMode('a@x.id')).toBe('new');
   saveDraftMode('b@x.id', 'recheck');
-  clearAllDrafts();
-  resumeDraftWrites();
+  clearDraft('b@x.id');
   expect(loadDraftMode('b@x.id')).toBe('new');
 });
 
@@ -291,7 +272,6 @@ test('penanda `attempted` bertahan setelah dimuat ulang', () => {
 });
 
 test('mode baris bertahan setelah dimuat ulang; draf lama tanpa mode memakai mode tersimpan', () => {
-  resumeDraftWrites();
   const { mode: _none, ...legacy } = makeRow('OLD');
   saveDraft('mode@test', [
     makeRow('NEW', { mode: 'new' }),

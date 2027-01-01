@@ -122,6 +122,47 @@ export function serialLookupQueryOptions(serial: string) {
   });
 }
 
+/** Nasib tiap baris impor bila disimpan sekarang (maks. `SERIAL_LIMITS.batchRows` per permintaan). */
+/** Berkas 10.000 baris = 50 pratinjau; tanpa batas, semuanya dikirim bersamaan. */
+const PREVIEW_PARALLEL = 3;
+let previewActive = 0;
+const previewWaiting: (() => void)[] = [];
+
+async function limitedPreview<T>(signal: AbortSignal, job: () => Promise<T>): Promise<T> {
+  while (previewActive >= PREVIEW_PARALLEL) {
+    await new Promise<void>((resolve) => previewWaiting.push(resolve));
+  }
+  previewActive++;
+  try {
+    // BU atau berkas sudah berganti selagi antre.
+    signal.throwIfAborted();
+    return await job();
+  } finally {
+    previewActive--;
+    previewWaiting.shift()?.();
+  }
+}
+
+export function serialImportPreviewQueryOptions(
+  buId: string,
+  rows: readonly { serial: string; serial2?: string; testDate: string }[],
+) {
+  return queryOptions({
+    queryKey: [...serialKeys.all, 'importPreview', buId, rows] as const,
+    queryFn: ({ signal }) =>
+      limitedPreview(signal, () => api('serials.importPreview', { buId, rows: [...rows] })),
+    networkMode: 'always',
+    // Selama kuncinya sama (BU dan isi baris), kueri yang sempat dimatikan (gerbang Barang Masuk) tidak diulang.
+    // Tidak menjadi basi sesudah simpan: halaman tak memakai pratinjau lagi, dan `gcTime: 0` membuangnya begitu baris
+    // dikosongkan atau halaman ditutup.
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /**
  * Serial yang sudah tercatat, dicari sekaligus untuk draft Catat (maks. `SERIAL_LIMITS.batchRows` per permintaan;
  * pemanggil memecahnya). Selalu segar: status serial (laporan aktif, Rusak) berubah-ubah.
@@ -303,16 +344,24 @@ export function serialBuOptionsQueryOptions() {
 /**
  * Stiker yang berlaku bagi (item, BU): bahan daftar centang stiker. `serialId` HANYA untuk baris/dialog Cek ulang
  * (serial yang sudah ada): server lalu tidak menuntut item aktif dan terlihat. Tanpa `serialId` tidak dikirim.
+ * `recorder` = pencatat baris bila bukan akun yang masuk: daftarnya menurut hak orang itu. Buktinya hanya ada di badan
+ * permintaan, tidak di kunci query atau URL.
  */
-export function serialStickerOptionsQueryOptions(itemId: string, buId: string, serialId?: string) {
+export function serialStickerOptionsQueryOptions(
+  itemId: string,
+  buId: string,
+  serialId?: string,
+  recorder?: { email: string; proof: string },
+) {
+  const key = serialKeys.stickerOptions(itemId, buId, serialId);
   return queryOptions({
-    queryKey: serialKeys.stickerOptions(itemId, buId, serialId),
-    queryFn: () =>
-      api('serials.stickerOptions', {
-        itemId,
-        buId,
-        ...(serialId ? { serialId } : {}),
-      }),
+    queryKey: recorder ? [...key, recorder.email] : key,
+    queryFn: () => {
+      const input = { itemId, buId, ...(serialId ? { serialId } : {}) };
+      return recorder
+        ? api('serials.rowStickerOptions', { ...input, recorder: recorder.proof })
+        : api('serials.stickerOptions', input);
+    },
     enabled: itemId !== '' && buId !== '',
   });
 }

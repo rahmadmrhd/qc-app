@@ -46,12 +46,18 @@ function GroupCards({ groups }: { groups: readonly SaveConfirmGroup[] }) {
     <div className="grid gap-2">
       {groups.map((group) => (
         <div
-          key={`${group.bu}|${group.item}|${group.location}|${group.testDate}`}
+          key={`${group.bu}|${group.item}|${group.location}|${group.testDate}|${group.movedFrom ?? ''}`}
           className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm"
         >
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
             <dt className="text-muted-foreground">BU</dt>
             <dd>{group.bu || '-'}</dd>
+            {group.movedFrom ? (
+              <>
+                <dt className="text-muted-foreground">Pindah</dt>
+                <dd>Pindah dari BU {group.movedFrom}</dd>
+              </>
+            ) : null}
             <dt className="text-muted-foreground">Tipe</dt>
             <dd>{group.item || '-'}</dd>
             <dt className="text-muted-foreground">Lokasi</dt>

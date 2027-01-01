@@ -1,10 +1,18 @@
 import type { MeDto, SerialExistingDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectLinkValue, linkOptionNames, pickLink } from '@/test/link-field';
-import { clearAllDrafts, resumeDraftWrites, saveDraft, saveDraftMode } from '../lib/draft-store';
+import { saveDraft, saveDraftMode } from '../lib/draft-store';
 import { exportQcsn } from '../lib/qcsn';
 import { makeRow, testMe } from '../test-support';
 
@@ -148,7 +156,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  clearAllDrafts();
+  cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   apiMock.mockReset();
 });
@@ -241,7 +250,8 @@ test('semua baris tersimpan dengan cek ulang: toast menyebut jumlah dicek ulang'
 test('serial dengan laporan aktif atau Rusak tampil bermasalah dan tidak dikirim saat Simpan', async () => {
   found = [
     existing({ serial: 'OLD001', hasOpenCase: true }),
-    existing({ serial: 'OLD002', id: 'sn2', status: 'broken' }),
+    // Rusak hanya menahan di BU yang sama (BU baris bawaan b1).
+    existing({ serial: 'OLD002', id: 'sn2', status: 'broken', buId: 'b1', buCode: 'BU1' }),
   ];
   renderPage();
   await pickDefaults();
@@ -305,16 +315,13 @@ test('Ubah baris Cek ulang: item dapat diganti, BU hanya recheckBuIds, pindah BU
   await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }));
 
   const old = await rowOf('OLD001');
-  expect(
-    within(old).getByText('Pindah BU: BU2 - Business Unit 2 → BU3 - Business Unit 3'),
-  ).toBeInTheDocument();
+  expect(within(old).getByText('Pindah dari BU BU2')).toBeInTheDocument();
   await clickSaveRow(/^Simpan/);
   await waitFor(() => expect(saved[0]).toMatchObject({ buId: 'b3' }));
 });
 
 test('draf yang dimuat disegarkan: baris tanpa penanda yang serialnya sudah ada menjadi Cek ulang', async () => {
   found = [existing()];
-  resumeDraftWrites();
   const { mode: _none, ...legacy } = makeRow('OLD001', { stickers: null });
   saveDraft('a@gmail.com', [legacy]);
   // Draf lama tanpa mode per baris memakai mode draft tersimpan.

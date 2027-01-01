@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ComponentType, Suspense, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { clearAllDrafts, resumeDraftWrites } from '@/modules/serial/lib/draft-store';
+import { markDraftLogout, resumeDraftGuard } from '@/modules/serial/lib/draft-store';
 
 // Rute dipasang tanpa router sungguhan: createFileRoute diganti pembungkus opsi, useNavigate/useBlocker diganti tiruan.
 // Penjaga pertama (tanpa resolver) = konfirmasi bawaan; penjaga kedua (withResolver) = dialog draft berfoto.
@@ -90,6 +90,11 @@ vi.mock('@/modules/serial/components/record-page', () => ({
   },
 }));
 
+vi.mock('@/modules/countrylock/components/shared-draft-record-page', () => ({
+  SharedDraftRecordPage: () => <p>draft bersama</p>,
+}));
+
+import { createFakeBridge } from '@/modules/countrylock/fake-bridge';
 import { Route } from './new';
 
 // Komponen rute dipecah otomatis (lazy): dimuat dulu agar render pertama langsung memakai isinya.
@@ -118,7 +123,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resumeDraftWrites();
+  resumeDraftGuard();
   localStorage.clear();
 });
 
@@ -223,11 +228,11 @@ test('Tetap di sini: reset, tanpa simpan', async () => {
   expect(state.save).not.toHaveBeenCalled();
 });
 
-test('keluar dari aplikasi (penulisan draft ditahan): tidak ada dialog maupun konfirmasi', async () => {
+test('keluar dari aplikasi: tidak ada dialog maupun konfirmasi', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   await mount();
   await userEvent.click(screen.getByRole('button', { name: 'isi dengan foto' }));
-  clearAllDrafts();
+  markDraftLogout();
   expect(state.dialogFn?.()).toBe(false);
   expect(state.blockerFn?.()).toBe(false);
   expect(confirm).not.toHaveBeenCalled();
@@ -239,4 +244,15 @@ test('setelah semua tersimpan (dirty=false) navigasi internal tidak ditahan wala
   await userEvent.click(screen.getByRole('button', { name: 'semua tersimpan' }));
   expect(state.dialogFn?.()).toBe(false);
   expect(state.blockerFn?.()).toBe(false);
+});
+
+test('aplikasi desktop memakai halaman draft bersama, bukan draft peramban', async () => {
+  window.qcBridge = createFakeBridge();
+  try {
+    await mount();
+    expect(await screen.findByText('draft bersama')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'semua tersimpan' })).not.toBeInTheDocument();
+  } finally {
+    window.qcBridge = undefined;
+  }
 });

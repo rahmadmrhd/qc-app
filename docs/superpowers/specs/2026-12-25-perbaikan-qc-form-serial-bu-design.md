@@ -69,11 +69,11 @@ saat implementasi karena permintaan tidak menyebutnya; boleh diubah pemilik.
 
 ## 7. Catat Serial Number
 
-1. Mode "Catat Baru" (bawaan) menolak serial yang sudah tercatat; "Cek Ulang" mengizinkannya. Tiap mode punya deskripsi.
+1. Mode "Catat Baru" (bawaan) menolak serial yang sudah tercatat **di BU baris**; serial di BU lain diterima dan pindah ke BU baris, serial terhapus dihidupkan (diubah 2027-01-01, disetujui pemilik produk; alasan: serial yang kembali ke BU lama tidak boleh buntu; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §2-3). "Cek Ulang" mengizinkan serial yang sudah tercatat. Tiap mode punya deskripsi.
    Server ikut menegakkan bila klien mengirim modenya; kiriman ulang yang sama tetap berhasil.
 2. Baris yang berbeda dari isian default diberi lencana peringatan.
 3. Impor dari Excel atau tautan Google Spreadsheet: berkas per bulan (tab = tanggal), berkas per tahun (tab = bulan), atau
-   satu kolom tanggal. Impor kini di halaman sendiri dan menyimpan langsung, hanya Catat Baru: serial yang sudah tercatat ditolak (spek `2026-12-26-revisi-ui-qc-dashboard-login-serial-design.md` §7; keputusan pemilik 2026-12-28).
+   satu kolom tanggal. Impor kini di halaman sendiri dan menyimpan langsung; serial yang sudah tercatat mengikuti tanggal catat (lebih baru = pindah BU, lebih lama = hanya riwayat; diubah 2027-01-01, disetujui pemilik produk; alasan: serial yang kembali ke BU lama tidak boleh buntu; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §4).
 4. (rancangan) Tautan Google diambil server TANPA kredensial service account, jadi spreadsheet harus dibagikan ke siapa
    saja yang punya link. Dengan kredensial, pengguna dapat membaca berkas milik server yang bukan haknya.
 5. (rancangan) Mode draf web disimpan di `localStorage` `qc.serial.mode:<email>`; impor Excel/Spreadsheet kini halaman `/serial/import` tanpa `?import=1` (keputusan pemilik 2026-12-26).

@@ -1,5 +1,4 @@
-import { formatBuLabel } from '@shared/business-units';
-import type { StagingRow } from './draft';
+import { movesBu, reportsAsExisting, type StagingRow } from './draft';
 import { rowVerdict } from './qc-form';
 
 /** Satu kartu ringkasan: kombinasi unik BU, Item, Lokasi, dan Tanggal uji, beserta jumlah serialnya. */
@@ -8,6 +7,8 @@ export interface SaveConfirmGroup {
   item: string;
   location: string;
   testDate: string;
+  /** Kode BU asal bila kelompok ini memindahkan serial ke `bu`. */
+  movedFrom?: string;
   /** Stiker yang tertempel pada kelompok ini (sama untuk semua serial di dalamnya), qty > 0. */
   stickers: { name: string; qty: number }[];
   count: number;
@@ -26,13 +27,10 @@ export interface SaveConfirmSummary {
 export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSummary {
   const groups = new Map<string, SaveConfirmGroup>();
   for (const row of rows) {
-    const existingFail =
-      row.mode === 'recheck' && row.existing !== undefined && rowVerdict(row) === 'fail';
-    // Cek ulang Tidak lolos tidak memindahkan BU: selalu tampilkan BU serial saat ini, bukan BU tujuan lain.
-    const bu =
-      existingFail && row.existing?.buCode
-        ? formatBuLabel({ code: row.existing.buCode, name: row.existing.buName })
-        : row.buLabel;
+    // Laporan atas unit di tempatnya hanya menempel satu stiker per jenis.
+    const existingFail = reportsAsExisting(row) && rowVerdict(row) === 'fail';
+    const movedFrom = movesBu(row) ? row.existing?.buCode : undefined;
+    const bu = row.buLabel;
     const stickers = (row.stickers ?? [])
       .filter((sticker) => sticker.qty > 0)
       .map((sticker) => ({ name: sticker.name, qty: existingFail ? 1 : sticker.qty }));
@@ -41,6 +39,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
       row.itemLabel,
       row.locationLabel,
       row.testDate,
+      movedFrom,
       ...stickers.map((sticker) => [sticker.name, sticker.qty]),
     ]);
     const found = groups.get(key);
@@ -52,6 +51,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
         item: row.itemLabel,
         location: row.locationLabel,
         testDate: row.testDate,
+        ...(movedFrom ? { movedFrom } : {}),
         stickers,
         count: 1,
       });

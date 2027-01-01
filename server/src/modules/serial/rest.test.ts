@@ -551,6 +551,7 @@ describe('serials.saveBatch', () => {
       ],
       locationId: LOC,
       locationName: 'WH',
+      testDate: '2026-11-12',
     });
     const entry = await env.DB.prepare(
       "SELECT kind, delta, serial_id, serial_event_id FROM sticker_stock_entries WHERE sticker_id = 's2'",
@@ -640,12 +641,12 @@ describe('serials.saveBatch', () => {
     expect(await stockOf('s2')).toBe(0);
   });
 
-  test('serial yang sama di BU lain menjadi cek ulang dan memindahkan BU; kembali ke BU lama ditolak', async () => {
+  test('serial yang sama di BU lain menjadi cek ulang dan memindahkan BU; kembali ke BU lama diterima', async () => {
     const out = await save(BOTH, [row(), row({ buId: 'bu-b' }), row({ buId: 'bu-a' })]);
-    expect(resultsOf(out).map((r) => r.result)).toEqual(['created', 'rechecked', 'invalid']);
+    expect(resultsOf(out).map((r) => r.result)).toEqual(['created', 'rechecked', 'rechecked']);
     expect(await count('serials')).toBe(1);
     const stored = await env.DB.prepare('SELECT bu_id FROM serials').first<{ bu_id: string }>();
-    expect(stored?.bu_id).toBe('bu-b');
+    expect(stored?.bu_id).toBe('bu-a');
   });
 
   test('serial yang sama di BU yang sama, termasuk varian MAC: cek ulang', async () => {

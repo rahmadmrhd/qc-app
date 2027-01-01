@@ -142,7 +142,8 @@ export function QcScanDialog({
         <QcScanForm
           serials={serials}
           definition={definition}
-          match={match}
+          // Catat Baru: yang tercatat di BU lain dipindahkan sebagai baris baru, bukan diisi sebagai cek ulang.
+          match={info.rejectRecorded ? undefined : match}
           info={info}
           qc={qc}
           ownerId={ownerId}

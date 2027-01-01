@@ -4,8 +4,8 @@ import type { Env } from '@server/core/env';
 
 /**
  * Riwayat BU serial (spek serial unik se-sistem §4.1): `serials.bu_id` = BU SAAT INI; `serial_business_units` mencatat
- * semua BU yang pernah memegang serial (`left_at` kosong = BU saat ini). Kunci utama (serial_id, bu_id) menegakkan
- * "BU yang sudah ditinggalkan tidak boleh dimasuki lagi".
+ * semua BU yang pernah memegang serial (`left_at` kosong = BU saat ini). Satu baris per (serial_id, bu_id): kembali ke BU
+ * lama (spek 2027-01-01 §3) mengosongkan `left_at` baris itu, `first_at` lama dipertahankan.
  */
 
 /** Nama dasar indeks unik serial se-sistem (dipetakan di `SERIAL_CONFLICTS`); indeks `serials_serial` LAMA dibuang `ensureSerialUniqueIndex`. */
@@ -125,12 +125,18 @@ export async function involvedBuIdsMany(
   return new Map([...result].map(([id, set]) => [id, [...set]]));
 }
 
+/** Baris penghubung BU saat ini, bila belum ada (serial yang belum pernah pindah belum punya). */
+export function currentBuRowStmt(env: Env, serialId: string, buId: string): DbStatement {
+  return env.DB.prepare(
+    "INSERT IGNORE INTO serial_business_units (serial_id, bu_id, first_at, left_at) SELECT id, bu_id, created_at, '' FROM serials WHERE id = ? AND bu_id = ?",
+  ).bind(serialId, buId);
+}
+
 /**
  * Pernyataan pemindahan BU untuk `batch()` yang sama dengan kejadian cek ulang:
  *  1. memastikan baris BU asal ada (serial tanpa baris penghubung karena image lama),
  *  2. menandai BU asal ditinggalkan (`left_at`),
- *  3. menyisipkan baris BU tujuan: kunci utama ganda = BU itu pernah terlibat, `batch()` gagal dengan `DbError`
- *     `duplicate` (key `PRIMARY`; `runCas` mengulang dan pemanggil menilai ulang, BU itu kini terlarang),
+ *  3. menyisipkan baris BU tujuan, atau menghidupkan kembali barisnya bila BU itu pernah ditinggalkan,
  *  4. mengganti `serials.bu_id`, dijaga: bukan lagi `fromBuId` = seluruh batch dibatalkan (`CAS_FAIL_SQL`).
  */
 export function moveBuStatements(
@@ -139,14 +145,12 @@ export function moveBuStatements(
 ): DbStatement[] {
   const { serialId, fromBuId, toBuId, now } = input;
   return [
-    env.DB.prepare(
-      "INSERT IGNORE INTO serial_business_units (serial_id, bu_id, first_at, left_at) SELECT id, bu_id, created_at, '' FROM serials WHERE id = ? AND bu_id = ?",
-    ).bind(serialId, fromBuId),
+    currentBuRowStmt(env, serialId, fromBuId),
     env.DB.prepare(
       "UPDATE serial_business_units SET left_at = ? WHERE serial_id = ? AND bu_id = ? AND left_at = ''",
     ).bind(now, serialId, fromBuId),
     env.DB.prepare(
-      "INSERT INTO serial_business_units (serial_id, bu_id, first_at, left_at) VALUES (?, ?, ?, '')",
+      "INSERT INTO serial_business_units (serial_id, bu_id, first_at, left_at) VALUES (?, ?, ?, '') ON DUPLICATE KEY UPDATE left_at = ''",
     ).bind(serialId, toBuId, now),
     env.DB.prepare(
       `UPDATE serials SET bu_id = CASE WHEN bu_id = ? THEN ? ELSE ${CAS_FAIL_SQL} END WHERE id = ?`,

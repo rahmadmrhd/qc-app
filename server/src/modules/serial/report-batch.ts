@@ -398,14 +398,14 @@ export async function actSerialReportBatch(
       if (wantedBuId !== '' && wantedBuId !== unitBuId) {
         buMove = {
           toBuId: wantedBuId,
-          toCode: await resolveBuTarget(env, user, serialId, unitBuId, wantedBuId),
+          toCode: await resolveBuTarget(env, user, wantedBuId),
         };
       }
       if (item.proofPhotoIds && item.proofPhotoIds.length > 0) {
         const attachProofs = async (): Promise<DbStatement[]> => {
           try {
             return await planProofAttach(env, item.proofPhotoIds, {
-              user,
+              actor: { effective: user, saver: user },
               serialId,
               eventId: mainId,
               snapshot: {

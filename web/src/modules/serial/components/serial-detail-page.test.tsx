@@ -801,6 +801,7 @@ test('tab Semua: kejadian satu laporan diringkas jadi SATU kartu yang membuka de
         type: 'send',
         caseId: 'c1',
         actorName: 'Dewi',
+        occurredOn: '2026-11-13',
         data: { leg: 'to_service' },
       }),
       event({
@@ -809,6 +810,7 @@ test('tab Semua: kejadian satu laporan diringkas jadi SATU kartu yang membuka de
         type: 'report_failure',
         caseId: 'c1',
         actorName: 'Budi',
+        occurredOn: '2026-11-13',
         data: { caseNumber: 'LP/SBY/2611-0001', damage: 'Port mati' },
       }),
       ...state.events,

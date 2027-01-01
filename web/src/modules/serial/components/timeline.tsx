@@ -90,8 +90,24 @@ function eventTitle(event: SerialEventDto): string {
     const orderNumber = text(event.data.orderNumber);
     return orderNumber ? warehouseRecordedNote(orderNumber) : 'Dicatat Gudang';
   }
+  if (event.type === 'recorded' || event.type === 'recheck') {
+    if (event.data.historyOnly) return `Dicatat di BU ${text(event.data.entryBuCode) || '—'}`;
+    const deletedAt = restoredFrom(event.data);
+    if (deletedAt) return restoredLabel(deletedAt);
+    if (event.data.asNew) return 'Dicatat';
+  }
   return EVENT_LABEL[event.type];
 }
+
+/** `data.restored = { deletedAt }`: serial dicatat lagi sesudah dihapus. */
+function restoredFrom(data: SerialEventDto['data']): string {
+  const restored = data.restored;
+  if (typeof restored !== 'object' || restored === null) return '';
+  return text((restored as { deletedAt?: unknown }).deletedAt);
+}
+
+const restoredLabel = (deletedAt: string) =>
+  `Dicatat lagi sesudah dihapus ${formatStamp(deletedAt)}`;
 
 /**
  * Rincian per jenis riwayat dari `data` (laporan, kirim/terima, hasil cek ulang). Bagian `damage` dan status Tidak lolos
@@ -105,6 +121,13 @@ function eventDetails(event: SerialEventDto): string[] {
   const details: string[] = [];
   const inject = readSerialInject(data.inject);
   if (inject) details.push(injectDetail(inject));
+  const restored = restoredFrom(data);
+  if (restored && event.type !== 'recorded' && event.type !== 'recheck') {
+    details.push(restoredLabel(restored));
+  }
+  if (data.historyOnly) details.push('Riwayat dari impor');
+  const savedBy = text(data.savedBy);
+  if (savedBy) details.push(`Disimpan oleh ${savedBy}`);
   switch (event.type) {
     case 'recorded':
       if (data.status === 'failed') {
@@ -167,7 +190,7 @@ function eventDetails(event: SerialEventDto): string[] {
     default:
       break;
   }
-  if (event.type === 'recheck' || event.type === 'recheck_pass') {
+  if (['recorded', 'recheck', 'recheck_pass', 'report_failure'].includes(event.type)) {
     const move = buMove(data);
     if (move !== null) details.push(move);
   }
@@ -357,15 +380,24 @@ export interface CaseGrouping {
   counts?: Readonly<Record<string, number>> | undefined;
 }
 
-/** Satu baris linimasa: kartu kejadian atau kartu laporan; `seq` = kejadian terbarunya (menentukan urutan). */
+/** Satu baris linimasa: kartu kejadian atau kartu laporan; `last` = kejadian terbarunya (menentukan urutan). */
 interface Row {
   key: string;
-  seq: number;
+  last: SerialEventDto;
   render: (latestBadge: boolean) => ReactNode;
 }
 
+type TimelineOrder = 'seq' | 'date';
+
+/** `date` = urutan yang sama dengan `serials.history`: tanggal kejadian, lalu `seq`. */
+function compareEvents(order: TimelineOrder, a: SerialEventDto, b: SerialEventDto): number {
+  const byDate = order === 'date' ? a.occurredOn.localeCompare(b.occurredOn) : 0;
+  return byDate || a.seq - b.seq;
+}
+
 /**
- * Daftar kartu riwayat serial, URUT LAMA DI ATAS (seq naik), urutan yang sama di aplikasi dan halaman publik. Bawaannya
+ * Daftar kartu riwayat serial, URUT LAMA DI ATAS. Detail Serial (`order="date"`) mengurutkan menurut tanggal kejadian lalu
+ * `seq`, agar impor berkas lama tidak tampil sebagai "Terbaru"; halaman publik dan linimasa Laporan tetap `seq`. Bawaannya
  * (`foldPrevious`, halaman publik dan linimasa detail Laporan) riwayat lama dilipat bersama (keputusan pemilik 2026-11-15):
  * "Tampilkan riwayat sebelumnya" (semua riwayat lama, tertutup sejak awal) lalu judul "Riwayat saat ini" (riwayat terbaru,
  * selalu tampil dan tidak dapat dilipat). Dengan `foldPrevious={false}` (detail Serial, keputusan pemilik 2026-11-22) tidak
@@ -381,6 +413,7 @@ export function Timeline({
   loadOlder,
   caseGroups,
   foldPrevious = true,
+  order = 'seq',
   onOpenQcResult,
 }: {
   events: readonly SerialEventDto[];
@@ -391,6 +424,7 @@ export function Timeline({
   caseGroups?: CaseGrouping;
   /** Bawaan true: riwayat lama dilipat dan ada judul "Riwayat saat ini". False: semua entri terbuka tanpa pelipat. */
   foldPrevious?: boolean;
+  order?: TimelineOrder;
   /** Membuka hasil Form QC kejadian (`qcResultId`); tanpa ini tombol "Lihat hasil" tidak tampil (halaman publik, laporan). */
   onOpenQcResult?: (resultId: string) => void;
 }) {
@@ -410,7 +444,7 @@ export function Timeline({
     }
     rows.push({
       key: event.id,
-      seq: event.seq,
+      last: event,
       render: (badge) => (
         <EventCard
           key={event.id}
@@ -427,7 +461,7 @@ export function Timeline({
     const caseInfo = known.get(caseId) as SerialCaseDto;
     rows.push({
       key: `case:${caseId}`,
-      seq: Math.max(...group.map((event) => event.seq)),
+      last: group.reduce((a, b) => (compareEvents(order, a, b) > 0 ? a : b)),
       render: (badge) => (
         <CaseCard
           key={`case:${caseId}`}
@@ -440,7 +474,7 @@ export function Timeline({
       ),
     });
   }
-  const ordered = [...rows].sort((a, b) => a.seq - b.seq);
+  const ordered = [...rows].sort((a, b) => compareEvents(order, a.last, b.last));
   const current = ordered[ordered.length - 1] as Row;
   const lightbox = <PhotoLightbox group={photoGroup} onChange={setPhotoGroup} />;
   if (!foldPrevious) {

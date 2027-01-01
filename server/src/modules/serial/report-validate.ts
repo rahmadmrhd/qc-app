@@ -29,8 +29,10 @@ import {
   serialProblem,
 } from '@shared/serials';
 import {
+  RECORDER_MESSAGE,
   ROW_CLIENT_ID,
   readQcFormShape,
+  readRecorder,
   readStickerPicks,
   readUnitPhotoIds,
   SAME_SERIAL_MESSAGE,
@@ -118,6 +120,8 @@ function readOccurredDate(reader: ReturnType<typeof readObject>, field: string):
 function readReportUnits(
   reader: ReturnType<typeof readObject>,
   rawValue: unknown,
+  /** `addUnits` tak menerima bukti pencatat (spek 2027-01-01 §1 butir 2): diabaikan seperti field tak dikenal. */
+  withRecorder = true,
 ): SerialReportUnitInput[] {
   if (!Array.isArray(rawValue) || rawValue.length === 0) {
     reader.fail('units', 'Minimal satu unit');
@@ -191,6 +195,12 @@ function readReportUnits(
       obj.unitPhotoIds,
       SERIAL_REPORT_LIMITS.unitPhotosMax,
     );
+
+    const recorder = withRecorder ? readRecorder(obj.recorder) : undefined;
+    if (recorder === null) {
+      reader.fail('units', `${RECORDER_MESSAGE} pada baris #${i + 1}`);
+      return [];
+    }
 
     if (kind === 'existing') {
       if (!isText(obj.serialId, 100)) {
@@ -292,6 +302,7 @@ function readReportUnits(
         ...(note === undefined ? {} : { note }),
         ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
         ...(qcForm === undefined ? {} : { qcForm }),
+        ...(recorder === undefined ? {} : { recorder }),
         unitNote,
         unitPhotoIds,
       });
@@ -396,6 +407,7 @@ function readReportUnits(
         ...(stickers === undefined ? {} : { stickers }),
         ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
         ...(qcForm === undefined ? {} : { qcForm }),
+        ...(recorder === undefined ? {} : { recorder }),
         unitNote,
         unitPhotoIds,
       });
@@ -494,7 +506,7 @@ export function validateAddSerialReportUnits(raw: unknown): AddSerialReportUnits
   const note = readMarkdownNoImages(reader, 'note', reader.raw('note'), {
     max: SERIAL_LIMITS.messageMax,
   });
-  const units = readReportUnits(reader, reader.raw('units'));
+  const units = readReportUnits(reader, reader.raw('units'), false);
   reader.done();
   return { id, clientId, occurredOn, note, units };
 }

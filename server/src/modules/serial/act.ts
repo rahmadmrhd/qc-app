@@ -15,7 +15,6 @@ import { type FlowRow, resolveAction, SERIAL_FLOW, sendLegOf } from '@shared/ser
 import {
   caseNumberPeriod,
   proofMinimumOf,
-  recheckBuCandidates,
   SERIAL_CUSTODIES,
   SERIAL_CUSTODY_LABELS,
   SERIAL_STATUS_LABELS,
@@ -25,7 +24,7 @@ import {
   type SerialStatus,
 } from '@shared/serials';
 import { assertSerialVisible, canWriteBu, modulesOn } from './access';
-import { involvedBuIds, moveBuStatements } from './bu-history';
+import { moveBuStatements } from './bu-history';
 import { planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
 import { loadLatestQcResult } from './qc-result-read';
@@ -230,23 +229,15 @@ export async function stickersAppliedEffect(
 const BU_TARGET_MESSAGE = 'BU ini tidak bisa dipilih untuk cek ulang ini';
 
 /**
- * BU tujuan cek ulang lolos (spek serial unik se-sistem §6): harus BU yang boleh ditulis pengguna, aktif, dan BU saat ini
- * atau BU yang belum pernah memegang serial (`recheckBuCandidates`). Semua penolakan = `VALIDATION` pada `buId` dengan
- * pesan yang sama (tidak membocorkan BU mana yang ada atau pernah terlibat). Mengembalikan kode BU tujuan.
+ * BU tujuan cek ulang lolos: setiap BU aktif yang boleh ditulis pengguna, juga yang pernah ditinggalkan (spek 2027-01-01
+ * §3). Semua penolakan = `VALIDATION` pada `buId` dengan pesan yang sama. Mengembalikan kode BU tujuan.
  */
 export async function resolveBuTarget(
   env: Env,
   user: UserContext,
-  serialId: string,
-  currentBuId: string,
   targetBuId: string,
 ): Promise<string> {
-  const allowed = recheckBuCandidates({
-    currentBuId,
-    involvedBuIds: await involvedBuIds(env.DB, serialId),
-    writableBuIds: canWriteBu(user, targetBuId) ? [targetBuId] : [],
-  });
-  if (allowed.length === 0) throw validationError('buId', BU_TARGET_MESSAGE);
+  if (!canWriteBu(user, targetBuId)) throw validationError('buId', BU_TARGET_MESSAGE);
   const target = await env.DB.prepare(
     `SELECT code FROM business_units WHERE ${liveWhere()} AND id = ? AND status = 'active'`,
   )
@@ -670,7 +661,7 @@ async function applyAct(
       if (wantedBuId !== '' && wantedBuId !== buId) {
         buMove = {
           toBuId: wantedBuId,
-          toCode: await resolveBuTarget(env, user, serialId, buId, wantedBuId),
+          toCode: await resolveBuTarget(env, user, wantedBuId),
         };
       }
       // Lokasi cek ulang = lokasi unit (sesudah Terima otomatis bila `transit`). Stiker yang berlaku mengikuti BU tujuan.
@@ -791,7 +782,7 @@ async function applyAct(
   // SESUDAH kejadian (cek ulang dari `transit` memakai lokasi tujuan lewat Terima otomatis di atas).
   const planProofs = () =>
     planProofAttach(env, 'proofPhotoIds' in input ? input.proofPhotoIds : undefined, {
-      user,
+      actor: { effective: user, saver: user },
       serialId,
       eventId,
       snapshot: {

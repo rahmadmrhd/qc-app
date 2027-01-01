@@ -39,6 +39,36 @@ export const EXISTING_OPEN_CASE_MESSAGE =
 /** Pesan baris Cek ulang yang unitnya sudah dinyatakan Rusak (tidak dapat disimpan dari Catat). */
 export const EXISTING_BROKEN_MESSAGE = 'Unit ini sudah dinyatakan rusak.';
 
+/** Akun yang masuk saat baris draft desktop dibuat beserta bukti dari `auth.me` (izin simpan baris itu). */
+export interface RowRecorder {
+  name: string;
+  email: string;
+  proof: string;
+}
+
+/** Baris dibuat akun lain: izinnya dinilai server dengan bukti pencatat, bukan dengan hak akun yang sekarang masuk. */
+export function isForeignRow(
+  row: Pick<StagingRow, 'recorder'>,
+  ownEmail: string | undefined,
+): boolean {
+  return !!row.recorder && row.recorder.email !== ownEmail;
+}
+
+/** Serial sudah tercatat di BU lain: menyimpan baris ini memindahkannya ke BU baris. */
+export function movesBu(row: Pick<StagingRow, 'existing' | 'buId'>): boolean {
+  return row.existing !== undefined && row.buId !== '' && row.buId !== row.existing.buId;
+}
+
+/** Baris yang menulis ke unit yang sudah tercatat (Cek ulang, atau Catat Baru yang memindahkan BU). */
+export function writesExisting(row: Pick<StagingRow, 'existing' | 'mode' | 'buId'>): boolean {
+  return row.existing !== undefined && (row.mode === 'recheck' || movesBu(row));
+}
+
+/** Cek ulang yang laporannya dibuka atas unit di tempatnya; lintas BU dikirim sebagai unit baru di BU baris. */
+export function reportsAsExisting(row: Pick<StagingRow, 'existing' | 'mode' | 'buId'>): boolean {
+  return row.mode === 'recheck' && row.existing !== undefined && !movesBu(row);
+}
+
 /**
  * Serial yang sudah tercatat (hasil `serials.lookupMany`): baris draft-nya menjadi baris Cek ulang. Hanya info yang
  * diungkap server lintas BU (item, BU saat ini, status) dan pilihan BU target; bukan kebenaran akhir (server menilai
@@ -85,6 +115,8 @@ export interface StagingExisting {
 
 export interface StagingRow {
   clientId: string;
+  /** Pencatat baris (hanya draft desktop); `null` = dibuat tanpa akun masuk; tiada = tidak pernah dicap. */
+  recorder?: RowRecorder | null;
   serial: string;
   /** Mode Catat saat baris ditambahkan (tiada = `new`); menentukan perlakuan serial yang sudah tercatat. */
   mode?: SerialRecordMode;
@@ -487,10 +519,10 @@ export function unitHasTwo(existing: StagingExisting | undefined): boolean {
   return (existing?.serials?.length ?? 0) > 1;
 }
 
-/** Cek ulang yang memindah unit bernomor satu ke Item pair: SN 2 wajib diisi (keputusan pemilik 2026-12-28). */
+/** Menulis ke unit tercatat bernomor satu sambil memindahnya ke Item pair: SN 2 wajib diisi (keputusan pemilik 2026-12-28). */
 export function completesPair(row: StagingRow): boolean {
   return (
-    isRecheck(row) &&
+    writesExisting(row) &&
     !unitHasTwo(row.existing) &&
     row.serialCount === 2 &&
     row.itemId !== row.existing?.itemId
@@ -512,7 +544,7 @@ export function serial2HolderCount(rows: readonly StagingRow[], ids: ReadonlySet
   return rows.filter(
     (row) =>
       ids.has(row.clientId) &&
-      (row.existing === undefined || (isRecheck(row) && !unitHasTwo(row.existing))) &&
+      (row.existing === undefined || (writesExisting(row) && !unitHasTwo(row.existing))) &&
       (row.serial2 ?? '') !== '',
   ).length;
 }
@@ -534,7 +566,8 @@ export function applyBulk(
     const effective: BulkPatch = fieldPatch;
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14). Baris
     // Cek ulang atas unit dua nomor dikecualikan: nomor unitnya dari catatan.
-    const dropSerial2 = !(isRecheck(row) && unitHasTwo(row.existing)) && losesSerial2(effective);
+    const dropSerial2 =
+      !(writesExisting(row) && unitHasTwo(row.existing)) && losesSerial2(effective);
     // Item/BU yang sama dipilih ulang bukan perubahan, kecuali untuk melunasi pilihan stiker yang belum jelas.
     const resetStickers =
       (effective.itemId !== undefined && effective.itemId !== row.itemId) ||
@@ -627,7 +660,7 @@ export function isRecheck(row: StagingRow): boolean {
 }
 
 /**
- * Baris Catat Baru yang ternyata sudah tercatat (ditambah saat offline, atau dicatat orang lain): dilewati saat Simpan
+ * Baris Catat Baru yang ternyata sudah tercatat di BU baris (ditambah saat offline, atau dicatat orang lain): dilewati saat Simpan
  * sebagai duplikat. Baris asal Country Lock ditahan (`modeProblem`), dan baris yang mungkin sudah tersimpan oleh kiriman
  * sendiri (`attempted`) dikirim ulang apa adanya.
  */
@@ -635,6 +668,7 @@ export function isDuplicateNew(row: StagingRow): boolean {
   return (
     row.mode !== 'recheck' &&
     row.existing !== undefined &&
+    row.existing.buId === row.buId &&
     !row.attempted &&
     row.source !== 'countrylock'
   );
@@ -660,21 +694,31 @@ export function storedDifferences(
   ].filter((name): name is string => name !== null);
 }
 
-/** Alasan baris Cek ulang tidak dapat disimpan dari Catat (laporan aktif atau Rusak); `null` = tidak ada. */
-export function existingProblem(row: Pick<StagingRow, 'existing' | 'mode'>): string | null {
+/** Baris Catat Baru yang memindahkan BU diperlakukan seperti menulis ke unit tercatat (kiriman ulang dikecualikan). */
+function touchesExisting(
+  row: Pick<StagingRow, 'existing' | 'mode' | 'buId' | 'attempted'>,
+): boolean {
+  return row.mode === 'recheck' ? row.existing !== undefined : movesBu(row) && !row.attempted;
+}
+
+/** Alasan baris tidak dapat disimpan dari Catat (laporan aktif, atau Rusak di BU yang sama); `null` = tidak ada. */
+export function existingProblem(
+  row: Pick<StagingRow, 'existing' | 'mode' | 'buId' | 'attempted'>,
+): string | null {
   const existing = row.existing;
-  if (!existing || row.mode !== 'recheck') return null;
+  if (!existing || !touchesExisting(row)) return null;
   if (existing.hasOpenCase) return EXISTING_OPEN_CASE_MESSAGE;
-  if (existing.status === 'broken') return EXISTING_BROKEN_MESSAGE;
+  if (existing.status === 'broken' && !movesBu(row)) return EXISTING_BROKEN_MESSAGE;
   return null;
 }
 
-/** BU baris Cek ulang yang tidak sah menurut `recheckBuIds` (BU kosong ditangani pemeriksaan kolom wajib); `null` = sah. */
+/** BU baris yang tidak sah menurut `recheckBuIds` (BU kosong ditangani pemeriksaan kolom wajib); `null` = sah. */
 export function existingBuProblem(
-  row: Pick<StagingRow, 'existing' | 'mode' | 'buId'>,
+  row: Pick<StagingRow, 'existing' | 'mode' | 'buId' | 'attempted' | 'recorder'>,
+  ownEmail?: string,
 ): string | null {
   const existing = row.existing;
-  if (!existing || row.mode !== 'recheck') return null;
+  if (!existing || !touchesExisting(row) || isForeignRow(row, ownEmail)) return null;
   if (existing.recheckBuIds.length === 0) {
     return 'Kamu belum punya akses ke Business Unit yang boleh dipakai untuk cek ulang serial ini';
   }
@@ -690,14 +734,17 @@ export function existingBuProblem(
  */
 export function existingFailReportProblem(
   row: StagingRow,
-  me?: Pick<MeDto, 'isSuperAdmin' | 'businessUnits' | 'deletedBusinessUnitIds'>,
+  me?: Pick<MeDto, 'isSuperAdmin' | 'businessUnits' | 'deletedBusinessUnitIds'> &
+    Partial<Pick<MeDto, 'email'>>,
 ): string | null {
   const existing = row.existing;
-  if (!existing || row.mode !== 'recheck' || rowVerdict(row) !== 'fail') return null;
+  // Lintas BU dikirim sebagai unit baru: aturan di bawah hanya untuk laporan atas unit di tempatnya.
+  if (!existing || !reportsAsExisting(row) || rowVerdict(row) !== 'fail') return null;
   // Lapor Rusak tidak mengubah Item (spek revisi UI §8).
   if (row.itemId !== existing.itemId) {
     return 'Tipe berbeda dari data tersimpan: samakan tipe lewat Ubah data dulu';
   }
+  if (isForeignRow(row, me?.email)) return null;
   const buId = existing.buId;
   const buLabel = formatBuLabel({ code: existing.buCode, name: existing.buName }) || buId;
   const buInfo = me?.businessUnits.find((bu) => bu.id === buId);
@@ -721,8 +768,8 @@ export function existingFailReportProblem(
 }
 
 /** Baris yang tidak boleh dikirim saat Simpan karena serialnya sudah tercatat dan tidak dapat dicek ulang dari Catat. */
-export function isExistingBlocked(row: StagingRow): boolean {
-  return existingProblem(row) !== null || existingBuProblem(row) !== null;
+export function isExistingBlocked(row: StagingRow, ownEmail?: string): boolean {
+  return existingProblem(row) !== null || existingBuProblem(row, ownEmail) !== null;
 }
 
 /**
@@ -855,7 +902,7 @@ export function applyLookupCounted(
     // Hanya dinilai bila semua nomor baris ikut ditanyakan (nomor di potongan lain belum bisa dibandingkan).
     // Unit bernomor satu yang dipindah ke Item pair: SN 2 baru pada baris Cek ulang bukan pertentangan.
     const completing =
-      row.mode === 'recheck' &&
+      (row.mode === 'recheck' || (row.buId !== '' && row.buId !== hits[0]?.buId)) &&
       row.serialCount === 2 &&
       hits[0] !== undefined &&
       hits[1] === undefined &&
@@ -901,7 +948,8 @@ export function applyLookupCounted(
       touched = true;
       return { ...base, existing };
     }
-    // Baris Catat Baru tidak dihitung "berubah": Simpan melewatinya sebagai duplikat, bukan membatalkan.
+    // Baris Catat Baru tidak dihitung "berubah" dan tidak membatalkan Simpan: di BU baris ia dilewati sebagai duplikat,
+    // dari BU lain ia dipindahkan.
     if (base.mode === 'recheck') changed++;
     touched = true;
     return withExisting(base, existing);
@@ -994,6 +1042,44 @@ export function detachSentRow(
     clientId: newUuid(),
     ...(maybeSaved ? { maybeSaved } : {}),
     ...(maybeSavedUnit ? { maybeSavedUnit } : {}),
+  };
+}
+
+/** Jawaban server atas `sent`; tanpa `failed` = tersimpan, dengan `failed` = mungkin tersimpan (jaringan/5xx). */
+export interface SentAnswer {
+  sent: StagingRow;
+  failed?: { message: string; attempted: boolean };
+}
+
+/**
+ * Terapkan jawaban pada salinan draft mana pun; `null` = baris dibuang. Yang dibandingkan isi kirimannya (`sendKeyOf`):
+ * baris yang sudah diganti tidak dibuang, hanya dilepas dari kiriman itu.
+ */
+export function settleRow(row: StagingRow, { sent, failed }: SentAnswer): StagingRow | null {
+  // Sudah ditandai: perubahan sesudahnya ditangani `detachEditedRow` saat Simpan.
+  if (failed && row.sentKey !== undefined) return row;
+  const sentKey = sendKeyOf(sent);
+  // `stickers: null` = pilihan bawaan yang belum disentuh, jadi sama dengan yang terkirim.
+  const filled = row.stickers === null ? { ...row, stickers: sent.stickers } : row;
+  if (sendKeyOf(filled) === sentKey) {
+    if (!failed) return null;
+    return {
+      ...filled,
+      sentKey,
+      result: 'error',
+      message: failed.message,
+      ...(failed.attempted ? { attempted: true } : {}),
+    };
+  }
+  const detached = detachSentRow(row, sent);
+  if (failed) return { ...detached, result: 'error', message: failed.message };
+  // Foto yang ikut terkirim sudah dipakai server.
+  const used = new Set(sent.proofPhotos.map((photo) => photo.id));
+  return {
+    ...detached,
+    proofPhotos: row.proofPhotos.filter((photo) => !used.has(photo.id)),
+    result: 'error',
+    message: RETARGETED_SAVED_MESSAGE,
   };
 }
 
@@ -1138,6 +1224,7 @@ export function modeProblem(row: StagingRow): string | null {
   return row.source === 'countrylock' &&
     row.mode !== 'recheck' &&
     row.existing !== undefined &&
+    row.existing.buId === row.buId &&
     !row.attempted
     ? RECORDED_ROW_MESSAGE
     : null;
@@ -1187,6 +1274,7 @@ export function toRowInput(row: StagingRow): SerialRowInput {
     // `countrylock` ikut dicatat (bawaan `manual` tak perlu dikirim).
     ...(row.source === 'countrylock' ? { source: 'countrylock' as const } : {}),
     ...(row.inject ? { inject: row.inject } : {}),
+    ...(row.recorder ? { recorder: row.recorder.proof } : {}),
     stickers: row.stickers.map((sticker) => ({ stickerId: sticker.stickerId, qty: sticker.qty })),
     ...(row.proofPhotos.length > 0
       ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
@@ -1305,14 +1393,22 @@ export function fromQcsnRows(
   return { rows: next, added, skipped, truncated };
 }
 
-/** Pasangan daftar stiker bawaan sebuah baris. Cek ulang tanpa ganti Item memakai jalur `serialId` (item boleh nonaktif). */
-export function stickerPairOf(row: StagingRow) {
+/**
+ * Pasangan daftar stiker bawaan sebuah baris. Cek ulang tanpa ganti Item memakai jalur `serialId` (item boleh nonaktif).
+ * Baris pencatat lain memakai pilihan stiker menurut izin pencatatnya; kuncinya email, bukan bukti.
+ */
+export function stickerPairOf(row: StagingRow, ownEmail?: string) {
   const serialId =
     isRecheck(row) && row.existing?.itemId === row.itemId ? row.existing?.id : undefined;
+  const recorder =
+    row.recorder && isForeignRow(row, ownEmail)
+      ? { email: row.recorder.email, proof: row.recorder.proof }
+      : undefined;
   return {
-    key: serialId ? `${row.itemId}|${row.buId}|${serialId}` : `${row.itemId}|${row.buId}`,
+    key: [row.itemId, row.buId, serialId, recorder?.email].filter(Boolean).join('|'),
     itemId: row.itemId,
     buId: row.buId,
     serialId,
+    recorder,
   };
 }

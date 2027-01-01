@@ -104,6 +104,7 @@ export function TimelineSection({ serial }: TimelineSectionProps) {
           </p>
         ) : (
           <Timeline
+            order="date"
             key={group}
             events={events}
             markLatest={group === 'all'}
