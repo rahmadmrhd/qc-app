@@ -45,6 +45,7 @@ Bukan tujuan: mengubah hak Hapus/Pulihkan, mengubah cara Keluar Gudang mencatat 
 2. **Cek Ulang** boleh memilih BU yang dulu pernah ditinggalkan. Ini juga berlaku untuk Cek Ulang di halaman detail serial.
 3. Serial berlaporan aktif tetap ditolak di kedua mode. Serial Rusak yang laporannya sudah ditutup diterima **bila pindah BU**, dan statusnya mengikuti hasil pencatatan baru; riwayat Rusak-nya tetap ada (disetujui pemilik produk 2027-01-01). Di BU yang sama, serial Rusak tetap ditolak.
 4. Laporan selalu dibuka di BU serial saat ini. Bila baris Catat sendiri berhasil Tidak lolos, serial pindah ke BU baris lebih dulu, lalu laporannya dibuka di BU itu. Contoh: serial Lolos di BU A dicatat di BU B dengan hasil Tidak lolos; serial menjadi milik BU B dan laporannya bernomor BU B.
+   Bila serial yang tadinya Rusak dikeluarkan lagi dari laporan itu (salah input), statusnya kembali **Rusak**, bukan Lolos, karena tidak ada yang memeriksanya. Serial tetap di BU barunya dan dapat dicatat lagi di BU lamanya. Serial yang dihidupkan dari catatan terhapus tetap kembali Lolos (bagian 2 butir 4). Disetujui pemilik produk 2027-01-01.
 5. Form menandai baris seperti ini "Pindah dari BU <kode>" sebelum disimpan.
 6. BU lama tetap dapat membaca riwayat serial, seperti sekarang.
 
@@ -106,7 +107,7 @@ Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Count
 10. Laporan Tidak lolos berisi beberapa pencatat yang ditolak server karena hak BU dipecah per pencatat dan dikirim lagi, supaya hanya baris tanpa hak yang gagal. Kiriman normal tetap satu laporan per BU.
 11. Kiriman ulang laporan yang cocok tetap dijawab berhasil walau bukti pencatatnya sudah tidak berlaku. Bila penyimpan tidak boleh membaca BU itu, jawabannya (juga pada kiriman pertama) hanya nomor laporan dan isi yang ia kirim sendiri.
 12. Halaman impor meminta pratinjau untuk semua baris. Ketidakcocokan dengan Barang Masuk hanya menolak baris yang akan membuat atau mengubah catatan; baris yang hanya masuk riwayat tetap diterima.
-13. Bila halaman Catat ditinggalkan saat simpan berjalan, jawaban server diterapkan ke draft yang sedang tersimpan: baris dibuang hanya bila isinya sama dengan yang terkirim; baris yang sudah diubah tetap ada sebagai baris baru. Batasnya: penanda ini berlaku per tab. Dua tab yang membuka draft yang sama tetap saling menimpa seperti sebelumnya, dan tab yang ditutup sebelum jawaban tiba tidak meninggalkan penanda.
+13. Bila halaman Catat ditinggalkan saat simpan berjalan, jawaban server diterapkan ke draft yang sedang tersimpan: baris dibuang hanya bila isinya sama dengan yang terkirim; baris yang sudah diubah tetap ada sebagai baris baru. Selama kirimannya belum dijawab, baris itu terkunci di halaman Catat yang dibuka lagi (tidak bisa diubah, dihapus, diberi foto, atau dikirim ulang) dengan keterangan "Sedang dikirim"; kuncinya lepas saat dijawab, gagal, atau halaman dimuat ulang. Batasnya: penanda ini berlaku per tab. Dua tab yang membuka draft yang sama tetap saling menimpa seperti sebelumnya, dan tab yang ditutup sebelum jawaban tiba tidak meninggalkan penanda.
 
 ## Keputusan lama yang berubah
 

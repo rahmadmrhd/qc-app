@@ -82,8 +82,8 @@ const create = async (email: string, input: unknown): Promise<Json> => {
   expect(out.error).toBeUndefined();
   return out.data;
 };
-const remove = async (reportId: string, serialId: string): Promise<void> => {
-  const out = await call(W, 'serialReports.removeUnits', {
+const remove = async (reportId: string, serialId: string, email: string = W): Promise<void> => {
+  const out = await call(email, 'serialReports.removeUnits', {
     id: reportId,
     clientId: crypto.randomUUID(),
     occurredOn: TODAY,
@@ -202,6 +202,35 @@ describe('serialReports.create: pindah BU, hidup lagi, pencatat lain', () => {
     expect(second.units.find((u: Json) => u.serialId === serialId).bornFromReport).toBe(false);
     await remove(second.id, serialId);
     expect(await serialOf(serialId)).toMatchObject({ deleted_at: '', status: 'good' });
+  });
+
+  test('Rusak di A, Tidak lolos di BU B, dikeluarkan: kembali Rusak dan tetap di BU B', async () => {
+    await seedSerial(env, { id: 'sn1', serial: 'AB12', status: 'broken' });
+    const dto = await create(
+      BOTH,
+      payload('bu-b', [unit({ itemId: 'i-b' }), unit({ serial: 'LAIN-1', itemId: 'i-b' })]),
+    );
+    await remove(dto.id, 'sn1', BOTH);
+    expect(await serialOf('sn1')).toMatchObject({
+      bu_id: 'bu-b',
+      status: 'broken',
+      open_case_id: '',
+      deleted_at: '',
+    });
+    const [last] = await all(
+      "SELECT changes_json FROM serial_events WHERE serial_id = 'sn1' ORDER BY seq DESC LIMIT 1",
+    );
+    expect(JSON.parse(last.changes_json)).toEqual([
+      { field: 'status', from: 'Dilaporkan', to: 'Rusak' },
+    ]);
+  });
+
+  test('terhapus saat Rusak, hidup lewat laporan, dikeluarkan: Lolos (catatan hidup mulai dari Lolos)', async () => {
+    await seedSerial(env, { id: 'sn1', serial: 'AB12', status: 'broken' });
+    await softDelete('sn1');
+    const dto = await create(W, payload('bu-a', [unit(), unit({ serial: 'LAIN-1' })]));
+    await remove(dto.id, 'sn1');
+    expect(await serialOf('sn1')).toMatchObject({ status: 'good', deleted_at: '' });
   });
 
   test('halaman publik laporan, PDF, dan halaman hasil QC tidak memuat nama penyimpan', async () => {

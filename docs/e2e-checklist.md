@@ -616,6 +616,7 @@ Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.
 |---|---|---|
 | PC1 | Hapus satu serial yang punya laporan tertutup dan foto, lalu catat lagi (Catat Baru) sebagai akun tanpa `serial: manage` | Catatan lama hidup dengan riwayat, laporan, foto, dan hasil QC; kejadian menyebut kapan dihapus |
 | PC2 | Serial Lolos di BU X dicatat di BU Y dengan hasil Tidak lolos | Serial pindah ke Y; laporan dibuka bernomor BU Y; BU X masih dapat membaca riwayat |
+| PC2b | Serial Rusak (laporan tertutup) di BU X dicatat di BU Y dengan hasil Tidak lolos, lalu dikeluarkan dari laporan itu | Status kembali Rusak, tetap di BU Y; laporan lama di BU X tetap tertutup |
 | PC3 | Serial berlaporan aktif dicatat di BU lain (Catat Baru dan Cek Ulang) | Ditolak, BU tidak berubah |
 | PC4 | Impor tiga berkas berisi serial yang sama: BU X 5 Januari, BU Y 10 Maret, BU Z 2 Februari, dalam urutan acak | BU saat ini Y; riwayat memuat X, Z, Y menurut tanggal; "Pernah di" lengkap |
 | PC5 | Impor ulang salah satu berkas | Semua "Dilewati" (sudah tercatat); tidak ada kejadian atau stok ganda |

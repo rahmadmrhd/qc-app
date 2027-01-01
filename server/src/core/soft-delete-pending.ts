@@ -442,9 +442,9 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pembaca nomor/induk kasus terbuka milik serial yang SUDAH lolos pemuatan hidup (`liveWhere`) untuk menampilkan info kasus pada lookup.',
   'server/src/modules/serial/report-batch.ts#serial_events@1#af08026c':
     'Pemeriksaan idempotensi batch (`serial_events.client_id LIKE ?`): wajib mengecek riwayat kejadian yang sudah pernah komit per clientId.',
-  'server/src/modules/serial/report-manage.ts#serial_events@1#143490a6':
+  'server/src/modules/serial/report-manage.ts#serial_events@2#143490a6':
     'Memeriksa apakah serial yang hendak dikeluarkan dari LP pernah dikirim ke servis; serial sudah dimuat hidup oleh `loadSerialRow`.',
-  'server/src/modules/serial/report-manage.ts#serial_events@2#24c2fbb8':
+  'server/src/modules/serial/report-manage.ts#serial_events@3#24c2fbb8':
     'Memeriksa apakah serial berasal dari Lapor Rusak (`source === "report"`) saat dikeluarkan dari LP; serial sudah dimuat hidup oleh `loadSerialRow`.',
   'server/src/modules/serial/report-read.ts#serial_cases@1#33d7ff1d':
     'Subkueri paginasi `last_activity` pada `listSerialReports`; daftar sudah disaring unit hidup (`cv`) dan BU terbaca pemanggil.',
@@ -752,4 +752,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penjaga idempotensi clientId: kejadian milik serial terhapus sengaja ikut dihitung agar kiriman ulang tidak menghidupkan atau menulis ulang serial.',
   'server/src/modules/serial/history.ts#serial_events@1#f7c4e89f':
     'Subkueri kursor: tanggal kejadian jangkar halaman menurut (serial_id, seq) milik serial yang sudah lolos loadReadableSerialRow; anak serial, tanpa daftar lintas serial.',
+  'server/src/modules/serial/report-manage.ts#serial_events@1#417df986':
+    'wasBrokenBeforeCase pada removeUnits: membaca kejadian pembuka kasus itu sendiri untuk mengetahui status sebelum dilaporkan; serial induk sudah dimuat hidup lebih dulu.',
 };

@@ -12,6 +12,7 @@ import { planAttachFiles } from '@server/modules/files/service';
 import type {
   AddSerialReportUnitsInput,
   RemoveSerialReportUnitsInput,
+  SerialChangeDto,
   SerialReportDetailDto,
   UpdateSerialReportInput,
   UpdateSerialReportUnitInput,
@@ -362,6 +363,30 @@ export async function addSerialReportUnits(
 }
 
 /**
+ * Serial Rusak yang dicatat Tidak lolos di BU lain langsung masuk laporan ini, jadi mengeluarkannya mengembalikan
+ * Rusak. Catatan yang dihidupkan dari hapus (`restored`) mulai lagi sebagai Lolos (spek 2027-01-01 §2-3).
+ */
+async function wasBrokenBeforeCase(db: Env['DB'], caseId: string): Promise<boolean> {
+  const opened = await db
+    .prepare(
+      "SELECT changes_json, data_json FROM serial_events WHERE case_id = ? AND type = 'report_failure' ORDER BY seq LIMIT 1",
+    )
+    .bind(caseId)
+    .first<{ changes_json: string; data_json: string }>();
+  if (!opened) return false;
+  try {
+    const changes = JSON.parse(opened.changes_json) as SerialChangeDto[];
+    const data = JSON.parse(opened.data_json) as { restored?: unknown };
+    return (
+      data.restored === undefined &&
+      changes.some((c) => c.field === 'status' && c.from === SERIAL_STATUS_LABELS.broken)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Mengeluarkan 1+ unit aktif dari LP terbuka (`serial: edit`): hanya diizinkan bila unit masih `reported`, posisi `qc`,
  * belum pernah ada kejadian `send` di kasusnya, dan menyisakan minimal 1 unit aktif di LP. Unit yang berasal dari Catat
  * Serial kembali `good`; unit yang lahir dari Lapor Rusak dihapus lunak dan tak dapat dipulihkan.
@@ -459,6 +484,7 @@ export async function removeSerialReportUnits(
       recordedFromReport &&
       recordedBefore === null &&
       !(await hasEarlierCase(env.DB, serialId, activeCase.created_at, caseId));
+    const restoredStatus = (await wasBrokenBeforeCase(env.DB, caseId)) ? 'broken' : 'good';
     const serialNow = nextStamp(now, serialRow.updated_at);
 
     unitStmts.push(
@@ -470,7 +496,7 @@ export async function removeSerialReportUnits(
         actorEmail: user.email,
         set: bornFromReport
           ? { open_case_id: '' }
-          : { status: 'good', custody: 'qc', open_case_id: '' },
+          : { status: restoredStatus, custody: 'qc', open_case_id: '' },
       }),
       insertNextEventStmt(env.DB, {
         id: newId(),
@@ -489,7 +515,7 @@ export async function removeSerialReportUnits(
               {
                 field: 'status',
                 from: SERIAL_STATUS_LABELS.reported,
-                to: SERIAL_STATUS_LABELS.good,
+                to: SERIAL_STATUS_LABELS[restoredStatus],
               },
             ],
         data: {

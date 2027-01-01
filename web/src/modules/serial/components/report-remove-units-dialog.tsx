@@ -102,7 +102,7 @@ export function ReportRemoveUnitsDialog({
       formId={FORM_ID}
       size="lg"
       title={`Keluarkan Serial Number (${selectedUnits.length})`}
-      description="Serial Number akan kembali berstatus Lolos. Hanya yang belum pernah dikirim yang boleh dikeluarkan."
+      description="Serial Number kembali berstatus Lolos, atau Rusak bila sebelumnya memang Rusak. Hanya yang belum pernah dikirim yang boleh dikeluarkan."
       submitting={removeUnits.isPending}
       submitLabel="Keluarkan"
       submitDisabled={submitDisabled}

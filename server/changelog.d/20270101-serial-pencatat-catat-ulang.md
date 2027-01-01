@@ -5,3 +5,4 @@ feat(serial): impor Excel/Spreadsheet memindahkan BU menurut tanggal catat terba
 change(serial): draft Catat di peramban disimpan di IndexedDB per akun dan tidak dibuang saat keluar
 fix(serial): hasil inject susulan dibuang 7 hari sesudah penolakan pertama, bukan sejak waktu inject
 change(serial): impor menerima Tipe wajib foto dan ber-Form QC, dan SN 2 yang kosong bisa diisi di halaman impor
+fix(serial): serial Rusak yang dikeluarkan dari laporan karena salah input kembali Rusak, bukan Lolos
