@@ -1,8 +1,9 @@
 // Logika murni `verify-pack.ts`: arsitektur hasil kemas yang diperiksa dan apakah host dapat menjalankannya.
 // Dipisah agar dapat diuji (Vitest) tanpa membangun Electron.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { OCR_BASE_PATH, OCR_FILES, OCR_RUNTIME_FILES } from '../../countrylock/src/ocr/assets';
 import { parseUiManifest, UI_MANIFEST_FILE } from '../../countrylock/src/ui-manifest';
 
 export type PackArch = 'x64' | 'arm64';
@@ -53,6 +54,27 @@ export function baselineManifestProblem(baselineDir: string): string | null {
     return `UI dasar tanpa ${UI_MANIFEST_FILE} (build installer harus lewat "bun run build", bukan "build:web" saja)`;
   }
   return parseUiManifest(text) === null ? `${UI_MANIFEST_FILE} UI dasar tidak valid` : null;
+}
+
+/**
+ * Masalah pada aset OCR terkemas (`resources/ui-baseline/ocr/<versi>/`), atau `null` bila lengkap.
+ * Model dan WASM hanya dibawa installer (tidak masuk `ui-manifest.json`), sehingga `verify-pack` wajib memastikan
+ * seluruh berkas runtime dan model ikut terkemas.
+ */
+export function baselineOcrProblem(baselineDir: string): string | null {
+  const ocrDir = join(baselineDir, ...OCR_BASE_PATH.split('/').filter(Boolean));
+  const required = [...Object.values(OCR_FILES), ...Object.values(OCR_RUNTIME_FILES)];
+  const missing = required.filter((name) => {
+    try {
+      return !statSync(join(ocrDir, name)).isFile();
+    } catch {
+      return true;
+    }
+  });
+  if (missing.length > 0) {
+    return `aset OCR di UI dasar tidak lengkap (${OCR_BASE_PATH}): kurang ${missing.join(', ')}`;
+  }
+  return null;
 }
 
 /**

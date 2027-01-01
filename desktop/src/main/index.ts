@@ -234,7 +234,7 @@ async function runSmokeUi(): Promise<void> {
   }, SMOKE_UI_TIMEOUT_MS);
   try {
     await app.whenReady();
-    protocol.handle(APP_SCHEME, createAppHandler(uiRoot()));
+    protocol.handle(APP_SCHEME, createAppHandler(uiRoot(), undefined, undefined, uiRoot()));
     lockDownSession();
     const win = createMainWindow({
       preloadPath: PRELOAD_PATH,
@@ -594,9 +594,14 @@ function runApp(): void {
     });
     protocol.handle(
       APP_SCHEME,
-      createAppHandler(() => bundles.activeRoot(), proxy, {
-        read: (id) => catalogStore.readFile(id),
-      }),
+      createAppHandler(
+        () => bundles.activeRoot(),
+        proxy,
+        {
+          read: (id) => catalogStore.readFile(id),
+        },
+        uiRoot(),
+      ),
     );
     let pending: ReturnType<typeof openPendingStore>;
     try {

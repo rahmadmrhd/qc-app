@@ -13,6 +13,7 @@ beforeAll(() => {
   dir = mkdtempSync(path.join(tmpdir(), 'qc-static-'));
   mkdirSync(path.join(dir, 'icons'));
   mkdirSync(path.join(dir, 'assets'));
+  mkdirSync(path.join(dir, 'ocr', 'x'), { recursive: true });
   writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>QC</title>');
   writeFileSync(path.join(dir, 'sw.js'), 'self.addEventListener("message", () => {});');
   writeFileSync(path.join(dir, 'manifest.webmanifest'), '{"name":"QC App"}');
@@ -23,6 +24,8 @@ beforeAll(() => {
     path.join(dir, 'assets', 'zxing_reader-abc123.wasm'),
     Uint8Array.from([0, 0x61, 0x73, 0x6d]),
   );
+  writeFileSync(path.join(dir, 'ocr', 'x', 'a.wasm'), Uint8Array.from([0, 0x61, 0x73, 0x6d]));
+  writeFileSync(path.join(dir, 'ocr', 'x', 'a.ort'), Uint8Array.from([1, 2, 3, 4]));
 });
 
 afterAll(() => {
@@ -40,6 +43,31 @@ test('berkas .wasm cadangan pemindai kamera: application/wasm (kompilasi streami
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('application/wasm');
   expect(response.headers.get('cache-control')).toContain('immutable');
+});
+
+describe('aset OCR (/ocr/)', () => {
+  test('/ocr/x/a.wasm: 200, immutable, dan application/wasm', () => {
+    const response = serve('/ocr/x/a.wasm');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/wasm');
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+  });
+
+  test('/ocr/x/a.ort: 200 dan immutable', () => {
+    const response = serve('/ocr/x/a.ort');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+  });
+
+  test('berkas OCR tidak ada -> 404 (termasuk tanpa ekstensi, bukan index.html)', async () => {
+    const missingWasm = serve('/ocr/x/tidak-ada.wasm');
+    expect(missingWasm.status).toBe(404);
+    expect(await missingWasm.text()).not.toContain('<!doctype html>');
+
+    const missingNoExt = serve('/ocr/x/tidak-ada');
+    expect(missingNoExt.status).toBe(404);
+    expect(await missingNoExt.text()).not.toContain('<!doctype html>');
+  });
 });
 
 describe('berkas PWA', () => {

@@ -233,3 +233,72 @@ describe('gambar katalog Tipe offline (/catalog-files/<id>)', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('aset OCR (/ocr/) dan HEAD', () => {
+  let uiDir: string;
+  let ocrDir: string;
+
+  beforeEach(() => {
+    uiDir = mkdtempSync(join(tmpdir(), 'qc-ui-active-'));
+    ocrDir = mkdtempSync(join(tmpdir(), 'qc-ocr-root-'));
+    writeFileSync(join(uiDir, 'index.html'), '<html>UI</html>');
+    mkdirSync(join(ocrDir, 'ocr', 'x'), { recursive: true });
+    writeFileSync(join(ocrDir, 'ocr', 'x', 'a.wasm'), Uint8Array.from([0, 0x61, 0x73, 0x6d]));
+    writeFileSync(join(ocrDir, 'ocr', 'x', 'a.ort'), Uint8Array.from([1, 2, 3, 4]));
+  });
+
+  afterEach(() => {
+    removeTempDirSync(uiDir);
+    removeTempDirSync(ocrDir);
+  });
+
+  test('dengan ocrRoot berbeda dari rootOf, /ocr/x/a.wasm dibaca dari ocrRoot dengan application/wasm', async () => {
+    const handler = createAppHandler(uiDir, undefined, undefined, ocrDir);
+    const res = await handler(new Request('app://qc/ocr/x/a.wasm'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/wasm');
+    expect(res.headers.get('content-length')).toBe('4');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(Uint8Array.from([0, 0x61, 0x73, 0x6d]));
+  });
+
+  test('/ocr/x/a.ort disajikan sebagai application/octet-stream', async () => {
+    const handler = createAppHandler(uiDir, undefined, undefined, ocrDir);
+    const res = await handler(new Request('app://qc/ocr/x/a.ort'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/octet-stream');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(Uint8Array.from([1, 2, 3, 4]));
+  });
+
+  test('berkas OCR tidak ada -> 404 (bukan index.html), termasuk tanpa ekstensi', async () => {
+    const handler = createAppHandler(uiDir, undefined, undefined, ocrDir);
+    const missingWasm = await handler(new Request('app://qc/ocr/x/tidak-ada.wasm'));
+    expect(missingWasm.status).toBe(404);
+    expect(await missingWasm.text()).not.toContain('<html>');
+
+    const missingNoExt = await handler(new Request('app://qc/ocr/x/tidak-ada'));
+    expect(missingNoExt.status).toBe(404);
+    expect(await missingNoExt.text()).not.toContain('<html>');
+  });
+
+  test('traversal di /ocr/ -> 403; origin lain -> 403; rute /ocr-scan tetap SPA index.html', async () => {
+    const handler = createAppHandler(uiDir, undefined, undefined, ocrDir);
+    expect((await handler(new Request('app://qc/ocr/..%2F..%2Fsecret.txt'))).status).toBe(403);
+    expect((await handler(new Request('app://evil/ocr/x/a.wasm'))).status).toBe(403);
+    const spa = await handler(new Request('app://qc/ocr-scan'));
+    expect(spa.status).toBe(200);
+    expect(await spa.text()).toBe('<html>UI</html>');
+  });
+
+  test('HEAD tidak mengirim isi badan, tetapi tetap membawa content-type dan content-length', async () => {
+    const handler = createAppHandler(uiDir, undefined, undefined, ocrDir);
+    const res = await handler(new Request('app://qc/ocr/x/a.wasm', { method: 'HEAD' }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/wasm');
+    expect(res.headers.get('content-length')).toBe('4');
+    expect((await res.arrayBuffer()).byteLength).toBe(0);
+
+    const missing = await handler(new Request('app://qc/ocr/x/missing.wasm', { method: 'HEAD' }));
+    expect(missing.status).toBe(404);
+    expect((await missing.arrayBuffer()).byteLength).toBe(0);
+  });
+});

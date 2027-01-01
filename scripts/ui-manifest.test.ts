@@ -105,6 +105,15 @@ describe('buildUiManifest', () => {
     expect(parseUiManifest(JSON.stringify(manifest))).toEqual(manifest);
   });
 
+  test('manifest tidak memuat jalur berawalan ocr/', () => {
+    put('ocr/1-ort1.31.1/PP-OCRv6_tiny_det.ort', new Uint8Array([1, 2, 3]));
+    put('ocr/1-ort1.31.1/ort-wasm-simd-threaded.wasm', new Uint8Array([0, 0x61, 0x73, 0x6d]));
+    put('ocr-info.txt', 'tetap ikut');
+    const manifest = buildUiManifest(dist, OPTIONS);
+    expect(manifest.files.some((file) => file.path.startsWith('ocr/'))).toBe(false);
+    expect(manifest.files.some((file) => file.path === 'ocr-info.txt')).toBe(true);
+  });
+
   test('folder kosong atau tak ada ditolak', () => {
     expect(() => buildUiManifest(path.join(root, 'tidak-ada'), OPTIONS)).toThrow();
     const empty = path.join(root, 'kosong');

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { OCR_BASE_PATH, OCR_FILES, OCR_RUNTIME_FILES } from '../countrylock/src/ocr/assets';
 import {
   checkDist,
+  checkOcr,
   checkPwa,
   type DistFile,
   MAX_CHUNK_GZIP_BYTES,
@@ -364,5 +366,27 @@ describe('checkPwa', () => {
     expect(checkPwa(healthyDist({ sw: inPrecache })).join()).toContain(
       'sw.js: pra-cache memuat sync-sw.js',
     );
+  });
+});
+
+describe('checkOcr', () => {
+  const base = OCR_BASE_PATH.slice(1);
+  const fullOcr = [...Object.values(OCR_FILES), ...Object.values(OCR_RUNTIME_FILES)].map(
+    (name) => `${base}${name}`,
+  );
+
+  test('aset OCR lengkap tanpa ort-*.wasm di assets/ lolos', () => {
+    expect(checkOcr(['index.html', 'assets/zxing_reader-abc.wasm', ...fullOcr])).toEqual([]);
+  });
+
+  test('menolak ort-*.wasm di assets/', () => {
+    const problems = checkOcr(['assets/ort-wasm-simd-threaded.wasm', ...fullOcr]);
+    expect(problems.join()).toContain('ort-wasm-simd-threaded.wasm');
+  });
+
+  test('menolak bila berkas ocr/<versi>/ tidak lengkap', () => {
+    const problems = checkOcr(fullOcr.slice(1));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(fullOcr[0] as string);
   });
 });
