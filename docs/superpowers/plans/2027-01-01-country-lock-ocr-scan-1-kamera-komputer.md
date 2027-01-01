@@ -285,6 +285,8 @@ export function loadLabelFormat(brandId: string): LabelFormat;                  
 export function saveLabelFormat(brandId: string, format: LabelFormat): void;
 ```
 
+Catatan Task 1: pra-cache tinggal sekitar 230 KB dari 5,5 MB. Begitu `ocr-engine.ts` diimpor rute Country Lock, tambahkan `assets/ocr.worker-*.js` ke `globIgnores` di `web/src/app/pwa/pwa-config.ts`.
+
 Perilaku: satu gambar pada satu waktu, selalu gambar terbaru, sesuai rotasi; mesin dibuat hanya saat panel pertama dibuka. Panel berada di area tengah, berdampingan dengan panel web dan tetap tampil saat panel web disembunyikan, di Tunggal dan Multi; tidak boleh tertutup `WebContentsView` (wilayah tata letak terpisah, ukuran panel web dikirim ulang). Isi: pilih kamera (`Select`), putar, zoom, status, maks. 3 kandidat `n/5` dengan hitung mundur, ketuk = `pick`. Tombol X mematikan OCR. Status: `Belum ada teks`, `Label tidak cocok dengan format`, `Sedang membaca`, `Sudah ada di antrean`, `Sudah dicoba, ditolak`, `Perbarui aplikasi desktop`, `Kamera atau model gagal dimuat` + **Coba lagi**.
 
 - [ ] **Step 1: Tes gagal** (mesin dan kamera palsu): 5 bacaan sama → `addScan` sekali dengan `source: 'ocr-computer'`; format per Merk tersimpan dan terbaca setelah ganti Merk; `localStorage` tidak memuat password sesudah scan; `'outdated'` → teks perbarui; panel dilepas → kamera berhenti dan `dispose` terpanggil.
