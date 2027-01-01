@@ -1,5 +1,5 @@
 /** Aturan halaman impor Serial Number: baris yang ditolak sebelum dikirim dan pembagian kiriman. Murni. */
-import type { SerialItemOptionDto, SerialRowInput, SerialStickerPick } from '@shared/contract';
+import type { SerialItemOptionDto, SerialStickerPick } from '@shared/contract';
 import type { EntryOutcome } from '@shared/serial-outcome';
 import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 
@@ -57,11 +57,29 @@ export function nextWave<
   });
 }
 
-export function importChunks(
-  rows: readonly SerialRowInput[],
+/** Potongan yang tidak memuat dua baris bernomor sama (server merantai baris dalam satu permintaan pratinjau). */
+export function distinctChunks<T extends { serial: string; serial2?: string | undefined }>(
+  rows: readonly T[],
   size: number = SERIAL_LIMITS.batchRows,
-): SerialRowInput[][] {
-  const chunks: SerialRowInput[][] = [];
+): T[][] {
+  const chunks: { rows: T[]; numbers: Set<string> }[] = [];
+  for (const row of rows) {
+    const numbers = numbersOf(row);
+    let chunk = chunks.find(
+      (entry) => entry.rows.length < size && !numbers.some((number) => entry.numbers.has(number)),
+    );
+    if (!chunk) {
+      chunk = { rows: [], numbers: new Set() };
+      chunks.push(chunk);
+    }
+    chunk.rows.push(row);
+    for (const number of numbers) chunk.numbers.add(number);
+  }
+  return chunks.map((chunk) => chunk.rows);
+}
+
+export function importChunks<T>(rows: readonly T[], size: number = SERIAL_LIMITS.batchRows): T[][] {
+  const chunks: T[][] = [];
   for (let start = 0; start < rows.length; start += size) {
     chunks.push(rows.slice(start, start + size));
   }

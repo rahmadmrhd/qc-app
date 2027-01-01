@@ -320,7 +320,8 @@ export function splitReportByRecorder(
 ): NewReportChunk[] | null {
   const groups = new Map<string, number[]>();
   for (const [index, row] of chunk.rows.entries()) {
-    const recorder = row.recorder?.email ?? '';
+    // Menurut bukti, bukan orang: bukti kedaluwarsa tidak boleh menggagalkan bukti sah milik orang yang sama.
+    const recorder = row.recorder?.proof ?? '';
     const group = groups.get(recorder);
     if (group) group.push(index);
     else groups.set(recorder, [index]);

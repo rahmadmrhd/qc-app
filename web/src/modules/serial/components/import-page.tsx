@@ -33,6 +33,7 @@ import {
 import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import {
   chosenOutcome,
+  distinctChunks,
   importChunks,
   importRejection,
   isSendable,
@@ -294,16 +295,15 @@ export function SerialImportPage() {
     return rejectionOf(row, items.get(itemId), gateReason, outcome);
   };
   const candidates = newestFirst(rows);
-  // Server merantai baris dalam satu permintaan pratinjau, jadi baris yang mungkin ditolak diminta terpisah.
+  // Server merantai baris bernomor sama dalam satu permintaan pratinjau, jadi baris yang mungkin ditolak diminta
+  // terpisah, satu baris per nomor.
   const mayBeRejected = new Set(
     candidates.filter((row) => rejectionFor(row, 'create') !== null).map((row) => row.clientId),
   );
-  const previewChunks = [false, true].flatMap((rejectable) => {
-    const group = candidates.filter((row) => mayBeRejected.has(row.clientId) === rejectable);
-    return Array.from({ length: Math.ceil(group.length / SERIAL_LIMITS.batchRows) }, (_, index) =>
-      group.slice(index * SERIAL_LIMITS.batchRows, (index + 1) * SERIAL_LIMITS.batchRows),
-    );
-  });
+  const previewChunks = [
+    ...importChunks(candidates.filter((row) => !mayBeRejected.has(row.clientId))),
+    ...distinctChunks(candidates.filter((row) => mayBeRejected.has(row.clientId))),
+  ];
   const previewing = step === 2 && payload === null && bu.buId !== '';
   // Kunci kueri memuat BU dan isi baris: jawaban untuk BU atau berkas lama tidak pernah dipakai.
   const previews = useQueries({

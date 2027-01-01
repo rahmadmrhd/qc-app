@@ -252,6 +252,23 @@ describe('SerialImportPage', () => {
     expect(sent).toMatchObject([{ rows: [{ serial: 'ABC1' }] }]);
   }, 60_000);
 
+  test('baris yang mungkin ditolak dengan nomor sama tidak dipratinjau dalam satu permintaan', async () => {
+    await toReview(
+      [],
+      {},
+      'Serial Number,Tipe,Tanggal\nDUA,X1,2026-01-05\nDUA,X1,2026-03-10\nSATU,X1,2026-02-01\n',
+      undefined,
+      ['DUA', 'SATU'],
+    );
+    await text(/^0 baru|^2 baru/);
+    const requests = vi
+      .mocked(api)
+      .mock.calls.filter(([id]) => id === 'serials.importPreview')
+      .map(([, input]) => (input as { rows: { serial: string }[] }).rows.map((row) => row.serial));
+    expect(requests.flat().sort()).toEqual(['DUA', 'DUA', 'SATU']);
+    for (const serials of requests) expect(new Set(serials).size).toBe(serials.length);
+  }, 60_000);
+
   test('galat sementara pada baris terbaru menahan baris lama serial yang sama', async () => {
     const sent: unknown[] = [];
     let attempts = 0;

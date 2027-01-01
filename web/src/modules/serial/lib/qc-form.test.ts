@@ -521,6 +521,15 @@ describe('pemecahan laporan per pencatat', () => {
     expect(build([by('a', 'x'), by('b', 'x')])).toBeNull();
   });
 
+  it('dikelompokkan menurut bukti: bukti kedaluwarsa tidak menggagalkan bukti sah orang yang sama', () => {
+    const stale = by('b', 'x');
+    const parts = build([
+      by('a', 'x'),
+      { ...stale, recorder: { name: 'x', email: 'x', proof: 'bukti-lama' } },
+    ]);
+    expect(parts?.map((part) => part.rows.map((entry) => entry.serial))).toEqual([['a'], ['b']]);
+  });
+
   it('foto di bagian pertama; ditolak pasti = pindah ke bagian berikutnya', () => {
     const parts = build([by('a', 'x'), by('b', 'y')]) ?? [];
     expect(parts.map((part) => part.input.photoIds)).toEqual([['p'], []]);
