@@ -11,13 +11,48 @@ import { planAttachFiles } from '@server/modules/files/service';
 import type { CreateSerialReportInput, SerialReportDetailDto } from '@shared/contract';
 import { wibDateIso } from '@shared/postel';
 import { caseNumberPeriod } from '@shared/serials';
-import { canWriteBu } from './access';
+import { canWriteBu, readableBuIds } from './access';
 import { reserveCaseNumber, runWithCaseNumber } from './case-repo';
 import { RecorderResolver } from './recorder';
 import { getSerialReport } from './report-read';
 import { insertReportStmt, loadReportByClientId, type SerialReportRow } from './report-repo';
 import { prepareReportUnits } from './report-units';
 import { SERIAL_CONFLICTS, validationError } from './service';
+
+/** Jawaban minimal kiriman ulang: hanya isi yang dikirim penyimpan sendiri, tanpa keadaan laporan sekarang. */
+function sentOnly(report: SerialReportRow, input: CreateSerialReportInput): SerialReportDetailDto {
+  const count = input.units.length;
+  return {
+    id: report.id.trim(),
+    number: report.number.trim(),
+    buId: input.buId,
+    buCode: '',
+    buName: '',
+    openedOn: input.openedOn,
+    closedOn: null,
+    isOpen: true,
+    durationDays: 0,
+    reporter: report.created_by,
+    reporterName: '',
+    summary: '',
+    activeUnitCount: count,
+    totalUnitCount: count,
+    removedUnitCount: 0,
+    statusCounts: { reported: count },
+    outcomeCounts: { good: 0, broken: 0, removed: 0 },
+    photoCount: input.photoIds.length,
+    lastActivityAt: report.created_at,
+    updatedAt: report.created_at,
+    note: input.note,
+    photoIds: input.photoIds,
+    units: [],
+    timeline: [],
+    canEditReport: false,
+    canManageUnits: false,
+    canServiceAct: false,
+    canQcAct: false,
+  };
+}
 
 const REPLAY_CONFLICT = 'Permintaan ini sudah dipakai';
 
@@ -203,17 +238,22 @@ export async function createSerialReport(
 ): Promise<SerialReportDetailDto> {
   const recorders = new RecorderResolver(env, user);
   // Jawaban dibaca dengan izin pencatat unit pertama: penyimpan bisa tak berhak membaca BU laporan.
+  const effectiveUser = async (): Promise<UserContext> =>
+    (await recorders.actorFor(input.units[0]?.recorder, input.buId)).effective;
   const respond = async (id: string): Promise<SerialReportDetailDto> =>
-    getSerialReport(
-      env,
-      (await recorders.actorFor(input.units[0]?.recorder, input.buId)).effective,
-      { id },
+    getSerialReport(env, await effectiveUser(), { id });
+  // Kiriman ulang yang cocok tetap sukses walau bukti pencatat tak lagi berlaku dan penyimpan tak boleh membaca BU.
+  const replay = (report: SerialReportRow): Promise<SerialReportDetailDto> =>
+    effectiveUser().then((reader) =>
+      readableBuIds(reader).includes(input.buId)
+        ? getSerialReport(env, reader, { id: report.id.trim() })
+        : sentOnly(report, input),
     );
 
   const preExisting = await loadReportByClientId(env.DB, input.clientId);
   if (preExisting) {
     await assertReportReplayMatches(env, preExisting, user, input);
-    return respond(preExisting.id.trim());
+    return replay(preExisting);
   }
 
   const today = wibDateIso(nowOf(env));
@@ -320,7 +360,7 @@ export async function createSerialReport(
       const raced = await loadReportByClientId(env.DB, input.clientId);
       if (raced) {
         await assertReportReplayMatches(env, raced, user, input);
-        return respond(raced.id.trim());
+        return replay(raced);
       }
       throw mapDuplicateError(error, SERIAL_CONFLICTS);
     }

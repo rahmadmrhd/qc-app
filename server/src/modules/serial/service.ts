@@ -458,7 +458,7 @@ export async function serialCountOfItem(db: Preparer, itemId: string): Promise<1
 export type SerialNumbersOfRow = { serial: string; serial2?: string };
 
 /** Tanda himpunan nomor baris: urutan nomor tak berpengaruh (SN 1/SN 2 tertukar = baris yang sama). */
-function numbersSignature(row: SerialNumbersOfRow): string {
+export function numbersSignature(row: SerialNumbersOfRow): string {
   return (row.serial2 ? [row.serial, row.serial2] : [row.serial]).sort().join('\u001f');
 }
 
@@ -651,31 +651,42 @@ export async function createSerialOnce(
   }
   const row = parsed.row;
   // Izin dan pelaku baris ini = pencatatnya bila buktinya berlaku, selain itu penyimpan.
-  const actor = await recorders.actorFor(row.recorder, row.buId);
+  const actor = await recorders.actorFor(row.recorder, row.buId, row.itemId);
   const user = actor.effective;
   // Hak tulis BU lebih dulu: baris di luar hak dijawab generik tanpa membaca apa pun tentang BU/item itu.
   if (!canWriteBu(user, row.buId)) return failRow(row, ITEM_MESSAGE);
-  const existing = await findSerialByClientId(env.DB, row.clientId);
-  if (existing) {
-    if (!(await isReplayOfRow(env.DB, existing, row))) {
-      return failRow(row, 'Baris tidak valid');
+  // Kiriman ulang dikenali lewat `serials.client_id`, lalu `serial_events.client_id` (Cek ulang) unit yang sama.
+  const replayOf = async (): Promise<SerialRowResult | null> => {
+    const existing = await findSerialByClientId(env.DB, row.clientId);
+    if (existing) {
+      if (!(await isReplayOfRow(env.DB, existing, row))) {
+        return failRow(row, 'Baris tidak valid');
+      }
+      // Kiriman ulang ke serial yang sudah terhapus = tak ditemukan (keputusan T8; antrean memperlakukannya ditolak).
+      if (existing.deleted) return failRow(row, NOT_FOUND_MESSAGE);
+      // Kiriman ulang menandai unitnya: baris lain untuk unit yang sama dalam permintaan ini tak boleh ikut menulis.
+      memo.markUnitWritten(existing.id.trim(), row);
+      return idempotent(row, existing.id);
     }
-    // Kiriman ulang ke serial yang sudah terhapus = tak ditemukan (keputusan T8; antrean memperlakukannya ditolak).
-    if (existing.deleted) return failRow(row, NOT_FOUND_MESSAGE);
-    // Kiriman ulang menandai unitnya: baris lain untuk unit yang sama dalam permintaan ini tak boleh ikut menulis.
-    memo.markUnitWritten(existing.id.trim(), row);
-    return idempotent(row, existing.id);
-  }
-  // Kiriman ulang Cek ulang (`serial_events.client_id` milik unit yang SAMA dengan nomor baris) dikenali SEBELUM
-  // gerbang Barang Masuk agar replay tetap mengembalikan `rechecked` walau entry baru masuk belakangan.
-  const recheckReplay = await findRecheckReplay(env, row, memo);
-  if (recheckReplay) return recheckReplay;
-  // Kiriman ulang baris CEK ULANG ke serial yang kemudian terhapus: kejadiannya sudah ada (`client_id`), jadi serial itu
-  // tidak dihidupkan lagi (T8).
-  if (await recheckReplayOfDeleted(env, row.clientId)) return failRow(row, NOT_FOUND_MESSAGE);
+    // Dikenali SEBELUM gerbang Barang Masuk agar replay tetap `rechecked` walau entry baru masuk belakangan.
+    const recheckReplay = await findRecheckReplay(env, row, memo);
+    if (recheckReplay) return recheckReplay;
+    // Baris CEK ULANG ke serial yang kemudian terhapus: kejadiannya sudah ada, serial itu tidak dihidupkan lagi (T8).
+    return (await recheckReplayOfDeleted(env, row.clientId))
+      ? failRow(row, NOT_FOUND_MESSAGE)
+      : null;
+  };
+  const replayed = await replayOf();
+  if (replayed) return replayed;
   // Mode Catat Baru: serial yang sudah ada di BU baris ditolak. SESUDAH pemeriksaan replay, agar kiriman ulang sukses.
   if (mode === 'new' && (await refusedAsRecorded(env, row))) {
-    return { ...failRow(row, SERIAL_ALREADY_RECORDED_MESSAGE), result: 'duplicate' };
+    // Kiriman pertama bisa baru tersimpan di sela pemeriksaan: baca ulang sebelum menolak.
+    return (
+      (await replayOf()) ?? {
+        ...failRow(row, SERIAL_ALREADY_RECORDED_MESSAGE),
+        result: 'duplicate',
+      }
+    );
   }
   // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId (baru/cek ulang) dan SEBELUM cek ulang.
   const arrivalHit = await memo.arrivalMismatchFor(row);
@@ -699,7 +710,9 @@ export async function createSerialOnce(
   // Serial yang sudah ada (unik se-sistem) dicatat pada catatan itu: cek ulang, pindah BU, atau dihidupkan (spek
   // 2027-01-01 §2-3).
   const rechecked = await recheckExistingSerial(env, actor, row, memo, mode);
-  if (rechecked) return rechecked;
+  // Sama: unitnya bisa baru saja dibuat kiriman pertama baris ini.
+  if (rechecked)
+    return rechecked.result === 'duplicate' ? ((await replayOf()) ?? rechecked) : rechecked;
   if (!(await memo.activeItemWritableForBu(row.itemId, row.buId, user))) {
     const deletedRef = await deletedReferenceOf(env, user, row, 'item-bu');
     return failRow(row, deletedRef === null ? ITEM_MESSAGE : deletedMessage(deletedRef, rowNumber));

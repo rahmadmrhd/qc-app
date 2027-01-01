@@ -42,7 +42,8 @@ export async function planProofAttach(
   }
   if (new Set(ids).size !== ids.length) invalid(PROOF_UNKNOWN_MESSAGE);
   const found = new Map((await findProofsByIds(env.DB, ids)).map((row) => [row.id, row] as const));
-  const owners = new Set([ctx.actor.effective.email, ctx.actor.saver.email]);
+  const { effective, saver, recorderEmail = saver.email } = ctx.actor;
+  const owners = new Set([effective.email, saver.email, recorderEmail]);
   // Klaim CAS memakai email pemilik fotonya, jadi dikelompokkan per pemilik.
   const byOwner = new Map<string, string[]>();
   for (const id of ids) {

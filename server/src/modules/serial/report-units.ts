@@ -156,7 +156,11 @@ export async function prepareReportUnits(
     affectedCaseIds.push(caseId);
 
     // Izin dan pelaku unit = pencatatnya bila buktinya berlaku, selain itu penyimpan (`user`).
-    const actor = await recorders.actorFor(unit.recorder, args.buId);
+    const actor = await recorders.actorFor(
+      unit.recorder,
+      args.buId,
+      unit.kind === 'new' ? unit.itemId : undefined,
+    );
     const by = actor.effective;
     if (!canWriteBu(by, args.buId)) {
       throw appError('FORBIDDEN', 'Kamu tidak punya hak Lapor Rusak pada BU ini');

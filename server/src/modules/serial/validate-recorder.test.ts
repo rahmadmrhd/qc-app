@@ -89,7 +89,7 @@ describe('recorder pada rute lain', () => {
     ],
   });
 
-  test('tiap unit laporan membawa recorder', () => {
+  test('recorder dibawa tiap unit laporan baru, tidak oleh addUnits', () => {
     const out = validateCreateSerialReport(report('bukti'));
     expect(out.units.map((unit) => unit.recorder)).toEqual(['bukti', 'bukti']);
     const added = validateAddSerialReportUnits({
@@ -98,7 +98,8 @@ describe('recorder pada rute lain', () => {
       expectedUpdatedAt: '2026-11-14T00:00:00.000Z',
       ...report('bukti'),
     });
-    expect(added.units.map((unit) => unit.recorder)).toEqual(['bukti', 'bukti']);
+    // `addUnits` tak menerima bukti pencatat (spek 2027-01-01 §1 butir 2).
+    expect(added.units.map((unit) => unit.recorder)).toEqual([undefined, undefined]);
   });
 
   test('bukti laporan terlalu panjang ditolak tanpa memuat nilainya', () => {

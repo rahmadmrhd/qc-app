@@ -8,6 +8,7 @@ import { createLinkSigner } from '@server/core/signed-link';
 import { liveWhere } from '@server/core/soft-delete';
 import { loadUserContext, type UserContext } from '@server/modules/access/context';
 import { canWriteBu } from './access';
+import { activeItemWritableForBu } from './repo';
 
 const signer = createLinkSigner('qc:serial-recorder:v1');
 const DAY_MS = 86_400_000;
@@ -17,6 +18,8 @@ const VALID_DAYS = 30;
 export interface SerialActor {
   effective: UserContext;
   saver: UserContext;
+  /** Pemilik bukti yang sah, juga bila izinnya tak dipakai: foto bukti baris boleh miliknya. */
+  recorderEmail?: string;
 }
 
 /** Akun tanpa baris pengguna (super admin dari konfigurasi) tidak mendapat bukti. */
@@ -37,7 +40,7 @@ export class RecorderResolver {
   ) {}
 
   /** Pencatat bila buktinya sah, akunnya aktif, dan ia `serial: edit` di `buId`; selain itu penyimpan. */
-  async actorFor(proof: string | undefined, buId: string): Promise<SerialActor> {
+  async actorFor(proof: string | undefined, buId: string, itemId?: string): Promise<SerialActor> {
     const saver = this.saver;
     let owner: UserContext | null = null;
     if (proof !== undefined) {
@@ -48,7 +51,17 @@ export class RecorderResolver {
       }
       owner = await found;
     }
-    return { effective: owner !== null && canWriteBu(owner, buId) ? owner : saver, saver };
+    const effective =
+      owner !== null && canWriteBu(owner, buId) && !(await this.saverOnlyItem(owner, buId, itemId))
+        ? owner
+        : saver;
+    return { effective, saver, ...(owner ? { recorderEmail: owner.email } : {}) };
+  }
+  /** Item hanya bisa dipakai penyimpan: bukti tak boleh membuat simpan lebih ketat daripada tanpa bukti. */
+  private async saverOnlyItem(owner: UserContext, buId: string, itemId?: string): Promise<boolean> {
+    if (itemId === undefined || owner.email === this.saver.email) return false;
+    if (await activeItemWritableForBu(this.env.DB, itemId, buId, owner)) return false;
+    return activeItemWritableForBu(this.env.DB, itemId, buId, this.saver);
   }
 
   private async ownerOf(proof: string): Promise<UserContext | null> {

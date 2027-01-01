@@ -187,7 +187,7 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       validate: validateSerialRowStickerOptions,
       handler: async ({ recorder, ...input }, ctx) => {
         const resolver = new RecorderResolver(ctx.env, ctx.user);
-        const actor = await resolver.actorFor(recorder, input.buId);
+        const actor = await resolver.actorFor(recorder, input.buId, input.itemId);
         return stickerOptions(ctx.env, actor.effective, input);
       },
     },

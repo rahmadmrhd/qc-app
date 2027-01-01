@@ -353,7 +353,7 @@ describe('pengambilalihan lewat laporan: penjaga', () => {
     expect(await reportCount()).toBe(1);
   });
 
-  test('addUnits dengan recorder: pelaku pencatat + savedBy; penyimpan tanpa hak laporan ditolak', async () => {
+  test('addUnits mengabaikan recorder: pelaku dan izin = penyimpan', async () => {
     const report = await create(BOTH, payload('bu-a', [unit({ serial: 'AWAL-1' })]));
     const add = (email: string, over: Record<string, unknown>) =>
       call(email, 'serialReports.addUnits', {
@@ -364,12 +364,11 @@ describe('pengambilalihan lewat laporan: penjaga', () => {
         units: [unit(over)],
       });
     const recorder = await proofOfWriter();
-    const denied = await add(B, { recorder });
-    expect(denied.ok).toBe(false);
+    expect((await add(B, { recorder })).ok).toBe(false);
     const added = await add(BOTH, { recorder });
     expect(added.error).toBeUndefined();
     const last = (await eventsOf(added.data.units[1].serialId)).at(-1);
-    expect(last?.actor).toBe('Ani Pencatat');
-    expect(last?.data.savedBy).toBeDefined();
+    expect(last?.actor).not.toBe('Ani Pencatat');
+    expect(last?.data.savedBy).toBeUndefined();
   });
 });
