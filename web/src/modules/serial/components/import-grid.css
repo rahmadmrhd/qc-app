@@ -69,6 +69,10 @@
 .import-grid-wrap .rgCell.import-grid-ignored-row {
   background: var(--ig-ignored-bg);
   color: var(--muted-foreground);
+}
+
+/* Coretan menurun ke anak flex, jadi sel berisi tombol dikecualikan. */
+.import-grid-wrap .rgCell.import-grid-ignored-row:not(:has(.import-grid-issue-cell)) {
   text-decoration: line-through;
 }
 
