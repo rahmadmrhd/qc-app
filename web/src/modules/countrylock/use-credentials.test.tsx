@@ -112,4 +112,39 @@ describe('useCredentials', () => {
       bridge.setCredentialEntries([{ id: 9, username: 'z', password: 'z' }]),
     ).not.toThrow();
   });
+
+  test('jembatan v32: ocrSupported true dan rows mempertahankan field OCR (source, state, serial, altIndex, altTotal, original)', async () => {
+    const bridge = createFakeBridge({ version: 32 });
+    bridge.setCredentialEntries([
+      {
+        id: 7,
+        username: 'admin',
+        password: 'AOB1',
+        source: 'ocr-computer',
+        state: 'trying',
+        altIndex: 1,
+        altTotal: 3,
+        original: 'A0B1',
+        serial: 'SN-77',
+      },
+    ]);
+    const { result } = renderHook(() => useCredentials(bridge));
+    expect(result.current.ocrSupported).toBe(true);
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.rows[0]).toMatchObject({
+      id: 7,
+      source: 'ocr-computer',
+      state: 'trying',
+      altIndex: 1,
+      altTotal: 3,
+      original: 'A0B1',
+      serial: 'SN-77',
+    });
+  });
+
+  test('jembatan v31: ocrSupported false walau addScan ada di objek palsu', () => {
+    const bridge = createFakeBridge({ version: 31 });
+    const { result } = renderHook(() => useCredentials(bridge));
+    expect(result.current.ocrSupported).toBe(false);
+  });
 });

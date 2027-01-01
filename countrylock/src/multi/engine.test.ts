@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createCredentialStore } from '../credentials/pool';
+import { createCredentialStore, type ScanEntry } from '../credentials/pool';
 import { createMultiEngine, EMIT_MIN_INTERVAL_MS, type MultiStartConfig } from './engine';
 import { createFakePorts, serialOfIp } from './fakes';
 import type { MultiSnapshot } from './snapshot';
@@ -586,6 +586,322 @@ describe('engine: pemindaian dan loop perangkat', () => {
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
     await f.advance(3000);
     expect(engine.snapshot().counts).toMatchObject({ waiting: 1, active: 1 });
+    await engine.stop();
+  });
+});
+
+describe('engine: OCR scan dan alternatif huruf mirip (Task 6)', () => {
+  const scan = (patch: Partial<ScanEntry> = {}): ScanEntry => ({
+    username: 'admin',
+    password: 'A018',
+    seen: [],
+    charset: 'upper',
+    source: 'ocr-computer',
+    ...patch,
+  });
+
+  test('(a) entri scan password salah, alternatif benar -> perangkat ready, password baris berganti, original terisi, inject memakai password baru', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) =>
+      cred.password === 'AO18'
+        ? { ok: true, model: 'LiteBeam', serial: 'SN-ALT1', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+
+    expect(engine.addScanned(scan({ password: 'A018' }))).toBe('added');
+    engine.start(cfg());
+    await f.advance(0);
+
+    expect(device(engine, MAC1)).toMatchObject({
+      status: 'ready',
+      serial: 'SN-ALT1',
+      credentialSource: 'Antrian #1',
+    });
+    expect(store.entries()[0]).toMatchObject({
+      id: 1,
+      password: 'AO18',
+      original: 'A018',
+      alternatives: [],
+      state: 'success',
+      successSerial: 'SN-ALT1',
+    });
+
+    // Inject memakai password yang sudah dipromosikan
+    engine.injectDevice(MAC1);
+    await f.advance(0);
+    expect(f.calls.inject.at(-1)?.cred.password).toBe('AO18');
+    await engine.stop();
+  });
+
+  test('(b) entri utama kedua dicoba sebelum alternatif entri pertama', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    const tried: string[] = [];
+    f.state.info = (_ip, cred) => {
+      tried.push(cred.password);
+      return cred.password === 'B2Z5'
+        ? { ok: true, model: 'M', serial: 'SN2', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    };
+
+    expect(engine.addScanned(scan({ password: 'A018' }))).toBe('added');
+    expect(engine.addScanned(scan({ username: 'user2', password: 'B2Z5' }))).toBe('added');
+    engine.start(cfg());
+    await f.advance(0);
+
+    expect(tried).toEqual([BASE_PW, 'A018', 'B2Z5']);
+    expect(device(engine, MAC1)?.status).toBe('ready');
+    await engine.stop();
+  });
+
+  test('(c) percobaan ke-7 alternatif tidak terjadi dan pesannya "Jatah huruf mirip habis"', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    const tried: string[] = [];
+    f.state.info = (_ip, cred) => {
+      tried.push(cred.password);
+      return { ok: false, error: 'PERMISSION_DENIED' };
+    };
+
+    // 3 baris × 3 alternatif = 9 alternatif total
+    expect(engine.addScanned(scan({ username: 'u1', password: '018' }))).toBe('added');
+    expect(engine.addScanned(scan({ username: 'u2', password: '520' }))).toBe('added');
+    expect(engine.addScanned(scan({ username: 'u3', password: '185' }))).toBe('added');
+    engine.start(cfg());
+    await f.advance(5000);
+
+    // BASE + 3 utama + tepat 6 alternatif = 10 percobaan total
+    expect(tried).toHaveLength(1 + 3 + 6);
+    expect(device(engine, MAC1)).toMatchObject({
+      status: 'waiting',
+      message: 'Jatah huruf mirip habis',
+      credentialsExhausted: true,
+    });
+    await engine.stop();
+  });
+
+  test('(d) galat UNAVAILABLE tidak memajukan alternatif', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    const tried: string[] = [];
+    let failAltOnce = true;
+    f.state.info = (_ip, cred) => {
+      tried.push(cred.password);
+      if (cred.password === 'AO18' && failAltOnce) {
+        failAltOnce = false;
+        return { ok: false, error: 'UNAVAILABLE' };
+      }
+      if (cred.password === 'AO18') {
+        return { ok: true, model: 'M', serial: 'SN-RETRY', country: 'ID' };
+      }
+      return { ok: false, error: 'PERMISSION_DENIED' };
+    };
+
+    expect(engine.addScanned(scan({ password: 'A018' }))).toBe('added');
+    engine.start(cfg());
+    await f.advance(0);
+    // Pertama kali UNAVAILABLE saat mencoba AO18: tidak ditolak, tidak lanjut ke alternatif ke-2
+    expect(device(engine, MAC1)?.status).toBe('waiting');
+    expect(tried).toEqual([BASE_PW, 'A018', 'AO18']);
+
+    await f.advance(1000);
+    // Putaran berikutnya mencoba AO18 lagi dan berhasil
+    expect(tried).toEqual([BASE_PW, 'A018', 'AO18', 'AO18']);
+    expect(device(engine, MAC1)).toMatchObject({ status: 'ready', serial: 'SN-RETRY' });
+    await engine.stop();
+  });
+
+  test('(e) keluaran SSH yang memuat password alternatif atau original disamarkan menjadi ***', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const mainPw = 'S018MAIN';
+    const altPw = 'SO18MAIN';
+    const unpromotedAlt = 'ZO18LAIN';
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) =>
+      cred.password === altPw
+        ? { ok: true, model: 'M', serial: 'SN-MASK', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    const engine = createMultiEngine({
+      ...f.ports,
+      credentialStore: store,
+      inject: async (_req, _signal, onProgress) => {
+        onProgress(`gagal login ${altPw} dan ${mainPw} dan ${unpromotedAlt}`);
+        return { ok: false, stage: 'failed', message: `ditolak ${altPw}` };
+      },
+    });
+
+    expect(engine.addScanned(scan({ password: mainPw }))).toBe('added');
+    expect(engine.addScanned(scan({ username: 'lain', password: 'Z018LAIN' }))).toBe('added');
+    expect(store.entries()[1]?.alternatives).toContain(unpromotedAlt);
+    engine.start(cfg());
+    await f.advance(0);
+    engine.injectDevice(MAC1);
+    await f.advance(0);
+
+    const d = device(engine, MAC1);
+    const joined = `${d?.message ?? ''} ${(d?.log ?? []).join(' ')} ${(d?.sshLog ?? []).join(' ')}`;
+    expect(joined).not.toContain(altPw);
+    expect(joined).not.toContain(mainPw);
+    expect(joined).not.toContain(unpromotedAlt);
+    expect(joined).toContain('***');
+    await engine.stop();
+  });
+
+  test('(f) addScanned already-rejected tidak memicu pembacaan baru', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = () => ({ ok: false, error: 'PERMISSION_DENIED' });
+
+    expect(engine.addScanned(scan({ password: 'A0' }))).toBe('added');
+    engine.start(cfg());
+    await f.advance(2000);
+    // BASE, A0, AO
+    expect(f.calls.readInfo).toHaveLength(3);
+    expect(store.entries()[0]?.state).toBe('rejected');
+
+    expect(engine.addScanned(scan({ password: 'A0' }))).toBe('already-rejected');
+    await f.advance(2000);
+    expect(f.calls.readInfo).toHaveLength(3);
+    await engine.stop();
+  });
+
+  test('addCredential menghapus pairKey dari memory.rejected sehingga pasangan itu dicoba lagi', async () => {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    let acceptNow = false;
+    f.state.info = (_ip, cred) =>
+      acceptNow && cred.password === Q1_PW
+        ? { ok: true, model: 'M', serial: 'SN-RE', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+
+    engine.addCredential({ username: 'admin', password: Q1_PW });
+    engine.start(cfg());
+    await f.advance(2000);
+    expect(device(engine, MAC1)?.credentialsExhausted).toBe(true);
+    expect(f.calls.readInfo).toHaveLength(2);
+
+    acceptNow = true;
+    engine.addCredential({ username: 'admin', password: Q1_PW });
+    await f.advance(1000);
+    expect(device(engine, MAC1)).toMatchObject({ status: 'ready', serial: 'SN-RE' });
+    await engine.stop();
+  });
+});
+
+describe('engine: perbaikan review OCR (2027-01-02)', () => {
+  const scan = (patch: Partial<ScanEntry> = {}): ScanEntry => ({
+    username: 'admin',
+    password: 'A018',
+    seen: [],
+    charset: 'upper',
+    source: 'ocr-computer',
+    ...patch,
+  });
+
+  function ocrSetup() {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    const tried: string[] = [];
+    const accepted = new Set<string>();
+    f.state.info = (_ip, cred) => {
+      tried.push(cred.password);
+      return accepted.has(cred.password)
+        ? { ok: true, model: 'M', serial: 'SN9', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    };
+    return { f, store, engine, tried, accepted };
+  }
+
+  test('Stop saat login password utama melepas tanda "trying"', async () => {
+    const { f, store, engine } = ocrSetup();
+    f.state.infoDelay = 100;
+    engine.addScanned(scan({ password: 'XYWW' }));
+    engine.start(cfg());
+    await f.advance(100); // bawaan ditolak, entri 1 sedang dicoba
+    expect(store.entries()[0]?.state).toBe('trying');
+    await engine.stop();
+    expect(store.entries()[0]?.state).toBe('waiting');
+  });
+
+  test('Stop saat login alternatif melepas tanda "trying"', async () => {
+    const { f, store, engine } = ocrSetup();
+    f.state.infoDelay = 100;
+    engine.addScanned(scan());
+    engine.start(cfg());
+    await f.advance(200); // bawaan dan password utama ditolak, alternatif sedang dicoba
+    expect(store.entries()[0]).toMatchObject({ state: 'trying', altIndex: 1 });
+    await engine.stop();
+    expect(store.entries()[0]?.state).toBe('waiting');
+  });
+
+  test('baris yang diubah atau dihapus dicoba lagi (ingatan penolakan dibersihkan)', async () => {
+    const { f, store, engine, tried } = ocrSetup();
+    engine.addScanned(scan({ password: 'XYWW' }));
+    engine.start(cfg());
+    await f.advance(0);
+    expect(device(engine, MAC1)?.message).toBe('Permission denied!!!');
+    tried.length = 0;
+    // Dihapus lalu dipindai ulang.
+    store.remove(1);
+    engine.forgetCredentials([{ username: 'admin', password: 'XYWW' }]);
+    engine.addScanned(scan({ password: 'XYWW' }));
+    await f.advance(2000);
+    expect(tried).toContain('XYWW');
+    tried.length = 0;
+    // Diubah operator: dicoba tanpa menambah entri baru.
+    store.update(2, { username: 'admin', password: 'QQWW' }, f.time);
+    engine.forgetCredentials([{ username: 'admin', password: 'QQWW' }], 2);
+    await f.advance(2000);
+    expect(tried).toEqual(['QQWW']);
+    await engine.stop();
+  });
+
+  test('stiker yang terus dipindai saat jatah habis tidak membuat status berkedip atau log berulang', async () => {
+    const { f, engine } = ocrSetup();
+    for (const [i, password] of ['018', '2018', '5018'].entries()) {
+      engine.addScanned(scan({ username: `u${i}`, password }));
+    }
+    engine.start(cfg());
+    await f.advance(0);
+    expect(device(engine, MAC1)?.message).toBe('Jatah huruf mirip habis');
+    const lines = device(engine, MAC1)?.log.length;
+    expect(engine.addScanned(scan({ username: 'u0', password: '018' }))).toBe('exists');
+    expect(device(engine, MAC1)?.message).toBe('Jatah huruf mirip habis');
+    await f.advance(2000);
+    expect(device(engine, MAC1)?.log.length).toBe(lines);
+    await engine.stop();
+  });
+
+  test('baris ditolak yang diubah selagi perangkat mencoba baris berikutnya tetap dicoba', async () => {
+    const { f, store, engine, tried, accepted } = ocrSetup();
+    f.state.infoDelay = 100;
+    engine.addScanned(scan({ password: 'XYWW', charset: 'upper' }));
+    engine.addScanned(scan({ password: 'HHHH', charset: 'upper' }));
+    engine.start(cfg());
+    for (let i = 0; i < 100 && store.entries()[1]?.state !== 'trying'; i += 1) await f.advance(10);
+    expect(store.entries()[1]?.state).toBe('trying'); // baris 1 sudah ditolak, login baris 2 masih berjalan
+    expect(tried).toContain('XYWW');
+    accepted.add('KKKK');
+    // Jalur desktop: kolam diubah, lalu ingatan penolakan pasangan lama dan baru dibuang.
+    store.update(1, { username: 'admin', password: 'KKKK' }, f.time);
+    engine.forgetCredentials([{ username: 'admin', password: 'KKKK' }], 1);
+    await f.advance(1000);
+    expect(tried).toContain('KKKK');
     await engine.stop();
   });
 });

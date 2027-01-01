@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   baselineManifestProblem,
+  baselineOcrProblem,
   canRun,
   exeBrandingProblem,
   parseArch,
@@ -59,6 +60,8 @@ if (!canRun(arch, process.arch)) {
   }
   const manifestProblem = baselineManifestProblem(join(unpacked, 'resources', 'ui-baseline'));
   if (manifestProblem !== null) fail(manifestProblem);
+  const ocrProblem = baselineOcrProblem(join(unpacked, 'resources', 'ui-baseline'));
+  if (ocrProblem !== null) fail(ocrProblem);
   console.log(
     `verify-pack ${arch}: hanya pemeriksaan statis (host ${process.arch} tak dapat menjalankan exe ${arch})`,
   );
@@ -105,6 +108,8 @@ if (!existsSync(join(unpacked, 'resources', 'ui-baseline', 'index.html'))) {
 }
 const manifestProblem = baselineManifestProblem(join(unpacked, 'resources', 'ui-baseline'));
 if (manifestProblem !== null) fail(manifestProblem);
+const ocrProblem = baselineOcrProblem(join(unpacked, 'resources', 'ui-baseline'));
+if (ocrProblem !== null) fail(ocrProblem);
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 console.log(`${dirName}: ${mb(dirSize(unpacked))}`);

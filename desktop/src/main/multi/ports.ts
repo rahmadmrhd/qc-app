@@ -142,6 +142,7 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
         if (result.ok) {
           const credentialId = store.add({ username, password }, Date.now());
           const { model, serial, country } = result.info;
+          store.report(credentialId, password, 'success', serial);
           if (serial !== '') {
             deps.remembered.add({ serial, host: ip, username, password, ...(mac ? { mac } : {}) });
           }

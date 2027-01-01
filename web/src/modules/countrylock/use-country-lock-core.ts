@@ -7,10 +7,12 @@ import { beginBusy } from '@/app/pwa/busy';
 import { useDraftProofUploads } from '@/modules/serial/lib/use-draft-proof-uploads';
 import { firmwaresOf, profileChoices, profileOf } from './lib/bundle-profile';
 import { resolveTypeApplication } from './lib/type-firmware';
+import { useOcrPrefs } from './ocr/ocr-prefs';
 import { followHeld, useBrandSwitch } from './use-brand-switch';
 import { useCatalog } from './use-catalog';
 import { routerSyncBlockerOf, useCountryLock } from './use-country-lock';
 import { useDismissMultiToast, useMultiToasts } from './use-country-lock-toasts';
+import { supportsOcrScan } from './use-credentials';
 import { useDraftRows } from './use-draft-rows';
 import { useDropDetachedUploads } from './use-drop-detached-uploads';
 import { useInjectTarget } from './use-inject-target';
@@ -33,6 +35,8 @@ export function useCountryLockCore(bridge: QcBridge) {
   const routerModeBlocker = routerModeBlockerOf(routerModeStatus);
   // Status batch belum terbaca (baru dimuat ulang): perangkat Tunggal jangan disentuh dulu.
   const [multiUnknown, setMultiUnknown] = useState(true);
+  const [ocrPrefs] = useOcrPrefs();
+  const ocrEnabled = supportsOcrScan(bridge) && ocrPrefs.enabled;
   const lock = useCountryLock(
     bridge,
     draft,
@@ -41,6 +45,7 @@ export function useCountryLockCore(bridge: QcBridge) {
     mode,
     routerModeBlocker,
     multiUnknown,
+    ocrEnabled,
   );
   const { state, bundle, brandId, profile, tipe, routerRotation, heldCount, actions } = lock;
   const catalog = useCatalog(bridge);

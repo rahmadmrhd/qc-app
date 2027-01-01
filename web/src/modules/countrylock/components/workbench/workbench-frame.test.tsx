@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { DEFAULT_LAYOUT, type LayoutPrefs } from '../../lib/layout-prefs';
 import type { WorkbenchLayout } from '../../use-workbench-layout';
@@ -279,4 +280,44 @@ test('rentang small + multi + showWeb=true (bawaan): tablist Perangkat|Penampil 
   });
   expect(screen.getByRole('tablist', { name: 'Isi editor' })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Penampil' })).toBeInTheDocument();
+});
+
+test('panel ocr tampil berdampingan dengan editor saat showWeb=true, dan tetap tampil saat showWeb=false (Tunggal & Multi)', () => {
+  const single = frame({ showWeb: true, ocr: <div>panel kamera ocr</div> });
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+  expect(slot('workbench-ocr')).not.toBeNull();
+  single.unmount();
+
+  const singleHiddenWeb = frame({
+    showWeb: false,
+    layout: layoutOf({ showBottom: false }),
+    editorEmpty: <div>Semua panel tersembunyi</div>,
+    ocr: <div>panel kamera ocr</div>,
+  });
+  expect(screen.queryByText('isi editor')).not.toBeInTheDocument();
+  expect(screen.queryByText('Semua panel tersembunyi')).not.toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+  singleHiddenWeb.unmount();
+
+  frame({ showWeb: false, multi: true, ocr: <div>panel kamera ocr</div> });
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+});
+
+test('panel ocr tetap terpasang saat panel web dibuka dan ditutup (Tunggal)', () => {
+  let mounts = 0;
+  function Ocr() {
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return <div>panel kamera ocr</div>;
+  }
+  const { props, rerender } = frame({ showWeb: true, ocr: <Ocr /> });
+  rerender(<WorkbenchFrame {...props} showWeb={false} />);
+  expect(screen.queryByText('isi editor')).not.toBeInTheDocument();
+  rerender(<WorkbenchFrame {...props} showWeb />);
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+  expect(mounts).toBe(1);
 });

@@ -9,24 +9,29 @@
 // kolam berisi, juga saat batch tak berjalan). Jalur Tunggal tidak pernah memakai entri yang sudah lewat masa (`candidates`
 // menyaringnya) dan tidak menghapus apa pun, jadi tak ada pembuangan di bawah kaki mesin Multi (pegangan perangkatnya).
 //
-// "Held" PER-ID (butir 71, klarifikasi 2026-12-08; MENGGANTIKAN judgment call kasar Task 15 di atas): HANYA entri
-// kredensial yang SEDANG DIPEGANG perangkat yang sedang diproses saat itu ditolak ubah/hapus; entri lain di kolam
-// (termasuk saat ADA batch Multi berjalan) tetap bisa diubah/dihapus kapan pun. Dua sumber "held", TANPA menyentuh
-// `countrylock/src/multi/engine.ts` (N2 tetap berlaku):
-// 1. Mesin Multi: `engine.ts` SUDAH mengirim himpunan id yang benar-benar dipegangnya sendiri (`heldIds()` internal)
-//    ke `store.count({held})` (tiap `snapshot()`, sering selama batch berjalan) dan `store.prune(held)` (tiap
-//    `CREDENTIAL_SWEEP_MS` = 60 dtk, BAHKAN saat tak ada batch — lihat paragraf di atas). `store` di sini
-//    MENANGKAP `held` dari kedua panggilan itu (`lastMultiHeld`) alih-alih menghitungnya sendiri: tanpa perlu
-//    akses baru ke `engine.ts`, hanya basi paling lama ~60 dtk setelah batch berhenti (dapat diterima; jauh lebih
-//    akurat daripada "SEMUA id selama ADA batch Multi apa pun").
+// "Held" PER-ID (butir 71, klarifikasi 2026-12-08): HANYA entri kredensial yang SEDANG DIPEGANG perangkat yang
+// sedang diproses saat itu ditolak ubah/hapus; entri lain di kolam (termasuk saat ADA batch Multi berjalan) tetap
+// bisa diubah/dihapus kapan pun. Dua sumber "held":
+// 1. Mesin Multi: `engine.ts` mengirim himpunan id yang benar-benar dipegangnya (`heldIds()` internal) ke
+//    `store.count({held})` dan `store.prune(held)`. `store` di sini menangkap `held` dari kedua panggilan itu
+//    (`lastMultiHeld`). Sejak spek OCR Scan (2027-01-01), `engine.ts` juga melaporkan keadaan baris dan mencoba
+//    alternatif huruf mirip lewat `addScan`, `report`, dan `nextAlternative` pada kolam yang sama; pembungkus
+//    di sini memancarkan `notify(true)` bila keadaan berubah.
 // 2. Jalur Tunggal: `ipc.ts` memanggil `holdSingleAttempt(id)`/`releaseSingleAttempt()` di sekeliling SETIAP
 //    percobaan kredensial (satu per waktu, berurutan — bukan paralel), jadi tepat satu id (atau tak ada) yang
 //    dipegang pada satu waktu.
 
 import {
+  type AlternativeCandidate,
+  CREDENTIAL_TTL_MS,
+  type CredentialSource,
   type CredentialStore,
   candidateCredentials,
   createCredentialStore,
+  type QueuedCredential,
+  type RowState,
+  type ScanEntry,
+  type ScanOutcome,
 } from '@countrylock/credentials/pool';
 
 export interface CredentialAttempt {
@@ -34,6 +39,15 @@ export interface CredentialAttempt {
   id: number;
   username: string;
   password: string;
+}
+
+export interface CredentialListItem extends CredentialAttempt {
+  source?: CredentialSource;
+  state?: RowState;
+  serial?: string;
+  altIndex?: number;
+  altTotal?: number;
+  original?: string;
 }
 
 export interface CredentialPoolDeps {
@@ -51,11 +65,23 @@ export interface CredentialPool {
   candidates(base: { username: string; password: string } | null): CredentialAttempt[];
   /** Menyegarkan masa berlaku entri antrean yang baru dipakai berhasil (ID 0 diabaikan). */
   touch(id: number): void;
+  /** Menambah hasil scan OCR ke kolam bersama. */
+  addScan(entry: ScanEntry): { outcome: ScanOutcome; id: number };
+  /** Melaporkan keadaan percobaan satu baris tanpa memblokir promosi sukses oleh `held`. */
+  report(
+    id: number,
+    password: string,
+    result: 'trying' | 'rejected' | 'success' | 'released',
+    serial?: string,
+    username?: string,
+  ): boolean;
+  /** Alternatif huruf mirip berikutnya lintas baris, melewati pasangan di `tried`. */
+  nextAlternative(tried: ReadonlySet<string>): AlternativeCandidate | null;
   /**
    * Entri antrean yang masih berlaku (TTL sudah disaring, sama dengan `count()`) untuk `credentials.list` (Task 15).
    * Sandi ASLI apa adanya (keputusan pemilik produk 2026-12-07) — TIDAK seperti `onChange`/`count` yang hanya jumlah.
    */
-  list(): CredentialAttempt[];
+  list(): CredentialListItem[];
   /**
    * Mengganti username/password entri ber-`id` (Task 15). `false` bila `id` tak ada, sedang dipegang PER-ID (butir
    * 71: oleh mesin Multi atau percobaan Tunggal yang berjalan), atau `c` kosong. Sandi ASLI dari renderer apa adanya.
@@ -63,6 +89,8 @@ export interface CredentialPool {
   update(id: number, c: { username: string; password: string }): boolean;
   /** Membuang entri ber-`id` (Task 15). `false` bila `id` tak ada atau sedang dipegang PER-ID (butir 71). */
   remove(id: number): boolean;
+  /** Semua pasangan milik entri `id` (utama, asli, alternatif, ditolak); kosong bila tak ada. */
+  pairs(id: number): Array<{ username: string; password: string }>;
   /**
    * Jalur Tunggal (butir 71): tandai `id` sedang dicoba — ditolak ubah/hapus sampai `releaseSingleAttempt()`.
    * Panggilan berikutnya menggantikan `id` yang ditandai sebelumnya (satu percobaan per waktu, berurutan).
@@ -72,11 +100,22 @@ export interface CredentialPool {
   releaseSingleAttempt(): void;
 }
 
+function toListItem(e: QueuedCredential): CredentialListItem {
+  const item: CredentialListItem = { id: e.id, username: e.username, password: e.password };
+  if (e.source !== undefined) item.source = e.source;
+  if (e.state !== undefined) item.state = e.state;
+  if (e.successSerial !== undefined && e.successSerial !== '') item.serial = e.successSerial;
+  if (e.altIndex !== undefined && e.altIndex > 0) item.altIndex = e.altIndex;
+  const altTotal = e.alternatives?.length ?? 0;
+  if (altTotal > 0) item.altTotal = altTotal;
+  if (e.original !== undefined && e.original !== '') item.original = e.original;
+  return item;
+}
+
 export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
   const inner = createCredentialStore(deps.now);
   let lastCount = 0;
-  // Himpunan id TERAKHIR yang dikirim mesin Multi sendiri ke `store.count`/`store.prune` (lihat komentar atas
-  // berkas ini, butir 71) — ditangkap, bukan dihitung ulang, agar `engine.ts` tak tersentuh (N2).
+  // Himpunan id TERAKHIR yang dikirim mesin Multi sendiri ke `store.count`/`store.prune`.
   let lastMultiHeld: ReadonlySet<number> = new Set();
   // Id yang sedang dicoba jalur Tunggal (butir 71); `null` = tak ada percobaan berjalan.
   let singleAttemptId: number | null = null;
@@ -98,6 +137,26 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       notify();
       return id;
     },
+    addScan(entry, now) {
+      const before = inner.entries();
+      const res = inner.addScan(entry, now);
+      if (res.outcome === 'added' || res.outcome === 'replaced') {
+        notify(true);
+      } else if (res.outcome === 'exists') {
+        const prev = before.find((e) => e.id === res.id);
+        const curr = inner.entries().find((e) => e.id === res.id);
+        if (JSON.stringify(prev?.alternatives ?? []) !== JSON.stringify(curr?.alternatives ?? [])) {
+          notify(true);
+        }
+      }
+      return res;
+    },
+    report(id, password, result, serial, username) {
+      const changed = inner.report(id, password, result, serial, username);
+      if (changed) notify(true);
+      return changed;
+    },
+    nextAlternative: (tried, now) => inner.nextAlternative(tried, now),
     entries: () => inner.entries(),
     touch(id, now) {
       inner.touch(id, now);
@@ -153,10 +212,26 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       if (id <= 0) return;
       store.touch(id, deps.now());
     },
-    // `candidateCredentials(null, ...)` sudah menyaring TTL dan mengembalikan bentuk {id,username,password} persis.
-    list: () => candidateCredentials(null, inner, deps.now()),
+    addScan: (entry) => store.addScan(entry, deps.now()),
+    report: (id, password, result, serial, username) =>
+      store.report(id, password, result, serial, username),
+    nextAlternative: (tried) => store.nextAlternative(tried, deps.now()),
+    list: () => {
+      const now = deps.now();
+      return inner
+        .entries()
+        .filter((e) => !(e.usedAt <= now && now - e.usedAt >= CREDENTIAL_TTL_MS))
+        .map(toListItem);
+    },
     update: (id, c) => store.update(id, c, deps.now(), heldIds()),
     remove: (id) => store.remove(id, heldIds()),
+    pairs(id) {
+      const e = inner.entries().find((entry) => entry.id === id);
+      if (!e) return [];
+      const passwords = [e.password, ...(e.alternatives ?? []), ...(e.rejected ?? [])];
+      if (e.original !== undefined) passwords.push(e.original);
+      return [...new Set(passwords)].map((password) => ({ username: e.username, password }));
+    },
     holdSingleAttempt(id) {
       singleAttemptId = id;
     },

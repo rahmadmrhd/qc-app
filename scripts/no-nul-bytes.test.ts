@@ -10,6 +10,7 @@ import { expectNoViolations } from './guard-hints';
 
 const ROOT = join(import.meta.dir, '..');
 const BINARY_EXT = new Set([
+  '.ort',
   '.png',
   '.jpg',
   '.jpeg',

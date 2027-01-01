@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { OCR_BASE_PATH, OCR_FILES, OCR_RUNTIME_FILES } from '../countrylock/src/ocr/assets';
 import { WEB_DIST_DIR } from './paths';
 import { readPngSize } from './png';
 
@@ -334,10 +335,37 @@ export function checkPwa(files: DistFile[]): string[] {
   return problems;
 }
 
+/** Berkas wajib di `ocr/<OCR_ASSET_VERSION>/` (hasil `web/ocr-assets-plugin.ts`). */
+const REQUIRED_OCR_FILES = [...Object.values(OCR_FILES), ...Object.values(OCR_RUNTIME_FILES)].map(
+  (name) => `${OCR_BASE_PATH.slice(1)}${name}`,
+);
+
+/**
+ * Memeriksa aset OCR di keluaran build: tidak ada `.wasm` ONNX (`ort-*.wasm`) yang bocor ke `assets/`
+ * (yang membuatnya ikut terunduh di manifest UI), dan semua berkas `ocr/<versi>/` lengkap. Kosong = lolos.
+ */
+export function checkOcr(filePaths: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const file of filePaths) {
+    if (/^assets\/ort-.*\.wasm$/i.test(file)) {
+      problems.push(`${file}: WASM ONNX tidak boleh berada di assets/ (harus di ${OCR_BASE_PATH})`);
+    }
+  }
+  const present = new Set(filePaths);
+  for (const required of REQUIRED_OCR_FILES) {
+    if (!present.has(required)) {
+      problems.push(`aset OCR wajib tidak ada: ${required}`);
+    }
+  }
+  return problems;
+}
+
 if (import.meta.main) {
+  const allPaths: string[] = [];
   const files: DistFile[] = [];
   for await (const file of new Bun.Glob('**/*').scan({ cwd: WEB_DIST_DIR })) {
     const name = file.replaceAll('\\', '/');
+    allPaths.push(name);
     const full = path.join(WEB_DIST_DIR, file);
     if (/\.(png|woff2)$/.test(name)) {
       const bytes = new Uint8Array(await Bun.file(full).arrayBuffer());
@@ -347,7 +375,7 @@ if (import.meta.main) {
       files.push({ file: name, text, gzipBytes: Bun.gzipSync(text).byteLength });
     }
   }
-  const problems = [...checkDist(files), ...checkPwa(files)];
+  const problems = [...checkDist(files), ...checkPwa(files), ...checkOcr(allPaths)];
   if (problems.length > 0) {
     console.error(`verify-dist gagal:\n- ${problems.join('\n- ')}`);
     process.exit(1);

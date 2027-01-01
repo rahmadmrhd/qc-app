@@ -42,7 +42,12 @@ export function buildUiManifest(distDir: string, options: BuildUiManifestOptions
   const relatives: string[] = [];
   walk(root, root, relatives);
   const paths = relatives
-    .filter((file) => file !== UI_MANIFEST_FILE && file !== UI_MANIFEST_SIGNATURE_FILE)
+    .filter(
+      (file) =>
+        file !== UI_MANIFEST_FILE &&
+        file !== UI_MANIFEST_SIGNATURE_FILE &&
+        !file.startsWith('ocr/'),
+    )
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (paths.length === 0)
     throw new Error(`Tidak ada berkas di ${distDir}; jalankan build web dulu`);
