@@ -189,3 +189,15 @@ test('rejectionOf: baris yang sudah tercatat tidak diminta SN 2', () => {
   expect(rejectionOf({}, pair, null, 'recheck')).toMatch(/isi SN 2/);
   expect(rejectionOf({}, pair, null, undefined)).toMatch(/isi SN 2/);
 });
+
+test('planImport: baris terbaru yang dilewati tidak menutupi baris berikutnya yang menulis', () => {
+  const plan = planImport(
+    [
+      dated('a', 'S1', '2027-03-01'),
+      dated('b', 'S1', '2027-02-01'),
+      dated('c', 'S1', '2027-01-01'),
+    ],
+    [{ outcome: 'skip' }, { outcome: 'recheck' }, { outcome: 'recheck' }],
+  );
+  expect([...plan.values()].map((entry) => entry.outcome)).toEqual(['skip', 'recheck', 'history']);
+});

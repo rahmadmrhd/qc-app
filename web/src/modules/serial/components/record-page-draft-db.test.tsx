@@ -385,4 +385,63 @@ test('Simpan dari penjaga keluar saat semua baris masih dikirim memberi tahu', a
   warned.mockRestore();
   held[0]?.resolve();
   await waitFor(() => expect(serialInput('DELAPAN')).not.toBeInTheDocument());
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
+});
+
+test('mencari di draft selagi baris terpilih dikirim tidak merender tanpa henti', async () => {
+  await saveStored([makeRow('SATU', { mode: 'new' }), makeRow('DUA', { mode: 'new' })]);
+  const held = holdSaves();
+  renderPage();
+  await ready();
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih baris SATU' }));
+  await confirmSave();
+  await waitFor(() => expect(held).toHaveLength(1));
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Cari di draft' }), 'DUA');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const depth = errors.mock.calls.filter((call) =>
+    String(call[0]).includes('Maximum update depth'),
+  );
+  errors.mockRestore();
+  expect(depth).toHaveLength(0);
+  held[0]?.resolve();
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
+});
+
+test('serial yang masih diperiksa ikut ditunggu saat Simpan walau semua baris lain terkunci', async () => {
+  await saveStored([makeRow('SEMBILAN', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  const handleRef: { current: RecordPageHandle | null } = { current: null };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecordPage handleRef={handleRef} />
+    </QueryClientProvider>,
+  );
+  await ready();
+  const warned = vi.spyOn(toast, 'warning');
+  const base = apiMock.getMockImplementation() as (id: string, input: unknown) => Promise<unknown>;
+  // Hanya pemeriksaan pertama (saat scan) yang tertahan.
+  let checked: (() => void) | undefined;
+  apiMock.mockImplementation((id: string, input: unknown) =>
+    id === 'serials.lookupMany' && checked === undefined
+      ? new Promise((resolve) => {
+          checked = () => resolve({ found: [] });
+        })
+      : base(id, input),
+  );
+  await addSerial('BARU9');
+  expect(serialInput('BARU9')).not.toBeInTheDocument();
+  void handleRef.current?.save();
+  (checked as (() => void) | undefined)?.();
+  const confirm = await screen.findByRole('alertdialog');
+  expect(warned).not.toHaveBeenCalledWith(
+    expect.stringContaining('masih dikirim'),
+    expect.anything(),
+  );
+  warned.mockRestore();
+  await userEvent.click(within(confirm).getByRole('button', { name: /^Simpan/ }));
+  await waitFor(() => expect(held).toHaveLength(2));
+  for (const request of held) request.resolve();
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
 });

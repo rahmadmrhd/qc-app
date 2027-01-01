@@ -1505,6 +1505,7 @@ function RecordPageInner({
   const selectMany = useCallback(
     (clientIds: readonly string[], selected: boolean) => {
       const target = new Set(clientIds.filter((id) => !sendingRows().has(id)));
+      if (target.size === 0) return;
       setAllRows((current) =>
         current.map((row) =>
           target.has(row.clientId) && row.selected !== selected ? { ...row, selected } : row,
@@ -1972,8 +1973,13 @@ function RecordPageInner({
   /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
   async function handleSave(external = false): Promise<boolean> {
     // Semua baris menunggu jawaban kiriman lama: "Simpan dulu" pada penjaga keluar tak boleh diam.
+    // Serial yang masih diperiksa belum menjadi baris; `handleSaveLocked` menunggunya.
     const sent = sendingRows();
-    if (rowsRef.current.length > 0 && rowsRef.current.every((row) => sent.has(row.clientId))) {
+    if (
+      pendingRef.current.length === 0 &&
+      rowsRef.current.length > 0 &&
+      rowsRef.current.every((row) => sent.has(row.clientId))
+    ) {
       toast.warning('Baris masih dikirim. Tunggu sampai server menjawab, lalu simpan lagi.', {
         id: SAVE_TOAST_ID,
       });

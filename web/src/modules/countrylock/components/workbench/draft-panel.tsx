@@ -125,6 +125,7 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
   const selectMany = useCallback(
     (ids: readonly string[], selected: boolean) => {
       const target = new Set(ids.filter((id) => !sendingRows().has(id)));
+      if (target.size === 0) return;
       replace((current) =>
         current.map((row) => (target.has(row.clientId) ? { ...row, selected } : row)),
       );

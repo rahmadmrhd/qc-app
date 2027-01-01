@@ -183,7 +183,8 @@ export function planImport<
         : own;
     if (!planned) return;
     plan.set(row.clientId, planned);
-    if (newer || blocked(row, planned.outcome)) return;
+    // Yang dilewati tidak dikirim, jadi tidak menutupi baris berikutnya.
+    if (newer || planned.outcome === 'skip' || blocked(row, planned.outcome)) return;
     for (const number of numbers)
       seen.set(number, { date: row.testDate, outcome: planned.outcome });
   });

@@ -9,7 +9,7 @@ import type { EntryOutcome } from '@shared/serial-outcome';
 import { SERIAL_LIMITS } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
-import { type FormEvent, useDeferredValue, useMemo, useState } from 'react';
+import { type FormEvent, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { ImportStepper } from '@/components/import/import-stepper';
 import { FormPage } from '@/components/page/form-page';
@@ -392,6 +392,14 @@ export function SerialImportPage() {
     const planned = plan.get(clientId);
     return planned && chosenOutcome(planned.outcome, choiceOf(clientId));
   };
+  // Kolom SN 2 tampil hanya untuk baris yang diketahui perlu diisi. Selama potongannya diperiksa ulang, keadaan
+  // terakhirnya dipakai, agar kolom yang sedang diketik tidak hilang atau muncul sesaat.
+  const askSecond = useRef(new Set<string>()).current;
+  for (const clientId of needsSecond) {
+    const outcome = outcomeOf(clientId);
+    if (outcome === 'skip') askSecond.delete(clientId);
+    else if (outcome !== undefined) askSecond.add(clientId);
+  }
   const rejections = new Map<string, string>();
   for (const row of rows) {
     const reason = rejectionFor(row, outcomeOf(row.clientId));
@@ -906,7 +914,7 @@ export function SerialImportPage() {
                       <tr key={row.clientId}>
                         <td className="border-b px-3 py-2 font-mono text-xs break-all">
                           {needsSecond.has(row.clientId) &&
-                          (row.serial2 !== undefined || outcomeOf(row.clientId) !== 'skip') ? (
+                          (row.serial2 !== undefined || askSecond.has(row.clientId)) ? (
                             <>
                               {row.serial}
                               <SecondSerialInput

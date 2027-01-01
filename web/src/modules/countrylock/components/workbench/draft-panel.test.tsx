@@ -137,3 +137,17 @@ test('baris yang masih dikirim tidak bisa dihapus dari daftar hanya-baca', async
   act(() => release());
   expect(screen.getByRole('button', { name: 'Hapus AAA111' })).toBeEnabled();
 });
+
+test('baris terpilih yang terkunci lalu tersaring keluar: tidak merender tanpa henti, dilepas sesudah kunci lepas', async () => {
+  setup([row('a', 'AAA111', { selected: true }), row('b', 'BBB222')]);
+  let release = () => {};
+  act(() => {
+    release = markSending(['a']);
+  });
+  await userEvent.type(search(), 'BBB');
+  const before = latest;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(latest).toBe(before);
+  act(() => release());
+  expect(latest.every((r) => !r.selected)).toBe(true);
+});

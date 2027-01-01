@@ -2,10 +2,11 @@
 // dan tab Draft Serial Country Lock. Pencarian hanya menyaring tampilan; Simpan tetap membawa semua baris.
 
 import { serialsOf } from '@shared/serials';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { StagingRow } from '../lib/draft';
+import { sendingRows, subscribeSending } from '../lib/saved-rows';
 import { ConfirmRemoveDialog } from './confirm-remove-dialog';
 import { StagingCards, type StagingCardsProps } from './staging-cards';
 import { StagingTable, type StagingTableProps } from './staging-table';
@@ -40,18 +41,22 @@ export function DraftList({
   const found = useMemo(() => rows.filter((row) => matches(row, query)), [rows, query]);
   const shown = useMemo(() => found.slice(0, limit), [found, limit]);
   const positions = useMemo(() => new Map(rows.map((row, i) => [row.clientId, i + 1])), [rows]);
-  // Aksi massal hanya atas baris yang tampil: baris yang tersaring keluar dilepas dari pilihan.
+  // Aksi massal hanya atas baris yang tampil: baris yang tersaring keluar dilepas dari pilihan. Baris yang sedang
+  // dikirim terkunci (pilihannya tak dapat dilepas), jadi menunggu kuncinya lepas; tanpa ini efek berulang tanpa henti.
+  const sending = useSyncExternalStore(subscribeSending, sendingRows);
   useEffect(() => {
     if (!active || shown.length === rows.length) return;
     const visible = new Set(shown.map((row) => row.clientId));
-    const hidden = rows.filter((row) => row.selected && !visible.has(row.clientId));
+    const hidden = rows.filter(
+      (row) => row.selected && !visible.has(row.clientId) && !sending.has(row.clientId),
+    );
     if (hidden.length > 0) {
       onSelectMany(
         hidden.map((row) => row.clientId),
         false,
       );
     }
-  }, [active, rows, shown, onSelectMany]);
+  }, [active, rows, shown, onSelectMany, sending]);
   // "Pilih semua" = semua yang tampil; "kosongkan" tetap mengosongkan semuanya.
   const onSelectAll = (selected: boolean) =>
     selected && shown.length < rows.length
