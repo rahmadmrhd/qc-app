@@ -104,7 +104,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
         handler: 'CacheFirst',
         options: {
           cacheName: 'qc-assets',
-          expiration: { maxEntries: 30 },
+          // Grid impor Serial menambah ~18 potongan kecil; 30 membuat potongan lain tergusur.
+          expiration: { maxEntries: 60 },
           cacheableResponse: { statuses: [200] },
         },
       },
