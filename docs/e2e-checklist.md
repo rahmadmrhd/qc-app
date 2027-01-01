@@ -626,3 +626,10 @@ Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.
 | PC7 | Di peramban: isi draft sebagai A, keluar, masuk sebagai B, keluar, masuk lagi sebagai A | B tidak melihat draft A; A mendapat draftnya utuh |
 | PC8 | Sunting draft lalu langsung tutup tab, buka lagi | Suntingan terakhir ada |
 | PC9 | Buka halaman laporan publik untuk serial yang disimpan orang lain dari pencatat | Tidak ada nama penyimpan |
+| PC10 | Impor: di Langkah 1 ubah satu sel, tempel beberapa sel dari Excel, ganti peran kolom di header, lalu pindah ke Langkah 2 dan kembali | Hasil memakai nilai baru; berkas asli tidak berubah; edit bertahan; ganti berkas meminta konfirmasi |
+| PC11 | Impor: nyalakan "Hanya bermasalah", lalu tempel beberapa sel | Hanya baris yang terlihat yang berubah |
+| PC12 | Impor di ponsel nyata: sentuh sel, edit, geser tabel, pilih peran kolom, Abaikan satu baris | Edit tersimpan, halaman tidak ikut tergeser ke samping, tombol dapat ditekan |
+| PC13 | Impor di aplikasi desktop (`app://`) | Tabel tampil dan dapat diedit tanpa galat CSP |
+| PC14 | Impor berkas 10.000 baris | Tabel tetap bisa digulir; Lanjut dan Simpan selesai; Hasil per serial memuat 100 per kali |
+| PC15 | Impor: putus koneksi di tengah Simpan, sambungkan lagi, tekan "Coba lagi" | Tidak ada kejadian atau stok ganda; ringkasan memisahkan tersimpan, diabaikan, ditolak, dilewati, belum terkirim |
+| PC16 | Impor tipe belum ada, beda penulisan, dan ada di dua Merk | Simpan ditahan sampai dipilih, dibuat, atau diabaikan; "Samakan nama" meminta konfirmasi |
