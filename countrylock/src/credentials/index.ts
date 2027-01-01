@@ -1,7 +1,15 @@
 export {
+  ALTERNATIVE_ATTEMPTS_MAX,
+  type AttemptMemory,
+  createAttemptMemory,
+  pairKey,
+} from './attempt-memory';
+export {
+  type AlternativeCandidate,
   addCredential,
   CREDENTIAL_SWEEP_MS,
   CREDENTIAL_TTL_MS,
+  type CredentialSource,
   type CredentialStore,
   candidateCredentials,
   createCredentialStore,
@@ -10,5 +18,8 @@ export {
   nextCredentialId,
   pruneCredentials,
   type QueuedCredential,
+  type RowState,
+  type ScanEntry,
+  type ScanOutcome,
   touchCredentials,
 } from './pool';

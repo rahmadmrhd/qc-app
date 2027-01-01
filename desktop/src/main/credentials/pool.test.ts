@@ -185,4 +185,112 @@ describe('createCredentialPool', () => {
     expect(pool.update(2, { username: 'lain', password: 'BolehGanti2' })).toBe(true);
     await engine.stop();
   });
+
+  test('addScan, report, dan nextAlternative diteruskan; notify(true) terpancar saat keadaan berubah', () => {
+    const { changes, pool } = setup();
+    const res = pool.addScan({
+      username: 'admin',
+      password: 'A0',
+      seen: [],
+      charset: 'upper',
+      source: 'ocr-computer',
+    });
+    expect(res).toEqual({ outcome: 'added', id: 1 });
+    expect(changes).toEqual([{ count: 1 }]);
+    expect(pool.count()).toBe(1);
+    expect(pool.list()).toEqual([
+      {
+        id: 1,
+        username: 'admin',
+        password: 'A0',
+        source: 'ocr-computer',
+        state: 'waiting',
+        altTotal: 1,
+      },
+    ]);
+
+    changes.length = 0;
+    expect(pool.report(1, 'A0', 'trying')).toBe(true);
+    expect(changes).toEqual([{ count: 1 }]);
+    expect(pool.list()[0]?.state).toBe('trying');
+
+    changes.length = 0;
+    // Mengganti password saat sukses tetap diizinkan walau id sedang dipegang.
+    pool.holdSingleAttempt(1);
+    expect(pool.report(1, 'AO', 'success', 'SN123')).toBe(true);
+    pool.releaseSingleAttempt();
+    expect(changes).toEqual([{ count: 1 }]);
+    expect(pool.list()).toEqual([
+      {
+        id: 1,
+        username: 'admin',
+        password: 'AO',
+        source: 'ocr-computer',
+        state: 'success',
+        serial: 'SN123',
+        original: 'A0',
+      },
+    ]);
+    expect(pool.nextAlternative(new Set())).toBeNull();
+  });
+
+  test('addScan already-rejected tidak memancarkan onChange; exists dengan alt baru memancarkan onChange', () => {
+    const { changes, pool } = setup();
+    const { id } = pool.addScan({
+      username: 'admin',
+      password: 'A0',
+      seen: [],
+      charset: 'upper',
+      source: 'ocr-computer',
+    });
+    expect(pool.report(id, 'A0', 'rejected')).toBe(true);
+    expect(pool.report(id, 'AO', 'rejected')).toBe(true);
+    changes.length = 0;
+    expect(
+      pool.addScan({
+        username: 'admin',
+        password: 'A0',
+        seen: [],
+        charset: 'upper',
+        source: 'ocr-computer',
+      }),
+    ).toEqual({ outcome: 'already-rejected', id });
+    expect(changes).toEqual([]);
+
+    const res2 = pool.addScan({
+      username: 'user',
+      password: 'B01',
+      seen: [],
+      charset: 'upper',
+      source: 'ocr-computer',
+    });
+    changes.length = 0;
+    // Bacaan sama persis: tidak memancarkan onChange berulang.
+    expect(
+      pool.addScan({
+        username: 'user',
+        password: 'B01',
+        seen: [],
+        charset: 'upper',
+        source: 'ocr-computer',
+      }),
+    ).toEqual({ outcome: 'exists', id: res2.id });
+    expect(changes).toEqual([]);
+    // Bacaan berbeda huruf mirip: masuk alternatives[0], memancarkan onChange.
+    expect(
+      pool.addScan({
+        username: 'user',
+        password: 'BOI',
+        seen: [],
+        charset: 'upper',
+        source: 'ocr-computer',
+      }),
+    ).toEqual({ outcome: 'exists', id: res2.id });
+    expect(changes).toEqual([{ count: 2 }]);
+    expect(pool.nextAlternative(new Set(['admin\u0000AO']))).toMatchObject({
+      id: res2.id,
+      password: 'BOI',
+      index: 1,
+    });
+  });
 });
