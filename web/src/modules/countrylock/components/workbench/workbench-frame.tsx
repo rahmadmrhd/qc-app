@@ -218,6 +218,8 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
     panelRef.current?.resize(DEFAULT_LAYOUT.sizes.panel);
     layout.setSizes({ panel: DEFAULT_LAYOUT.sizes.panel });
   };
+  const ocrRef = useRef<PanelImperativeHandle | null>(null);
+  const resetOcr = () => ocrRef.current?.resize('34%');
   const resetBottom = () => {
     bottomRef.current?.resize(Math.min(DEFAULT_LAYOUT.sizes.bottom, bottomMax));
     layout.setSizes({ bottom: DEFAULT_LAYOUT.sizes.bottom });
@@ -291,27 +293,30 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
   const showEditorRegion = showMainEditor || p.ocr !== undefined;
   const bothHidden = !showEditorRegion && !prefs.showBottom;
 
+  // Panel OCR tetap di posisi pohon yang sama saat panel web dibuka/ditutup, agar kamera dan model tak dimuat ulang.
   const editorWithOcr =
     p.ocr === undefined ? (
       editorArea
-    ) : !showMainEditor ? (
-      <div data-slot="workbench-ocr" className="h-full min-h-0 min-w-0 overflow-hidden">
-        {p.ocr}
-      </div>
     ) : (
       <ResizablePanelGroup orientation="horizontal">
-        <ResizablePanel id="wb-editor-main" minSize="30">
-          <div className="h-full min-h-0 min-w-0 overflow-hidden">{editorArea}</div>
-        </ResizablePanel>
-        <Sash
-          label="Ubah lebar panel kamera OCR"
-          orientation="vertical"
-          onReset={() => undefined}
-        />
-        <ResizablePanel id="wb-editor-ocr" defaultSize="34" minSize="22" maxSize="60">
+        {showMainEditor ? (
+          <ResizablePanel id="wb-editor-main" minSize="30">
+            <div className="h-full min-h-0 min-w-0 overflow-hidden">{editorArea}</div>
+          </ResizablePanel>
+        ) : null}
+        {showMainEditor ? (
+          <Sash label="Ubah lebar panel kamera OCR" orientation="vertical" onReset={resetOcr} />
+        ) : null}
+        <ResizablePanel
+          id="wb-editor-ocr"
+          panelRef={ocrRef}
+          defaultSize="34"
+          minSize="22"
+          maxSize={showMainEditor ? '60' : '100'}
+        >
           <div
             data-slot="workbench-ocr"
-            className="h-full min-h-0 min-w-0 overflow-hidden border-l"
+            className={cn('h-full min-h-0 min-w-0 overflow-hidden', showMainEditor && 'border-l')}
           >
             {p.ocr}
           </div>

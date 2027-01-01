@@ -172,3 +172,30 @@ describe('OcrCameraPanel', () => {
     await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(2));
   });
 });
+
+test('kamera tersimpan yang sudah dicabut: pilihan dikosongkan agar kamera bawaan dicoba', async () => {
+  const media = fakeStream();
+  setMediaDevices(media.stream);
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(async (constraints) => {
+    const video = constraints?.video as MediaTrackConstraints | undefined;
+    if (video?.deviceId) {
+      throw Object.assign(new Error('x'), { name: 'OverconstrainedError' });
+    }
+    return media.stream;
+  });
+  const onCameraChange = vi.fn();
+  render(
+    <OcrCameraPanel
+      cameraId="dicabut"
+      rotate={0}
+      format={DEFAULT_LABEL_FORMAT}
+      onCameraChange={onCameraChange}
+      onRotate={vi.fn()}
+      onClose={vi.fn()}
+      onAddScan={vi.fn(async (): Promise<ScanOutcome> => 'added')}
+      createEngine={async () => ({ recognize: async () => [], dispose: () => undefined })}
+      captureFrame={async () => fakeBitmap()}
+    />,
+  );
+  await waitFor(() => expect(onCameraChange).toHaveBeenCalledWith(''));
+});

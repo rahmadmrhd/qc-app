@@ -800,3 +800,108 @@ describe('engine: OCR scan dan alternatif huruf mirip (Task 6)', () => {
     await engine.stop();
   });
 });
+
+describe('engine: perbaikan review OCR (2027-01-02)', () => {
+  const scan = (patch: Partial<ScanEntry> = {}): ScanEntry => ({
+    username: 'admin',
+    password: 'A018',
+    seen: [],
+    charset: 'upper',
+    source: 'ocr-computer',
+    ...patch,
+  });
+
+  function ocrSetup() {
+    const f = createFakePorts();
+    const store = createCredentialStore(() => f.time);
+    const engine = createMultiEngine({ ...f.ports, credentialStore: store });
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    const tried: string[] = [];
+    const accepted = new Set<string>();
+    f.state.info = (_ip, cred) => {
+      tried.push(cred.password);
+      return accepted.has(cred.password)
+        ? { ok: true, model: 'M', serial: 'SN9', country: 'ID' }
+        : { ok: false, error: 'PERMISSION_DENIED' };
+    };
+    return { f, store, engine, tried, accepted };
+  }
+
+  test('Stop saat login password utama melepas tanda "trying"', async () => {
+    const { f, store, engine } = ocrSetup();
+    f.state.infoDelay = 100;
+    engine.addScanned(scan({ password: 'XYWW' }));
+    engine.start(cfg());
+    await f.advance(100); // bawaan ditolak, entri 1 sedang dicoba
+    expect(store.entries()[0]?.state).toBe('trying');
+    await engine.stop();
+    expect(store.entries()[0]?.state).toBe('waiting');
+  });
+
+  test('Stop saat login alternatif melepas tanda "trying"', async () => {
+    const { f, store, engine } = ocrSetup();
+    f.state.infoDelay = 100;
+    engine.addScanned(scan());
+    engine.start(cfg());
+    await f.advance(200); // bawaan dan password utama ditolak, alternatif sedang dicoba
+    expect(store.entries()[0]).toMatchObject({ state: 'trying', altIndex: 1 });
+    await engine.stop();
+    expect(store.entries()[0]?.state).toBe('waiting');
+  });
+
+  test('baris yang diubah atau dihapus dicoba lagi (ingatan penolakan dibersihkan)', async () => {
+    const { f, store, engine, tried } = ocrSetup();
+    engine.addScanned(scan({ password: 'XYWW' }));
+    engine.start(cfg());
+    await f.advance(0);
+    expect(device(engine, MAC1)?.message).toBe('Permission denied!!!');
+    tried.length = 0;
+    // Dihapus lalu dipindai ulang.
+    store.remove(1);
+    engine.forgetCredentials([{ username: 'admin', password: 'XYWW' }]);
+    engine.addScanned(scan({ password: 'XYWW' }));
+    await f.advance(2000);
+    expect(tried).toContain('XYWW');
+    tried.length = 0;
+    // Diubah operator: dicoba tanpa menambah entri baru.
+    store.update(2, { username: 'admin', password: 'QQWW' }, f.time);
+    engine.forgetCredentials([{ username: 'admin', password: 'QQWW' }], 2);
+    await f.advance(2000);
+    expect(tried).toEqual(['QQWW']);
+    await engine.stop();
+  });
+
+  test('stiker yang terus dipindai saat jatah habis tidak membuat status berkedip atau log berulang', async () => {
+    const { f, engine } = ocrSetup();
+    for (const [i, password] of ['018', '2018', '5018'].entries()) {
+      engine.addScanned(scan({ username: `u${i}`, password }));
+    }
+    engine.start(cfg());
+    await f.advance(0);
+    expect(device(engine, MAC1)?.message).toBe('Jatah huruf mirip habis');
+    const lines = device(engine, MAC1)?.log.length;
+    expect(engine.addScanned(scan({ username: 'u0', password: '018' }))).toBe('exists');
+    expect(device(engine, MAC1)?.message).toBe('Jatah huruf mirip habis');
+    await f.advance(2000);
+    expect(device(engine, MAC1)?.log.length).toBe(lines);
+    await engine.stop();
+  });
+
+  test('baris ditolak yang diubah selagi perangkat mencoba baris berikutnya tetap dicoba', async () => {
+    const { f, store, engine, tried, accepted } = ocrSetup();
+    f.state.infoDelay = 100;
+    engine.addScanned(scan({ password: 'XYWW', charset: 'upper' }));
+    engine.addScanned(scan({ password: 'HHHH', charset: 'upper' }));
+    engine.start(cfg());
+    for (let i = 0; i < 100 && store.entries()[1]?.state !== 'trying'; i += 1) await f.advance(10);
+    expect(store.entries()[1]?.state).toBe('trying'); // baris 1 sudah ditolak, login baris 2 masih berjalan
+    expect(tried).toContain('XYWW');
+    accepted.add('KKKK');
+    // Jalur desktop: kolam diubah, lalu ingatan penolakan pasangan lama dan baru dibuang.
+    store.update(1, { username: 'admin', password: 'KKKK' }, f.time);
+    engine.forgetCredentials([{ username: 'admin', password: 'KKKK' }], 1);
+    await f.advance(1000);
+    expect(tried).toContain('KKKK');
+    await engine.stop();
+  });
+});

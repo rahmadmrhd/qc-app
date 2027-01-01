@@ -132,6 +132,11 @@ export interface MultiEngine {
   setAutoInject(on: boolean): void;
   addCredential(c: Credential): void;
   addScanned(entry: ScanEntry): ScanOutcome;
+  /**
+   * Entri kolam diubah atau dihapus operator: penolakan pasangan-pasangan itu dilupakan. `retryId` = entri yang diubah,
+   * dicoba lagi pada perangkat yang kredensialnya sudah habis.
+   */
+  forgetCredentials(pairs: readonly Credential[], retryId?: number): void;
   /** Serial yang sudah ada di draft (didorong renderer tiap draft berubah). */
   setRegistered(serials: string[]): void;
   /** Alasan inject ditahan oleh draft (penuh/rusak/belum termuat) atau `null`; didorong renderer. */
@@ -987,6 +992,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       );
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
       if (found) break;
+      // Baris yang disunting operator bisa ber-ID di bawah titik antrean: dicoba sebelum lanjut.
+      sweepCredentials();
+      const fresh = store.entries().find((c) => !d.memory.rejected.has(pairKey(c)));
+      if (fresh) {
+        d.credentialId = fresh.id;
+        d.credentialHeld = false;
+        d.currentRejected = false;
+        continue;
+      }
       if (!d.rememberedRejected) {
         found = await safeReadRemembered(r, d, ip, signal);
         if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
@@ -1020,21 +1034,32 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       d.credentialId = alt.id;
       d.alternative = { id: alt.id, password: alt.password };
       d.credentialHeld = false;
-      store.report(alt.id, alt.password, 'trying');
+      store.report(alt.id, alt.password, 'trying', undefined, alt.username);
       const altRes = await safeReadInfo(
         d,
         ip,
         { username: alt.username, password: alt.password },
         signal,
-      );
+      ).catch((e: unknown) => {
+        // Stop atau batal: tanda "Dicoba" tak boleh tertinggal.
+        store.report(alt.id, alt.password, 'released', undefined, alt.username);
+        d.alternative = null;
+        throw e;
+      });
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) {
-        store.report(alt.id, alt.password, 'released');
+        store.report(alt.id, alt.password, 'released', undefined, alt.username);
         d.alternative = null;
         return;
       }
       if (altRes.ok) {
         // Promosikan password alternatif di kolam dulu sebelum `d.alternative` dikosongkan.
-        store.report(alt.id, alt.password, 'success', altRes.serial.trim() || undefined);
+        store.report(
+          alt.id,
+          alt.password,
+          'success',
+          altRes.serial.trim() || undefined,
+          alt.username,
+        );
         d.alternative = null;
         d.currentRejected = false;
         d.credentialHeld = true;
@@ -1042,14 +1067,14 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         break;
       }
       if (altRes.error === 'UNAVAILABLE') {
-        store.report(alt.id, alt.password, 'released');
+        store.report(alt.id, alt.password, 'released', undefined, alt.username);
         d.alternative = null;
         found = altRes;
         break;
       }
       d.memory.rejected.add(pairKey({ username: alt.username, password: alt.password }));
       d.memory.alternatives += 1;
-      store.report(alt.id, alt.password, 'rejected');
+      store.report(alt.id, alt.password, 'rejected', undefined, alt.username);
       d.credentialHeld = false;
       d.alternative = null;
       if (advanceCredential(d)) {
@@ -1113,25 +1138,38 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         if (advanceCredential(d)) continue;
         return null;
       }
-      if (d.credentialId > 0) store.report(d.credentialId, cred.password, 'trying');
-      const res = await safeReadInfo(d, ip, cred, signal);
+      const id = d.credentialId;
+      if (id > 0) store.report(id, cred.password, 'trying', undefined, cred.username);
+      const res = await safeReadInfo(d, ip, cred, signal).catch((e: unknown) => {
+        if (id > 0) store.report(id, cred.password, 'released', undefined, cred.username);
+        throw e;
+      });
       if (!current() || d.ip !== ip) {
-        if (d.credentialId > 0) store.report(d.credentialId, cred.password, 'released');
+        if (d.credentialId > 0)
+          store.report(d.credentialId, cred.password, 'released', undefined, cred.username);
         return res;
       }
       if (res.ok) {
         if (d.credentialId > 0) {
-          store.report(d.credentialId, cred.password, 'success', res.serial.trim() || undefined);
+          store.report(
+            d.credentialId,
+            cred.password,
+            'success',
+            res.serial.trim() || undefined,
+            cred.username,
+          );
         }
         return res;
       }
       if (res.error !== 'PERMISSION_DENIED') {
-        if (d.credentialId > 0) store.report(d.credentialId, cred.password, 'released');
+        if (d.credentialId > 0)
+          store.report(d.credentialId, cred.password, 'released', undefined, cred.username);
         return res;
       }
       // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
       d.memory.rejected.add(pairKey(cred));
-      if (d.credentialId > 0) store.report(d.credentialId, cred.password, 'rejected');
+      if (d.credentialId > 0)
+        store.report(d.credentialId, cred.password, 'rejected', undefined, cred.username);
       d.credentialHeld = false;
       d.currentRejected = true;
       d.rejectedUpTo = Math.max(d.rejectedUpTo, d.credentialId);
@@ -1172,9 +1210,19 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
 
   /** Perangkat yang kredensialnya habis dicoba lagi, mulai dari entri `id` saja. */
   function retryExhausted(id: number): void {
+    const entry = store.entries().find((c) => c.id === id);
     for (const d of run?.devices.values() ?? []) {
       const done = d.credentialsExhausted || d.credentialsLapsed;
       if (d.status !== 'waiting' || !done) continue;
+      // Tak ada yang baru untuk dicoba (stiker yang sama terus terbaca): status dan log dibiarkan.
+      if (
+        entry &&
+        d.memory.rejected.has(pairKey(entry)) &&
+        (d.memory.alternatives >= ALTERNATIVE_ATTEMPTS_MAX ||
+          store.nextAlternative(d.memory.rejected) === null)
+      ) {
+        continue;
+      }
       // Hanya entri ini (dan yang lebih baru) yang dicoba; yang sudah ditolak tidak diulang.
       d.credentialId = id;
       d.credentialHeld = false;
@@ -1416,11 +1464,13 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       const usedCredentialId = d.credentialId;
       const usedPassword = cred.password;
+      const usedUsername = cred.username;
       job.phase = 'injecting';
       setStatus(d, 'injecting', 'Inject...');
       d.sshLog = [];
       log(d, `Proses inject dimulai (${ip})`);
-      if (usedCredentialId > 0) store.report(usedCredentialId, usedPassword, 'trying');
+      if (usedCredentialId > 0)
+        store.report(usedCredentialId, usedPassword, 'trying', undefined, usedUsername);
       let result: Awaited<ReturnType<MultiPorts['inject']>>;
       try {
         const pending = ports.inject(
@@ -1452,9 +1502,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       if (usedCredentialId > 0) {
         if (result.ok && result.stage === 'completed') {
-          store.report(usedCredentialId, usedPassword, 'success', d.serial.trim() || undefined);
+          const serial = d.serial.trim() || undefined;
+          store.report(usedCredentialId, usedPassword, 'success', serial, usedUsername);
         } else {
-          store.report(usedCredentialId, usedPassword, 'released');
+          store.report(usedCredentialId, usedPassword, 'released', undefined, usedUsername);
         }
       }
       finishInject(r, d, job, result);
@@ -1827,6 +1878,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       scheduleEmit();
       return outcome;
+    },
+
+    forgetCredentials(pairs, retryId) {
+      if (disposed) return;
+      for (const d of run?.devices.values() ?? []) {
+        for (const pair of pairs) d.memory.rejected.delete(pairKey(pair));
+      }
+      if (retryId !== undefined) retryExhausted(retryId);
+      scheduleEmit();
     },
 
     setRegistered(serials) {

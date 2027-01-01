@@ -165,11 +165,14 @@ export interface IpcDeps {
       password: string,
       result: 'trying' | 'rejected' | 'success' | 'released',
       serial?: string,
+      username?: string,
     ): boolean;
     nextAlternative(tried: ReadonlySet<string>): AlternativeCandidate | null;
     list(): Promise<CredentialListDto[]>;
     update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
+    /** Semua pasangan milik satu entri (utama, asli, alternatif, ditolak); untuk membersihkan ingatan penolakan. */
+    pairs(id: number): Array<{ username: string; password: string }>;
     holdSingleAttempt(id: number): void;
     releaseSingleAttempt(): void;
   };
@@ -1173,10 +1176,14 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.credentialUpdate, async (_event, ...args): Promise<boolean> => {
     const [entry] = parseArgs(BRIDGE_ARGS.credentialUpdate, args);
     const old = (await deps.credentials.list()).find((c) => c.id === entry.id);
+    const pairs = deps.credentials.pairs(entry.id);
     const updated = await deps.credentials.update(entry.id, {
       username: entry.username,
       password: entry.password,
     });
+    if (updated) {
+      forgetRejected([...pairs, { username: entry.username, password: entry.password }], entry.id);
+    }
     if (updated && old && (old.username !== entry.username || old.password !== entry.password)) {
       forget(old);
     }
@@ -1186,10 +1193,20 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.credentialRemove, async (_event, ...args): Promise<boolean> => {
     const [id] = parseArgs(BRIDGE_ARGS.credentialRemove, args);
     const old = (await deps.credentials.list()).find((c) => c.id === id);
+    const pairs = deps.credentials.pairs(id);
     const removed = await deps.credentials.remove(id);
+    if (removed) forgetRejected(pairs);
     if (removed && old) forget(old);
     return removed;
   });
+
+  /** Entri diubah atau dihapus: pasangannya boleh dicoba lagi, di Tunggal (ingatan sesi) dan Multi (mesin). */
+  function forgetRejected(pairs: Array<{ username: string; password: string }>, retryId?: number) {
+    for (const mem of attemptSessions.values()) {
+      for (const pair of pairs) mem.rejected.delete(pairKey(pair));
+    }
+    deps.multi.forgetCredentials(pairs, retryId);
+  }
 
   /** Yang dihapus dari daftar ikut hilang dari disk (keputusan pemilik 2026-12-28). */
   function forget(cred: { username: string; password: string }) {
@@ -1228,15 +1245,28 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     // Tanpa kredensial: bawaan profil Merk, antrean, yang pernah berhasil di alamat ini, lalu alternatif huruf mirip;
     // ditolak (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
     const memory = getAttemptMemory(req.attemptSession);
-    const pooled = deps.credentials.candidates(baseCredential(req.brand));
+    const base = baseCredential(req.brand);
     const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
-    const remembered = (deps.remembered?.forHost(req.host, req.port, mac) ?? [])
-      .filter((r) => !pooled.some((p) => p.username === r.username && p.password === r.password))
-      .map((r) => ({ id: -1, username: r.username, password: r.password }));
-    for (const attempt of [...pooled, ...remembered]) {
-      const key = pairKey(attempt);
-      if (memory.rejected.has(key)) continue;
-      if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'trying');
+    const remembered = deps.remembered?.forHost(req.host, req.port, mac) ?? [];
+    for (;;) {
+      const next = nextAttempt(memory, base, remembered);
+      if (next === 'exhausted') {
+        return {
+          ok: false,
+          error: 'PERMISSION_DENIED',
+          hint: 'similar-exhausted',
+        } satisfies DeviceInfoResult;
+      }
+      if (!next) break;
+      const { attempt, alternative } = next;
+      if (attempt.id > 0)
+        deps.credentials.report(
+          attempt.id,
+          attempt.password,
+          'trying',
+          undefined,
+          attempt.username,
+        );
       let result: DeviceInfoResult;
       try {
         result = await deps.readDeviceInfo(req.brand, {
@@ -1245,80 +1275,100 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           password: attempt.password,
         });
       } catch (error) {
-        if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'released');
+        if (attempt.id > 0)
+          deps.credentials.report(
+            attempt.id,
+            attempt.password,
+            'released',
+            undefined,
+            attempt.username,
+          );
         throw error;
       }
       if (result.ok) {
         deps.credentials.touch(attempt.id);
-        // Masuk antrean agar inject dan Multi ikut memakainya.
+        // Masuk antrean agar inject dan Multi ikut memakainya; renderer harus menerima ID kolam, agar ubah/hapus dari
+        // daftar mengenai entri ini.
         let { id } = attempt;
         if (id === -1) {
-          deps.credentials.add(attempt);
-          // Renderer harus menerima ID kolam, agar ubah/hapus dari daftar mengenai entri ini.
-          const added = deps.credentials
-            .candidates(null)
-            .find((c) => c.username === attempt.username && c.password === attempt.password);
-          id = added?.id ?? id;
-        } else if (attempt.id > 0) {
-          deps.credentials.report(attempt.id, attempt.password, 'success', result.info.serial);
+          id = adopt(attempt, result.info.serial);
+        } else if (id > 0) {
+          deps.credentials.report(
+            id,
+            attempt.password,
+            'success',
+            result.info.serial,
+            attempt.username,
+          );
         }
         if (attempt.id !== 0) remember({ ...req, mac }, result.info.serial, attempt);
         return { ...result, credential: { id, username: attempt.username } };
       }
       if (result.error !== 'PERMISSION_DENIED') {
         deps.credentials.touch(attempt.id);
-        if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'released');
+        if (attempt.id > 0)
+          deps.credentials.report(
+            attempt.id,
+            attempt.password,
+            'released',
+            undefined,
+            attempt.username,
+          );
         return result;
       }
-      memory.rejected.add(key);
-      if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'rejected');
-    }
-    // Alternatif huruf mirip (lintas baris bergiliran, maksimal 6 percobaan per sesi).
-    for (;;) {
-      const alt = deps.credentials.nextAlternative(memory.rejected);
-      if (!alt) break;
-      if (memory.alternatives >= ALTERNATIVE_ATTEMPTS_MAX) {
-        return {
-          ok: false,
-          error: 'PERMISSION_DENIED',
-          hint: 'similar-exhausted',
-        } satisfies DeviceInfoResult;
-      }
-      const key = pairKey({ username: alt.username, password: alt.password });
-      deps.credentials.report(alt.id, alt.password, 'trying');
-      let result: DeviceInfoResult;
-      try {
-        result = await deps.readDeviceInfo(req.brand, {
-          host: req.host,
-          username: alt.username,
-          password: alt.password,
-        });
-      } catch (error) {
-        deps.credentials.report(alt.id, alt.password, 'released');
-        throw error;
-      }
-      if (result.ok) {
-        // Promosikan password alternatif di kolam sebelum `credential` dikembalikan.
-        deps.credentials.report(alt.id, alt.password, 'success', result.info.serial);
-        deps.credentials.touch(alt.id);
-        remember({ ...req, mac }, result.info.serial, {
-          username: alt.username,
-          password: alt.password,
-        });
-        return { ...result, credential: { id: alt.id, username: alt.username } };
-      }
-      if (result.error !== 'PERMISSION_DENIED') {
-        deps.credentials.touch(alt.id);
-        deps.credentials.report(alt.id, alt.password, 'released');
-        return result;
-      }
-      memory.rejected.add(key);
-      memory.alternatives += 1;
-      deps.credentials.report(alt.id, alt.password, 'rejected');
+      memory.rejected.add(pairKey(attempt));
+      if (alternative) memory.alternatives += 1;
+      if (attempt.id > 0)
+        deps.credentials.report(
+          attempt.id,
+          attempt.password,
+          'rejected',
+          undefined,
+          attempt.username,
+        );
     }
     // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.
     return { ok: false, error: 'PERMISSION_DENIED' } satisfies DeviceInfoResult;
   });
+
+  /**
+   * Kandidat berikutnya: bawaan profil Merk, antrean, yang diingat, lalu alternatif huruf mirip. Antrean dibaca ulang
+   * tiap putaran, jadi password utama yang di-scan selagi login berjalan tetap mendahului alternatif.
+   */
+  function nextAttempt(
+    memory: AttemptMemory,
+    base: { username: string; password: string } | null,
+    remembered: ReadonlyArray<{ username: string; password: string }>,
+  ): { attempt: CredentialAttempt; alternative: boolean } | 'exhausted' | null {
+    const fresh = (c: { username: string; password: string }) => !memory.rejected.has(pairKey(c));
+    const pooled = deps.credentials.candidates(base);
+    const primary = pooled.find(fresh);
+    if (primary) return { attempt: primary, alternative: false };
+    const kept = remembered.find(
+      (r) =>
+        fresh(r) && !pooled.some((p) => p.username === r.username && p.password === r.password),
+    );
+    if (kept) {
+      const attempt = { id: -1, username: kept.username, password: kept.password };
+      return { attempt, alternative: false };
+    }
+    // Alternatif lintas baris bergiliran, maksimal 6 percobaan per sesi.
+    const alt = deps.credentials.nextAlternative(memory.rejected);
+    if (!alt) return null;
+    if (memory.alternatives >= ALTERNATIVE_ATTEMPTS_MAX) return 'exhausted';
+    return { attempt: alt, alternative: true };
+  }
+
+  /** Memasukkan kredensial yang sudah terbukti ke antrean sebagai "Berhasil"; mengembalikan ID kolamnya. */
+  function adopt(cred: { username: string; password: string }, serial: string | undefined): number {
+    deps.credentials.add({ username: cred.username, password: cred.password });
+    const added = deps.credentials
+      .candidates(null)
+      .find((c) => c.username === cred.username && c.password === cred.password);
+    if (!added) return -1;
+    deps.credentials.report(added.id, cred.password, 'success', serial, cred.username);
+    return added.id;
+  }
 
   function remember(
     { host, port, mac }: { host: string; port?: string | undefined; mac?: string | undefined },
@@ -1346,7 +1396,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const cred = { username: req.username, password: req.password };
     const result = await deps.readDeviceInfo(req.brand, { host: req.host, ...cred });
     if (!result.ok) return result;
-    deps.credentials.add(cred);
+    adopt(cred, result.info.serial);
     const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
     remember({ ...req, mac }, result.info.serial, cred);
     return result;
@@ -1649,31 +1699,43 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // berhenti. Pesan tiap percobaan sudah disamarkan oleh runner terhadap sandi percobaan itu, dan tak pernah memuat
       // sandi kandidat lain.
       const memory = getAttemptMemory(req.attemptSession);
-      const pooled = deps.credentials.candidates(baseCredential(req.brand, req.brandId));
+      const base = baseCredential(req.brand, req.brandId);
       const mac = await deviceMac(deps.bundles.peek()?.settings, ip, deps.computerArp);
-      const remembered = (deps.remembered?.forHost(ip, undefined, mac) ?? [])
-        .filter((r) => !pooled.some((p) => p.username === r.username && p.password === r.password))
-        .map((r) => ({ id: -1, username: r.username, password: r.password }));
+      const remembered = deps.remembered?.forHost(ip, undefined, mac) ?? [];
       const knownSerial = req.knownInfo?.serial?.trim() || undefined;
       let last: InjectResult | null = null;
-      for (const attempt of [...pooled, ...remembered]) {
+      for (;;) {
         if (controller.signal.aborted) {
           return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
         }
-        const key = pairKey(attempt);
-        if (memory.rejected.has(key)) continue;
+        const next = nextAttempt(memory, base, remembered);
+        if (next === 'exhausted' || !next) break;
+        const { attempt, alternative } = next;
         // Butir 71: HANYA entri yang sedang dicoba saat ini ditolak ubah/hapus di kolam — bukan seluruh
         // antrean selama Tunggal berjalan. Satu percobaan per waktu (berurutan), jadi `finally` di sini
         // selalu melepasnya sebelum percobaan berikutnya ditandai.
         if (attempt.id > 0) {
           deps.credentials.holdSingleAttempt(attempt.id);
-          deps.credentials.report(attempt.id, attempt.password, 'trying');
+          deps.credentials.report(
+            attempt.id,
+            attempt.password,
+            'trying',
+            undefined,
+            attempt.username,
+          );
         }
         let result: InjectResult;
         try {
-          result = await run(attempt);
+          result = await run({ username: attempt.username, password: attempt.password });
         } catch (error) {
-          if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'released');
+          if (attempt.id > 0)
+            deps.credentials.report(
+              attempt.id,
+              attempt.password,
+              'released',
+              undefined,
+              attempt.username,
+            );
           throw error;
         } finally {
           if (attempt.id > 0) deps.credentials.releaseSingleAttempt();
@@ -1683,64 +1745,41 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           deps.credentials.touch(attempt.id);
           const serial = result.info?.serial?.trim() || knownSerial;
           if (attempt.id === -1) {
-            deps.credentials.add(attempt);
+            adopt(attempt, serial);
           } else if (attempt.id > 0) {
-            deps.credentials.report(attempt.id, attempt.password, 'success', serial);
+            deps.credentials.report(
+              attempt.id,
+              attempt.password,
+              'success',
+              serial,
+              attempt.username,
+            );
           }
           if (attempt.id !== 0 && serial) remember({ host: ip, mac }, serial, attempt);
           return result;
         }
         if (!isCredentialFailure(result.message)) {
           deps.credentials.touch(attempt.id);
-          if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'released');
+          if (attempt.id > 0)
+            deps.credentials.report(
+              attempt.id,
+              attempt.password,
+              'released',
+              undefined,
+              attempt.username,
+            );
           return result;
         }
-        memory.rejected.add(key);
-        if (attempt.id > 0) deps.credentials.report(attempt.id, attempt.password, 'rejected');
-      }
-      // Alternatif huruf mirip (lintas baris bergiliran, maksimal 6 percobaan per sesi).
-      for (;;) {
-        if (controller.signal.aborted) {
-          return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
-        }
-        const alt = deps.credentials.nextAlternative(memory.rejected);
-        if (!alt) break;
-        if (memory.alternatives >= ALTERNATIVE_ATTEMPTS_MAX) {
-          return last ?? { ok: false, stage: 'failed', message: REASON_MESSAGES.auth };
-        }
-        const key = pairKey({ username: alt.username, password: alt.password });
-        deps.credentials.holdSingleAttempt(alt.id);
-        deps.credentials.report(alt.id, alt.password, 'trying');
-        let result: InjectResult;
-        try {
-          result = await run({ username: alt.username, password: alt.password });
-        } catch (error) {
-          deps.credentials.report(alt.id, alt.password, 'released');
-          throw error;
-        } finally {
-          deps.credentials.releaseSingleAttempt();
-        }
-        last = result;
-        if (result.ok) {
-          const serial = result.info?.serial?.trim() || knownSerial;
-          deps.credentials.report(alt.id, alt.password, 'success', serial);
-          deps.credentials.touch(alt.id);
-          if (serial) {
-            remember({ host: ip, mac }, serial, {
-              username: alt.username,
-              password: alt.password,
-            });
-          }
-          return result;
-        }
-        if (!isCredentialFailure(result.message)) {
-          deps.credentials.touch(alt.id);
-          deps.credentials.report(alt.id, alt.password, 'released');
-          return result;
-        }
-        memory.rejected.add(key);
-        memory.alternatives += 1;
-        deps.credentials.report(alt.id, alt.password, 'rejected');
+        memory.rejected.add(pairKey(attempt));
+        if (alternative) memory.alternatives += 1;
+        if (attempt.id > 0)
+          deps.credentials.report(
+            attempt.id,
+            attempt.password,
+            'rejected',
+            undefined,
+            attempt.username,
+          );
       }
       return last ?? { ok: false, stage: 'failed', message: REASON_MESSAGES.auth };
     } finally {

@@ -360,3 +360,56 @@ describe('OCR scan dan huruf mirip (Task 5)', () => {
     expect(s.entries()).toEqual([{ id, username: 'admin', password: 'BARU', usedAt: 99 }]);
   });
 });
+
+describe('perbaikan review OCR (2027-01-02)', () => {
+  test('released pada baris yang semua pasangannya sudah ditolak tetap rejected', () => {
+    const s = createCredentialStore(() => 10);
+    s.addScan(scan({ password: 'XYWW' }), 10);
+    s.report(1, 'XYWW', 'rejected');
+    // Perangkat lain mencobanya lalu tak menjawab.
+    s.report(1, 'XYWW', 'trying');
+    s.report(1, 'XYWW', 'released');
+    expect(s.entries()[0]?.state).toBe('rejected');
+    expect(s.addScan(scan({ password: 'XYWW' }), 20).outcome).toBe('already-rejected');
+  });
+
+  test('hasil login password lama tidak menimpa baris yang sudah diubah operator', () => {
+    for (const result of ['success', 'rejected', 'trying'] as const) {
+      const s = createCredentialStore(() => 10);
+      s.addScan(scan({ password: 'XYZW' }), 10);
+      s.report(1, 'XYZW', 'trying');
+      s.update(1, { username: 'admin', password: 'BARU' }, 20);
+      expect(s.report(1, 'XYZW', result, 'SN1')).toBe(false);
+      expect(s.entries()).toEqual([{ id: 1, username: 'admin', password: 'BARU', usedAt: 20 }]);
+    }
+  });
+
+  test('username diubah selagi login berjalan: sukses pasangan lama tidak menandai baris', () => {
+    const s = createCredentialStore(() => 10);
+    s.addScan(scan({ password: 'XYZW' }), 10);
+    s.report(1, 'XYZW', 'trying', undefined, 'admin');
+    s.update(1, { username: 'root', password: 'XYZW' }, 20);
+    expect(s.report(1, 'XYZW', 'success', 'SN1', 'admin')).toBe(false);
+    expect(s.entries()).toEqual([{ id: 1, username: 'root', password: 'XYZW', usedAt: 20 }]);
+  });
+
+  test('alternatif yang tergusur dari daftar selagi dicoba tetap diterima hasilnya', () => {
+    const s = createCredentialStore(() => 10);
+    s.addScan(scan({ password: '0000' }), 10);
+    const tried = s.entries()[0]?.alternatives?.[2] as string;
+    s.report(1, tried, 'trying');
+    // Bacaan baru mendorong alternatif ketiga keluar.
+    s.addScan(scan({ password: '00OO' }), 11);
+    expect(s.entries()[0]?.alternatives).not.toContain(tried);
+    expect(s.report(1, tried, 'success', 'SN1')).toBe(true);
+    expect(s.entries()[0]).toMatchObject({ password: tried, state: 'success' });
+  });
+
+  test('addScan mengutamakan baris dengan password persis sama sebelum baris mirip', () => {
+    const s = createCredentialStore(() => 10);
+    s.add({ username: 'admin', password: 'AO' }, 10);
+    s.add({ username: 'admin', password: 'A0' }, 10);
+    expect(s.addScan(scan({ password: 'A0' }), 20)).toEqual({ outcome: 'exists', id: 2 });
+    expect(s.entries()[0]?.alternatives).toBeUndefined();
+  });
+});

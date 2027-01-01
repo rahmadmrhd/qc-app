@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { DEFAULT_LAYOUT, type LayoutPrefs } from '../../lib/layout-prefs';
 import type { WorkbenchLayout } from '../../use-workbench-layout';
@@ -302,4 +303,21 @@ test('panel ocr tampil berdampingan dengan editor saat showWeb=true, dan tetap t
   frame({ showWeb: false, multi: true, ocr: <div>panel kamera ocr</div> });
   expect(screen.getByText('isi editor')).toBeInTheDocument();
   expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+});
+
+test('panel ocr tetap terpasang saat panel web dibuka dan ditutup (Tunggal)', () => {
+  let mounts = 0;
+  function Ocr() {
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return <div>panel kamera ocr</div>;
+  }
+  const { props, rerender } = frame({ showWeb: true, ocr: <Ocr /> });
+  rerender(<WorkbenchFrame {...props} showWeb={false} />);
+  expect(screen.queryByText('isi editor')).not.toBeInTheDocument();
+  rerender(<WorkbenchFrame {...props} showWeb />);
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+  expect(mounts).toBe(1);
 });

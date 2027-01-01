@@ -4,6 +4,7 @@ import {
   CANDIDATES_SHOWN,
   createCandidateTracker,
   READINGS_NEEDED,
+  SEEN_MAX,
 } from './candidates';
 
 describe('createCandidateTracker', () => {
@@ -104,4 +105,13 @@ describe('createCandidateTracker', () => {
     expect(tracker.list()).toEqual([]);
     expect(tracker.msLeft(1000)).toBe(0);
   });
+});
+
+test('seen dipotong ke SEEN_MAX, paling sering lebih dulu', () => {
+  const tracker = createCandidateTracker();
+  for (let i = 0; i < SEEN_MAX + 2; i += 1) tracker.read({ username: 'u', password: `P${i}` }, i);
+  tracker.read({ username: 'u', password: `P${SEEN_MAX + 1}` }, 50);
+  const { seen } = tracker.pick({ username: 'u', password: 'MAIN' });
+  expect(seen).toHaveLength(SEEN_MAX);
+  expect(seen[0]).toBe(`P${SEEN_MAX + 1}`);
 });

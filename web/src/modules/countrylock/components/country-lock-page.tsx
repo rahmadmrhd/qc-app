@@ -643,6 +643,7 @@ function CountryLockView({
                 ? {
                     enabled: ocrPrefs.enabled,
                     format: ocrFormat,
+                    formatDisabled: brandId === null,
                     onToggle: (enabled) => setOcrPrefs({ enabled }),
                     onEditFormat: () => setFormatOpen(true),
                   }

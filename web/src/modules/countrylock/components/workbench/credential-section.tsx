@@ -37,6 +37,8 @@ const DEVICE_BADGES_MAX = 3;
 export interface OcrControlsProps {
   enabled: boolean;
   format: LabelFormat;
+  /** Belum ada Merk: format disimpan per Merk, jadi tombol ubah dinonaktifkan. */
+  formatDisabled?: boolean;
   onToggle(enabled: boolean): void;
   onEditFormat(): void;
 }
@@ -246,12 +248,16 @@ export function CredentialSection({
                       <div className="truncate font-mono text-muted-foreground">
                         {ocr.format.username} / {ocr.format.password}
                       </div>
+                      {ocr.formatDisabled ? (
+                        <div className="text-muted-foreground">Pilih Merk dulu</div>
+                      ) : null}
                     </div>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       color="secondary"
+                      disabled={ocr.formatDisabled}
                       onClick={ocr.onEditFormat}
                     >
                       Ubah format

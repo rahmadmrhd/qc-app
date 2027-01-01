@@ -3,6 +3,8 @@
 export const READINGS_NEEDED = 5;
 export const CANDIDATE_IDLE_MS = 5000;
 export const CANDIDATES_SHOWN = 3;
+/** Batas `seen` per scan; dipakai juga skema jembatan `credentials.addScan`. */
+export const SEEN_MAX = 10;
 
 export interface Candidate {
   username: string;
@@ -57,6 +59,7 @@ export function createCandidateTracker(): {
     const seen = Array.from(entries.values())
       .filter((entry) => entry.username === pair.username && entry.password !== pair.password)
       .sort((a, b) => b.count - a.count)
+      .slice(0, SEEN_MAX)
       .map((entry) => entry.password);
 
     return {

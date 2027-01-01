@@ -95,7 +95,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
   - baris **Ditolak** dan bacaannya password yang belum pernah dicoba: menggantikan passwordnya, alternatif dibuat ulang tanpa password yang sudah ditolak, kembali ke Menunggu.
   Mencoba ulang pasangan yang sama hanya lewat tindakan operator (ubah atau hapus lalu tambah).
 - Paling banyak 3 kandidat teratas yang ditampilkan.
-- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**).
+- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
 
 ## 4. Format label [Pemilik: cara aplikasi lama dipertahankan]
 
@@ -118,7 +118,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Paling banyak **6 percobaan alternatif** per perangkat per sesi IP [Usulan]. Urutannya bergiliran: alternatif pertama semua baris yang belum berhasil, lalu alternatif kedua, dan seterusnya, supaya jatah tidak habis pada satu stiker.
 - Alternatif sebuah baris dibuang begitu baris itu berhasil di perangkat mana pun, lewat password utama maupun alternatif.
 - Bila jatah perangkat habis, baris yang alternatifnya belum semua dicoba tidak ditandai Ditolak; perangkatnya menampilkan "Jatah huruf mirip habis" dan menunggu operator.
-- Perubahan antrean atau kemajuan alternatif tidak boleh mengulang daftar dari awal: pasangan yang sudah ditolak perangkat itu pada sesi ini tidak dikirim lagi (di Tunggal sekarang daftar diulang tiap antrean berubah).
+- Perubahan antrean atau kemajuan alternatif tidak boleh mengulang daftar dari awal: pasangan yang sudah ditolak perangkat itu pada sesi ini tidak dikirim lagi (di Tunggal sekarang daftar diulang tiap antrean berubah). Pengecualian (perbaikan review 2027-01-02): baris yang diubah atau dihapus operator membuang ingatan penolakan pasangannya, sehingga dapat dicoba lagi (hitungan 6 alternatif tidak direset).
 - Alternatif hanya dicoba setelah login ditolak. Galat jaringan tidak memicunya.
 - Alternatif yang berhasil menjadi password baris itu, dan bacaan asalnya ditampilkan. Alternatif lainnya dibuang.
 - Alternatif tidak tampil sebagai baris antrean dan tidak dihitung dalam jumlah antrean. Keadaan "Ditolak" baru dipakai setelah semua alternatif ditolak; selama dicoba tertulis "Coba huruf mirip 1/3".

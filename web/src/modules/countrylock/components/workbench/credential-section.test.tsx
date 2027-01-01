@@ -276,3 +276,21 @@ describe('Task 9: saklar OCR Scan, keadaan baris, dan pemberitahuan Ketik manual
     expect(onManual).toHaveBeenCalledOnce();
   });
 });
+
+test('tanpa Merk: tombol Ubah format nonaktif dengan petunjuk', () => {
+  render(
+    <CredentialSection
+      {...baseProps({
+        ocr: {
+          enabled: true,
+          format: { username: 'admin', password: '{password}', charset: 'upper' },
+          formatDisabled: true,
+          onToggle: vi.fn(),
+          onEditFormat: vi.fn(),
+        },
+      })}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /ubah format/i })).toBeDisabled();
+  expect(screen.getByText('Pilih Merk dulu')).toBeInTheDocument();
+});

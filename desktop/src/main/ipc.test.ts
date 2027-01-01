@@ -87,6 +87,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     setNetworkHold: vi.fn(),
     addCredential: vi.fn(),
     addScanned: vi.fn((entry) => pool.store.addScan(entry, clock.now).outcome),
+    forgetCredentials: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
   // Kolam kredensial NYATA dengan jam terkendali, sama dengan `index.ts` nyata (butir 71: "held" kini PER-ID, bukan
@@ -121,6 +122,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       pool.update(id, cred),
     ),
     remove: vi.fn(async (id: number) => pool.remove(id)),
+    pairs: (id: number) => pool.pairs(id),
     holdSingleAttempt: (id: number) => pool.holdSingleAttempt(id),
     releaseSingleAttempt: () => pool.releaseSingleAttempt(),
   };
@@ -984,6 +986,112 @@ describe('registerIpc', () => {
           devices: [{ serial: 'SN-OCR' }],
         },
       ]);
+      store.close();
+    });
+
+    const scanOf = (username: string, password: string) => ({
+      username,
+      password,
+      seen: [],
+      charset: 'upper' as const,
+      source: 'ocr-computer' as const,
+    });
+
+    test('scan yang masuk selagi login: password utamanya dicoba sebelum alternatif (readInfo)', async () => {
+      const tried: string[] = [];
+      let add: () => Promise<unknown> = async () => undefined;
+      const readDeviceInfo = vi.fn(async (_brand: string, conn: { password: string }) => {
+        tried.push(conn.password);
+        if (conn.password === 'A018') await add();
+        return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+      });
+      const { call, store } = setup({ readDeviceInfo });
+      add = () => call(BRIDGE_CHANNELS.credentialAddScan, scanOf('b', 'XYWW'));
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', 'A018'));
+      await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(tried.slice(0, 3)).toEqual(['ubnt', 'A018', 'XYWW']);
+      store.close();
+    });
+
+    test('scan yang masuk selagi login: password utamanya dicoba sebelum alternatif (injectRun)', async () => {
+      const tried: string[] = [];
+      let add: () => Promise<unknown> = async () => undefined;
+      const runInject = vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        tried.push(opts.password);
+        if (opts.password === 'A018') await add();
+        return { ok: false, reason: 'auth' };
+      });
+      const { call, store } = setup({
+        runInject,
+        fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
+      });
+      add = () => call(BRIDGE_CHANNELS.credentialAddScan, scanOf('b', 'XYWW'));
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', 'A018'));
+      await call(BRIDGE_CHANNELS.injectRun, {
+        id: 'inj-ocr-2',
+        brand: 'ubiquiti',
+        firmwareCode: 'WA',
+        target: { ip: '10.0.0.5' },
+      });
+      expect(tried.slice(0, 3)).toEqual(['ubnt', 'A018', 'XYWW']);
+      store.close();
+    });
+
+    test('sandi yang diingat dan berhasil masuk antrean sebagai Berhasil + SN (readInfo dan credentialTry)', async () => {
+      const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
+      remembered.add({ serial: 'SN1', host: '10.0.0.5', username: 'rem', password: 'REM_PW' });
+      const readDeviceInfo = readAcceptingOnly('REM_PW');
+      const first = setup({ remembered, readDeviceInfo });
+      await first.call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(await first.call(BRIDGE_CHANNELS.credentialList)).toMatchObject([
+        { password: 'REM_PW', state: 'success', serial: 's' },
+      ]);
+      first.store.close();
+
+      const second = setup({ readDeviceInfo });
+      await second.call(BRIDGE_CHANNELS.credentialTry, {
+        brand: 'ubiquiti',
+        host: '10.0.0.5',
+        username: 'rem',
+        password: 'REM_PW',
+      });
+      expect(await second.call(BRIDGE_CHANNELS.credentialList)).toMatchObject([
+        { password: 'REM_PW', state: 'success', serial: 's' },
+      ]);
+      second.store.close();
+    });
+
+    test('baris diubah atau dihapus: ingatan penolakan pasangannya dibersihkan', async () => {
+      const session = '11111111-2222-4333-8444-555555555553';
+      const tried: string[] = [];
+      const readDeviceInfo = vi.fn(async (_brand: string, conn: { password: string }) => {
+        tried.push(conn.password);
+        return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+      });
+      const { call, deps, store } = setup({ readDeviceInfo });
+      const read = () => call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, attemptSession: session });
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', '0WW'));
+      await read();
+      tried.length = 0;
+      // Dihapus lalu dipindai ulang: utama dan alternatifnya dicoba lagi.
+      await call(BRIDGE_CHANNELS.credentialRemove, 1);
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', '0WW'));
+      await read();
+      expect(tried).toEqual(['0WW', 'OWW']);
+      expect(deps.multi.forgetCredentials).toHaveBeenCalledWith(
+        expect.arrayContaining([{ username: 'a', password: '0WW' }]),
+        undefined,
+      );
+      // Diubah ke pasangan yang pernah ditolak lalu diubah kembali.
+      tried.length = 0;
+      await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'a', password: 'QWW' });
+      await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'a', password: '0WW' });
+      await read();
+      expect(tried).toEqual(['0WW']);
+      expect(deps.multi.forgetCredentials).toHaveBeenLastCalledWith(
+        expect.arrayContaining([{ username: 'a', password: '0WW' }]),
+        2,
+      );
       store.close();
     });
 

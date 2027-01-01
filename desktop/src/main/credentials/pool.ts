@@ -73,6 +73,7 @@ export interface CredentialPool {
     password: string,
     result: 'trying' | 'rejected' | 'success' | 'released',
     serial?: string,
+    username?: string,
   ): boolean;
   /** Alternatif huruf mirip berikutnya lintas baris, melewati pasangan di `tried`. */
   nextAlternative(tried: ReadonlySet<string>): AlternativeCandidate | null;
@@ -88,6 +89,8 @@ export interface CredentialPool {
   update(id: number, c: { username: string; password: string }): boolean;
   /** Membuang entri ber-`id` (Task 15). `false` bila `id` tak ada atau sedang dipegang PER-ID (butir 71). */
   remove(id: number): boolean;
+  /** Semua pasangan milik entri `id` (utama, asli, alternatif, ditolak); kosong bila tak ada. */
+  pairs(id: number): Array<{ username: string; password: string }>;
   /**
    * Jalur Tunggal (butir 71): tandai `id` sedang dicoba — ditolak ubah/hapus sampai `releaseSingleAttempt()`.
    * Panggilan berikutnya menggantikan `id` yang ditandai sebelumnya (satu percobaan per waktu, berurutan).
@@ -148,8 +151,8 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       }
       return res;
     },
-    report(id, password, result, serial) {
-      const changed = inner.report(id, password, result, serial);
+    report(id, password, result, serial, username) {
+      const changed = inner.report(id, password, result, serial, username);
       if (changed) notify(true);
       return changed;
     },
@@ -210,7 +213,8 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       store.touch(id, deps.now());
     },
     addScan: (entry) => store.addScan(entry, deps.now()),
-    report: (id, password, result, serial) => store.report(id, password, result, serial),
+    report: (id, password, result, serial, username) =>
+      store.report(id, password, result, serial, username),
     nextAlternative: (tried) => store.nextAlternative(tried, deps.now()),
     list: () => {
       const now = deps.now();
@@ -221,6 +225,13 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
     },
     update: (id, c) => store.update(id, c, deps.now(), heldIds()),
     remove: (id) => store.remove(id, heldIds()),
+    pairs(id) {
+      const e = inner.entries().find((entry) => entry.id === id);
+      if (!e) return [];
+      const passwords = [e.password, ...(e.alternatives ?? []), ...(e.rejected ?? [])];
+      if (e.original !== undefined) passwords.push(e.original);
+      return [...new Set(passwords)].map((password) => ({ username: e.username, password }));
+    },
     holdSingleAttempt(id) {
       singleAttemptId = id;
     },

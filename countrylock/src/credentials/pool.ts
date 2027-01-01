@@ -180,6 +180,8 @@ export interface CredentialStore {
     password: string,
     result: 'trying' | 'rejected' | 'success' | 'released',
     serial?: string,
+    /** Username yang dipakai login; bila baris sudah disunting, hasilnya diabaikan. */
+    username?: string,
   ): boolean;
   /**
    * Alternatif huruf mirip berikutnya secara bergiliran (putaran 0..2, tiap putaran urut ID), melewati baris `success`,
@@ -220,6 +222,12 @@ function cloneEntry(e: QueuedCredential): QueuedCredential {
   };
 }
 
+/** Password utama dan semua alternatif sudah pernah ditolak. */
+function allRejected(e: QueuedCredential): boolean {
+  const rej = new Set(e.rejected ?? []);
+  return rej.has(e.password) && (e.alternatives ?? []).every((a) => rej.has(a));
+}
+
 /** `clock` dipakai `count()` bila `now` tak diberikan; bawaan jam dinding. */
 export function createCredentialStore(clock: () => number = Date.now): CredentialStore {
   let queue: QueuedCredential[] = [];
@@ -241,11 +249,18 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
       if (entry.username.trim() === '' || entry.password === '') {
         return { outcome: 'invalid', id: 0 };
       }
-      const existingIndex = queue.findIndex(
-        (e) =>
-          e.username === entry.username &&
-          sameUpToSimilar(e.password, entry.password, entry.charset),
+      // Password persis sama didahulukan dari baris yang hanya mirip.
+      const exact = queue.findIndex(
+        (e) => e.username === entry.username && e.password === entry.password,
       );
+      const existingIndex =
+        exact >= 0
+          ? exact
+          : queue.findIndex(
+              (e) =>
+                e.username === entry.username &&
+                sameUpToSimilar(e.password, entry.password, entry.charset),
+            );
       if (existingIndex < 0) {
         const id = nextId;
         nextId += 1;
@@ -316,12 +331,19 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
       queue = queue.map((e, i) => (i === existingIndex ? updated : e));
       return { outcome: 'exists', id: existing.id };
     },
-    report(id, password, result, serial) {
+    report(id, password, result, serial, username) {
       if (id <= 0) return false;
       const idx = queue.findIndex((e) => e.id === id);
       if (idx < 0) return false;
       const existing = queue[idx] as QueuedCredential;
       if (existing.state === 'success') return false;
+      if (username !== undefined && username !== existing.username) return false;
+      // Baris yang diubah operator selagi login berjalan: hasil password lama diabaikan. Alternatif boleh sudah tergusur
+      // dari daftar, jadi cukup mirip dengan password baris OCR (`charset` hilang begitu baris disunting).
+      const own =
+        password === existing.password ||
+        (existing.charset !== undefined && sameUpToSimilar(existing.password, password, 'mixed'));
+      if (!own) return false;
 
       let changed = false;
       const next: QueuedCredential = cloneEntry(existing);
@@ -341,7 +363,7 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
         }
       } else if (result === 'released') {
         if (next.state === 'trying') {
-          next.state = 'waiting';
+          next.state = allRejected(next) ? 'rejected' : 'waiting';
           delete next.altIndex;
           changed = true;
         }
@@ -352,9 +374,7 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
           next.rejected = [...rej];
           changed = true;
         }
-        const alts = existing.alternatives ?? [];
-        const allRejected = rej.has(existing.password) && alts.every((a) => rej.has(a));
-        if (allRejected) {
+        if (allRejected(next)) {
           if (next.state !== 'rejected') {
             next.state = 'rejected';
             changed = true;

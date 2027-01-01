@@ -1526,3 +1526,64 @@ describe('Task 9: pemicu baca ulang, attemptSession, dan OCR menyala', () => {
     expect(hook.result.current.credentialPrompt).not.toBeNull();
   });
 });
+
+describe('perbaikan review OCR (2027-01-02)', () => {
+  test('scan yang tiba selagi login berjalan memicu baca ulang sesudah ditolak', async () => {
+    let calls = 0;
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async () => {
+          calls += 1;
+          if (calls === 1) {
+            bridge.setCredentialEntries([
+              { id: 1, username: 'op', password: 'BARU', source: 'ocr-computer' },
+            ]);
+            // Daftar di renderer diperbarui SEBELUM penolakan tiba.
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+        },
+      },
+    });
+    const hook = renderHook(() => useLock(bridge));
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(calls).toBe(2), { timeout: 4000 });
+    await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(true));
+    expect(calls).toBe(2);
+  });
+
+  test('scan yang tiba selagi inject berjalan: penolakan tidak mengunci pada antrean lama', async () => {
+    const { result, bridge } = await readyToInject({
+      inject: {
+        run: async () => {
+          bridge.setCredentialEntries([
+            { id: 9, username: 'op', password: 'BARU', source: 'ocr-computer' },
+          ]);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          return { ok: false, stage: 'failed', message: 'Permission denied (password)' };
+        },
+      },
+    });
+    await injectOnce(result);
+    expect(result.current.credentialsExhausted).toBe(false);
+    expect(result.current.credentialPrompt).toBeNull();
+  });
+
+  test('keadaan baris berubah karena percobaan itu sendiri tidak membuat penolakan dianggap basi', async () => {
+    const row = { id: 9, username: 'op', password: 'LAMA', source: 'ocr-computer' as const };
+    const { result, bridge } = await readyToInject({
+      inject: {
+        run: async () => {
+          bridge.setCredentialEntries([{ ...row, state: 'rejected' }]);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          return { ok: false, stage: 'failed', message: 'Permission denied (password)' };
+        },
+      },
+    });
+    await act(async () => bridge.setCredentialEntries([{ ...row, state: 'waiting' }]));
+    await injectOnce(result);
+    expect(result.current.credentialsExhausted).toBe(true);
+    expect(result.current.state.injecting).toBe(false);
+  });
+});

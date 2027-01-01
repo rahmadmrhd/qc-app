@@ -232,3 +232,54 @@ describe('useOcrScan', () => {
     expect(latest.statusText).toBe('Sudah ada di antrean');
   });
 });
+
+describe('useOcrScan: galat sesudah siap', () => {
+  const renderScan = (engine: OcrEngine, onAddScan: () => Promise<ScanOutcome>) =>
+    render(
+      <Harness
+        cameraId=""
+        rotate={0}
+        format={DEFAULT_LABEL_FORMAT}
+        onAddScan={onAddScan}
+        createEngine={async () => engine}
+        captureFrame={async () => fakeBitmap()}
+        frameIntervalMs={5}
+      />,
+    );
+
+  test('worker rusak sesudah siap: galat + Coba lagi, bukan terus "Belum ada teks"', async () => {
+    setMediaDevices(fakeStream().stream);
+    const dispose = vi.fn();
+    const engine: OcrEngine = {
+      recognize: vi.fn(async () => {
+        throw new Error('Worker OCR berhenti karena galat');
+      }),
+      dispose,
+    };
+    renderScan(engine, async () => 'added');
+    await waitFor(() =>
+      expect(screen.getByTestId('status')).toHaveTextContent('Kamera atau model gagal dimuat'),
+    );
+    expect(latest.canRetry).toBe(true);
+    expect(dispose).toHaveBeenCalled();
+  });
+
+  test('galat addScan tidak ditampilkan sebagai label tidak cocok', async () => {
+    setMediaDevices(fakeStream().stream);
+    let calls = 0;
+    const engine: OcrEngine = {
+      recognize: vi.fn(async () => {
+        calls += 1;
+        return calls <= 5 ? VALID_WORDS : [];
+      }),
+      dispose: vi.fn(),
+    };
+    renderScan(engine, async () => {
+      throw new Error('IPC rahasia A0B1X9K2');
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('status')).toHaveTextContent('Gagal menambahkan ke antrean'),
+    );
+    expect(screen.getByTestId('status')).not.toHaveTextContent('A0B1X9K2');
+  });
+});

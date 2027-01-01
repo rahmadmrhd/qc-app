@@ -6,6 +6,7 @@ import type { ScanEntry, ScanOutcome } from '@countrylock/credentials/pool';
 import { READINGS_NEEDED } from '@countrylock/ocr/candidates';
 import type { LabelFormat } from '@countrylock/ocr/label-format';
 import { RotateCw, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { formatZoom } from '@/components/camera/camera-caps';
 import { ZoomSlider } from '@/components/camera/zoom-slider';
 import { Select } from '@/components/select';
@@ -54,6 +55,14 @@ export function OcrCameraPanel({
   });
 
   const { camera } = scan;
+  // Kamera tersimpan sudah dicabut (`exact` gagal, daftar kamera kosong): kosongkan pilihan agar kamera bawaan dicoba.
+  // Izin ditolak atau kamera sibuk tidak menghapus pilihan.
+  const cameraMissing = camera.state.status === 'error' && camera.state.kind === 'notfound';
+  const onCameraChangeRef = useRef(onCameraChange);
+  onCameraChangeRef.current = onCameraChange;
+  useEffect(() => {
+    if (cameraMissing && cameraId !== '') onCameraChangeRef.current('');
+  }, [cameraMissing, cameraId]);
   const cameraOptions = camera.devices.map((d) => ({ value: d.id, label: d.label }));
   const selectedCamera = cameraOptions.some((o) => o.value === cameraId)
     ? cameraId
@@ -73,7 +82,10 @@ export function OcrCameraPanel({
       ? 'text-destructive-text'
       : scan.phase === 'added'
         ? 'text-success-text'
-        : scan.phase === 'exists' || scan.phase === 'already-rejected' || scan.phase === 'mismatch'
+        : scan.phase === 'exists' ||
+            scan.phase === 'already-rejected' ||
+            scan.phase === 'mismatch' ||
+            scan.phase === 'add-failed'
           ? 'text-warning-text'
           : scan.phase === 'reading'
             ? 'text-info-text'

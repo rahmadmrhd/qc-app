@@ -24,6 +24,7 @@ import { isIpv4, normalizeMac } from './multi/lease';
 import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
 import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from './network/types';
+import { SEEN_MAX } from './ocr/candidates';
 import type { AddResult, PendingEntry } from './pending';
 import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
 import { POOL_NAME_MAX } from './router/apply-plan';
@@ -957,7 +958,7 @@ export const CredentialAddSchema = MultiCredentialSchema;
 export const CredentialAddScanSchema = z.strictObject({
   username: UsernameSchema,
   password: plain(256, 1),
-  seen: z.array(plain(256, 1)).max(10),
+  seen: z.array(plain(256, 1)).max(SEEN_MAX),
   charset: z.enum(['upper', 'mixed']),
   source: z.literal('ocr-computer'),
 });

@@ -14,18 +14,19 @@ const DEFAULT_FRAME_INTERVAL_MS = 120;
 const COUNTDOWN_TICK_MS = 200;
 const OUTCOME_HOLD_MS = 2500;
 const MAX_CAPTURE_SIDE = 1280;
+/** Gagal baca beruntun sebanyak ini = mesin dianggap rusak (mis. worker mati sesudah siap). */
+const RECOGNIZE_FAILURES_MAX = 5;
 
-export type OcrScanPhase =
-  | 'loading-model'
-  | 'loading-camera'
-  | 'outdated'
-  | 'error'
+type ScanPhase =
   | 'empty'
   | 'mismatch'
   | 'reading'
   | 'added'
   | 'exists'
-  | 'already-rejected';
+  | 'already-rejected'
+  | 'add-failed';
+
+export type OcrScanPhase = 'loading-model' | 'loading-camera' | 'outdated' | 'error' | ScanPhase;
 
 export interface OcrProgress {
   loaded: number;
@@ -68,6 +69,7 @@ const PHASE_TEXT: Record<OcrScanPhase, string> = {
   added: 'Masuk antrean',
   exists: 'Sudah ada di antrean',
   'already-rejected': 'Sudah dicoba, ditolak',
+  'add-failed': 'Gagal menambahkan ke antrean',
 };
 
 let captureCanvas: HTMLCanvasElement | null = null;
@@ -129,9 +131,7 @@ export function useOcrScan({
   const [engineError, setEngineError] = useState<OcrLoadError | null>(null);
   const [progress, setProgress] = useState<OcrProgress | null>(null);
   const [engineAttempt, setEngineAttempt] = useState(0);
-  const [scanPhase, setScanPhase] = useState<
-    'empty' | 'mismatch' | 'reading' | 'added' | 'exists' | 'already-rejected'
-  >('empty');
+  const [scanPhase, setScanPhase] = useState<ScanPhase>('empty');
   const [candidates, setCandidates] = useState<readonly Candidate[]>([]);
   const [msLeft, setMsLeft] = useState(0);
 
@@ -205,7 +205,10 @@ export function useOcrScan({
           source: 'ocr-computer',
         });
       } catch {
-        outcome = 'invalid';
+        // Teks tetap: pesan galat jembatan bisa memuat sandi.
+        outcomeUntilRef.current = Date.now() + OUTCOME_HOLD_MS;
+        setScanPhase('add-failed');
+        return;
       }
       outcomeUntilRef.current = Date.now() + OUTCOME_HOLD_MS;
       if (outcome === 'added' || outcome === 'replaced') setScanPhase('added');
@@ -243,6 +246,7 @@ export function useOcrScan({
       });
 
     void (async () => {
+      let failures = 0;
       while (!cancelled) {
         const engine = engineRef.current;
         const video = camera.videoRef.current;
@@ -269,9 +273,18 @@ export function useOcrScan({
           words = await engine.recognize(bitmap);
         } catch {
           if (cancelled) break;
+          failures += 1;
+          if (failures >= RECOGNIZE_FAILURES_MAX) {
+            engine.dispose();
+            engineRef.current = null;
+            setEngineReady(false);
+            setEngineError('failed');
+            break;
+          }
           await wait(frameIntervalMs);
           continue;
         }
+        failures = 0;
         if (cancelled) break;
 
         const now = Date.now();

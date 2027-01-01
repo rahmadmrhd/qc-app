@@ -303,6 +303,12 @@ describe('kredensial yang diingat di Multi', () => {
           : { ok: false, error: 'PERMISSION_DENIED' },
     });
     fake.state.leases = [{ ip, mac: 'AA:AA:AA:AA:AA:01' }];
+    // Yang berhasil masuk antrean sebagai "Berhasil" + SN, bukan "Menunggu".
+    await real.ports.readRemembered?.(ip, 'ubiquiti', () => true);
+    expect(credentialStore.entries()).toMatchObject([
+      { password: DEVICE_PASSWORD, state: 'success', successSerial: 'SN-BARU' },
+    ]);
+    credentialStore.clear();
     const engine = createMultiEngine({
       ...fake.ports,
       credentialStore,
