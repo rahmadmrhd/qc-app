@@ -11,6 +11,7 @@ import { wibDateIso } from '@shared/postel';
 import { readSerialInject } from '@shared/serials';
 import { canWriteBu } from './access';
 import { injectEventData } from './inject-at';
+import { RecorderResolver, savedByData } from './recorder';
 import { insertNextEventStmt, loadSerialRowByNumber, updateSerialStmt } from './repo';
 import { nextStamp, STALE_MESSAGE } from './service';
 
@@ -45,13 +46,16 @@ export async function updateSerialInject(
   // (ditolak = hasil sah hilang; disimpan apa adanya = hasil berikutnya tertahan sampai waktu itu lewat).
   const sentAt = Date.parse(input.inject.at);
   const data = injectEventData(env, input.inject);
+  const recorders = new RecorderResolver(env, user);
   try {
     return await runCas(
       async () => {
         const row = await loadSerialRowByNumber(env.DB, input.serial);
-        if (!row || !canWriteBu(user, row.bu_id.trim())) {
+        const actor = row ? await recorders.actorFor(input.recorder, row.bu_id.trim()) : null;
+        if (!row || !actor || !canWriteBu(actor.effective, row.bu_id.trim())) {
           throw appError('NOT_FOUND', 'Serial Number tidak ditemukan');
         }
+        const by = actor.effective;
         const serialId = row.id.trim();
         if (await alreadyRecorded(env, serialId, sentAt)) return { recorded: false };
         const now = nextStamp(nowIso(env), row.updated_at);
@@ -60,7 +64,7 @@ export async function updateSerialInject(
             id: serialId,
             expectedUpdatedAt: row.updated_at,
             now,
-            actorEmail: user.email,
+            actorEmail: by.email,
             set: {},
           }),
           insertNextEventStmt(env.DB, {
@@ -70,12 +74,12 @@ export async function updateSerialInject(
             type: 'inject_updated',
             occurredOn: wibDateIso(Date.parse(data.inject.at)),
             now,
-            actorId: user.userId ?? '',
-            actorName: user.name,
+            actorId: by.userId ?? '',
+            actorName: by.name,
             actorTeam: 'qc',
             message: '',
             changes: [],
-            data,
+            data: { ...data, ...savedByData(actor) },
             clientId: `inject:${serialId}:${new Date(sentAt).toISOString()}`,
           }),
         ]);
