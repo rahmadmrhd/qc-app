@@ -184,11 +184,15 @@ describe('SerialImportPage', () => {
       csv,
       () => ({ result: 'created' }),
     );
-    await text('2 baru, 1 pindah BU, 1 diperbarui, 1 hanya masuk riwayat, 2 dilewati');
+    await text('2 baru, 1 pindah BU, 1 diperbarui, 1 hanya masuk riwayat, 1 dilewati');
+    await text('0 tipe dan 1 serial belum diselesaikan.');
     expect(screen.getByText('Pindah dari BU GDG')).toBeInTheDocument();
     expect(screen.getByText('Hanya masuk riwayat')).toBeInTheDocument();
     expect(screen.getByText('Dilewati: sudah tercatat')).toBeInTheDocument();
     expect(screen.getByText('Ditolak: laporan rusaknya masih terbuka')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Simpan/ })[0]).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Abaikan serial C1' }));
+    await text('2 baru, 1 pindah BU, 1 diperbarui, 1 hanya masuk riwayat, 1 dilewati, 1 diabaikan');
     await save(user, /^Simpan 5 baris/);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ mode: 'import' });
@@ -295,8 +299,9 @@ describe('SerialImportPage', () => {
       () => ({ result: 'created' }),
       ['ABC1', 'ABC2', 'ABC3'],
     );
-    await text('0 baru, 0 pindah BU, 0 diperbarui, 1 hanya masuk riwayat, 2 dilewati');
+    await text('0 baru, 0 pindah BU, 0 diperbarui, 1 hanya masuk riwayat, 1 dilewati');
     await text('Ditolak: Tipe seharusnya Y');
+    await user.click(screen.getByRole('button', { name: 'Abaikan serial ABC2' }));
     await text('Dilewati: sudah tercatat');
     await save(user, /^Simpan 1 baris/);
     await text('Tersimpan (masuk riwayat)');
@@ -340,19 +345,21 @@ describe('SerialImportPage', () => {
       result: 'created',
     }));
     const input = (serial: string) => screen.getByRole('textbox', { name: `SN 2 untuk ${serial}` });
+    await text('0 tipe dan 2 serial belum diselesaikan.');
     await vi.waitFor(() => expect(input('ABC2')).toBeInTheDocument());
-    await text(/2 dilewati$/);
-    expect(screen.getAllByText('Ditolak: Tipe berpasangan: isi SN 2 di baris ini')).toHaveLength(2);
+    expect(screen.getAllByText('SN 2 kosong: isi atau abaikan')).toHaveLength(2);
     const before = previewed().length;
     await user.type(input('ABC1'), 'aa:bb:cc:dd:ee:ff');
     expect(previewed()).toHaveLength(before);
     await user.keyboard('{Enter}');
-    await text(/^1 baru, .*1 dilewati$/);
+    await text('AABBCCDDEEFF');
+    await text('SN 2 diisi');
+    await text(/^1 baru, /);
     expect(previewed().length).toBeGreaterThan(before);
     expect(sent).toHaveLength(0);
     await user.type(input('ABC2'), 'abc1');
     await user.tab();
-    await text('Ditolak: SN 2 sudah dipakai baris lain di berkas');
+    await text('SN 2 sudah dipakai baris lain di berkas');
     await user.clear(input('ABC2'));
     await user.type(input('ABC2'), 'zz2');
     await user.tab();
@@ -365,7 +372,7 @@ describe('SerialImportPage', () => {
         { serial: 'ABC2', serial2: 'ZZ2' },
       ],
     });
-    expect(input('ABC1')).toBeDisabled();
+    expect(screen.queryByRole('textbox', { name: /^SN 2 untuk/ })).not.toBeInTheDocument();
   }, 60_000);
 
   test('galat sementara pada baris terbaru menahan baris lama serial yang sama', async () => {
@@ -413,10 +420,10 @@ describe('SerialImportPage', () => {
     itemRule = { serialCount: 2 };
     vi.mocked(api).mockClear();
     const user = await toReview([], {}, pairCsv(600));
-    await text(/600 dilewati$/);
+    await text('0 tipe dan 600 serial belum diselesaikan.');
     expect(previewed()).toHaveLength(3);
     await user.type(screen.getByRole('textbox', { name: 'SN 2 untuk N0' }), 'ZZ0{Enter}');
-    await text(/^1 baru, .*599 dilewati$/);
+    await text('0 tipe dan 599 serial belum diselesaikan.');
     // Gerbang Barang Masuk berjeda 300 ms; sesudahnya tak boleh ada permintaan susulan.
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(previewed()).toHaveLength(4);
@@ -433,7 +440,7 @@ describe('SerialImportPage', () => {
     }));
     await text('Dilewati: sudah tercatat');
     expect(screen.queryByRole('textbox', { name: 'SN 2 untuk ABC1' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Ditolak: Tipe berpasangan: isi SN 2 di baris ini')).toHaveLength(1);
+    expect(screen.getAllByText('SN 2 kosong: isi atau abaikan')).toHaveLength(1);
     await user.type(screen.getByRole('textbox', { name: 'SN 2 untuk ABC2' }), 'ZZ2{Enter}');
     await save(user, /^Simpan 1 baris/);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
@@ -564,7 +571,7 @@ describe('SerialImportPage', () => {
     await user.click(screen.getByRole('button', { name: 'Lepas Y9' }));
     await text('Belum ada');
     await user.click(screen.getByRole('button', { name: 'Abaikan Y9' }));
-    await text('Dilewati: diabaikan');
+    await vi.waitFor(() => expect(screen.getAllByText('Diabaikan').length).toBeGreaterThan(1));
     await user.click(screen.getByRole('button', { name: 'Batal abaikan Y9' }));
     await text('Belum ada');
   }, 60_000);
@@ -575,5 +582,46 @@ describe('SerialImportPage', () => {
     await pickLink(screen, 'Tipe untuk "(tanpa tipe)"', /X1/);
     await vi.waitFor(() => expect(screen.queryByText('(tanpa tipe)')).not.toBeInTheDocument());
     expect(user).toBeDefined();
+  }, 60_000);
+
+  const TWO_COLUMNS = 'Serial Number,Tipe,Serial Number 2\n';
+
+  test('Abaikan massal: baris diabaikan tidak dikirim, juga saat diulang', async () => {
+    itemRule = { serialCount: 2 };
+    const sent: unknown[] = [];
+    const user = await toReview(sent, {}, `${TWO_COLUMNS}ABC1,X1,M1\nABC2,X1,\nABC3,X1,\n`);
+    await text('0 tipe dan 2 serial belum diselesaikan.');
+    await user.click(screen.getByRole('button', { name: 'Abaikan 2: SN 2 kosong' }));
+    await save(user, /^Simpan 1 baris/);
+    await save(user, /^Coba lagi/);
+    await text('1 tersimpan, 2 diabaikan, 0 ditolak, 0 dilewati, 0 belum terkirim');
+    expect(sent[1]).toEqual(sent[0]);
+    expect((sent[0] as { rows: { serial: string }[] }).rows.map((row) => row.serial)).toEqual([
+      'ABC1',
+    ]);
+  }, 60_000);
+
+  test('Tipe satu nomor: MAC di SN 1 dan SN 2 yang sudah tercatat harus diputuskan', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(
+      sent,
+      { OLD2: { outcome: 'skip' } },
+      `${TWO_COLUMNS}aa:bb:cc:dd:ee:01,X1,SNX1\nABC2,X1,OLD2\n`,
+      () => ({ result: 'created' }),
+    );
+    await text('SN 1 berbentuk MAC: tukar atau pakai apa adanya');
+    await text('SN 2 yang diabaikan sudah tercatat');
+    await text('0 tipe dan 2 serial belum diselesaikan.');
+    await user.click(screen.getByRole('button', { name: 'Tukar 1' }));
+    await text('Ditukar');
+    await user.click(screen.getByRole('button', { name: 'Tetap simpan 1' }));
+    await text('Tetap simpan');
+    await save(user, /^Simpan 2 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    const rows = (sent[0] as { rows: { serial: string; serial2?: string }[] }).rows;
+    expect(rows.map((row) => [row.serial, row.serial2])).toEqual([
+      ['SNX1', undefined],
+      ['ABC2', undefined],
+    ]);
   }, 60_000);
 });

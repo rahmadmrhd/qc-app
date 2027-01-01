@@ -6,7 +6,7 @@ import type {
 } from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
 import type { EntryOutcome } from '@shared/serial-outcome';
-import { SERIAL_LIMITS } from '@shared/serials';
+import { SERIAL_LIMITS, serialProblem } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { type FormEvent, useDeferredValue, useMemo, useRef, useState } from 'react';
@@ -16,7 +16,6 @@ import { FormPage } from '@/components/page/form-page';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { describeError } from '@/lib/api/describe-error';
 import { leaveBlocker } from '@/lib/leave-blocker';
@@ -31,26 +30,33 @@ import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-
 import {
   chosenOutcome,
   distinctChunks,
+  holdOf,
   importChunks,
-  importRejection,
   isSendable,
   newestFirst,
   nextWave,
   type PlannedRow,
   planImport,
-  rejectionOf,
   type SameDate,
   stickerPicks,
   summarizeImport,
   TOO_MANY_STICKERS_MESSAGE,
-  typedSeconds,
 } from '../lib/import-save';
+import {
+  type Decision,
+  type Hold,
+  markDuplicates,
+  recordedProbes,
+  resolveUnit,
+  type Unit,
+} from '../lib/import-units';
 import { todayWib } from '../lib/locations';
 import { type BookSettings, extractBook, type SheetBook, tabsOf } from '../lib/sheet-book';
 import { type CellEdits, editKeyOf } from '../lib/sheet-edits';
 import {
   guessPattern,
   guessPeriodFromFileName,
+  SERIAL_REASONS,
   type SheetRole,
   type SheetRow,
 } from '../lib/sheet-import';
@@ -63,6 +69,7 @@ import {
 } from '../queries';
 import { ImportDefaultCard } from './import-default-card';
 import { type CellChange, ImportFileStep } from './import-file-step';
+import { ImportResultCard, type ResultRow } from './import-result-card';
 import { ImportTypeCard, type PickedItem, type TypeRow } from './import-type-card';
 import { useWritableBus } from './recheck-bu-field';
 import { defaultStickerChoice } from './sticker-checklist';
@@ -92,14 +99,8 @@ const EMPTY_SETTINGS: BookSettings = {
 
 const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
-type ImportRow = SheetRow & {
-  clientId: string;
-  serial: string;
-  serial2?: string | undefined;
-  serial2Error?: string | undefined;
-};
-
-const ROWS_PER_PAGE = 100;
+type ImportRow = SheetRow & { clientId: string };
+type RowUnit = ImportRow & Unit;
 
 class TooManyStickers extends Error {}
 
@@ -113,6 +114,9 @@ const NO_CHOICE: SameDateChoice = { all: '', rows: {} };
 const CHOOSE_MESSAGE = 'Tanggal catat sama dengan BU';
 
 type Results = ReadonlyMap<string, SerialRowResult>;
+
+const without = <T,>(record: Readonly<Record<string, T>>, keys: ReadonlySet<string>) =>
+  Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
 
 function needsServerChoice(results: Results, clientId: string): boolean {
   const result = results.get(clientId);
@@ -156,40 +160,6 @@ function outcomeText(outcome: EntryOutcome, buCode: string): string {
   }
 }
 
-/** Nilai baru dipakai saat Enter atau keluar dari kolom, agar tidak memeriksa ke server tiap ketukan. */
-function SecondSerialInput({
-  serial,
-  value,
-  invalid,
-  disabled,
-  onCommit,
-}: {
-  serial: string;
-  value: string;
-  invalid: boolean;
-  disabled: boolean;
-  onCommit: (value: string) => void;
-}) {
-  return (
-    <Input
-      aria-label={`SN 2 untuk ${serial}`}
-      aria-invalid={invalid}
-      placeholder="SN 2"
-      className="mt-1 min-w-36 font-mono"
-      autoComplete="off"
-      defaultValue={value}
-      disabled={disabled}
-      onBlur={(event) => onCommit(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter') return;
-        // Enter di formulir akan menekan Simpan.
-        event.preventDefault();
-        onCommit(event.currentTarget.value);
-      }}
-    />
-  );
-}
-
 /** Halaman `/serial/import` (spek 2026-12-26 §7): Excel/Google Spreadsheet, simpan langsung lewat `serials.saveBatch`. */
 export function SerialImportPage() {
   const stack = useStackNavigation();
@@ -206,8 +176,9 @@ export function SerialImportPage() {
   const [edits, setEdits] = useState<CellEdits>({});
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
   const [asIs, setAsIs] = useState<ReadonlySet<string>>(new Set());
-  // SN 2 yang diketik di pratinjau untuk baris bertipe dua nomor (kunci `clientId`).
-  const [typed, setTyped] = useState<Record<string, string>>({});
+  // Keputusan dan abaikan langkah 2, dikunci `rowKey`.
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   // Default langkah 2.
   const [bu, setBu] = useState({ buId: '', buLabel: '' });
   const [location, setLocation] = useState({ id: '', label: '' });
@@ -227,7 +198,6 @@ export function SerialImportPage() {
   const [results, setResults] = useState<ReadonlyMap<string, SerialRowResult>>(new Map());
   const [preparing, setPreparing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [shown, setShown] = useState(ROWS_PER_PAGE);
 
   const bus = useWritableBus();
   const tabs = useMemo(() => (book ? tabsOf(book, settings, edits) : []), [book, settings, edits]);
@@ -292,7 +262,6 @@ export function SerialImportPage() {
     // Tipe tak dikenal tidak diam-diam memakai Item Default.
     return key === '' ? fallback : (matches.get(key) ?? picked[key] ?? NO_ITEM);
   };
-  const isIgnored = (row: ImportRow) => ignoredTypes.has(normalizeModelKey(row.type));
   const typeRows: TypeRow[] = [
     // Baris tanpa tipe hanya perlu diputuskan selama Tipe default kosong.
     ...(typeCounts.has('') && fallback.itemId === '' ? [['', ''] as const] : []),
@@ -338,101 +307,167 @@ export function SerialImportPage() {
   const loadingItems = matching || itemQueries.some((query) => query.isPending);
   const itemsFailed = checkFailed || itemQueries.some((query) => query.isError);
 
-  const needsSecond = new Set(
-    fileRows
-      .filter((row) => !row.serial2 && items.get(itemFor(row.type).itemId)?.serialCount === 2)
-      .map((row) => row.clientId),
-  );
-  // Isian baris yang Tipe-nya sudah bukan dua nomor tidak dipakai.
-  const seconds = typedSeconds(
-    fileRows,
-    Object.fromEntries(Object.entries(typed).filter(([id]) => needsSecond.has(id))),
-  );
-  const rows = fileRows.map((row) => ({ ...row, ...seconds.get(row.clientId) }));
-
+  const serialCountOf = (row: ImportRow): 1 | 2 | undefined => {
+    const item = items.get(itemFor(row.type).itemId);
+    return item && (item.serialCount === 2 ? 2 : 1);
+  };
+  const units: RowUnit[] = fileRows.map((row) => ({
+    ...row,
+    ...resolveUnit(row, serialCountOf(row), decisions[row.key] ?? {}),
+  }));
+  const ignoredAs = (row: ImportRow) =>
+    ignoredTypes.has(normalizeModelKey(row.type)) ? 'type' : skipped.has(row.key) ? 'row' : null;
+  const active = units.filter((unit) => !ignoredAs(unit));
+  const duplicates = markDuplicates(active);
   const gate = useArrivalSerialCheck(
-    rows.flatMap((row) => {
-      const { itemId } = itemFor(row.type);
-      const serials = row.serial2 ? [row.serial, row.serial2] : [row.serial];
+    active.flatMap((unit) => {
+      const { itemId } = itemFor(unit.type);
+      const serials = unit.serial2 ? [unit.serial, unit.serial2] : [unit.serial];
       return serials.map((serial) => ({ serial, itemId }));
     }),
   );
-
-  const rejectionFor = (row: ImportRow, outcome: EntryOutcome | undefined) => {
-    if (loadingItems) return null;
-    const { itemId } = itemFor(row.type);
-    const gateReason =
-      gate.messageOf(row.serial, itemId) ?? gate.messageOf(row.serial2 ?? '', itemId);
-    return rejectionOf(row, items.get(itemId), gateReason, outcome);
+  const gateReasonOf = (unit: RowUnit) => {
+    const { itemId } = itemFor(unit.type);
+    return gate.messageOf(unit.serial, itemId) ?? gate.messageOf(unit.serial2 ?? '', itemId);
   };
-  const candidates = newestFirst(rows.filter((row) => !isIgnored(row)));
-  // Server merantai baris bernomor sama dalam satu permintaan pratinjau, jadi baris yang mungkin ditolak diminta
-  // terpisah, satu baris per nomor. Baris yang SN 2-nya diisi di sini tetap di kelompok itu, terisi atau belum, agar
-  // batas potongan tidak bergeser (hanya potongan baris itu yang diminta ulang).
-  const mayBeRejected = new Set(
+  // Baris ganda dan SN 2 tidak sah tidak ditanyakan; SN 2 kosong tetap, agar yang sudah tercatat ketahuan.
+  const candidates = newestFirst(
+    active.filter((unit) => unit.hold !== 'bad2' && !duplicates.has(unit.key)),
+  );
+  // Server merantai baris bernomor sama dalam satu permintaan pratinjau, jadi baris yang mungkin ditahan diminta
+  // terpisah, satu baris per nomor. Ukurannya tidak bergantung pada isian SN 2, agar batas potongan tidak bergeser
+  // (hanya potongan baris yang diisi yang diminta ulang).
+  const mayBeHeld = new Set(
     candidates
-      .filter((row) => needsSecond.has(row.clientId) || rejectionFor(row, 'create') !== null)
-      .map((row) => row.clientId),
+      .filter(
+        (unit) =>
+          (serialCountOf(unit) === 2 &&
+            (unit.second === '' || unit.second === unit.serial || unit.secondBad)) ||
+          unit.hold !== null ||
+          gateReasonOf(unit) !== null,
+      )
+      .map((unit) => unit.key),
   );
   const previewChunks = [
-    ...importChunks(candidates.filter((row) => !mayBeRejected.has(row.clientId))),
-    ...distinctChunks(candidates.filter((row) => mayBeRejected.has(row.clientId))),
+    ...importChunks(candidates.filter((unit) => !mayBeHeld.has(unit.key))),
+    ...distinctChunks(candidates.filter((unit) => mayBeHeld.has(unit.key))),
   ];
   const previewing = step === 2 && payload === null && bu.buId !== '';
+  const previewEnabled = previewing && !loadingItems && !gate.pending;
   // Kunci kueri memuat BU dan isi baris: jawaban untuk BU atau berkas lama tidak pernah dipakai.
   const previews = useQueries({
     queries: previewChunks.map((chunk) => ({
       ...serialImportPreviewQueryOptions(
         bu.buId,
-        chunk.map((row) => ({
-          serial: row.serial,
-          ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
-          testDate: row.testDate,
+        chunk.map((unit) => ({
+          serial: unit.serial,
+          ...(unit.serial2 === undefined ? {} : { serial2: unit.serial2 }),
+          testDate: unit.testDate,
         })),
       ),
-      enabled: previewing && !loadingItems && !gate.pending,
+      enabled: previewEnabled,
     })),
   });
-  const previewPending = previewing && previews.some((query) => query.isPending);
-  const previewFailed = previewing && previews.some((query) => query.isError);
-  const choiceOf = (clientId: string) => sameDate.rows[clientId] ?? sameDate.all;
+  // SN 2 yang diabaikan ditanyakan terpisah, agar tidak memengaruhi penilaian baris lain.
+  const probeChunks = importChunks(recordedProbes(active));
+  const probes = useQueries({
+    queries: probeChunks.map((chunk) => ({
+      ...serialImportPreviewQueryOptions(bu.buId, chunk),
+      enabled: previewEnabled,
+    })),
+  });
+  const recordedSeconds = new Set(
+    probeChunks.flatMap((chunk, at) =>
+      chunk
+        .filter((_, index) => {
+          const outcome = probes[at]?.data?.rows[index]?.outcome;
+          return outcome !== undefined && outcome !== 'create' && outcome !== 'revive';
+        })
+        .map((probe) => probe.serial),
+    ),
+  );
+  const allPreviews = [...previews, ...probes];
+  const previewPending = previewing && allPreviews.some((query) => query.isPending);
+  const previewFailed = previewing && allPreviews.some((query) => query.isError);
+  const choiceOf = (key: string) => sameDate.rows[key] ?? sameDate.all;
+  const holdFor = (unit: RowUnit, outcome: EntryOutcome | undefined): Hold | null =>
+    loadingItems
+      ? null
+      : holdOf({
+          unit: unit.hold,
+          duplicate: duplicates.has(unit.key),
+          recorded2:
+            !!unit.dropped2 &&
+            recordedSeconds.has(unit.dropped2) &&
+            !decisions[unit.key]?.keepRecorded,
+          gateReason: gateReasonOf(unit),
+          outcome,
+        });
   const answers = new Map(
     previewChunks.flatMap((chunk, at) =>
-      chunk.map((row, index) => [row.clientId, previews[at]?.data?.rows[index]] as const),
+      chunk.map((unit, index) => [unit.clientId, previews[at]?.data?.rows[index]] as const),
     ),
   );
   const plan =
     frozen ??
     planImport(
       candidates,
-      candidates.map((row) => answers.get(row.clientId)),
-      (row, outcome) => rejectionFor(row, chosenOutcome(outcome, choiceOf(row.clientId))) !== null,
+      candidates.map((unit) => answers.get(unit.clientId)),
+      (unit, outcome) => holdFor(unit, chosenOutcome(outcome, choiceOf(unit.key))) !== null,
     );
-  const outcomeOf = (clientId: string): EntryOutcome | undefined => {
-    const planned = plan.get(clientId);
-    return planned && chosenOutcome(planned.outcome, choiceOf(clientId));
+  const outcomeOf = (unit: ImportRow): EntryOutcome | undefined => {
+    const planned = plan.get(unit.clientId);
+    return planned && chosenOutcome(planned.outcome, choiceOf(unit.key));
   };
+  // Sesudah kiriman pertama tidak ada lagi yang ditahan; nasib baris datang dari server.
+  const holds = new Map(
+    payload === null
+      ? active.flatMap((unit) => {
+          const hold = holdFor(unit, outcomeOf(unit));
+          return hold ? [[unit.key, hold] as const] : [];
+        })
+      : [],
+  );
   // Kolom SN 2 tampil hanya untuk baris yang diketahui perlu diisi. Selama potongannya diperiksa ulang, keadaan
   // terakhirnya dipakai, agar kolom yang sedang diketik tidak hilang atau muncul sesaat. Tanpa pratinjau (BU kosong atau gagal) kolomnya tetap ada.
   const askSecond = useRef(new Set<string>()).current;
-  const asksSecond = (clientId: string) =>
-    askSecond.has(clientId) || (outcomeOf(clientId) === undefined && !previewPending);
-  for (const clientId of needsSecond) {
-    const outcome = outcomeOf(clientId);
-    if (outcome === 'skip') askSecond.delete(clientId);
-    else if (outcome !== undefined) askSecond.add(clientId);
+  for (const unit of active) {
+    if (unit.hold !== 'missing2') askSecond.delete(unit.key);
+    else if (outcomeOf(unit) === 'skip') askSecond.delete(unit.key);
+    else if (outcomeOf(unit) !== undefined) askSecond.add(unit.key);
   }
-  const rejections = new Map<string, string>();
-  for (const row of rows.filter((row) => !isIgnored(row))) {
-    const reason = rejectionFor(row, outcomeOf(row.clientId));
-    if (reason) rejections.set(row.clientId, reason);
-  }
-  const accepted = candidates.filter((row) => !rejections.has(row.clientId));
-  const sendable = accepted.filter((row) => {
-    const outcome = outcomeOf(row.clientId);
-    return outcome !== undefined && isSendable(outcome);
+  const asksSecond = (unit: RowUnit) => {
+    const hold = holds.get(unit.key);
+    if (
+      hold === 'same' ||
+      hold === 'bad2' ||
+      (hold === 'duplicate' && decisions[unit.key]?.typed2)
+    ) {
+      return serialCountOf(unit) === 2;
+    }
+    if (hold !== 'missing2') return false;
+    return askSecond.has(unit.key) || (outcomeOf(unit) === undefined && !previewPending);
+  };
+  const sendable = candidates.filter((unit) => {
+    const outcome = outcomeOf(unit);
+    return !holds.has(unit.key) && outcome !== undefined && isSendable(outcome);
   });
-  const summary = summarizeImport(accepted.flatMap((row) => outcomeOf(row.clientId) ?? []));
+  const summary = summarizeImport(
+    active.flatMap((unit) => (holds.has(unit.key) ? [] : (outcomeOf(unit) ?? []))),
+  );
+  const ignoredCount = units.length - active.length;
+  // Belum diputuskan: tiap Tipe dihitung sekali, baris lain dihitung per serial.
+  const openTypes = new Set(
+    typeRows
+      .filter((row) => !row.ignored && (row.status === 'missing' || row.status === 'multi'))
+      .map((row) => row.key),
+  );
+  const openRows = active.filter((unit) => {
+    const hold = holds.get(unit.key);
+    if (!hold || hold === 'choose') return false;
+    return hold !== 'no_item' || !openTypes.has(normalizeModelKey(unit.type));
+  }).length;
+  const unchosenRows = [...holds.values()].filter((hold) => hold === 'choose').length;
   const hasChoices = [...plan.values()].some((planned) => planned.outcome === 'choose');
   // `error` = gagal sementara di server: boleh dikirim ulang.
   const unsent = (payload ?? []).filter((row) => {
@@ -453,12 +488,21 @@ export function SerialImportPage() {
     enableBeforeUnload: () => dirty,
   });
 
-  const hasFixes = Object.keys(edits).length > 0 || ignored.size > 0 || asIs.size > 0;
+  const hasFixes =
+    Object.keys(edits).length > 0 ||
+    ignored.size > 0 ||
+    asIs.size > 0 ||
+    skipped.size > 0 ||
+    Object.keys(decisions).length > 0;
   const mayDiscardFixes = () => !hasFixes || window.confirm(DISCARD_MESSAGE);
   function clearFixes() {
     setEdits({});
     setIgnored(new Set());
     setAsIs(new Set());
+    setDecisions({});
+    setSkipped(new Set());
+    setSameDate(NO_CHOICE);
+    askSecond.clear();
   }
 
   function editCells(changes: CellChange[]) {
@@ -476,6 +520,7 @@ export function SerialImportPage() {
         : prev;
     setIgnored(untouched);
     setAsIs(untouched);
+    forget(touched);
   }
 
   function ignoreRows(rowKeys: string[], value: boolean) {
@@ -532,33 +577,47 @@ export function SerialImportPage() {
 
   function next() {
     if (!canNext || !extract) return;
-    setRows(
-      extract.rows.map((row) => ({
-        ...row,
-        clientId: newUuid(),
-        serial: row.first || row.second,
-        ...(row.first && row.second && row.first !== row.second ? { serial2: row.second } : {}),
-      })),
-    );
-    setShown(ROWS_PER_PAGE);
-    setSameDate(NO_CHOICE);
-    setTyped({});
+    setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
     setStep(2);
   }
 
-  /** Ganti tipe menghapus isian dan pilihan baris bertipe itu: penilaiannya dihitung ulang. */
+  /** Isi atau Tipe baris berubah: keputusan, abaikan, dan pilihannya dihitung ulang dari awal. */
+  function forget(keys: ReadonlySet<string>) {
+    setDecisions((prev) => without(prev, keys));
+    setSkipped((prev) => new Set([...prev].filter((key) => !keys.has(key))));
+    setSameDate((prev) => ({ ...prev, rows: without(prev.rows, keys) }));
+  }
+  const keysOfType = (type: string) =>
+    new Set(fileRows.filter((row) => normalizeModelKey(row.type) === type).map((row) => row.key));
+
   function changeType(key: string, item: PickedItem | null) {
-    setPicked((prev) => {
-      const { [key]: _old, ...rest } = prev;
-      return item ? { ...rest, [key]: item } : rest;
+    if (key === '') setFallback(item ?? NO_ITEM);
+    else {
+      setPicked((prev) => {
+        const { [key]: _old, ...rest } = prev;
+        return item ? { ...rest, [key]: item } : rest;
+      });
+    }
+    forget(keysOfType(key));
+  }
+
+  function skipRows(keys: string[], value: boolean) {
+    setSkipped((prev) => {
+      const next = new Set(prev);
+      for (const key of keys) {
+        if (value) next.add(key);
+        else next.delete(key);
+      }
+      return next;
     });
-    const affected = new Set(
-      fileRows.filter((row) => normalizeModelKey(row.type) === key).map((row) => row.clientId),
+  }
+
+  function decide(keys: string[], patch: Decision | null) {
+    setDecisions((prev) =>
+      patch === null
+        ? without(prev, new Set(keys))
+        : { ...prev, ...Object.fromEntries(keys.map((key) => [key, { ...prev[key], ...patch }])) },
     );
-    const without = <T,>(record: Record<string, T>) =>
-      Object.fromEntries(Object.entries(record).filter(([id]) => !affected.has(id)));
-    setTyped(without);
-    setSameDate((prev) => ({ ...prev, rows: without(prev.rows) }));
   }
 
   function ignoreType(key: string, value: boolean) {
@@ -602,7 +661,7 @@ export function SerialImportPage() {
         // Selalu eksplisit: tanpa field ini server menempel semua stiker.
         stickers: stickers.get(itemId) ?? [],
         ...(plan.get(row.clientId)?.outcome === 'choose'
-          ? { sameDate: choiceOf(row.clientId) as SameDate }
+          ? { sameDate: choiceOf(row.key) as SameDate }
           : {}),
       };
     });
@@ -663,7 +722,7 @@ export function SerialImportPage() {
     !previewFailed &&
     bu.buId !== '' &&
     location.id !== '' &&
-    (payload === null ? summary.unchosen === 0 && sendable.length > 0 : resendable);
+    (payload === null ? holds.size === 0 && sendable.length > 0 : resendable);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -673,19 +732,48 @@ export function SerialImportPage() {
   }
 
   const sentChoices = new Map(payload?.map((row) => [row.clientId, row.sameDate]));
-  const unchosen = payload === null ? summary.unchosen : awaitingChoice.length;
+  const unchosen = payload === null ? unchosenRows : awaitingChoice.length;
   const sent = new Set(payload?.map((row) => row.clientId));
-  const statusOf = (row: ImportRow): { text: string; tone: string } => {
+  const holdText = (unit: RowUnit, hold: Hold): string => {
+    switch (hold) {
+      case 'no_item':
+        return 'Tipe belum dipilih atau tidak bisa dipakai';
+      case 'missing2':
+        return 'SN 2 kosong: isi atau abaikan';
+      case 'same':
+        return 'SN 2 sama dengan SN 1';
+      case 'bad2': {
+        const bad = serialProblem(unit.serial2 ?? unit.serial);
+        return bad ? SERIAL_REASONS[bad].replace('Serial Number', 'SN 2') : 'SN 2 tidak sah';
+      }
+      case 'swap':
+        return 'SN 1 berbentuk MAC: tukar atau pakai apa adanya';
+      case 'recorded2':
+        return 'SN 2 yang diabaikan sudah tercatat';
+      case 'duplicate':
+        return decisions[unit.key]?.typed2
+          ? 'SN 2 sudah dipakai baris lain di berkas'
+          : 'Ganda dengan baris lain di berkas';
+      case 'refused': {
+        const outcome = outcomeOf(unit);
+        return outcome?.startsWith('refuse')
+          ? outcomeText(outcome, '')
+          : `Ditolak: ${gateReasonOf(unit)}`;
+      }
+      case 'choose':
+        return outcomeText('choose', plan.get(unit.clientId)?.currentBuCode ?? '');
+    }
+  };
+  const statusOf = (unit: RowUnit): { text: string; tone: string } => {
     const danger = 'text-destructive-text';
     const muted = 'text-muted-foreground';
-    const result = results.get(row.clientId);
-    const planned = plan.get(row.clientId);
+    const result = results.get(unit.clientId);
+    const planned = plan.get(unit.clientId);
     if (result?.result === 'created' || result?.result === 'rechecked') {
       // Pilihan yang benar-benar dikirim menang atas rencana saat Simpan pertama.
-      const choice = sentChoices.get(row.clientId);
+      const choice = sentChoices.get(unit.clientId);
       const note =
-        planned &&
-        (choice ? chosenOutcome('choose', choice) : outcomeOf(row.clientId)) === 'history'
+        planned && (choice ? chosenOutcome('choose', choice) : outcomeOf(unit)) === 'history'
           ? ' (masuk riwayat)'
           : result.result === 'rechecked'
             ? ' (data lama diperbarui)'
@@ -694,31 +782,24 @@ export function SerialImportPage() {
     }
     if (result?.result === 'duplicate') return { text: `Dilewati: ${result.message}`, tone: muted };
     if (result) return { text: result.message, tone: danger };
-    const rejected = rejections.get(row.clientId);
-    if (rejected) return { text: `Ditolak: ${rejected}`, tone: danger };
-    if (isIgnored(row)) return { text: 'Dilewati: diabaikan', tone: muted };
-    if (sent.has(row.clientId)) return { text: 'Belum terkirim', tone: muted };
-    const outcome = outcomeOf(row.clientId);
+    if (ignoredAs(unit)) return { text: 'Diabaikan', tone: muted };
+    if (sent.has(unit.clientId)) return { text: 'Belum terkirim', tone: muted };
+    const hold = holds.get(unit.key);
+    if (hold) {
+      return { text: holdText(unit, hold), tone: hold === 'choose' ? 'text-warning-text' : danger };
+    }
+    const outcome = outcomeOf(unit);
     if (!outcome) return { text: 'Belum diperiksa', tone: muted };
-    return {
-      text: outcomeText(outcome, planned?.currentBuCode ?? ''),
-      tone: outcome.startsWith('refuse')
-        ? danger
-        : outcome === 'choose'
-          ? 'text-warning-text'
-          : muted,
-    };
+    return { text: outcomeText(outcome, planned?.currentBuCode ?? ''), tone: muted };
   };
   /** Baris yang perlu dipilih BU-nya: sebelum Simpan menurut pratinjau, sesudahnya menurut jawaban server. */
-  const needsChoice = (row: ImportRow) => {
-    if (payload !== null) return needsServerChoice(results, row.clientId);
-    return (
-      plan.get(row.clientId)?.outcome === 'choose' &&
-      importRejection(row, items.get(itemFor(row.type).itemId)) === null
-    );
+  const needsChoice = (unit: RowUnit) => {
+    if (payload !== null) return needsServerChoice(results, unit.clientId);
+    const hold = holds.get(unit.key);
+    return plan.get(unit.clientId)?.outcome === 'choose' && (!hold || hold === 'choose');
   };
-  function chooseRow(clientId: string, value: SameDate) {
-    setSameDate((prev) => ({ ...prev, rows: { ...prev.rows, [clientId]: value } }));
+  function chooseRow({ key, clientId }: { key: string; clientId: string }, value: SameDate) {
+    setSameDate((prev) => ({ ...prev, rows: { ...prev.rows, [key]: value } }));
     if (payload === null) return;
     // Ditolak server = belum tersimpan: baris yang sama (clientId tetap) dikirim ulang dengan pilihannya.
     setPayload(
@@ -727,28 +808,66 @@ export function SerialImportPage() {
     );
     setResults((prev) => new Map([...prev].filter(([id]) => id !== clientId)));
   }
-  const sameDateOptions = (buCode: string) => [
+  const sameDateOptions = (buCode: string): { value: SameDate; label: string }[] => [
     { value: 'keep', label: `Tetap di ${buCode || 'BU sekarang'}` },
     { value: 'move', label: `Pindah ke ${bu.buLabel}` },
   ];
   const saved = [...results.values()].filter(
     (result) => result.result === 'created' || result.result === 'rechecked',
   ).length;
-  // Hanya sebagian baris yang dirender; baris bermasalah didahulukan agar tak tersembunyi.
-  const needsLook = (row: ImportRow) => {
-    const result = results.get(row.clientId);
-    if (result) return result.result !== 'created' && result.result !== 'rechecked';
-    // Tetap di atas sesudah diisi, agar kolom yang sedang dipakai tidak berpindah.
-    if (needsSecond.has(row.clientId) || rejections.has(row.clientId) || needsChoice(row)) {
-      return true;
+  const rejected = [...results.values()].filter((result) => result.result === 'invalid').length;
+  const badgesOf = (unit: RowUnit): string[] => {
+    if (ignoredAs(unit)) return [];
+    const decision = decisions[unit.key] ?? {};
+    const badges: string[] = [];
+    const held = holds.get(unit.key);
+    if (decision.typed2 && unit.serial2 && !held) badges.push('SN 2 diisi');
+    if (decision.swap === 'swapped') badges.push('Ditukar');
+    else if (decision.swap === 'as-is') badges.push('Dipakai apa adanya');
+    else if (unit.dropped2) badges.push('SN 2 diabaikan');
+    if (unit.from2 && decision.swap !== 'swapped') badges.push('Dipakai dari SN 2');
+    if (decision.keepRecorded) badges.push('Tetap simpan');
+    const choice = choiceOf(unit.key);
+    if (choice && plan.get(unit.clientId)?.outcome === 'choose') {
+      const code = plan.get(unit.clientId)?.currentBuCode || 'BU sekarang';
+      badges.push(choice === 'keep' ? `Tetap di ${code}` : `Pindah ke ${bu.buLabel}`);
     }
-    const outcome = outcomeOf(row.clientId);
-    return outcome !== undefined && !isSendable(outcome);
+    return badges;
   };
-  const shownRows = [...rows.filter(needsLook), ...rows.filter((row) => !needsLook(row))].slice(
-    0,
-    shown,
-  );
+  const resultRows: ResultRow[] = units.map((unit) => {
+    const decision = decisions[unit.key];
+    const hold = holds.get(unit.key) ?? null;
+    const outcome = outcomeOf(unit);
+    const result = results.get(unit.clientId);
+    const ignored = ignoredAs(unit);
+    return {
+      key: unit.key,
+      clientId: unit.clientId,
+      serial: unit.serial,
+      serial2: unit.serial2,
+      dropped2: unit.dropped2,
+      typeLabel: itemFor(unit.type).itemLabel || unit.type || '—',
+      testDate: unit.testDate,
+      status: statusOf(unit),
+      badges: badgesOf(unit),
+      ignored,
+      hold,
+      askSecond: asksSecond(unit),
+      typed2: decision?.typed2,
+      decided: !!decision,
+      // Baris yang sudah diputuskan tetap di atas, agar tidak berpindah saat sedang dikerjakan.
+      attention: result
+        ? result.result !== 'created' && result.result !== 'rechecked'
+        : !!hold || !!decision || !!ignored || (!!outcome && !isSendable(outcome)),
+      choice:
+        !ignored && needsChoice(unit)
+          ? {
+              value: payload === null ? choiceOf(unit.key) : '',
+              options: sameDateOptions(plan.get(unit.clientId)?.currentBuCode ?? ''),
+            }
+          : null,
+    };
+  });
   const stickerItems = new Map<string, PickedItem>();
   for (const row of sendable) {
     const item = itemFor(row.type);
@@ -839,7 +958,7 @@ export function SerialImportPage() {
               location={location}
               onLocation={setLocation}
               fallback={fallback}
-              onFallback={setFallback}
+              onFallback={(item) => changeType('', item)}
               note={note}
               onNote={setNote}
               sample={sample}
@@ -863,10 +982,7 @@ export function SerialImportPage() {
               <ImportTypeCard
                 rows={typeRows}
                 disabled={locked}
-                // Pemilih "(tanpa tipe)" mengisi Tipe default.
-                onPick={(key, item) =>
-                  key === '' ? setFallback(item ?? NO_ITEM) : changeType(key, item)
-                }
+                onPick={changeType}
                 onIgnore={ignoreType}
                 onChanged={() => {
                   for (const key of ['typeCheck', 'itemOptions', 'itemsById']) {
@@ -886,7 +1002,7 @@ export function SerialImportPage() {
                     variant="outline"
                     color="primary"
                     onClick={() => {
-                      for (const query of previews) void query.refetch();
+                      for (const query of allPreviews) void query.refetch();
                     }}
                   >
                     Coba lagi
@@ -940,97 +1056,26 @@ export function SerialImportPage() {
               </p>
             ) : null}
 
+            {openTypes.size + openRows > 0 && payload === null && !loadingItems ? (
+              <p role="alert" className="text-sm text-warning-text">
+                {openTypes.size} tipe dan {openRows} serial belum diselesaikan.
+              </p>
+            ) : null}
+
             <p role="status" className="text-sm font-medium">
               {payload
-                ? `${saved} tersimpan, ${rows.length - saved - unsent.length} tidak disimpan, ${unsent.length} belum terkirim`
+                ? `${saved} tersimpan, ${ignoredCount} diabaikan, ${rejected} ditolak, ${units.length - saved - ignoredCount - rejected - unsent.length} dilewati, ${unsent.length} belum terkirim`
                 : previewing && !previewPending && !loadingItems
-                  ? `${summary.created} baru, ${summary.moved} pindah BU, ${summary.updated} diperbarui, ${summary.history} hanya masuk riwayat, ${summary.skipped + rejections.size + rows.filter(isIgnored).length} dilewati`
-                  : `${rows.length} baris`}
+                  ? `${summary.created} baru, ${summary.moved} pindah BU, ${summary.updated} diperbarui, ${summary.history} hanya masuk riwayat, ${summary.skipped} dilewati${ignoredCount > 0 ? `, ${ignoredCount} diabaikan` : ''}`
+                  : `${units.length} baris`}
             </p>
-            <div className="max-h-[60dvh] overflow-auto rounded-lg border bg-card">
-              <table
-                aria-label="Hasil per baris"
-                className="w-full border-separate border-spacing-0 text-sm"
-              >
-                <thead>
-                  <tr className="text-left text-xs text-muted-foreground">
-                    {['Serial', 'Tipe', 'Tanggal uji', 'Hasil'].map((title) => (
-                      <th
-                        key={title}
-                        className="sticky top-0 border-b bg-muted px-3 py-2 font-medium"
-                      >
-                        {title}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {shownRows.map((row) => {
-                    const status = statusOf(row);
-                    return (
-                      <tr key={row.clientId}>
-                        <td className="border-b px-3 py-2 font-mono text-xs break-all">
-                          {needsSecond.has(row.clientId) &&
-                          (row.serial2 !== undefined || asksSecond(row.clientId)) ? (
-                            <>
-                              {row.serial}
-                              <SecondSerialInput
-                                serial={row.serial}
-                                value={typed[row.clientId] ?? ''}
-                                invalid={row.serial2Error !== undefined}
-                                disabled={locked}
-                                onCommit={(value) =>
-                                  setTyped((prev) => ({ ...prev, [row.clientId]: value }))
-                                }
-                              />
-                            </>
-                          ) : row.serial2 ? (
-                            `${row.serial} / ${row.serial2}`
-                          ) : (
-                            row.serial
-                          )}
-                        </td>
-                        <td className="border-b px-3 py-2">
-                          {itemFor(row.type).itemLabel || row.type || '—'}
-                        </td>
-                        <td className="border-b px-3 py-2 whitespace-nowrap">{row.testDate}</td>
-                        <td className={`border-b px-3 py-2 ${status.tone}`}>
-                          {status.text}
-                          {needsChoice(row) ? (
-                            <Select
-                              id={`serial-import-same-${row.clientId}`}
-                              label={`BU untuk ${row.serial}`}
-                              hideLabel
-                              placeholder="Pilih BU"
-                              value={payload === null ? choiceOf(row.clientId) : ''}
-                              disabled={preparing}
-                              options={sameDateOptions(plan.get(row.clientId)?.currentBuCode ?? '')}
-                              onValueChange={(value) => chooseRow(row.clientId, value as SameDate)}
-                            />
-                          ) : null}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {rows.length > shownRows.length ? (
-                <div className="flex items-center justify-center gap-3 p-2 text-xs">
-                  <span className="text-muted-foreground">
-                    {shownRows.length} dari {rows.length} baris ditampilkan
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    color="primary"
-                    onClick={() => setShown((count) => count + ROWS_PER_PAGE)}
-                  >
-                    Muat lebih banyak
-                  </Button>
-                </div>
-              ) : null}
-            </div>
+            <ImportResultCard
+              rows={resultRows}
+              locked={locked}
+              onSkip={skipRows}
+              onDecide={decide}
+              onChoose={chooseRow}
+            />
           </>
         )}
       </form>
