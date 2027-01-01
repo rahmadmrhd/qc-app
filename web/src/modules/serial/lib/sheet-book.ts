@@ -1,12 +1,19 @@
 /** Keadaan satu berkas impor bertab (per bulan/tahun/tanggal) di atas `extractSheetRows`. Murni. */
-import { applyHeaderMode, type ParsedSheet } from '@/modules/arrival/lib/read-sheet';
-import { applyEdits, type CellEdits } from './sheet-edits';
+
+import {
+  applyHeaderMode,
+  type ParsedSheet,
+  resolveSheetCellText,
+} from '@/modules/arrival/lib/read-sheet';
+import type { GridColumn, GridRow } from '../components/import-grid';
+import { applyEdits, type CellEdits, rowKeyOf } from './sheet-edits';
 import {
   extractSheetRows,
   headerNamesOf,
   parseTabName,
   rolesOf,
   type SheetPattern,
+  type SheetProblem,
   type SheetRole,
 } from './sheet-import';
 
@@ -152,4 +159,48 @@ export function columnsOf(
     });
   }
   return [...columns.values()];
+}
+
+export const isSerialRole = (role: string) => role === 'serial' || role === 'serial2';
+
+/** Boleh "Pakai apa adanya": dua nomor dalam satu sel, kecuali dipisah baris baru. */
+export const allowsAsIs = (problem: SheetProblem) =>
+  problem.kind === 'two_numbers' && !/[\r\n]/.test(problem.value);
+
+/** Kolom dan semua baris satu tab untuk tabel pratinjau; `column` = indeks asli di berkas (kunci edit). */
+export function gridOf(
+  sheet: ParsedSheet,
+  roles: Readonly<Record<string, SheetRole>>,
+  problems: ReadonlyMap<string, SheetProblem>,
+  ignored: ReadonlySet<string>,
+): { columns: (GridColumn & { column: number })[]; rows: GridRow[] } {
+  const headers = headerNamesOf(sheet);
+  const columns = rolesOf(headers, roles).map((role, index) => ({
+    key: headers[index] as string,
+    title: headers[index] as string,
+    role,
+    mono: isSerialRole(role),
+    column: (sheet.colStart ?? 0) + index,
+  }));
+  const rows = sheet.rows.map((_, at): GridRow => {
+    const excelRow = sheet.rowExcelNumbers?.[at] ?? at + 2;
+    const key = rowKeyOf(sheet.sheetName, excelRow);
+    const problem = problems.get(key);
+    return {
+      key,
+      excelRow,
+      cells: Object.fromEntries(
+        columns.map((column, index) => [
+          column.key,
+          resolveSheetCellText(sheet, at, index, column.mono),
+        ]),
+      ),
+      badCells: problem
+        ? columns.filter((column) => column.role === problem.column).map((column) => column.key)
+        : [],
+      ignored: ignored.has(key),
+      ...(problem ? { issue: problem.reason, asIs: allowsAsIs(problem) } : {}),
+    };
+  });
+  return { columns, rows };
 }

@@ -50,6 +50,7 @@ import {
 } from '../lib/import-save';
 import { todayWib } from '../lib/locations';
 import { type BookSettings, extractBook, type SheetBook, tabsOf } from '../lib/sheet-book';
+import { type CellEdits, editKeyOf } from '../lib/sheet-edits';
 import {
   guessPattern,
   guessPeriodFromFileName,
@@ -63,13 +64,15 @@ import {
   serialStickerOptionsQueryOptions,
   useSaveSerialBatch,
 } from '../queries';
-import { ImportFileStep } from './import-file-step';
+import { type CellChange, ImportFileStep } from './import-file-step';
 import { RecheckBuField, useWritableBus } from './recheck-bu-field';
 import { SerialItemPicker } from './serial-item-picker';
 import { SerialLocationField } from './serial-location-field';
 import { defaultStickerChoice, StickerChecklist, useApplicableStickers } from './sticker-checklist';
 
 const FORM_ID = 'serial-import-form';
+const DISCARD_MESSAGE =
+  'Sel yang sudah diedit dan baris yang diabaikan akan dibuang. Tetap lanjutkan?';
 const STEPS = ['File dan kolom', 'Default dan simpan'];
 const FILE_MAX_BYTES = 10 * 1024 * 1024;
 /** Banyak teks Tipe berbeda yang dicocokkan otomatis (satu permintaan per teks); sisanya dipilih tangan. */
@@ -239,6 +242,10 @@ export function SerialImportPage() {
   const [settings, setSettings] = useState<BookSettings>(EMPTY_SETTINGS);
   const [roles, setRoles] = useState<Record<string, SheetRole>>({});
   const [fileRows, setRows] = useState<ImportRow[]>([]);
+  // Perbaikan di langkah 1, dikunci `rowKey` (tab + baris Excel), bukan `clientId`: bertahan saat pindah langkah.
+  const [edits, setEdits] = useState<CellEdits>({});
+  const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
+  const [asIs, setAsIs] = useState<ReadonlySet<string>>(new Set());
   // SN 2 yang diketik di pratinjau untuk baris bertipe dua nomor (kunci `clientId`).
   const [typed, setTyped] = useState<Record<string, string>>({});
   // Default langkah 2.
@@ -261,14 +268,22 @@ export function SerialImportPage() {
   const [shown, setShown] = useState(ROWS_PER_PAGE);
 
   const bus = useWritableBus();
-  const tabs = useMemo(() => (book ? tabsOf(book, settings) : []), [book, settings]);
+  const tabs = useMemo(() => (book ? tabsOf(book, settings, edits) : []), [book, settings, edits]);
   // Di-memo: berkas berisi ribuan baris tak boleh diurai ulang tiap ketikan di field lain.
   // Ditunda: ketikan di pengaturan tampil dulu, ekstraksi ribuan baris menyusul.
   const lateSettings = useDeferredValue(settings);
   const lateRoles = useDeferredValue(roles);
+  const lateEdits = useDeferredValue(edits);
   const extract = useMemo(() => {
     if (!book) return null;
-    const out = extractBook(book, tabsOf(book, lateSettings), lateSettings, lateRoles, todayWib());
+    const out = extractBook(
+      book,
+      tabsOf(book, lateSettings, lateEdits),
+      lateSettings,
+      lateRoles,
+      todayWib(),
+      { ignored, asIs },
+    );
     const max = SERIAL_LIMITS.importRows;
     // Lewat batas diperlakukan seperti galat pemetaan: alasan tampil di langkah 1 dan Lanjut tertahan.
     return out && out.rows.length > max
@@ -277,8 +292,8 @@ export function SerialImportPage() {
           mappingError: `Berkas berisi ${out.rows.length} baris; maksimal ${max} per impor. Pecah berkas lalu impor bergantian.`,
         }
       : out;
-  }, [book, lateSettings, lateRoles]);
-  const stale = lateSettings !== settings || lateRoles !== roles;
+  }, [book, lateSettings, lateRoles, lateEdits, ignored, asIs]);
+  const stale = lateSettings !== settings || lateRoles !== roles || lateEdits !== edits;
 
   const typeTexts = new Map<string, string>();
   for (const row of fileRows) {
@@ -438,7 +453,44 @@ export function SerialImportPage() {
     enableBeforeUnload: () => dirty,
   });
 
+  const hasFixes = Object.keys(edits).length > 0 || ignored.size > 0 || asIs.size > 0;
+  const mayDiscardFixes = () => !hasFixes || window.confirm(DISCARD_MESSAGE);
+  function clearFixes() {
+    setEdits({});
+    setIgnored(new Set());
+    setAsIs(new Set());
+  }
+
+  function editCells(changes: CellChange[]) {
+    const touched = new Set(changes.map((change) => change.rowKey));
+    setEdits((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        changes.map((change) => [editKeyOf(change.rowKey, change.column), change.value]),
+      ),
+    }));
+    // Isi baris berubah, jadi keputusan lamanya tidak berlaku lagi.
+    const untouched = (prev: ReadonlySet<string>) =>
+      [...prev].some((key) => touched.has(key))
+        ? new Set([...prev].filter((key) => !touched.has(key)))
+        : prev;
+    setIgnored(untouched);
+    setAsIs(untouched);
+  }
+
+  function ignoreRows(rowKeys: string[], value: boolean) {
+    setIgnored((prev) => {
+      const next = new Set(prev);
+      for (const key of rowKeys) {
+        if (value) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
+  }
+
   async function load(source: () => Promise<File>) {
+    if (!mayDiscardFixes()) return;
     setReading(true);
     setReadError(null);
     try {
@@ -461,6 +513,7 @@ export function SerialImportPage() {
       });
       setRoles({});
       setPicked({});
+      clearFixes();
     } catch (error) {
       setReadError(sheetErrorText(error));
     } finally {
@@ -473,6 +526,7 @@ export function SerialImportPage() {
     !stale &&
     extract !== null &&
     extract.mappingError === null &&
+    extract.problems.length === 0 &&
     extract.rows.length > 0;
 
   function next() {
@@ -570,6 +624,7 @@ export function SerialImportPage() {
     setPayload(null);
     setResults(new Map());
     setSaveError(null);
+    clearFixes();
   }
 
   const leave = () => stack.pop({ to: '/serial' });
@@ -719,7 +774,14 @@ export function SerialImportPage() {
             book={book}
             tabs={tabs}
             settings={settings}
-            onSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+            onSettings={(patch) => {
+              // Judul kolom menggeser apa yang terbaca sebagai data, jadi perbaikan dibuang.
+              if (patch.hasHeader !== undefined) {
+                if (!mayDiscardFixes()) return;
+                clearFixes();
+              }
+              setSettings((prev) => ({ ...prev, ...patch }));
+            }}
             roles={roles}
             onRoles={setRoles}
             extract={extract}
@@ -730,6 +792,10 @@ export function SerialImportPage() {
               if (file) void load(async () => file);
             }}
             onLink={(url) => void load(() => fetchSheetFile(url))}
+            ignored={ignored}
+            onEdit={editCells}
+            onIgnore={ignoreRows}
+            onAsIs={(rowKeys) => setAsIs((prev) => new Set([...prev, ...rowKeys]))}
           />
         ) : (
           <>

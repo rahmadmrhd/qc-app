@@ -38,6 +38,8 @@ export interface GridRow {
   issue?: string;
   badCells: readonly string[]; // GridColumn.key
   ignored: boolean;
+  /** "Pakai apa adanya" hanya untuk dua nomor dalam satu sel tanpa baris baru. */
+  asIs?: boolean;
 }
 
 export interface ImportGridProps {
@@ -59,6 +61,7 @@ interface InternalRow {
   __issue: string;
   __badCells: readonly string[];
   __ignored: boolean;
+  __asIs: boolean;
   [prop: string]: unknown;
 }
 
@@ -169,7 +172,7 @@ function IssueCell({ model, callbacksRef }: IssueCellProps) {
       >
         {ignored ? 'Batal abaikan' : 'Abaikan'}
       </Button>
-      {issue ? (
+      {model.__asIs ? (
         <Button
           type="button"
           variant="outline"
@@ -250,6 +253,7 @@ export default function ImportGrid({
           __issue: row.issue ?? '',
           __badCells: row.badCells,
           __ignored: row.ignored,
+          __asIs: row.asIs === true,
         };
         for (const col of columns) {
           const prop = propByKey.get(col.key);

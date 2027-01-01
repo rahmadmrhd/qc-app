@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { meQueryKey } from '@/modules/auth/queries';
 import { pickLink, pickSelect } from '@/test/link-field';
+import type { ImportGridProps } from './import-grid';
 import { SerialImportPage } from './import-page';
 
 vi.mock('@/lib/api', async () => ({
@@ -17,6 +18,38 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 vi.mock('@/hooks/use-stack-navigation', () => ({
   useStackNavigation: () => ({ push: vi.fn(), replace: vi.fn(), pop: vi.fn() }),
+}));
+
+// Tabel asli (canvas virtual) tidak berjalan di jsdom; tiruan ini memakai kontrak `ImportGridProps` yang sama.
+vi.mock('./import-grid', () => ({
+  default: ({ columns, rows, onEdit, onToggleIgnore }: ImportGridProps) => (
+    <table aria-label="Tabel berkas">
+      <tbody>
+        {rows.slice(0, 20).map((row) => (
+          <tr key={row.key}>
+            <td>
+              {columns.map((column) => (
+                <input
+                  key={`${column.key}-${row.cells[column.key]}`}
+                  aria-label={`${column.title} baris ${row.excelRow}`}
+                  defaultValue={row.cells[column.key]}
+                  onBlur={(event) =>
+                    onEdit([{ rowKey: row.key, column: column.key, value: event.target.value }])
+                  }
+                />
+              ))}
+            </td>
+            <td>{row.issue}</td>
+            <td>
+              <button type="button" onClick={() => onToggleIgnore(row.key)}>
+                {row.ignored ? 'Batal abaikan' : 'Abaikan'} baris {row.excelRow}
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ),
 }));
 
 describe('SerialImportPage', () => {
@@ -417,5 +450,96 @@ describe('SerialImportPage', () => {
     await user.click(screen.getAllByRole('button', { name: /Kembali/ })[0] as HTMLElement);
     await user.click(screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement);
     await vi.waitFor(() => expect(previewed()).toHaveLength(2));
+  }, 60_000);
+
+  const BAD_CSV = 'Serial Number,Tipe\nABC1,X1\nA/B,X1\nC/D,X1\n,X1\n';
+
+  async function toFile(csv = BAD_CSV) {
+    const user = userEvent.setup();
+    const client = new QueryClient();
+    client.setQueryData(meQueryKey, {
+      email: 'a@b.c',
+      permissions: { serial: 'edit' },
+      locations: [],
+      businessUnits: [],
+    });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <SerialImportPage />
+      </QueryClientProvider>,
+    );
+    const input = () => container.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input(), new File([csv], 'sn.csv'));
+    await screen.findByRole('table', { name: 'Tabel berkas' }, { timeout: 20_000 });
+    return { user, input };
+  }
+  const nextButton = () => screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement;
+  const ready = () => vi.waitFor(() => expect(nextButton()).toBeEnabled(), { timeout: 10_000 });
+  const cell = (row: number) => screen.getByLabelText(`Serial Number baris ${row}`);
+  async function edit(user: ReturnType<typeof userEvent.setup>, row: number, value: string) {
+    await user.clear(cell(row));
+    await user.type(cell(row), value);
+    await user.tab();
+  }
+
+  test('langkah 1: Lanjut tertahan sampai tiap baris bermasalah diperbaiki atau diabaikan', async () => {
+    const { user } = await toFile();
+    await text('2 baris bermasalah belum diperbaiki atau diabaikan.');
+    expect(nextButton()).toBeDisabled();
+    // Jumlah masalah tampil di tab; baris tanpa serial tidak dihitung.
+    expect(screen.getByRole('button', { name: /4 baris.*2 masalah/ })).toBeInTheDocument();
+    await edit(user, 3, 'FIX1');
+    await text('1 baris bermasalah belum diperbaiki atau diabaikan.');
+    await user.click(screen.getByRole('button', { name: 'Abaikan baris 4' }));
+    await ready();
+    expect(screen.queryByText(/belum diperbaiki atau diabaikan/)).not.toBeInTheDocument();
+  }, 60_000);
+
+  test('Abaikan per jenis masalah, dan keputusan bertahan sesudah Kembali', async () => {
+    const { user } = await toFile();
+    await user.click(await screen.findByRole('button', { name: 'Abaikan 2: dua nomor dalam satu sel' }));
+    await ready();
+    await user.click(nextButton());
+    await user.click(screen.getAllByRole('button', { name: /Kembali/ })[0] as HTMLElement);
+    expect(await screen.findByRole('button', { name: 'Batal abaikan baris 3' })).toBeVisible();
+    await ready();
+  }, 60_000);
+
+  test('Pakai apa adanya per jenis membuat baris dua nomor ikut diimpor', async () => {
+    const { user } = await toFile();
+    await user.click(
+      await screen.findByRole('button', { name: 'Pakai apa adanya 2: dua nomor dalam satu sel' }),
+    );
+    await ready();
+    await text('3 baris dibaca');
+  }, 60_000);
+
+  test('Hanya bermasalah: baris yang baru diperbaiki tidak hilang', async () => {
+    const { user } = await toFile();
+    await text('2 baris bermasalah');
+    await user.click(screen.getByRole('checkbox', { name: 'Hanya bermasalah' }));
+    expect(screen.queryByLabelText('Serial Number baris 2')).not.toBeInTheDocument();
+    await edit(user, 3, 'FIX1');
+    await text('1 baris bermasalah');
+    expect(cell(3)).toHaveValue('FIX1');
+  }, 60_000);
+
+  test('mengubah centang judul kolom atau berkas saat ada edit meminta konfirmasi', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user, input } = await toFile();
+    const header = () => screen.getByRole('checkbox', { name: 'Baris pertama adalah judul kolom' });
+    await edit(user, 3, 'FIX1');
+    await user.click(header());
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(header()).toBeChecked();
+    await user.upload(input(), new File(['Serial Number\nLAIN1\n'], 'lain.csv'));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(cell(3)).toHaveValue('FIX1');
+    confirm.mockReturnValue(true);
+    await user.click(header());
+    expect(header()).not.toBeChecked();
+    // Tanpa judul kolom, nama kolom menjadi "Kolom A".
+    expect(screen.getByLabelText('Kolom A baris 3')).toHaveValue('A/B');
+    confirm.mockRestore();
   }, 60_000);
 });

@@ -1,26 +1,45 @@
-import { ColumnMapping } from '@/components/import/column-mapping';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { SourcePicker } from '@/components/import/source-picker';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeLongNumberWarnings } from '@/modules/arrival/lib/column-guess';
-import { resolveSheetCellText } from '@/modules/arrival/lib/read-sheet';
 import { todayWib } from '../lib/locations';
 import {
+  allowsAsIs,
   type BookSettings,
   type BookTab,
   columnsOf,
+  gridOf,
   MONTH_OPTIONS,
   SHEET_PATTERNS,
   type SheetBook,
 } from '../lib/sheet-book';
-import { SHEET_ROLE_OPTIONS, type SheetExtract, type SheetRole } from '../lib/sheet-import';
+import type { ProblemKind, SheetExtract, SheetRole } from '../lib/sheet-import';
+import { ImportSheetTabs } from './import-sheet-tabs';
 
-const PREVIEW_ROWS = 5;
-const PROBLEMS_SHOWN = 20;
-const isSerialRole = (role: string) => role === 'serial' || role === 'serial2';
+const ImportGrid = lazy(() => import('./import-grid'));
+
+const KIND_LABELS: Record<ProblemKind, string> = {
+  scientific: 'notasi ilmiah',
+  precision: 'angka di atas 15 digit',
+  two_numbers: 'dua nomor dalam satu sel',
+  bad_serial: 'nomor tidak sah',
+  bad_date: 'tanggal tidak sah',
+  long_note: 'catatan terlalu panjang',
+  duplicate: 'serial ganda',
+};
+
+export interface CellChange {
+  rowKey: string;
+  /** Indeks kolom asli di berkas. */
+  column: number;
+  value: string;
+}
 
 export interface ImportFileStepProps {
   book: SheetBook | null;
@@ -34,9 +53,13 @@ export interface ImportFileStepProps {
   error: string | null;
   onFiles: (files: readonly File[]) => void;
   onLink: (url: string) => void;
+  ignored: ReadonlySet<string>;
+  onEdit: (changes: CellChange[]) => void;
+  onIgnore: (rowKeys: string[], ignored: boolean) => void;
+  onAsIs: (rowKeys: string[]) => void;
 }
 
-/** Langkah 1 impor Serial Number: sumber, susunan berkas, tab, dan pemetaan kolom. */
+/** Langkah 1 impor Serial Number: sumber, susunan berkas, dan seluruh isi berkas yang bisa diperbaiki. */
 export function ImportFileStep({
   book,
   tabs,
@@ -49,23 +72,65 @@ export function ImportFileStep({
   error,
   onFiles,
   onLink,
+  ignored,
+  onEdit,
+  onIgnore,
+  onAsIs,
 }: ImportFileStepProps) {
   const { pattern } = settings;
   const columns = columnsOf(tabs, roles);
   const rowCount = extract?.rows.length ?? 0;
+  const problems = useMemo(
+    () => new Map(extract?.problems.map((problem) => [problem.key, problem])),
+    [extract],
+  );
+  const [chosenTab, setChosenTab] = useState('');
+  const tab =
+    tabs.find((entry) => entry.name === chosenTab) ??
+    tabs.find((entry) => entry.checked) ??
+    tabs[0];
+  const grid = useMemo(
+    () => (tab ? gridOf(tab.sheet, roles, problems, ignored) : null),
+    [tab, roles, problems, ignored],
+  );
+  // Daftar baris dibekukan saat filter dinyalakan, agar baris yang baru diperbaiki tidak hilang.
+  const [filter, setFilter] = useState<{ book: SheetBook; keys: ReadonlySet<string> } | null>(null);
+  const kept = filter && filter.book === book ? filter.keys : null;
+  const shownRows = useMemo(
+    () =>
+      grid && kept
+        ? grid.rows.filter((row) => kept.has(row.key) || problems.has(row.key))
+        : (grid?.rows ?? []),
+    [grid, kept, problems],
+  );
+  const kinds = new Map<ProblemKind, string[]>();
+  for (const problem of extract?.problems ?? []) {
+    kinds.set(problem.kind, [...(kinds.get(problem.kind) ?? []), problem.key]);
+  }
+  const asIsKeys = (extract?.problems ?? []).filter(allowsAsIs).map((problem) => problem.key);
   const warning = describeLongNumberWarnings(extract?.warnings ?? [], 'entry');
 
-  function changeRole(column: number, value: string) {
-    const target = columns[column];
-    if (!target) return;
-    const next = { ...roles, [target.header]: value as SheetRole };
+  function changeRole(header: string, value: SheetRole) {
+    const next = { ...roles, [header]: value };
     // Peran unik pindah: kolom lama menjadi Abaikan.
     if (value !== 'ignore') {
       for (const other of columns) {
-        if (other !== target && other.role === value) next[other.header] = 'ignore';
+        if (other.header !== header && other.role === value) next[other.header] = 'ignore';
       }
     }
     onRoles(next);
+  }
+
+  function edit(changes: { rowKey: string; column: string; value: string }[]) {
+    const real = changes.flatMap(({ rowKey, column, value }) => {
+      const target = grid?.columns.find((entry) => entry.key === column);
+      const row = grid?.rows.find((entry) => entry.key === rowKey);
+      // Keluar dari sel tanpa mengubah isinya tidak boleh menghapus keputusan baris.
+      return target && row && row.cells[column] !== value
+        ? [{ rowKey, column: target.column, value }]
+        : [];
+    });
+    if (real.length > 0) onEdit(real);
   }
 
   return (
@@ -151,100 +216,6 @@ export function ImportFileStep({
             Baris pertama adalah judul kolom
           </Label>
 
-          <section aria-label="Tab" className="space-y-2">
-            <h2 className="text-sm font-medium">Tab yang diimpor</h2>
-            <ul className="space-y-2">
-              {tabs.map((tab, index) => (
-                <li key={tab.name} className="flex flex-wrap items-center gap-2 text-sm">
-                  <Label className="flex min-w-32 flex-1 items-center gap-2">
-                    <Checkbox
-                      checked={tab.checked}
-                      disabled={!tab.ready || tab.otherPeriod}
-                      onCheckedChange={(value) =>
-                        onSettings({
-                          toggled: { ...settings.toggled, [tab.name]: value === true },
-                        })
-                      }
-                    />
-                    <span className="break-all">{tab.name}</span>
-                  </Label>
-                  {pattern === 'yearly' ? (
-                    <div className="w-36">
-                      <Select
-                        id={`serial-import-month-${index}`}
-                        label={`Bulan tab ${tab.name}`}
-                        hideLabel
-                        placeholder="Bulan"
-                        value={tab.month}
-                        onValueChange={(value) =>
-                          onSettings({
-                            tabMonths: { ...settings.tabMonths, [tab.name]: value },
-                          })
-                        }
-                        options={MONTH_OPTIONS}
-                      />
-                    </div>
-                  ) : null}
-                  {pattern === 'single' ? null : (
-                    <Input
-                      aria-label={`Hari tab ${tab.name}`}
-                      className="w-20"
-                      inputMode="numeric"
-                      maxLength={2}
-                      placeholder="Hari"
-                      value={tab.day}
-                      onChange={(event) =>
-                        onSettings({
-                          tabDays: { ...settings.tabDays, [tab.name]: event.target.value },
-                        })
-                      }
-                    />
-                  )}
-                  <span className="w-20 text-right text-muted-foreground">
-                    {tab.checked
-                      ? `${extract?.perTab.find((entry) => entry.name === tab.name)?.count ?? 0} baris`
-                      : ''}
-                  </span>
-                  {tab.ready ? null : (
-                    <span className="w-full text-xs text-warning-text">
-                      Nama tab tidak terbaca sebagai {pattern === 'monthly' ? 'tanggal' : 'bulan'},
-                      isi dulu agar ikut diimpor.
-                    </span>
-                  )}
-                  {tab.otherPeriod ? (
-                    <span className="w-full text-xs text-warning-text">
-                      Nama tab menyebut bulan atau tahun lain, jadi tidak ikut diimpor.
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <ColumnMapping
-            idPrefix="serial-import-role"
-            headers={columns.map((column) => column.header)}
-            roles={columns.map((column) => column.role)}
-            options={SHEET_ROLE_OPTIONS}
-            previewRows={Math.min(
-              PREVIEW_ROWS,
-              Math.max(0, ...columns.map((column) => column.sheet.rows.length)),
-            )}
-            cellText={(row, index) => {
-              const column = columns[index];
-              if (!column || row >= column.sheet.rows.length) return '';
-              return resolveSheetCellText(
-                column.sheet,
-                row,
-                column.index,
-                isSerialRole(column.role),
-              );
-            }}
-            isMono={isSerialRole}
-            onRoleChange={changeRole}
-          />
-
-          <p className="text-sm">{rowCount} baris dibaca.</p>
           {extract?.mappingError ? (
             <Alert color="warning">
               <AlertDescription>{extract.mappingError}</AlertDescription>
@@ -257,26 +228,91 @@ export function ImportFileStep({
               </AlertDescription>
             </Alert>
           ) : null}
-          {extract && extract.problems.length > 0 ? (
-            <section aria-label="Baris bermasalah" className="space-y-1">
-              <h2 className="text-sm font-medium">
-                {extract.problems.length} baris bermasalah (tidak ikut diimpor)
-              </h2>
-              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
-                {extract.problems.slice(0, PROBLEMS_SHOWN).map((problem) => (
-                  <li key={`${problem.tab}-${problem.excelRow}`} className="break-all">
-                    Tab {problem.tab} baris {problem.excelRow}: {problem.reason}
-                    {problem.value ? ` (${problem.value})` : ''}
-                  </li>
-                ))}
-              </ul>
-              {extract.problems.length > PROBLEMS_SHOWN ? (
-                <p className="text-xs text-muted-foreground">
-                  dan {extract.problems.length - PROBLEMS_SHOWN} baris lain
-                </p>
-              ) : null}
-            </section>
+          {problems.size > 0 ? (
+            <Alert color="warning">
+              <AlertDescription className="space-y-2">
+                <p>{problems.size} baris bermasalah belum diperbaiki atau diabaikan.</p>
+                <div className="flex flex-wrap gap-2">
+                  {[...kinds].map(([kind, keys]) => (
+                    <Button
+                      key={kind}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      color="secondary"
+                      onClick={() => onIgnore(keys, true)}
+                    >
+                      Abaikan {keys.length}: {KIND_LABELS[kind]}
+                    </Button>
+                  ))}
+                  {asIsKeys.length > 0 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      color="warning"
+                      onClick={() => onAsIs(asIsKeys)}
+                    >
+                      Pakai apa adanya {asIsKeys.length}: {KIND_LABELS.two_numbers}
+                    </Button>
+                  ) : null}
+                </div>
+              </AlertDescription>
+            </Alert>
           ) : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge color="success" variant="soft">
+              {rowCount} baris dibaca
+            </Badge>
+            <Badge color={problems.size > 0 ? 'warning' : 'secondary'} variant="soft">
+              {problems.size} baris bermasalah
+            </Badge>
+            {ignored.size > 0 ? (
+              <Badge color="secondary" variant="soft">
+                {ignored.size} diabaikan
+              </Badge>
+            ) : null}
+            {extract && extract.blank.length > 0 ? (
+              <Badge color="secondary" variant="soft">
+                {extract.blank.length} tanpa serial
+              </Badge>
+            ) : null}
+            <Label className="ml-auto flex items-center gap-2">
+              <Checkbox
+                checked={kept !== null}
+                onCheckedChange={(value) =>
+                  setFilter(value === true ? { book, keys: new Set(problems.keys()) } : null)
+                }
+              />
+              Hanya bermasalah
+            </Label>
+          </div>
+
+          {tab && grid ? (
+            <Suspense fallback={<p role="status">Memuat tabel…</p>}>
+              <ImportGrid
+                key={tab.name}
+                columns={grid.columns}
+                rows={shownRows}
+                onEdit={edit}
+                onRole={changeRole}
+                onToggleIgnore={(key) => onIgnore([key], !ignored.has(key))}
+                onAsIs={(key) => onAsIs([key])}
+              />
+            </Suspense>
+          ) : null}
+
+          <ImportSheetTabs
+            tabs={tabs}
+            active={tab?.name ?? ''}
+            onActive={setChosenTab}
+            settings={settings}
+            onSettings={onSettings}
+            problemsIn={(name) =>
+              extract?.problems.filter((problem) => problem.tab === name).length ?? 0
+            }
+          />
         </>
       ) : null}
     </div>
