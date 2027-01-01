@@ -280,3 +280,26 @@ test('rentang small + multi + showWeb=true (bawaan): tablist Perangkat|Penampil 
   expect(screen.getByRole('tablist', { name: 'Isi editor' })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Penampil' })).toBeInTheDocument();
 });
+
+test('panel ocr tampil berdampingan dengan editor saat showWeb=true, dan tetap tampil saat showWeb=false (Tunggal & Multi)', () => {
+  const single = frame({ showWeb: true, ocr: <div>panel kamera ocr</div> });
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+  expect(slot('workbench-ocr')).not.toBeNull();
+  single.unmount();
+
+  const singleHiddenWeb = frame({
+    showWeb: false,
+    layout: layoutOf({ showBottom: false }),
+    editorEmpty: <div>Semua panel tersembunyi</div>,
+    ocr: <div>panel kamera ocr</div>,
+  });
+  expect(screen.queryByText('isi editor')).not.toBeInTheDocument();
+  expect(screen.queryByText('Semua panel tersembunyi')).not.toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+  singleHiddenWeb.unmount();
+
+  frame({ showWeb: false, multi: true, ocr: <div>panel kamera ocr</div> });
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('panel kamera ocr')).toBeInTheDocument();
+});

@@ -115,6 +115,8 @@ export interface WorkbenchFrameProps {
   toolbarActions?: ReactNode;
   /** Jalur toggle `showWeb` dari toolbar (selain menu Layout dan palet perintah). */
   onToggleWeb(): void;
+  /** Panel Kamera OCR di area tengah, berdampingan dengan panel web dan tetap tampil walau `showWeb=false`. */
+  ocr?: ReactNode;
 }
 
 /**
@@ -283,10 +285,39 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
       editorNode
     );
 
-  // Pada Tunggal, `showWeb=false` melipat region editor sepenuhnya (bukan sekadar menyembunyikannya lewat kelas).
+  // Pada Tunggal, `showWeb=false` melipat region editor sepenuhnya (kecuali bila panel Kamera OCR menyala).
   // Pada Multi, region editor selalu ada di kerangka ini (dilipat di dalam editor sendiri, Task 6).
-  const showEditorRegion = p.multi || p.showWeb;
+  const showMainEditor = p.multi || p.showWeb;
+  const showEditorRegion = showMainEditor || p.ocr !== undefined;
   const bothHidden = !showEditorRegion && !prefs.showBottom;
+
+  const editorWithOcr =
+    p.ocr === undefined ? (
+      editorArea
+    ) : !showMainEditor ? (
+      <div data-slot="workbench-ocr" className="h-full min-h-0 min-w-0 overflow-hidden">
+        {p.ocr}
+      </div>
+    ) : (
+      <ResizablePanelGroup orientation="horizontal">
+        <ResizablePanel id="wb-editor-main" minSize="30">
+          <div className="h-full min-h-0 min-w-0 overflow-hidden">{editorArea}</div>
+        </ResizablePanel>
+        <Sash
+          label="Ubah lebar panel kamera OCR"
+          orientation="vertical"
+          onReset={() => undefined}
+        />
+        <ResizablePanel id="wb-editor-ocr" defaultSize="34" minSize="22" maxSize="60">
+          <div
+            data-slot="workbench-ocr"
+            className="h-full min-h-0 min-w-0 overflow-hidden border-l"
+          >
+            {p.ocr}
+          </div>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    );
 
   let center: ReactNode;
   if (bothHidden) {
@@ -308,7 +339,7 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
       <ResizablePanelGroup orientation="vertical" onLayoutChanged={saveBottom}>
         <ResizablePanel id="wb-editor" minSize={0}>
           <div data-slot="workbench-editor" className="h-full min-h-0 min-w-0 overflow-hidden">
-            {editorArea}
+            {editorWithOcr}
           </div>
         </ResizablePanel>
         {prefs.showBottom ? (
