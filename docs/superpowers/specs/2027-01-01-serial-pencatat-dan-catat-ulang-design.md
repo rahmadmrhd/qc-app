@@ -98,6 +98,9 @@ Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Count
 4. SN 2 yang dipakai unit hidup tetap ditolak walau SN 1 milik catatan terhapus.
 5. Serial yang berulang dalam satu berkas impor dengan tanggal berbeda dibawa semua (terbaru dulu): kemunculan berikutnya hanya masuk riwayat. Tanggal sama = dilewati.
 6. Rute lama `serials.reportNew` tidak dipakai tampilan dan tidak ikut aturan baru.
+7. Urutan tanggal kejadian lalu urutan pencatatan berlaku di riwayat serial (`serials.history`, `serials.get`, log aktivitas serial). Halaman publik, linimasa laporan, durasi, dan hasil QC terbaru tetap menurut urutan pencatatan. "Terakhir dicatat" pada pencarian serial mengabaikan baris yang hanya masuk riwayat.
+8. Pratinjau impor hanya menilai nasib baris (baru, pindah, riwayat, dilewati, pilih BU). Aturan Item, unit dua nomor, Barang Masuk, dan wajib foto baru dinilai saat simpan dan tampil di hasil per baris. Serial yang berulang dihitung tepat hanya di dalam satu kiriman 200 baris; keputusan saat simpan tetap benar.
+9. Baris yang hanya masuk riwayat menolak foto bukti dan Form QC, dan BU-nya mendapat hak baca serta ikut dihitung untuk izin hapus, sama seperti BU lain di "Pernah di".
 
 ## Keputusan lama yang berubah
 
