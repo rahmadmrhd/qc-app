@@ -1,6 +1,6 @@
 # Rancangan halaman Impor Serial Number (`/serial/import`)
 
-Tanggal: 2027-01-01. Status: menunggu persetujuan spek; mockup v4 dan aturan di bawah sudah disetujui pemilik produk 2027-01-01.
+Tanggal: 2027-01-01. Status: disetujui pemilik produk 2027-01-01 (mockup v4 dan spek). Rencana: `docs/superpowers/plans/2027-01-01-serial-impor-form.md`.
 
 Mengubah §7 spek `2026-12-26-revisi-ui-qc-dashboard-login-serial-design.md`. Aturan tanggal, pindah BU, dan pencatat di spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` tetap; bagian 4 butir 11 (tanpa tombol buang baris) dan bagian 5 butir 5 (ganda tanggal sama dilewati) diubah oleh spek ini.
 
@@ -24,7 +24,7 @@ Halaman disamakan dengan Impor Barang Masuk (kartu, lencana, pemeriksaan tipe), 
 
 Masalah di Langkah 1: notasi ilmiah, angka di atas 15 digit, dua nomor dalam satu sel, nomor tidak sah, tanggal tidak sah, catatan terlalu panjang, serial ganda (SN 1 dan tanggal sama). Baris tanpa SN 1 dan SN 2 dilewati dan tidak menahan.
 
-"Dua nomor dalam satu sel" = sel SN berisi `/`, `;`, atau baris baru. Bila tanda itu memang bagian serial, pilih "Pakai apa adanya" (kecuali baris baru, yang wajib diperbaiki). **Lanjut ditahan** sampai tiap baris bermasalah diperbaiki atau diabaikan.
+"Dua nomor dalam satu sel" = sel SN berisi `/`, `;`, atau baris baru. Bila tanda itu memang bagian serial, pilih "Pakai apa adanya" (kecuali baris baru, yang wajib diperbaiki). **Lanjut ditahan** sampai tiap baris bermasalah diperbaiki atau diabaikan. Cek nomor di Langkah 1 hanya untuk SN 1 (atau SN 2 bila SN 1 kosong); SN 2 yang berdampingan dinilai di Langkah 2, sesudah tipe diketahui, dan hanya bila dipakai.
 
 ## 3. Langkah 2: "Data default dan tipe"
 
@@ -70,6 +70,9 @@ Serial ganda diperiksa ulang atas **nomor final** (SN 2 yang diabaikan tidak iku
 - Mengedit baris atau mengganti tipe menghapus keputusan dan status abaikan baris itu.
 - Tanggal sama di BU lain: pilihan per serial dan pilihan untuk semua tetap ada.
 
+- Baris yang ditolak pratinjau (laporan rusak terbuka, serial Rusak, dan sejenisnya) atau tidak cocok dengan Barang Masuk juga menahan; satu-satunya aksi: Abaikan.
+- Baris tanpa tipe saat Tipe default kosong tampil sebagai "(tanpa tipe)" di Pemeriksaan tipe dan menahan sampai dipilih atau diabaikan.
+
 ### 3.4 Hasil per serial
 
 100 baris per muat, yang perlu keputusan paling atas. Sesudah Simpan: tersimpan, diabaikan, ditolak server, dan belum terkirim dihitung terpisah; "Coba lagi" dan "Impor berkas lain" tetap.
@@ -87,7 +90,7 @@ Satu rute baca baru `serials.typeCheck` (POST, `serial: edit`):
 - masukan: maks. 200 teks tipe per permintaan;
 - cakupan: Item aktif pada BU ber-`serial: edit` milik pengguna (sama dengan pencocokan sekarang), lintas merk;
 - keluaran per tipe: status (`match`, `warn`, `multi`, `missing`), item cocok atau maks. 5 saran (`itemId`, nama, `serialCount`), dan `canRename`;
-- kecocokan lewat `normalizeModelKey` atas tipe dan nama lain; fungsi saran di `arrival/resolve.ts` dipakai bersama, tidak disalin.
+- kecocokan lewat `normalizeModelKey` atas tipe, "Merk Tipe", dan nama lain (`warn` hanya untuk tipe yang penulisannya beda; lewat "Merk Tipe" atau nama lain = `match`); fungsi saran di `arrival/resolve.ts` dipakai bersama, tidak disalin.
 
 Alasan rute baru: `arrivals.checkSkus` butuh `arrival: edit` dan satu Brand.
 
