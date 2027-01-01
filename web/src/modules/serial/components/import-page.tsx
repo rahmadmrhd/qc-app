@@ -37,8 +37,10 @@ import {
   importRejection,
   isSendable,
   newestFirst,
+  nextWave,
   type PlannedRow,
   planImport,
+  rejectionOf,
   type SameDate,
   stickerPicks,
   summarizeImport,
@@ -106,6 +108,25 @@ interface SameDateChoice {
 const NO_CHOICE: SameDateChoice = { all: '', rows: {} };
 /** Awal pesan server untuk baris yang baru ketahuan perlu dipilih saat disimpan. */
 const CHOOSE_MESSAGE = 'Tanggal catat sama dengan BU';
+
+type Results = ReadonlyMap<string, SerialRowResult>;
+
+function needsServerChoice(results: Results, clientId: string): boolean {
+  const result = results.get(clientId);
+  return result?.result === 'invalid' && result.message.startsWith(CHOOSE_MESSAGE);
+}
+
+/** Baris yang menunggu pilihan: tidak dikirim ulang sebelum dipilih, tetapi tetap menahan baris lebih lama. */
+const waitingIds = (rows: readonly { clientId: string }[], results: Results) =>
+  new Set(
+    rows.filter((row) => needsServerChoice(results, row.clientId)).map((row) => row.clientId),
+  );
+
+/** Jawaban pasti: baris ini tidak akan menulis lagi. */
+const finalIn = (results: Results) => (clientId: string) => {
+  const result = results.get(clientId);
+  return !!result && result.result !== 'error' && !needsServerChoice(results, clientId);
+};
 
 function outcomeText(outcome: EntryOutcome, buCode: string): string {
   switch (outcome) {
@@ -265,68 +286,80 @@ export function SerialImportPage() {
     }),
   );
 
-  const rejections = new Map<string, string>();
-  if (!loadingItems) {
-    for (const row of rows) {
-      const { itemId } = itemFor(row.type);
-      const reason =
-        importRejection(row, items.get(itemId)) ??
-        gate.messageOf(row.serial, itemId) ??
-        gate.messageOf(row.serial2 ?? '', itemId);
-      if (reason) rejections.set(row.clientId, reason);
-    }
-  }
-  const candidates = newestFirst(rows.filter((row) => !rejections.has(row.clientId)));
+  const rejectionFor = (row: ImportRow, outcome: EntryOutcome | undefined) => {
+    if (loadingItems) return null;
+    const { itemId } = itemFor(row.type);
+    const gateReason =
+      gate.messageOf(row.serial, itemId) ?? gate.messageOf(row.serial2 ?? '', itemId);
+    return rejectionOf(row, items.get(itemId), gateReason, outcome);
+  };
+  const candidates = newestFirst(rows);
+  // Server merantai baris dalam satu permintaan pratinjau, jadi baris yang mungkin ditolak diminta terpisah.
+  const mayBeRejected = new Set(
+    candidates.filter((row) => rejectionFor(row, 'create') !== null).map((row) => row.clientId),
+  );
+  const previewChunks = [false, true].flatMap((rejectable) => {
+    const group = candidates.filter((row) => mayBeRejected.has(row.clientId) === rejectable);
+    return Array.from({ length: Math.ceil(group.length / SERIAL_LIMITS.batchRows) }, (_, index) =>
+      group.slice(index * SERIAL_LIMITS.batchRows, (index + 1) * SERIAL_LIMITS.batchRows),
+    );
+  });
   const previewing = step === 2 && payload === null && bu.buId !== '';
   // Kunci kueri memuat BU dan isi baris: jawaban untuk BU atau berkas lama tidak pernah dipakai.
   const previews = useQueries({
-    queries: Array.from(
-      { length: Math.ceil(candidates.length / SERIAL_LIMITS.batchRows) },
-      (_, index) => ({
-        ...serialImportPreviewQueryOptions(
-          bu.buId,
-          candidates
-            .slice(index * SERIAL_LIMITS.batchRows, (index + 1) * SERIAL_LIMITS.batchRows)
-            .map((row) => ({
-              serial: row.serial,
-              ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
-              testDate: row.testDate,
-            })),
-        ),
-        enabled: previewing && !loadingItems && !gate.pending,
-      }),
-    ),
+    queries: previewChunks.map((chunk) => ({
+      ...serialImportPreviewQueryOptions(
+        bu.buId,
+        chunk.map((row) => ({
+          serial: row.serial,
+          ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
+          testDate: row.testDate,
+        })),
+      ),
+      enabled: previewing && !loadingItems && !gate.pending,
+    })),
   });
   const previewPending = previewing && previews.some((query) => query.isPending);
   const previewFailed = previewing && previews.some((query) => query.isError);
+  const choiceOf = (clientId: string) => sameDate.rows[clientId] ?? sameDate.all;
+  const answers = new Map(
+    previewChunks.flatMap((chunk, at) =>
+      chunk.map((row, index) => [row.clientId, previews[at]?.data?.rows[index]] as const),
+    ),
+  );
   const plan =
     frozen ??
     planImport(
       candidates,
-      candidates.map(
-        (_, index) =>
-          previews[Math.floor(index / SERIAL_LIMITS.batchRows)]?.data?.rows[
-            index % SERIAL_LIMITS.batchRows
-          ],
-      ),
+      candidates.map((row) => answers.get(row.clientId)),
+      (row, outcome) => rejectionFor(row, chosenOutcome(outcome, choiceOf(row.clientId))) !== null,
     );
-  const choiceOf = (clientId: string) => sameDate.rows[clientId] ?? sameDate.all;
   const outcomeOf = (clientId: string): EntryOutcome | undefined => {
     const planned = plan.get(clientId);
     return planned && chosenOutcome(planned.outcome, choiceOf(clientId));
   };
-  const sendable = candidates.filter((row) => {
+  const rejections = new Map<string, string>();
+  for (const row of rows) {
+    const reason = rejectionFor(row, outcomeOf(row.clientId));
+    if (reason) rejections.set(row.clientId, reason);
+  }
+  const accepted = candidates.filter((row) => !rejections.has(row.clientId));
+  const sendable = accepted.filter((row) => {
     const outcome = outcomeOf(row.clientId);
     return outcome !== undefined && isSendable(outcome);
   });
-  const summary = summarizeImport(candidates.flatMap((row) => outcomeOf(row.clientId) ?? []));
+  const summary = summarizeImport(accepted.flatMap((row) => outcomeOf(row.clientId) ?? []));
   const hasChoices = [...plan.values()].some((planned) => planned.outcome === 'choose');
   // `error` = gagal sementara di server: boleh dikirim ulang.
   const unsent = (payload ?? []).filter((row) => {
     const result = results.get(row.clientId);
     return !result || result.result === 'error';
   });
-  const finished = payload !== null && unsent.length === 0;
+  const awaitingChoice = (payload ?? []).filter((row) => needsServerChoice(results, row.clientId));
+  const finished = payload !== null && unsent.length === 0 && awaitingChoice.length === 0;
+  // Baris lama yang tertahan oleh baris yang menunggu pilihan tidak membuat "Coba lagi" menyala.
+  const resendable =
+    nextWave(payload ?? [], finalIn(results), waitingIds(payload ?? [], results)).length > 0;
   const locked = payload !== null || preparing;
   const dirty = book !== null && !finished;
 
@@ -424,20 +457,23 @@ export function SerialImportPage() {
     setPreparing(true);
     try {
       let current = payload;
-      let todo = unsent;
       if (!current) {
         current = await buildPayload();
-        todo = current;
         setFrozen(plan);
         setPayload(current);
       }
-      for (const chunk of importChunks(todo)) {
-        const output = await save.mutateAsync({ rows: chunk, mode: 'import' });
-        setResults((prev) => {
-          const merged = new Map(prev);
-          for (const result of output.results) merged.set(result.clientId, result);
-          return merged;
-        });
+      // State belum terbarui selama putaran ini berjalan, jadi jawabannya dicatat juga di sini.
+      const answered = new Map(results);
+      const tried = waitingIds(current, results);
+      for (;;) {
+        const wave = nextWave(current, finalIn(answered), tried);
+        if (wave.length === 0) break;
+        for (const chunk of importChunks(wave)) {
+          const output = await save.mutateAsync({ rows: chunk, mode: 'import' });
+          for (const row of chunk) tried.add(row.clientId);
+          for (const result of output.results) answered.set(result.clientId, result);
+          setResults(new Map(answered));
+        }
       }
     } catch (error) {
       setSaveError(
@@ -468,7 +504,7 @@ export function SerialImportPage() {
     !previewFailed &&
     bu.buId !== '' &&
     location.id !== '' &&
-    (payload !== null || (summary.unchosen === 0 && sendable.length > 0));
+    (payload === null ? summary.unchosen === 0 && sendable.length > 0 : resendable);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -477,6 +513,8 @@ export function SerialImportPage() {
     else if (!preparing && ready) void submit();
   }
 
+  const sentChoices = new Map(payload?.map((row) => [row.clientId, row.sameDate]));
+  const unchosen = payload === null ? summary.unchosen : awaitingChoice.length;
   const sent = new Set(payload?.map((row) => row.clientId));
   const statusOf = (row: ImportRow): { text: string; tone: string } => {
     const danger = 'text-destructive-text';
@@ -484,8 +522,11 @@ export function SerialImportPage() {
     const result = results.get(row.clientId);
     const planned = plan.get(row.clientId);
     if (result?.result === 'created' || result?.result === 'rechecked') {
+      // Pilihan yang benar-benar dikirim menang atas rencana saat Simpan pertama.
+      const choice = sentChoices.get(row.clientId);
       const note =
-        planned && outcomeOf(row.clientId) === 'history'
+        planned &&
+        (choice ? chosenOutcome('choose', choice) : outcomeOf(row.clientId)) === 'history'
           ? ' (masuk riwayat)'
           : result.result === 'rechecked'
             ? ' (data lama diperbarui)'
@@ -510,9 +551,11 @@ export function SerialImportPage() {
   };
   /** Baris yang perlu dipilih BU-nya: sebelum Simpan menurut pratinjau, sesudahnya menurut jawaban server. */
   const needsChoice = (row: ImportRow) => {
-    if (payload === null) return plan.get(row.clientId)?.outcome === 'choose';
-    const result = results.get(row.clientId);
-    return result?.result === 'invalid' && result.message.startsWith(CHOOSE_MESSAGE);
+    if (payload !== null) return needsServerChoice(results, row.clientId);
+    return (
+      plan.get(row.clientId)?.outcome === 'choose' &&
+      importRejection(row, items.get(itemFor(row.type).itemId)) === null
+    );
   };
   function chooseRow(clientId: string, value: SameDate) {
     setSameDate((prev) => ({ ...prev, rows: { ...prev.rows, [clientId]: value } }));
@@ -760,9 +803,9 @@ export function SerialImportPage() {
                 onValueChange={(value) => setSameDate({ all: value as SameDate, rows: {} })}
               />
             ) : null}
-            {payload === null && summary.unchosen > 0 ? (
+            {unchosen > 0 ? (
               <p role="alert" className="text-sm text-warning-text">
-                Pilih BU untuk {summary.unchosen} serial bertanggal sama.
+                Pilih BU untuk {unchosen} serial bertanggal sama.
               </p>
             ) : null}
 
@@ -811,6 +854,7 @@ export function SerialImportPage() {
                               hideLabel
                               placeholder="Pilih BU"
                               value={payload === null ? choiceOf(row.clientId) : ''}
+                              disabled={preparing}
                               options={sameDateOptions(plan.get(row.clientId)?.currentBuCode ?? '')}
                               onValueChange={(value) => chooseRow(row.clientId, value as SameDate)}
                             />

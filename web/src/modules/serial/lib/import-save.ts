@@ -21,6 +21,42 @@ export function importRejection(
   return null;
 }
 
+/** Hasil yang membuat atau mengubah catatan serial; hanya ini yang terkena gerbang Barang Masuk (sama dengan server). */
+const CHANGES_RECORD: ReadonlySet<EntryOutcome> = new Set(['create', 'revive', 'recheck', 'move']);
+
+/**
+ * Alasan baris tidak dikirim. `outcome` `undefined` = belum dipratinjau. Aturan Item berlaku untuk semua baris; bila
+ * nanti hanya untuk hasil yang mengubah catatan, pindahkan `importRejection` ke bawah syarat yang sama.
+ */
+export function rejectionOf(
+  row: { serial2?: string | undefined },
+  item: ImportItemRule | undefined,
+  gateReason: string | null,
+  outcome: EntryOutcome | undefined,
+): string | null {
+  return importRejection(row, item) ?? (outcome && CHANGES_RECORD.has(outcome) ? gateReason : null);
+}
+
+const numbersOf = (row: { serial: string; serial2?: string | undefined }) =>
+  [row.serial, row.serial2 ?? ''].map(normalizeSerial).filter(Boolean);
+
+/**
+ * Baris yang boleh dikirim sekarang (`rows` urut terbaru dulu): satu baris per serial, dan baris lebih lama menunggu
+ * sampai yang lebih baru berjawaban pasti. Kalau tidak, baris lama menulis dulu dan stiker terpotong dua kali.
+ */
+export function nextWave<
+  T extends { clientId: string; serial: string; serial2?: string | undefined },
+>(rows: readonly T[], isFinal: (clientId: string) => boolean, tried: ReadonlySet<string>): T[] {
+  const held = new Set<string>();
+  return rows.filter((row) => {
+    if (isFinal(row.clientId)) return false;
+    const numbers = numbersOf(row);
+    const free = !numbers.some((number) => held.has(number));
+    for (const number of numbers) held.add(number);
+    return free && !tried.has(row.clientId);
+  });
+}
+
 export function importChunks(
   rows: readonly SerialRowInput[],
   size: number = SERIAL_LIMITS.batchRows,
@@ -61,29 +97,33 @@ const WRITES: ReadonlySet<EntryOutcome> = new Set([
 
 /**
  * Pratinjau server dibaca per kiriman, jadi serial yang muncul lagi di kiriman lain diputuskan di sini. `rows` urut
- * terbaru dulu, `preview` sejajar dengannya.
+ * terbaru dulu, `preview` sejajar dengannya. Baris yang `blocked` tidak dikirim, jadi tidak dihitung menulis.
  */
-export function planImport(
-  rows: readonly {
+export function planImport<
+  T extends {
     clientId: string;
     serial: string;
     serial2?: string | undefined;
     testDate: string;
-  }[],
+  },
+>(
+  rows: readonly T[],
   preview: readonly (PlannedRow | undefined)[],
+  blocked: (row: T, outcome: EntryOutcome) => boolean = () => false,
 ): Map<string, PlannedRow> {
   const seen = new Map<string, { date: string; outcome: EntryOutcome }>();
   const plan = new Map<string, PlannedRow>();
   rows.forEach((row, index) => {
-    const numbers = [row.serial, row.serial2 ?? ''].map(normalizeSerial).filter(Boolean);
+    const numbers = numbersOf(row);
     const newer = numbers.map((number) => seen.get(number)).find(Boolean);
+    const own = preview[index];
     const planned: PlannedRow | undefined =
-      newer && WRITES.has(newer.outcome)
+      newer && WRITES.has(newer.outcome) && own?.outcome !== 'skip'
         ? { outcome: newer.date === row.testDate ? 'skip' : 'history' }
-        : preview[index];
+        : own;
     if (!planned) return;
     plan.set(row.clientId, planned);
-    if (newer) return;
+    if (newer || blocked(row, planned.outcome)) return;
     for (const number of numbers)
       seen.set(number, { date: row.testDate, outcome: planned.outcome });
   });

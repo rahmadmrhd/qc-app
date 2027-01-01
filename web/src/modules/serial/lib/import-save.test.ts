@@ -5,7 +5,9 @@ import {
   importChunks,
   importRejection,
   newestFirst,
+  nextWave,
   planImport,
+  rejectionOf,
   stickerPicks,
   summarizeImport,
 } from './import-save';
@@ -89,4 +91,50 @@ test('pilihan tanggal sama dan ringkasan', () => {
       'choose',
     ]),
   ).toEqual({ created: 2, moved: 1, updated: 1, history: 1, skipped: 2, unchosen: 1 });
+});
+
+const dated = (clientId: string, serial: string, testDate: string, serial2?: string) => ({
+  clientId,
+  serial,
+  testDate,
+  ...(serial2 ? { serial2 } : {}),
+});
+
+test('planImport: "skip" dari server tetap "skip" walau baris lebih baru menulis', () => {
+  const plan = planImport(
+    [dated('a', 'S1', '2027-03-01'), dated('b', 'S1', '2027-01-01')],
+    [{ outcome: 'create' }, { outcome: 'skip' }],
+  );
+  expect(plan.get('b')?.outcome).toBe('skip');
+});
+
+test('planImport: baris terbaru yang ditolak tidak dihitung menulis', () => {
+  const plan = planImport(
+    [dated('a', 'S1', '2027-03-01'), dated('b', 'S1', '2027-01-01')],
+    [{ outcome: 'create' }, { outcome: 'create' }],
+    (row) => row.clientId === 'a',
+  );
+  expect(plan.get('b')?.outcome).toBe('create');
+});
+
+test('rejectionOf: gerbang Barang Masuk hanya untuk hasil yang menulis catatan; aturan Item selalu', () => {
+  for (const outcome of ['create', 'revive', 'recheck', 'move'] as const)
+    expect(rejectionOf({}, plain, 'salah tipe', outcome)).toBe('salah tipe');
+  for (const outcome of ['history', 'skip', 'choose', 'refuse-case', undefined] as const)
+    expect(rejectionOf({}, plain, 'salah tipe', outcome)).toBeNull();
+  expect(rejectionOf({}, { proofRequired: true }, null, 'history')).toMatch(/foto bukti/);
+});
+
+test('nextWave: baris lama serial yang sama menunggu yang terbaru berhasil pasti', () => {
+  const rows = [
+    dated('a', 'S1', '2027-03-01', 'T1'),
+    dated('b', 'T1', '2027-02-01'),
+    dated('c', 'S2', '2027-02-01'),
+    dated('d', 's1', '2027-01-01'),
+  ];
+  const ids = (final: string[], tried: string[] = []) =>
+    nextWave(rows, (id) => final.includes(id), new Set(tried)).map((row) => row.clientId);
+  expect(ids([])).toEqual(['a', 'c']);
+  expect(ids([], ['a', 'c'])).toEqual([]);
+  expect(ids(['a', 'c'])).toEqual(['b', 'd']);
 });

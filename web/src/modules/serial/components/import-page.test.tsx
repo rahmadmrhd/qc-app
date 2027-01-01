@@ -40,6 +40,7 @@ describe('SerialImportPage', () => {
     preview: Record<string, { outcome: string; currentBuCode?: string }> = {},
     csv = 'Serial Number,Tipe\nABC1,X1\nABC2,X1\n',
     reply?: (row: { clientId: string; serial: string; sameDate?: string }) => object,
+    wrongType: string[] = [],
   ) {
     vi.mocked(api).mockImplementation((async (id: string, input: unknown) => {
       if (id === 'serials.saveBatch') {
@@ -59,7 +60,9 @@ describe('SerialImportPage', () => {
         return { rows: rows.map((row) => preview[row.serial] ?? { outcome: 'create' }) };
       }
       if (id === 'arrivals.checkSerials') {
-        return (input as { items: unknown[] }).items.map(() => ({ ok: true }));
+        return (input as { items: { serial: string }[] }).items.map(({ serial }) =>
+          wrongType.includes(serial) ? { ok: false, message: 'Tipe seharusnya Y' } : { ok: true },
+        );
       }
       if (id === 'serials.itemOptions') {
         return { items: [{ id: 'i1', label: 'X1', model: 'X1', proofRequired: false }] };
@@ -170,6 +173,8 @@ describe('SerialImportPage', () => {
 
   test('mengganti BU impor menghapus pilihan tanggal sama', async () => {
     await toReview([], { ABC1: { outcome: 'choose', currentBuCode: 'GDG' } });
+    // Tunggu pratinjau: pilihan massal baru ada sesudah jawabannya datang.
+    await text('Pilih BU untuk 1 serial bertanggal sama.');
     await pickSelect(screen, 'Serial bertanggal sama', 'Tetap di BU sekarang');
     await vi.waitFor(() => expect(screen.queryByText(/^Pilih BU untuk/)).not.toBeInTheDocument());
     await pickLink(screen, /Business Unit/, /LAIN/);
@@ -186,12 +191,13 @@ describe('SerialImportPage', () => {
     );
     await text('2 baru, 0 pindah BU, 0 diperbarui, 1 hanya masuk riwayat, 0 dilewati');
     await save(user, /^Simpan 3 baris/);
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
-    expect((sent[0] as { rows: { testDate: string }[] }).rows.map((row) => row.testDate)).toEqual([
-      '2026-03-10',
-      '2026-02-01',
-      '2026-01-05',
-    ]);
+    // Satu permintaan tidak memuat dua baris serial yang sama.
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(
+      (sent as { rows: { testDate: string }[] }[]).map((request) =>
+        request.rows.map((row) => row.testDate),
+      ),
+    ).toEqual([['2026-03-10', '2026-02-01'], ['2026-01-05']]);
   }, 60_000);
 
   test('keadaan berubah sejak pratinjau: alasan server tampil di barisnya; tanggal sama dapat dipilih lalu dikirim ulang', async () => {
@@ -205,12 +211,68 @@ describe('SerialImportPage', () => {
     await save(user, /^Simpan 2 baris/);
     await text('Dilewati: Sudah tercatat');
     await text('Tanggal catat sama dengan BU GDG; pilih BU saat ini');
+    // Belum selesai: masih ada yang menunggu pilihan.
+    await text('Pilih BU untuk 1 serial bertanggal sama.');
+    expect(screen.queryByRole('button', { name: 'Selesai' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Coba lagi/ })[0]).toBeDisabled();
     await pickSelect(screen, 'BU untuk ABC1', /^Pindah ke/);
     await save(user, /^Coba lagi/);
     await text('Tersimpan (data lama diperbarui)');
     expect(sent).toHaveLength(2);
     const [first, second] = sent as { rows: { clientId: string; sameDate?: string }[] }[];
     expect(second?.rows).toEqual([{ ...first?.rows[0], sameDate: 'move' }]);
+  }, 60_000);
+
+  test('dipilih tetap sesudah ditolak server: hasilnya ditulis masuk riwayat', async () => {
+    const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,X1\n', (row) =>
+      row.sameDate
+        ? { result: 'rechecked' }
+        : { result: 'invalid', message: 'Tanggal catat sama dengan BU GDG; pilih BU saat ini' },
+    );
+    await save(user, /^Simpan 1 baris/);
+    await pickSelect(screen, 'BU untuk ABC1', /^Tetap di/);
+    await save(user, /^Coba lagi/);
+    await text('Tersimpan (masuk riwayat)');
+  }, 60_000);
+
+  test('gerbang Barang Masuk tidak menolak baris yang hanya masuk riwayat atau sudah tercatat', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(
+      sent,
+      { ABC1: { outcome: 'history' }, ABC2: { outcome: 'create' }, ABC3: { outcome: 'skip' } },
+      'Serial Number,Tipe\nABC1,X1\nABC2,X1\nABC3,X1\n',
+      () => ({ result: 'created' }),
+      ['ABC1', 'ABC2', 'ABC3'],
+    );
+    await text('0 baru, 0 pindah BU, 0 diperbarui, 1 hanya masuk riwayat, 2 dilewati');
+    await text('Ditolak: Tipe seharusnya Y');
+    await text('Dilewati: sudah tercatat');
+    await save(user, /^Simpan 1 baris/);
+    await text('Tersimpan (masuk riwayat)');
+    expect(sent).toMatchObject([{ rows: [{ serial: 'ABC1' }] }]);
+  }, 60_000);
+
+  test('galat sementara pada baris terbaru menahan baris lama serial yang sama', async () => {
+    const sent: unknown[] = [];
+    let attempts = 0;
+    const user = await toReview(
+      sent,
+      {},
+      'Serial Number,Tipe,Tanggal\nDUA,X1,2026-01-05\nDUA,X1,2026-03-10\n',
+      () =>
+        attempts++ === 0 ? { result: 'error', message: 'Coba lagi nanti' } : { result: 'created' },
+    );
+    await save(user, /^Simpan 2 baris/);
+    await text('Coba lagi nanti');
+    expect(sent).toHaveLength(1);
+    expect((sent[0] as { rows: unknown[] }).rows).toMatchObject([{ testDate: '2026-03-10' }]);
+    await save(user, /^Coba lagi/);
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(
+      (sent as { rows: { testDate: string }[] }[]).map((request) =>
+        request.rows.map((row) => row.testDate),
+      ),
+    ).toEqual([['2026-03-10'], ['2026-03-10'], ['2026-01-05']]);
   }, 60_000);
 
   test('hanya 100 baris dirender; baris bermasalah didahulukan', async () => {

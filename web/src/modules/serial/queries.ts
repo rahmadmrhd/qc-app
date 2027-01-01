@@ -123,13 +123,34 @@ export function serialLookupQueryOptions(serial: string) {
 }
 
 /** Nasib tiap baris impor bila disimpan sekarang (maks. `SERIAL_LIMITS.batchRows` per permintaan). */
+/** Berkas 10.000 baris = 50 pratinjau; tanpa batas, semuanya dikirim bersamaan. */
+const PREVIEW_PARALLEL = 3;
+let previewActive = 0;
+const previewWaiting: (() => void)[] = [];
+
+async function limitedPreview<T>(signal: AbortSignal, job: () => Promise<T>): Promise<T> {
+  while (previewActive >= PREVIEW_PARALLEL) {
+    await new Promise<void>((resolve) => previewWaiting.push(resolve));
+  }
+  previewActive++;
+  try {
+    // BU atau berkas sudah berganti selagi antre.
+    signal.throwIfAborted();
+    return await job();
+  } finally {
+    previewActive--;
+    previewWaiting.shift()?.();
+  }
+}
+
 export function serialImportPreviewQueryOptions(
   buId: string,
   rows: readonly { serial: string; serial2?: string; testDate: string }[],
 ) {
   return queryOptions({
     queryKey: [...serialKeys.all, 'importPreview', buId, rows] as const,
-    queryFn: () => api('serials.importPreview', { buId, rows: [...rows] }),
+    queryFn: ({ signal }) =>
+      limitedPreview(signal, () => api('serials.importPreview', { buId, rows: [...rows] })),
     networkMode: 'always',
     staleTime: 0,
     gcTime: 0,
