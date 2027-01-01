@@ -2,7 +2,7 @@
 
 Tanggal: 2027-01-01. Status: menunggu persetujuan spek; mockup v4 dan aturan di bawah sudah disetujui pemilik produk 2027-01-01.
 
-Mengubah §7 spek `2026-12-26-revisi-ui-qc-dashboard-login-serial-design.md`. Aturan tanggal, pindah BU, dan pencatat di spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` tidak berubah.
+Mengubah §7 spek `2026-12-26-revisi-ui-qc-dashboard-login-serial-design.md`. Aturan tanggal, pindah BU, dan pencatat di spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` tetap; bagian 4 butir 11 (tanpa tombol buang baris) dan bagian 5 butir 5 (ganda tanggal sama dilewati) diubah oleh spek ini.
 
 ## 1. Tujuan
 
@@ -22,7 +22,9 @@ Halaman disamakan dengan Impor Barang Masuk (kartu, lencana, pemeriksaan tipe), 
 - **Angka:** sel angka Excel dan Google Spreadsheet dibaca dari **nilai mentahnya**, bukan tampilan sel, dan tabel menampilkan angka lengkap (permintaan pemilik produk 2027-01-01; pembacaan ini sudah dilakukan `resolveNumericMeta`). Yang tetap ditahan: teks notasi ilmiah yang memang tersimpan di berkas (mis. CSV berisi `4.50E+11`, digitnya sudah hilang) dan angka di atas 15 digit (Excel hanya menyimpan 15 digit).
 - `-` dan `N/A` dianggap kosong di SN 1 dan SN 2.
 
-Masalah di Langkah 1: notasi ilmiah, angka di atas 15 digit, dua nomor dalam satu sel, nomor tidak sah, tanggal tidak sah, catatan terlalu panjang, serial ganda (SN 1 dan tanggal sama). Baris tanpa SN 1 dan SN 2 dilewati dan tidak menahan. **Lanjut ditahan** sampai tiap baris bermasalah diperbaiki atau diabaikan.
+Masalah di Langkah 1: notasi ilmiah, angka di atas 15 digit, dua nomor dalam satu sel, nomor tidak sah, tanggal tidak sah, catatan terlalu panjang, serial ganda (SN 1 dan tanggal sama). Baris tanpa SN 1 dan SN 2 dilewati dan tidak menahan.
+
+"Dua nomor dalam satu sel" = sel SN berisi `/`, `;`, atau baris baru. Bila tanda itu memang bagian serial, pilih "Pakai apa adanya" (kecuali baris baru, yang wajib diperbaiki). **Lanjut ditahan** sampai tiap baris bermasalah diperbaiki atau diabaikan.
 
 ## 3. Langkah 2: "Data default dan tipe"
 
@@ -50,18 +52,19 @@ Dihitung sesudah tipe diketahui. Ganti tipe = hitung ulang.
 
 | Kasus | Perlakuan |
 |---|---|
-| Tipe 1 serial, SN 1 dan SN 2 terisi | Pakai SN 1. SN 2 dicoret, "SN 2 diabaikan", tidak dikirim dan tidak diperiksa |
+| Tipe 1 serial, SN 1 dan SN 2 terisi | Pakai SN 1. SN 2 dicoret, "SN 2 diabaikan": tidak dikirim saat simpan, tidak ikut cek format atau ganda, hanya dicek apakah sudah tercatat |
 | Tipe 1 serial, hanya SN 2 terisi | Pakai SN 2, "Dipakai dari SN 2" |
-| Tipe 2 serial, salah satu kosong atau keduanya sama | Ditahan: isi atau Abaikan |
-| Tipe 1 serial, SN 1 berbentuk MAC (12 heksadesimal) dan SN 2 terisi bukan MAC | Ditahan: Tukar, Pakai apa adanya, atau Abaikan |
+| Tipe 2 serial, salah satu kosong atau keduanya sama | Ditahan: isi atau Abaikan. Kecuali `importPreview` menjawab `skip` (sudah tercatat): dilewati, tidak menahan |
+| Tipe 1 serial, SN 1 berbentuk MAC (12 heksadesimal yang memuat huruf A-F atau ditulis dengan pemisah MAC) dan SN 2 terisi bukan MAC | Ditahan: Tukar, Pakai apa adanya, atau Abaikan |
 | SN 2 yang diabaikan sudah tercatat sebagai serial | Ditahan: Tetap simpan atau Abaikan (unitnya bisa tercatat dua kali) |
 
-Serial ganda diperiksa ulang atas **nomor final** (SN 2 yang diabaikan tidak ikut).
+Serial ganda diperiksa ulang atas **nomor final** (SN 2 yang diabaikan tidak ikut). Penahan "SN 2 kosong" dinilai **sesudah** pratinjau, jadi baris itu tetap dikirim ke pratinjau dengan nomor yang ada.
 
 ### 3.3 Keputusan dan Abaikan
 
 - **Simpan ditahan** selama ada tipe atau serial yang belum diputuskan (keputusan pemilik produk 2027-01-01; alasan: mencegah klik Simpan tanpa memeriksa hasil). Teks penahan menyebut jumlahnya.
 - **Abaikan** = baris tidak disimpan. Bisa per serial, per tipe (semua barisnya), dan per jenis masalah (mis. "Abaikan 12: SN 2 kosong"). Selalu bisa dibatalkan. Tidak ada "Abaikan semua".
+- Per jenis masalah juga ada "Tukar N", "Pakai apa adanya N", dan "Tetap simpan N", agar satu kesalahan kolom di ratusan baris tidak perlu diputuskan satu per satu.
 - Setiap keputusan **menampilkan hasilnya**: SN 2 yang diketik tampil di bawah SN 1; "Ubah" membuka lagi isian berisi nilainya; lencana menyebut keputusannya ("SN 2 diisi", "Ditukar", "Tetap di RTL", "Pindah ke DST"). Jangan hanya "Sudah diputuskan".
 - SN 2 ketikan yang tidak sah, sama dengan SN 1, atau ganda tetap menahan.
 - Mengedit baris atau mengganti tipe menghapus keputusan dan status abaikan baris itu.
@@ -88,7 +91,7 @@ Satu rute baca baru `serials.typeCheck` (POST, `serial: edit`):
 
 Alasan rute baru: `arrivals.checkSkus` butuh `arrival: edit` dan satu Brand.
 
-Cek "SN 2 yang diabaikan sudah tercatat" memakai `serials.importPreview` yang ada, dalam permintaan terpisah (agar tidak memengaruhi penilaian baris lain): hasil selain `create` dan `revive` = sudah tercatat. Tanpa perubahan server.
+Cek "SN 2 yang diabaikan sudah tercatat" memakai `serials.importPreview` yang ada, dalam permintaan terpisah (agar tidak memengaruhi penilaian baris lain): hasil selain `create` dan `revive` = sudah tercatat. Nomornya dibuat unik dulu, karena kemunculan kedua dalam satu kiriman terbaca `skip`. Cek ini dapat menggandakan jumlah permintaan pratinjau. Tanpa perubahan server.
 
 ## 6. Library tabel (hasil uji 2027-01-01)
 
@@ -101,7 +104,7 @@ Cek "SN 2 yang diabaikan sudah tercatat" memakai `serials.importPreview` yang ad
 
 Uji RevoGrid (elemen inti, di browser headless dengan CSP tanpa `unsafe-eval`): 10.000 baris tampil dalam sekitar 2,6 detik termasuk unduh dari CDN, 56 sel di DOM (virtualisasi), warna per sel, `select` di header, tempel 2x2, dan saring baris berjalan, tanpa pelanggaran CSP. Ukuran gabungan 119 KB gzip, potongan terbesar 26 KB (anggaran 600 KB).
 
-**Belum diuji, wajib di awal implementasi:** pembungkus React 19 di build Vite, sentuhan dan edit di ponsel nyata, desktop (`app://`), dan pembaca layar serta keyboard. Bila gagal, tanyakan pemilik produk.
+**Belum diuji, wajib di awal implementasi:** pembungkus React 19 di build Vite, sentuhan dan edit di ponsel nyata, edit dan tempel saat filter "Hanya bermasalah" aktif (tempelan tidak boleh mengenai baris tersembunyi), desktop (`app://`), dan pembaca layar serta keyboard. Bila gagal, tanyakan pemilik produk.
 
 Library dimuat malas dan dikeluarkan dari pra-cache PWA, seperti SheetJS.
 
