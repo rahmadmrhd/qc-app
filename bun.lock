@@ -68,6 +68,7 @@
         "@fontsource/poppins": "^5.3.0",
         "@lezer/highlight": "^1.2.5",
         "@pdf-lib/fontkit": "^1.1.1",
+        "@revolist/react-datagrid": "4.35.0",
         "@tailwindcss/vite": "^4.1.18",
         "@tanstack/react-form": "^1.33.5",
         "@tanstack/react-query": "^5.104.1",
@@ -676,6 +677,10 @@
     "@radix-ui/rect": ["@radix-ui/rect@1.1.3", "", {}, "sha512-JtyZR+mqgBibTo8xea3B6ZRmzZiM/YeVBtUkas6zMuXjAlfIFIW2FgqeM9eLyvEaYX66vr6DJMK+4U6LV0KhNw=="],
 
     "@reduxjs/toolkit": ["@reduxjs/toolkit@2.15.0", "", { "dependencies": { "@standard-schema/spec": "^1.0.0", "@standard-schema/utils": "^0.3.0", "immer": "^11.2.9", "redux": "^5.0.1", "redux-thunk": "^3.1.0", "reselect": "^5.1.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.9.0 || ^17.0.0 || ^18 || ^19", "react-redux": "^7.2.1 || ^8.1.3 || ^9.0.0" }, "optionalPeers": ["@types/react", "react", "react-redux"] }, "sha512-tHrFdR/AAbhhnL0/D3Abu60mAeyRqMAaq3pMeIKWRFWpzZek9LbGKk9J2U+Cl43FixzEDaYKk3zUoK7sFl98FA=="],
+
+    "@revolist/react-datagrid": ["@revolist/react-datagrid@4.35.0", "", { "dependencies": { "@revolist/revogrid": "4.35.0" } }, "sha512-fPtxFundZf1xUkN1cz3Q1+SlC0e8XTI4RqX4cb97aaNzPXWws3T0cN44DB7HCgi9ijcFzq2UHW+KR/iTX+fkbQ=="],
+
+    "@revolist/revogrid": ["@revolist/revogrid@4.35.0", "", {}, "sha512-xjqigrqUcuDGh0CDcIkclMSVbzPM4Y1Mih1VfPSJxjNonbPR0OPGhL2uuc5SRteIZr2Bcct/M+TQUxPMTm9PWw=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.13", "", { "os": "android", "cpu": "arm" }, "sha512-Vu/NICrgdRvUOeaJZIyB2FP63s6fO/4ud5l8dXmxDx9yDyn+mN0y+gsvsVviSli+T361Aqo0h46EuMoobrwawA=="],
 

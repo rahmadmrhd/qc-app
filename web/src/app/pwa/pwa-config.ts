@@ -81,6 +81,10 @@ export const pwaOptions: Partial<VitePWAOptions> = {
       'assets/use-qr-export-*.js',
       // Terminal Country Lock hanya berguna di desktop (aset lokal): tidak dipra-cache.
       'assets/terminal-xterm-*.js',
+      // Tabel impor Serial Number (`@revolist/react-datagrid`, dimuat malas): tidak dipra-cache agar anggaran tetap aman.
+      'assets/import-grid-*.js',
+      'assets/import-grid-*.css',
+      'assets/revogrid-*.js',
     ],
     importScripts: ['push-sw.js', 'sync-sw.js'],
     maximumFileSizeToCacheInBytes: PRECACHE_MAX_FILE_BYTES,

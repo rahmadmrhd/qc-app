@@ -51,11 +51,20 @@ export default defineConfig({
     chunkSizeWarningLimit: 1_000,
     rollupOptions: {
       output: {
-        // Nama tetap untuk potongan `pdf-lib` (bawaannya `es-*`), agar dapat dikecualikan dari pra-cache di `pwa-config.ts`.
-        chunkFileNames: (chunk) =>
-          chunk.moduleIds.some((id) => id.includes('/node_modules/pdf-lib/'))
-            ? 'assets/pdf-lib-[hash].js'
-            : 'assets/[name]-[hash].js',
+        // Nama tetap untuk potongan `pdf-lib` (bawaannya `es-*`) dan `@revolist/*` (bawaannya nama internal Stencil),
+        // agar dapat dikecualikan dari pra-cache di `pwa-config.ts`.
+        chunkFileNames: (chunk) => {
+          if (chunk.moduleIds.some((id) => id.includes('/node_modules/pdf-lib/'))) {
+            return 'assets/pdf-lib-[hash].js';
+          }
+          if (
+            chunk.name !== 'import-grid' &&
+            chunk.moduleIds.some((id) => id.includes('/node_modules/@revolist/'))
+          ) {
+            return 'assets/revogrid-[name]-[hash].js';
+          }
+          return 'assets/[name]-[hash].js';
+        },
       },
     },
   },
