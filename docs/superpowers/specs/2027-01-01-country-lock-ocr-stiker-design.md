@@ -1,0 +1,193 @@
+# Baca stiker (OCR) untuk kredensial Country Lock
+
+Tanggal 2027-01-01. Status: **menunggu persetujuan pemilik**.
+Melanjutkan spek workbench `2026-12-07-country-lock-workbench-design.md` §5.14 (rancangan OCR yang ditunda) dan spek bundel `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 65 dan 69. Menggantikan §6.5 spek desktop `2026-11-06-qc-desktop-country-lock-design.md` (Tesseract, kemunculan ke-7).
+
+Penanda: **[Pemilik]** = keputusan pemilik; **[Usulan]** = pilihan perancang, boleh dikoreksi.
+
+## 1. Tujuan dan alasan
+
+Password pabrik perangkat tercetak di stiker dengan huruf kecil dan acak. Operator mengetiknya satu per satu, lambat dan rawan salah. Kamera membacanya, lalu hasilnya masuk ke **antrean kredensial** yang sudah ada dan dicoba otomatis lewat SSH. Berlaku untuk mode Tunggal dan Multi [Pemilik].
+
+### Tujuan
+- G1. Kredensial dari stiker masuk antrean tanpa mengetik, lewat kamera komputer **atau** ponsel [Pemilik].
+- G2. Ponsel dan komputer menampilkan antrean yang sama dengan jeda yang tidak terasa [Pemilik].
+- G3. Karakter mirip (`0/O`, `1/l/I`, `8/B`, `2/Z`, `5/S`, `9/g`) tidak membuat operator buntu [Pemilik].
+- G4. Kamera komputer tetap berfungsi tanpa internet dan tanpa login [Usulan, mengikuti sifat Country Lock].
+
+### Bukan tujuan
+- Membaca serial, model, atau isi stiker selain username dan password.
+- Mengirim gambar dari ponsel ke komputer atau server. Hanya teks yang dikirim.
+- Menjalankan inject dari ponsel.
+- Dua ponsel sekaligus untuk satu komputer.
+- Paralel Mikrotik multi-port (dikerjakan sesudah ini [Pemilik]).
+
+### Yang dianggap gagal
+- Password masuk log, galat, database, audit, atau repositori.
+- Operator harus menebak mengapa stikernya tidak terbaca.
+
+## 2. Pendekatan
+
+### 2.1 Koneksi ponsel ke komputer
+| Pilihan | Untung | Rugi |
+|---|---|---|
+| **SSE + POST lewat server (dipilih)** [Pemilik 2027-01-01] | Pola, batas koneksi, dan jalur desktop sudah ada; nginx tidak diubah; sekitar 25-30 ms bolak-balik ke staging dari satu komputer | Ponsel dan komputer harus online dan login |
+| WebSocket lewat server | Satu koneksi dua arah | Ubah nginx manual, jalur server dan klien baru, jeda hampir sama |
+| WebRTC langsung | Jeda terkecil di Wi-Fi yang sama | Paling rumit, sering gagal beda jaringan, tetap butuh server untuk menyambungkan |
+
+### 2.2 Mesin OCR
+Diuji dengan stiker buatan (password acak 10 karakter, 40% huruf mirip, buram, miring, berbintik; 4 huruf; tinggi huruf 16-22 px). Angka ini **bukan** jaminan untuk stiker asli.
+
+| Model | Terbaca utuh per gambar | Ukuran model |
+|---|---|---|
+| **Deteksi PP-OCRv6 Tiny + pengenal PP-OCRv6 Small (dipilih)** | 72/80 (dua kali uji) | 23 MB |
+| PP-OCRv6 Small (keduanya) | 97/120 | 31 MB |
+| PP-OCRv5 mobile (deteksi) + English (pengenal) | 91/120 | 13 MB |
+| PP-OCRv6 Tiny | 63/120 | 6 MB |
+| Tesseract (aplikasi lama) | 40/120 | 5 MB |
+
+- Dipilih: pustaka `ppu-paddle-ocr` (MIT) di atas `onnxruntime-web`, deteksi PP-OCRv6 Tiny dan pengenal PP-OCRv6 Small (Apache-2.0) [Usulan]. Pemilik meminta akurasi tinggi; pengenal yang menentukan akurasi, deteksi kecil menghemat ukuran dan waktu. Contoh ujinya tidak sama dengan baris lain, jadi angkanya tidak bisa dibandingkan persis.
+- Ditolak: PARSeq, karena memakai konteks bahasa yang dapat "membetulkan" teks acak secara salah.
+- **Membaca berulang tidak memperbaiki huruf mirip.** Pada 48 password, 5 tetap salah walau bacaan yang sama menang (3 dari 5 gambar atau lebih), karena kamera konsisten salah di huruf yang sama. Karena itu ada §5 (kemungkinan lain).
+- Kecepatan `onnxruntime-web` WASM satu thread di komputer pengembang: deteksi 640x384 366 ms, 480x192 123 ms, pengenalan satu baris 107 ms. Ponsel belum diukur (§10).
+
+### 2.3 Letak penghubung di komputer
+- **Dipilih [Usulan]: renderer halaman Country Lock**, memakai proksi `app://qc/api/*` yang sudah ada. Renderer sudah memegang daftar antrean lengkap lewat `bridge.credentials`, dan token login tetap hanya di proses utama. Komputer tampil "online" hanya selama halaman Country Lock terbuka, sesuai kebutuhan.
+- Ditolak: proses utama, karena menambah kanal jembatan dan salinan logika antrean.
+
+## 3. Alur dan tampilan
+
+Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat milik pemilik). Yang mengikat adalah teks di bagian ini.
+
+### 3.1 Komputer
+- Di bagian **Kredensial** panel kontrol, di atas daftar antrean: saklar **Baca stiker (OCR)**. Bila menyala tampil pilihan sumber **Kamera komputer** | **Ponsel** dan baris **Format label** (§4). Saklar "Kredensial dinamis" di rancangan lama sudah tidak ada, jadi saklar OCR berdiri sendiri.
+- Saklar dan sumber terakhir diingat di komputer itu [Usulan]. Kamera komputer menyala lagi sendiri saat halaman dibuka hanya bila saklar terakhir menyala.
+- **Sumber Kamera komputer:** panel **Kamera OCR** tersendiri di area tengah (bukan dialog), berdampingan dengan panel web. Tetap tampil saat panel web disembunyikan, di Tunggal maupun Multi [Pemilik]. Isi: pilih kamera, putar 90 derajat, zoom, pesan status, daftar kandidat. Tombol X mematikan OCR.
+- **Sumber Ponsel:** tanpa panel kamera [Pemilik]; hanya satu baris status ("Belum ada ponsel", "Ponsel terhubung", "Ponsel terhubung, sedang membaca") dan tombol QR.
+- Selama saklar OCR menyala, dialog kredensial **tidak terbuka sendiri** sesudah login ditolak. Panel Kredensial menampilkan pemberitahuan dengan tombol **Ketik manual** yang membuka dialog itu [Usulan; mengecualikan keputusan pemilik 2026-12-28 selama OCR menyala].
+- Panel kamera tidak boleh tertutup penampil web perangkat (`WebContentsView`): keduanya wilayah tata letak terpisah.
+- Tiap baris antrean menampilkan username dan password apa adanya [Pemilik], asal (`OCR komputer`, `OCR ponsel`, `Manual`), dan keadaan: **Menunggu**, **Dicoba**, **Ditolak**, **Berhasil** + SN. Karakter rawan tertukar bergaris bawah kuning. Baris yang passwordnya dikoreksi menulis bacaan asalnya.
+
+### 3.2 Ponsel, halaman 1: koneksi dan antrean [Pemilik]
+- Rute `/baca-stiker`, butir menu **Baca Stiker** di bagian Operasional, hanya tampil di ponsel, izin `countrylock: view` [Usulan].
+- Belum terhubung: daftar komputer online milik akun yang sama, dan tombol **Scan QR di layar komputer**. Tidak ada komputer = petunjuk membuka halaman Country Lock di komputer.
+- Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Scan stiker**.
+- Komputer terakhir diingat; bila masih online, langsung tersambung lagi [Usulan].
+
+### 3.3 Ponsel, halaman 2: kamera OCR [Pemilik]
+- Layar penuh bergaya dialog kamera foto yang ada: tutup, nama komputer tujuan, senter, ganti kamera depan/belakang, zoom (rel dan cubit), ketuk untuk fokus, tombol **Selesai**, jumlah antrean.
+- Daftar kandidat dengan hitungan `n/5`. Layar ponsel dijaga tetap menyala selama kamera terbuka.
+- Tombol kembali ponsel menutup kamera dan kembali ke halaman 1.
+
+### 3.4 Satu kamera pada satu waktu [Usulan]
+- Membuka kamera ponsel memindah sumber di komputer ke Ponsel dan mematikan kamera komputer.
+- Memilih Kamera komputer menutup kamera ponsel dengan pesan "Kamera komputer sedang dipakai" dan tombol untuk mengambil alih.
+- Ponsel baru menggantikan ponsel lama; yang lama diberi tahu.
+
+### 3.5 Kandidat
+- Satu **bacaan** = satu gambar yang menghasilkan username (atau nilai tetap) dan password sekaligus. Kandidat dikelompokkan menurut pasangan username + password persis.
+- Pada **bacaan ke-5**, pasangan masuk antrean, daftar kandidat dikosongkan, ada pesan dan (di ponsel) getar [Pemilik untuk pola; angka 5 menggantikan kemunculan ke-7 aplikasi lama].
+- Tanpa bacaan sah selama **5 detik**, daftar kandidat dikosongkan, dengan hitung mundur terlihat [Pemilik untuk pola; 5 detik = aplikasi lama].
+- Mengetuk kandidat langsung memasukkannya ke antrean.
+- "Baris yang sama" = username sama dan password persis sama atau hanya berbeda di huruf mirip [Usulan]:
+  - baris masih **Menunggu**, **Dicoba**, atau **Berhasil**: tidak ditambah ("Sudah ada di antrean"); bila passwordnya berbeda di huruf mirip, bacaan baru menjadi alternatif pertama baris yang belum berhasil;
+  - baris **Ditolak**: bacaan baru menggantikan passwordnya, alternatif dibuat ulang, kembali ke Menunggu dan dicoba lagi. Memindai ulang adalah cara operator meminta coba lagi.
+- Paling banyak 3 kandidat teratas yang ditampilkan.
+- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**).
+
+## 4. Format label [Pemilik: cara aplikasi lama dipertahankan]
+
+- Dua isian: **Username** dan **Password**.
+- `{...}` = tulisan label yang dicari di stiker, beberapa pilihan dipisah `|`. Bawaan `{username|user}` dan `{password|pass|pw}`.
+- Tanpa `{}`, misalnya `admin` = nilai tetap; stiker tidak dicari untuk isian itu.
+- Besar kecil huruf pada label diabaikan. Pemisah `:`, `=`, `.`, `-`, atau spasi sesudah label diabaikan. Nilai boleh di kanan label atau tepat di bawahnya [Usulan].
+- Label dicocokkan sebagai kata utuh, label terpanjang menang, sehingga `pass` tidak memotong `password`.
+- Nilai adalah satu kata tanpa spasi. Simbol tidak dibuang (aplikasi lama memotongnya).
+- Isian Password wajib memakai `{}` [Usulan]; password tetap sudah dilayani kredensial bawaan Merk.
+- **Isi password**: "Huruf besar dan angka" (bawaan) atau "Huruf besar, kecil, dan angka". Pada pilihan pertama, huruf kecil hasil OCR diubah menjadi besar. Pilihan kedua ada karena format pabrik dapat berubah [Pemilik]; dalam uji, `l` sering terbaca `I`, sehingga 35/60 gambar terbaca utuh dibanding 54/60.
+- Disimpan **per Merk di komputer itu**, berlaku langsung; perubahan dari ponsel diteruskan ke komputer [Usulan]. Ganti Merk = format Merk itu yang dipakai, di ponsel juga.
+
+## 5. Kemungkinan lain untuk huruf mirip
+
+- Saat kandidat masuk antrean, dibuat paling banyak **3** password alternatif:
+  1. bacaan lain yang muncul di daftar kandidat dan hanya berbeda di huruf mirip, urut jumlah kemunculan;
+  2. lalu satu huruf ditukar, urut `0/O`, `1/I`, `8/B`, `5/S`, `2/Z` (pada "huruf besar, kecil, dan angka" ditambah `l/I/1`, `o/O/0`, `s/S/5`, `z/Z/2`, `9/g`).
+- Urutan percobaan di perangkat: bawaan Merk, semua password utama di antrean, kredensial yang diingat, baru alternatif. Alasan: alternatif adalah tebakan.
+- Paling banyak **6 percobaan alternatif** per perangkat per sesi IP [Usulan]. Sesudahnya berhenti dan menunggu operator.
+- Perubahan antrean atau kemajuan alternatif tidak boleh mengulang daftar dari awal: pasangan yang sudah ditolak perangkat itu pada sesi ini tidak dikirim lagi (di Tunggal sekarang daftar diulang tiap antrean berubah).
+- Alternatif hanya dicoba setelah login ditolak. Galat jaringan tidak memicunya.
+- Alternatif yang berhasil menjadi password baris itu, dan bacaan asalnya ditampilkan. Alternatif lainnya dibuang.
+- Alternatif tidak tampil sebagai baris antrean dan tidak dihitung dalam jumlah antrean. Keadaan "Ditolak" baru dipakai setelah semua alternatif ditolak; selama dicoba tertulis "Coba huruf mirip 1/3".
+- Mengubah baris secara manual membuang alternatifnya. Entri manual tidak punya alternatif.
+- Aturan lama antrean tetap: kedaluwarsa 30 menit sejak terakhir dipakai, entri yang sedang dipakai inject tidak dapat diubah atau dihapus (pembacaan perangkat mode Tunggal tidak menahan entri), dan kredensial yang terbukti diingat terenkripsi.
+- Keadaan baris di Multi: **Berhasil** bila pernah berhasil di satu perangkat; **Dicoba** bila sedang dipakai login; **Ditolak** bila percobaan terakhir ditolak dan belum pernah berhasil; selain itu **Menunggu**.
+
+## 6. Koneksi
+
+### 6.1 Peserta dan izin
+- Komputer mendaftar saat halaman Country Lock terbuka, saklar OCR menyala, dan akun sudah masuk [Usulan]. Identitasnya id acak per instalasi; namanya nama komputer Windows.
+- Ponsel memakai sesi web biasa. Keduanya wajib `countrylock: view`, diperiksa server pada tiap permintaan dan berkala pada aliran yang terbuka.
+- Belum masuk atau tanpa izin di komputer: sumber Ponsel nonaktif dengan alasan; Kamera komputer tetap bisa.
+
+### 6.2 Menyambungkan
+- **Akun sama:** ponsel memilih komputer dari daftar.
+- **QR:** berisi tautan `<APP_ORIGIN>/baca-stiker?kode=<acak>`, berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang.
+- Komputer dapat memutus ponsel. Setelah diputus, ponsel beda akun harus scan QR lagi.
+
+### 6.3 Pesan
+- Komputer adalah **sumber kebenaran** antrean. Ia mengirim potret utuh (mode, Merk, format, sumber, antrean beserta keadaannya) saat ponsel tersambung dan tiap berubah.
+- Ponsel mengirim perintah: tambah, ubah, hapus, ubah format, kamera dibuka/ditutup. Tidak ada perintah lain.
+- Server hanya meneruskan antara peserta sambungan yang sama. Server tidak menyimpan isi pesan, juga tidak di memori setelah diteruskan.
+- Tiap perintah ponsel punya id. Komputer membalas tiap id (diterima, sudah ada, atau ditolak beserta alasannya) dan mengabaikan id yang sudah diproses, juga setelah baris itu diubah atau dihapus. Ponsel menandai "Mengirim" dan mengirim ulang hanya id yang belum dibalas. Perintah tertunda hanya di memori halaman.
+- Menambah ulang pasangan yang sudah ada tidak dilakukan, karena di Multi itu memicu login ulang pada perangkat yang daftarnya sudah habis.
+- Mengubah atau menghapus dari ponsel berlaku sama seperti di komputer, termasuk membuang sandi yang diingat di disk [Usulan].
+- Aliran di komputer lewat proksi renderer adalah pemakaian baru (aliran notifikasi desktop memakai proses utama). Tidak memakai `Last-Event-ID`: tiap sambungan dimulai dengan potret utuh.
+- Aliran terputus = kedua sisi menyambung ulang sendiri; ponsel menulis "Menyambungkan lagi" dan tetap dapat membaca stiker.
+- Komputer dianggap offline setelah alirannya hilang 10 detik.
+- Asumsi yang sudah berlaku di notifikasi dipakai lagi: satu proses server, keadaan di memori, detak 5 detik. Batas koneksinya terpisah dari notifikasi agar tidak saling menutup.
+
+### 6.4 Batas
+Pesan maks. 64 KB; username 128 dan password 256 karakter tanpa karakter kontrol; antrean yang dikirim maks. 100 baris; 20 pesan per detik per sambungan.
+
+## 7. Jembatan desktop
+
+Versi 32 (sekarang 31), `UI_MIN_BRIDGE_VERSION` tetap 12. Jembatan lama = saklar OCR tidak tampil.
+- `credentials.add` menerima alternatif dan asal.
+- `credentials.list` memuat asal, keadaan, kemajuan alternatif, dan bacaan asal.
+- Nama komputer untuk daftar di ponsel.
+
+Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`, dipakai Tunggal dan Multi. Penguraian teks OCR menjadi pasangan dan hitungan kandidat juga murni dan dipakai komputer dan ponsel, satu definisi.
+
+## 8. Model dan pemuatan
+
+- Model, kamus, dan WASM OCR **tidak masuk manifest pembaruan UI desktop** [Usulan]. Di desktop ikut installer dan disajikan lewat `app://qc`; ponsel mengambilnya dari server QC. Alasan: pembaruan UI mengunduh ulang semua berkas manifest dengan batas 60 detik per berkas, sehingga installer lama akan ikut terbebani tiap pembaruan. Akibatnya mengganti model perlu installer baru. Tidak ada unduhan dari Hugging Face atau CDN saat aplikasi berjalan (bawaan pustaka menguduh dari sana dan harus dimatikan).
+- Berkas model (23 MB) disimpan di repositori dengan berkas lisensinya [Usulan: build production tidak boleh bergantung pada situs luar].
+- Dimuat hanya saat kamera OCR pertama dibuka, dengan kemajuan unduhan, lalu disimpan peramban. Tidak masuk pra-cache PWA; anggaran pra-cache tetap 5,5 MB.
+- OCR berjalan di Web Worker supaya kamera tetap lancar, satu gambar pada satu waktu, gambar terbaru yang diambil. CSP desktop tidak dilonggarkan selain yang dibutuhkan worker dari asal sendiri.
+- WebGPU dipakai hanya bila terbukti hasilnya sama dengan WASM; bila ragu, WASM.
+- Installer desktop bertambah sebesar model ditambah WASM.
+
+## 9. Keamanan dan privasi
+
+- Password melewati server lewat HTTPS, tidak ditulis ke database, log, audit, galat, atau `localStorage`. Ada tes sentinel yang menegakkannya.
+- Gambar kamera tidak pernah keluar dari perangkat yang membacanya.
+- Ponsel yang tersambung melihat semua password di antrean komputer. Ini sifat yang diminta ("sinkron dengan desktop") [Pemilik].
+- Daftar komputer hanya memuat milik akun sendiri. Id komputer, kode, atau bukti yang salah dijawab seragam "tidak ditemukan"; percobaan kode yang salah dibatasi lajunya.
+- Permintaan yang mengubah wajib header CSRF seperti rute lain. Semua respons `no-store`.
+- Komputer memvalidasi ulang setiap perintah ponsel; isinya diperlakukan sebagai data tak tepercaya.
+- Foto stiker asli tidak boleh masuk repositori (repositori publik).
+
+## 10. Pengujian dan gerbang
+
+- **Gerbang 1, sebelum mengerjakan UI:** percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Yang menunggu gerbang ponsel hanya UI ponsel; kamera komputer cukup diuji dengan webcam [Usulan].
+- Gerbang yang sama memastikan: `ppu-paddle-ocr` berjalan di Web Worker pada Chrome, Safari iOS, dan Electron; SSE dapat dibaca lewat `app://qc`; dan jeda login yang ditolak 4 kali berturut-turut di Mikrotik dan Ubiquiti tidak mengunci akun.
+- Tes murni: penguraian format, hitungan kandidat, pembersihan 5 detik, alternatif, urutan percobaan di Tunggal dan Multi.
+- Tes server: isolasi antarakun, kode sekali pakai, izin dicabut saat aliran terbuka, batas, sentinel password.
+- Tes web: sinkron dua arah, kirim ulang, ganti sumber, putus dan sambung.
+- Uji nyata dicatat di `docs/e2e-checklist-desktop.md` bagian baru.
+
+## 11. Yang diserahkan ke builder
+Nama rute dan bentuk pesan, struktur berkas, cara menyimpan alternatif di kolam, ukuran gambar dan jeda antar gambar OCR, tampilan rinci, dan urutan task. Fitur boleh dibagi dua PR: (1) kamera komputer, format, kandidat, alternatif; (2) ponsel.
+
+## 12. Dokumen yang ikut diubah
+Saat dikerjakan: §6.5 dan §9 spek desktop, §5.14 spek workbench, butir 65 dan 69 spek bundel, `CLAUDE.md`, checklist uji, fragmen changelog server dan desktop.
