@@ -6,6 +6,7 @@
 
 import {
   CREDENTIAL_TRY_BRIDGE_VERSION,
+  OCR_BRIDGE_VERSION,
   UNKNOWN_INJECT_MESSAGE,
 } from '@countrylock/bridge-channels';
 import type {
@@ -41,6 +42,7 @@ import { injectText, normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { holdAutoInject, runBusy } from '@/app/pwa/busy';
+import { newUuid } from '@/lib/uuid';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
 import {
   awaitingReboot,
@@ -198,6 +200,8 @@ export interface UseCountryLock {
    * `CREDENTIALS_EXHAUSTED_MESSAGE`; dialog kredensial LAMA tidak dibuka untuk kasus ini.
    */
   credentialsExhausted: boolean;
+  /** Jatah percobaan huruf mirip (6) habis untuk perangkat saat ini (`hint: 'similar-exhausted'`). */
+  similarExhausted: boolean;
   /** Ada perangkat tersambung dan aplikasinya bisa menguji kredensial lewat dialog. */
   canTestCredential: boolean;
   /**
@@ -323,6 +327,10 @@ function currentOf<T>(ref: { current: T }): T {
   return ref.current;
 }
 
+function credentialSignature(rows: readonly UseCredentials['rows'][number][]): string {
+  return JSON.stringify(rows.map((r) => [r.id, r.username, r.password, r.altTotal ?? 0]));
+}
+
 export function useCountryLock(
   bridge: QcBridge,
   draft: DraftRows,
@@ -333,6 +341,8 @@ export function useCountryLock(
   modeBlocker: string | null = null,
   /** Status batch Multi belum diketahui (baru dimuat ulang): pemeriksaan perangkat Tunggal ditunda. */
   multiUnknown = false,
+  /** Saklar OCR Scan menyala: dialog kredensial tidak terbuka sendiri sesudah login ditolak. */
+  ocrEnabled = false,
 ): UseCountryLock {
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -388,6 +398,14 @@ export function useCountryLock(
   const [progress, setProgress] = useState<InjectProgress | null>(null);
   const [credentialPrompt, setCredentialPrompt] = useState<CredentialPrompt | null>(null);
   const [credentialsExhausted, setCredentialsExhausted] = useState(false);
+  const [similarExhausted, setSimilarExhausted] = useState(false);
+  const supportsAttemptSession = (bridge?.version ?? 0) >= OCR_BRIDGE_VERSION;
+  const attemptSessionRef = useRef<string>(newUuid());
+  const rotateAttemptSession = useCallback(() => {
+    attemptSessionRef.current = newUuid();
+  }, []);
+  const ocrEnabledRef = useRef(ocrEnabled);
+  ocrEnabledRef.current = ocrEnabled;
 
   // Salinan sinkron untuk penjaga re-entry dan loop async (state React baru terlihat setelah render).
   const stateRef = useRef<SessionState>(INITIAL_SESSION);
@@ -473,6 +491,7 @@ export function useCountryLock(
   const tryingRef = useRef(false);
   const dismissedRef = useRef(false);
   const askCredential = useCallback(() => {
+    if (ocrEnabledRef.current) return;
     const target = tryTargetRef.current;
     if (!target || modeRef.current !== 'single') return;
     const key = `${target.host}|${routerRotationRef.current.status?.activePort ?? ''}`;
@@ -488,6 +507,7 @@ export function useCountryLock(
 
   const requestCredentials = useCallback((reason: string) => {
     deniedRef.current = true;
+    if (ocrEnabledRef.current) return;
     const { username, password } = credentialsRef.current;
     setCredentialPrompt({ username, password, reason });
   }, []);
@@ -575,11 +595,13 @@ export function useCountryLock(
       deniedRef.current = false;
       setCredentialPrompt(null);
       setCredentialsExhausted(false);
+      setSimilarExhausted(false);
+      rotateAttemptSession();
       setInfo(null);
       selectDevice(null);
       apply({ type: 'ping-device', ok: false, serial: '' });
     },
-    [apply, clearTipe, selectDevice],
+    [apply, clearTipe, selectDevice, rotateAttemptSession],
   );
 
   // --- Bundel berganti --------------------------------------------------------------------
@@ -660,6 +682,8 @@ export function useCountryLock(
     selectDevice(null);
     deniedRef.current = false;
     setCredentialsExhausted(false);
+    setSimilarExhausted(false);
+    rotateAttemptSession();
     if (singlePaused) {
       askedRef.current.clear();
       setCredentialPrompt(null);
@@ -709,13 +733,19 @@ export function useCountryLock(
           try {
             // Proses utama mengingat sandi per interface; jembatan lama menolak field ini.
             const port = canTryCredential ? routerRotationRef.current.status?.activePort : null;
-            result = await bridge.device.readInfo({ brand, host, ...(port ? { port } : {}) });
+            result = await bridge.device.readInfo({
+              brand,
+              host,
+              ...(port ? { port } : {}),
+              ...(supportsAttemptSession ? { attemptSession: attemptSessionRef.current } : {}),
+            });
           } catch {
             return; // dicoba lagi pada ping berikutnya
           }
           if (!alive) return;
           if (result.ok) {
             setCredentialsExhausted(false);
+            setSimilarExhausted(false);
             const used = result.credential;
             deviceRead(
               result.info,
@@ -727,6 +757,7 @@ export function useCountryLock(
             // ulang di bawah) atau perangkat/Merk berganti. Dialog kredensial LAMA tidak dibuka di sini.
             deniedRef.current = true;
             setCredentialsExhausted(true);
+            setSimilarExhausted(result.hint === 'similar-exhausted');
             if (canTryCredential) askCredential();
           }
           // UNAVAILABLE (SSH belum siap): dicoba lagi pada ping berikutnya.
@@ -787,6 +818,8 @@ export function useCountryLock(
           // Perangkat berikutnya di alamat pabrik yang sama harus ditanya lagi.
           askedRef.current.clear();
           setCredentialsExhausted(false);
+          setSimilarExhausted(false);
+          rotateAttemptSession();
         }
         const { injecting, serial } = stateRef.current;
         await sleep(nextPingDelayMs(kind, !injecting && serial === '' && !deniedRef.current));
@@ -813,6 +846,8 @@ export function useCountryLock(
     noteDevice,
     askCredential,
     canTryCredential,
+    supportsAttemptSession,
+    rotateAttemptSession,
   ]);
 
   // --- Interface aktif berpindah ----------------------------------------------------------
@@ -841,29 +876,36 @@ export function useCountryLock(
         return;
       }
     }
+    if (previous !== '' || movedTo === activePort) {
+      rotateAttemptSession();
+      deniedRef.current = false;
+      askedRef.current.clear();
+      setCredentialsExhausted(false);
+      setSimilarExhausted(false);
+    }
     if (!device || device.interface === activePort) return;
     // Alamat perangkat sama di semua interface: tanpa ini serial perangkat lama tetap dipakai bila perangkat di interface
     // baru langsung menjawab ping.
     apply({ type: 'ping-device', ok: false, serial: '' });
     setInfo(null);
     selectDevice(null);
-  }, [activePort, movedTo, apply, renameDevice, selectDevice]);
+  }, [activePort, movedTo, apply, renameDevice, selectDevice, rotateAttemptSession]);
 
-  // --- Percobaan ulang readInfo setelah kredensial ditambah/diubah (Task 13) --------------
-  // `credentialQueue.rows` berganti identitas setiap `onChange` (juga saat isinya kebetulan sama): dipakai hanya
-  // sebagai SINYAL "kolam berubah", bukan dibandingkan isinya. Hanya berefek bila `readInfo` sedang berhenti
-  // karena kredensial ditolak (`deniedRef.current`); mengubah kolam saat TIDAK ditolak tidak memicu pembacaan tambahan.
-  const credentialRows = credentialQueue.rows;
-  const previousCredentialRowsRef = useRef(credentialRows);
+  // --- Percobaan ulang readInfo setelah kredensial ditambah/diubah (Task 13, Task 9 OCR) ---
+  // Membandingkan tanda `(id, username, password, altTotal)` — BUKAN referensi `rows` — sehingga perubahan
+  // `state` baris saja (`waiting` -> `trying` -> `rejected`) tidak memanggil `readInfo` ulang terus-menerus.
+  const credentialSig = credentialSignature(credentialQueue.rows);
+  const previousCredentialSigRef = useRef(credentialSig);
   useEffect(() => {
     if (!credentialQueue.supported) return;
-    if (credentialRows === previousCredentialRowsRef.current) return;
-    previousCredentialRowsRef.current = credentialRows;
+    if (credentialSig === previousCredentialSigRef.current) return;
+    previousCredentialSigRef.current = credentialSig;
     if (!deniedRef.current) return;
     deniedRef.current = false;
     setCredentialsExhausted(false);
+    setSimilarExhausted(false);
     readInfoRef.current();
-  }, [credentialRows, credentialQueue.supported]);
+  }, [credentialSig, credentialQueue.supported]);
 
   // --- Loop ping router jump --------------------------------------------------------------
   useEffect(() => {
@@ -1045,6 +1087,7 @@ export function useCountryLock(
         // proses utama memakainya LANGSUNG untuk tahap `verifying`, tanpa menunggu bacaan baru pasca-skrip (skrip
         // inject rutin diakhiri reboot perangkat sehingga bacaan baru nyaris selalu time-out).
         knownInfo: { model: device.model, serial: device.serial, country: device.country },
+        ...(supportsAttemptSession ? { attemptSession: attemptSessionRef.current } : {}),
         // Bahan baris draft bila tampilan dimuat ulang sebelum hasilnya dicatat.
         ...(supportsSingleEvents(bridge)
           ? {
@@ -1252,6 +1295,7 @@ export function useCountryLock(
     advanceInterface,
     askCredential,
     canTryCredential,
+    supportsAttemptSession,
   ]);
 
   /** Tampilan tidak boleh dimuat ulang sendiri sampai hasilnya selesai dicatat, bukan hanya sampai SSH selesai. */
@@ -1622,6 +1666,7 @@ export function useCountryLock(
             askedRef.current.clear();
             deniedRef.current = false;
             setCredentialsExhausted(false);
+            setSimilarExhausted(false);
             setCredentialPrompt(null);
             readInfoRef.current();
           });
@@ -1674,6 +1719,7 @@ export function useCountryLock(
     credentialPrompt,
     credentialQueue,
     credentialsExhausted,
+    similarExhausted,
     canTestCredential: canTryCredential && state.devicePingable,
     injectBlocker: resumed ? RESUMED_BLOCK : injectBlocker,
     routerRotation,

@@ -2194,3 +2194,48 @@ describe('satu form, mode dipilih terakhir (spek 2026-12-31 bagian A)', () => {
     expect(await screen.findByText('Konfigurasi batch')).toBeInTheDocument();
   });
 });
+
+describe('Task 9: OCR Scan di halaman Country Lock', () => {
+  test('OCR menyala + PERMISSION_DENIED: tanpa dialog otomatis, tampil pemberitahuan dan tombol Ketik manual membukanya', async () => {
+    localStorage.setItem(
+      'qc.countrylock.ocr',
+      JSON.stringify({ enabled: true, cameraId: '', rotate: 0 }),
+    );
+    setup({
+      device: {
+        readInfo: async () => ({
+          ok: false as const,
+          error: 'PERMISSION_DENIED' as const,
+        }),
+      },
+    });
+    await selectBrandAndFirmware();
+
+    const manualBtn = await screen.findByRole('button', { name: 'Ketik manual' });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Kamera OCR')).toBeInTheDocument();
+
+    await userEvent.click(manualBtn);
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  test('jembatan 31: tanpa saklar OCR Scan dan readInfo tanpa attemptSession', async () => {
+    const readReqs: DeviceRequest[] = [];
+    setup({
+      version: 31,
+      device: {
+        readInfo: async (req) => {
+          readReqs.push(req);
+          return {
+            ok: true as const,
+            info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+          };
+        },
+      },
+    });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(readReqs.length).toBeGreaterThanOrEqual(1));
+    expect(screen.queryByRole('switch', { name: 'OCR Scan' })).not.toBeInTheDocument();
+    expect(readReqs[0]).not.toHaveProperty('attemptSession');
+  });
+});

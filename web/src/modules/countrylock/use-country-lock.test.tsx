@@ -1373,3 +1373,156 @@ describe('SN tergeser dari catatan perangkat (maks. 20) tetap diverifikasi', () 
     if (expected !== null) expect(injects).toBe(expected);
   });
 });
+
+describe('Task 9: pemicu baca ulang, attemptSession, dan OCR menyala', () => {
+  test('perubahan state baris saja tidak memanggil readInfo lagi; baris baru memanggilnya sekali', async () => {
+    const requests: DeviceRequest[] = [];
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async (req) => {
+          requests.push(req);
+          return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+        },
+      },
+    });
+    bridge.setCredentialEntries([
+      { id: 1, username: 'op', password: 'A0B', source: 'ocr-computer', state: 'waiting' },
+    ]);
+    const hook = renderHook(() => useLock(bridge));
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(true));
+    const initialCalls = requests.length;
+
+    // Perubahan state saja (waiting -> trying -> rejected) tidak boleh memicu readInfo lagi.
+    act(() =>
+      bridge.setCredentialEntries([
+        { id: 1, username: 'op', password: 'A0B', source: 'ocr-computer', state: 'trying' },
+      ]),
+    );
+    await waitFor(() => expect(hook.result.current.credentialQueue.rows[0]?.state).toBe('trying'));
+    act(() =>
+      bridge.setCredentialEntries([
+        { id: 1, username: 'op', password: 'A0B', source: 'ocr-computer', state: 'rejected' },
+      ]),
+    );
+    await waitFor(() =>
+      expect(hook.result.current.credentialQueue.rows[0]?.state).toBe('rejected'),
+    );
+    expect(requests.length).toBe(initialCalls);
+
+    // Baris baru memicu readInfo tepat sekali.
+    act(() =>
+      bridge.setCredentialEntries([
+        { id: 1, username: 'op', password: 'A0B', source: 'ocr-computer', state: 'rejected' },
+        { id: 2, username: 'op', password: 'C1D', source: 'ocr-computer', state: 'waiting' },
+      ]),
+    );
+    await waitFor(() => expect(requests.length).toBe(initialCalls + 1));
+  });
+
+  test('attemptSession sama selama terhubung, berubah sesudah ping putus lalu sambung, dan ikut di inject.run', async () => {
+    let pingOk = true;
+    let shouldFail = true;
+    const readReqs: DeviceRequest[] = [];
+    const bridge = createFakeBridge({
+      device: {
+        ping: async () =>
+          pingOk ? { ok: true, kind: 'success' as const } : { ok: false, kind: 'timeout' as const },
+        readInfo: async (req) => {
+          readReqs.push(req);
+          if (shouldFail) return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+          return {
+            ok: true as const,
+            info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+          };
+        },
+      },
+    });
+    const hook = renderHook(() => useLock(bridge));
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(readReqs.length).toBeGreaterThanOrEqual(1));
+    const firstSession = readReqs[0]?.attemptSession;
+    expect(firstSession).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
+    // Tambah kredensial selama masih terhubung -> attemptSession tetap sama.
+    shouldFail = false;
+    await act(async () => {
+      await hook.result.current.credentialQueue.add({ username: 'op', password: 'Sandi1' });
+    });
+    await waitFor(() => expect(hook.result.current.state.serial).toBe('ABC123'));
+    expect(readReqs.at(-1)?.attemptSession).toBe(firstSession);
+
+    // Inject mengirim attemptSession yang sama.
+    await act(async () => {
+      hook.result.current.actions.inject();
+    });
+    await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+    expect(bridge.injectRequests[0]?.attemptSession).toBe(firstSession);
+
+    // Ping putus lalu sambung lagi -> attemptSession baru.
+    pingOk = false;
+    await waitFor(() => expect(hook.result.current.state.devicePingable).toBe(false), {
+      timeout: 3000,
+    });
+    const countBeforeReconnect = readReqs.length;
+    pingOk = true;
+    await waitFor(() => expect(readReqs.length).toBeGreaterThan(countBeforeReconnect), {
+      timeout: 3000,
+    });
+    const nextSession = readReqs.at(-1)?.attemptSession;
+    expect(nextSession).toBeTruthy();
+    expect(nextSession).not.toBe(firstSession);
+  });
+
+  test('jembatan 31 tidak mengirim attemptSession pada readInfo maupun inject.run', async () => {
+    const readReqs: DeviceRequest[] = [];
+    const bridge = createFakeBridge({
+      version: 31,
+      device: {
+        readInfo: async (req) => {
+          readReqs.push(req);
+          return {
+            ok: true as const,
+            info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+          };
+        },
+      },
+    });
+    const hook = renderHook(() => useLock(bridge));
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(hook.result.current.state.serial).toBe('ABC123'));
+    expect(readReqs[0]).not.toHaveProperty('attemptSession');
+
+    await act(async () => {
+      hook.result.current.actions.inject();
+    });
+    await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+    expect(bridge.injectRequests[0]).not.toHaveProperty('attemptSession');
+  });
+
+  test('OCR menyala + PERMISSION_DENIED tidak membuka dialog otomatis; openCredentials tetap membukanya', async () => {
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async () => ({
+          ok: false as const,
+          error: 'PERMISSION_DENIED' as const,
+          hint: 'similar-exhausted' as const,
+        }),
+      },
+    });
+    const hook = renderHook(() =>
+      useCountryLock(bridge, useDraftRows(bridge), null, null, 'single', null, false, true),
+    );
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(true));
+    expect(hook.result.current.similarExhausted).toBe(true);
+    expect(hook.result.current.credentialPrompt).toBeNull();
+
+    act(() => hook.result.current.actions.openCredentials());
+    expect(hook.result.current.credentialPrompt).not.toBeNull();
+  });
+});

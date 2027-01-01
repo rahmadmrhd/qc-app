@@ -10,7 +10,9 @@
 // 2026-12-07, membalik rancangan awal "sandi tak pernah keluar dari proses utama"): kolam ini hanya menyimpan
 // kredensial router/perangkat Country Lock untuk operator tepercaya, bukan rahasia akun.
 
-import type { QcBridge } from '@countrylock/bridge-contract';
+import { OCR_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import type { CredentialListDto, QcBridge } from '@countrylock/bridge-contract';
+import type { ScanEntry, ScanOutcome } from '@countrylock/credentials/pool';
 import { useCallback, useEffect, useState } from 'react';
 
 /** Pesan galat `update`/`remove` saat proses utama menjawab `false` (id tak ada ATAU sedang dipegang inject yang
@@ -27,18 +29,26 @@ export function supportsCredentialQueue(bridge: QcBridge | null): bridge is QcBr
   );
 }
 
-export interface CredentialRow {
-  id: number;
-  username: string;
-  password: string;
-  devices?: { serial: string; mac?: string }[];
+/** Jembatan v32 (`OCR_BRIDGE_VERSION`) memiliki `credentials.addScan` dan `attemptSession`. */
+export function supportsOcrScan(bridge: QcBridge | null): bridge is QcBridge {
+  return (
+    bridge !== null &&
+    bridge.version >= OCR_BRIDGE_VERSION &&
+    typeof bridge.credentials === 'object' &&
+    bridge.credentials !== null &&
+    typeof bridge.credentials.addScan === 'function'
+  );
 }
+
+export type CredentialRow = CredentialListDto;
 
 export interface UseCredentials {
   supported: boolean;
+  ocrSupported: boolean;
   /** Sandi APA ADANYA (A4 dibatalkan 2026-12-07); urut sama dengan `credentialList()`. */
   rows: readonly CredentialRow[];
   add(c: { username: string; password: string }): Promise<void>;
+  addScan(entry: ScanEntry): Promise<ScanOutcome>;
   /** Menolak dengan `CREDENTIAL_HELD_MESSAGE` bila proses utama menjawab `false`. */
   update(id: number, c: { username: string; password: string }): Promise<void>;
   /** Menolak dengan `CREDENTIAL_HELD_MESSAGE` bila proses utama menjawab `false`. */
@@ -51,6 +61,7 @@ export interface UseCredentials {
  */
 export function useCredentials(bridge: QcBridge): UseCredentials {
   const supported = supportsCredentialQueue(bridge);
+  const ocrSupported = supportsOcrScan(bridge);
   const [rows, setRows] = useState<readonly CredentialRow[]>([]);
 
   useEffect(() => {
@@ -88,6 +99,14 @@ export function useCredentials(bridge: QcBridge): UseCredentials {
     [bridge, supported],
   );
 
+  const addScan = useCallback(
+    async (entry: ScanEntry): Promise<ScanOutcome> => {
+      if (!ocrSupported || typeof bridge.credentials.addScan !== 'function') return 'invalid';
+      return bridge.credentials.addScan(entry);
+    },
+    [bridge, ocrSupported],
+  );
+
   const update = useCallback(
     async (id: number, c: { username: string; password: string }) => {
       if (!supported) return;
@@ -106,5 +125,5 @@ export function useCredentials(bridge: QcBridge): UseCredentials {
     [bridge, supported],
   );
 
-  return { supported, rows, add, update, remove };
+  return { supported, ocrSupported, rows, add, addScan, update, remove };
 }

@@ -1,8 +1,9 @@
-// Bagian "Kredensial" di panel kontrol (Task 5, spek §5.4/§5.10): DAFTAR username+password (bukan hanya
-// jumlah seperti `MultiCredentialPanel` lama), dengan Tambah/Ubah/Hapus per baris. Sandi tampil APA ADANYA (A4
-// dibatalkan 2026-12-07, keputusan pemilik produk langsung): ini kredensial router/perangkat untuk operator
-// tepercaya, bukan rahasia akun; dialog "Ubah" menampilkan nilai tersimpan, bukan mulai kosong.
+// Bagian "Kredensial" di panel kontrol (Task 5, spek §5.4/§5.10, Task 9 OCR Scan): DAFTAR username+password,
+// dengan saklar OCR Scan + baris Format label (jembatan >= 32), pemberitahuan + tombol Ketik manual saat
+// login ditolak selama OCR menyala, asal/keadaan baris, garis bawah huruf rawan, dan bacaan asal.
 
+import type { LabelFormat } from '@countrylock/ocr/label-format';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { ActionButton } from '@/components/action-button';
 import {
@@ -14,33 +15,46 @@ import {
   FormDialogTitle,
 } from '@/components/form-dialog';
 import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hasControlChars } from '../../lib/safe-text';
+import type { CredentialRow } from '../../use-credentials';
+import { SimilarPassword } from '../ocr/similar-password';
 import { ControlSection } from './control-panel';
+
+export type { CredentialRow };
 
 /** Batas sama dengan skema kontrak jembatan (`MultiCredentialSchema`/`DeviceRequestSchema`, Task 15). */
 const USERNAME_MAX = 128;
 const PASSWORD_MAX = 256;
 
-export interface CredentialRow {
-  id: number;
-  username: string;
-  password: string;
-  /** Perangkat yang pernah berhasil masuk dengan pasangan ini. */
-  devices?: readonly { serial: string; mac?: string }[];
-}
-
 /** Badge perangkat per kredensial; selebihnya diringkas "+N". */
 const DEVICE_BADGES_MAX = 3;
+
+export interface OcrControlsProps {
+  enabled: boolean;
+  format: LabelFormat;
+  onToggle(enabled: boolean): void;
+  onEditFormat(): void;
+}
+
+export interface ManualCredentialNotice {
+  message: string;
+  onManual(): void;
+}
 
 export interface CredentialSectionProps {
   rows: readonly CredentialRow[];
   /** `credentialQueue.supported`: `false` = jembatan lebih lama dari Task 15, daftar/tombol diganti `unsupportedNote`. */
   supported: boolean;
   unsupportedNote?: string;
+  /** Hanya disediakan bila jembatan >= 32 (`OCR_BRIDGE_VERSION`). */
+  ocr?: OcrControlsProps;
+  /** Pemberitahuan saat OCR menyala dan login ditolak (pengganti dialog kredensial otomatis). */
+  manualNotice?: ManualCredentialNotice | null;
   onAdd(c: { username: string; password: string }): void;
   onUpdate(id: number, c: { username: string; password: string }): void;
   onRemove(id: number): void;
@@ -57,6 +71,26 @@ function usernameValid(value: string): boolean {
 
 function passwordValid(value: string): boolean {
   return value.length <= PASSWORD_MAX && !hasControlChars(value);
+}
+
+function rowStateBadge(row: CredentialRow): {
+  label: string;
+  color: 'secondary' | 'info' | 'warning' | 'destructive' | 'success';
+} {
+  if (row.state === 'trying') {
+    if (
+      row.altIndex !== undefined &&
+      row.altIndex > 0 &&
+      row.altTotal !== undefined &&
+      row.altTotal > 0
+    ) {
+      return { label: `Coba huruf mirip ${row.altIndex}/${row.altTotal}`, color: 'warning' };
+    }
+    return { label: 'Dicoba', color: 'info' };
+  }
+  if (row.state === 'rejected') return { label: 'Ditolak', color: 'destructive' };
+  if (row.state === 'success') return { label: 'Berhasil', color: 'success' };
+  return { label: 'Menunggu', color: 'secondary' };
 }
 
 /** Terpasang hanya saat dialog terbuka (`key` di pemanggil mengganti instance per sesi buka): isian selalu mulai dari
@@ -126,6 +160,8 @@ export function CredentialSection({
   rows,
   supported,
   unsupportedNote,
+  ocr,
+  manualNotice,
   onAdd,
   onUpdate,
   onRemove,
@@ -177,58 +213,157 @@ export function CredentialSection({
           <p className="text-sm text-muted-foreground">
             {unsupportedNote ?? 'Aplikasi perlu diperbarui untuk memakai kolam kredensial ini.'}
           </p>
-        ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Belum ada kredensial.</p>
         ) : (
-          <ul className="space-y-2">
-            {rows.map((row) => (
-              <li
-                key={row.id}
-                className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-mono text-sm">
-                    {row.username} / {row.password}
+          <div className="space-y-3">
+            {ocr ? (
+              <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="ocr-scan-switch" className="cursor-pointer text-sm font-medium">
+                    OCR Scan
+                  </Label>
+                  <button
+                    id="ocr-scan-switch"
+                    type="button"
+                    role="switch"
+                    aria-checked={ocr.enabled}
+                    onClick={() => ocr.onToggle(!ocr.enabled)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      ocr.enabled ? 'bg-primary' : 'bg-muted-foreground/30'
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`pointer-events-none block size-4 rounded-full bg-background shadow-sm transition-transform ${
+                        ocr.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {ocr.enabled ? (
+                  <div className="flex items-center justify-between gap-2 border-t pt-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-medium text-foreground">Format label</div>
+                      <div className="truncate font-mono text-muted-foreground">
+                        {ocr.format.username} / {ocr.format.password}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      color="secondary"
+                      onClick={ocr.onEditFormat}
+                    >
+                      Ubah format
+                    </Button>
                   </div>
-                  {row.devices?.length ? (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {row.devices.slice(0, DEVICE_BADGES_MAX).map((device) => (
-                        <span key={device.serial} className="flex flex-wrap gap-1">
-                          <Badge variant="soft" color="info" className="font-mono">
-                            SN {device.serial}
+                ) : null}
+              </div>
+            ) : null}
+
+            {manualNotice ? (
+              <Alert color="warning">
+                <TriangleAlert aria-hidden />
+                <AlertDescription className="space-y-2">
+                  <p>{manualNotice.message}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    color="primary"
+                    onClick={manualNotice.onManual}
+                  >
+                    Ketik manual
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {rows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Belum ada kredensial.</p>
+            ) : (
+              <ul className="space-y-2">
+                {rows.map((row) => {
+                  const status = rowStateBadge(row);
+                  const sourceLabel = row.source === 'ocr-computer' ? 'OCR komputer' : 'Manual';
+                  const charset =
+                    ocr?.format.charset ?? (/[a-z]/.test(row.password) ? 'mixed' : 'upper');
+                  const showSuccessSerial =
+                    row.state === 'success' &&
+                    Boolean(row.serial) &&
+                    !row.devices?.some((d) => d.serial === row.serial);
+                  return (
+                    <li
+                      key={row.id}
+                      className="flex items-start justify-between gap-2 rounded-md border px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="truncate font-mono text-sm">
+                          {row.source === 'ocr-computer' ? (
+                            <>
+                              {row.username} /{' '}
+                              <SimilarPassword password={row.password} charset={charset} />
+                            </>
+                          ) : (
+                            `${row.username} / ${row.password}`
+                          )}
+                        </div>
+                        {row.original ? (
+                          <p className="truncate font-mono text-xs text-muted-foreground">
+                            Bacaan awal: {row.original}
+                          </p>
+                        ) : null}
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant="soft" color="secondary">
+                            {sourceLabel}
                           </Badge>
-                          {device.mac ? (
-                            <Badge variant="soft" color="secondary" className="font-mono">
-                              MAC {device.mac}
+                          <Badge variant="soft" color={status.color}>
+                            {status.label}
+                          </Badge>
+                          {showSuccessSerial ? (
+                            <Badge variant="soft" color="info" className="font-mono">
+                              SN {row.serial}
                             </Badge>
                           ) : null}
-                        </span>
-                      ))}
-                      {row.devices.length > DEVICE_BADGES_MAX ? (
-                        <Badge variant="soft" color="secondary">
-                          +{row.devices.length - DEVICE_BADGES_MAX}
-                        </Badge>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <ActionButton
-                    action="edit"
-                    compact
-                    label={`Ubah ${row.username}`}
-                    onClick={() => setDialog({ kind: 'edit', id: row.id })}
-                  />
-                  <ActionButton
-                    action="delete"
-                    compact
-                    label={`Hapus ${row.username}`}
-                    onClick={() => onRemove(row.id)}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+                          {row.devices?.slice(0, DEVICE_BADGES_MAX).map((device) => (
+                            <span key={device.serial} className="flex flex-wrap gap-1">
+                              <Badge variant="soft" color="info" className="font-mono">
+                                SN {device.serial}
+                              </Badge>
+                              {device.mac ? (
+                                <Badge variant="soft" color="secondary" className="font-mono">
+                                  MAC {device.mac}
+                                </Badge>
+                              ) : null}
+                            </span>
+                          ))}
+                          {row.devices && row.devices.length > DEVICE_BADGES_MAX ? (
+                            <Badge variant="soft" color="secondary">
+                              +{row.devices.length - DEVICE_BADGES_MAX}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <ActionButton
+                          action="edit"
+                          compact
+                          label={`Ubah ${row.username}`}
+                          onClick={() => setDialog({ kind: 'edit', id: row.id })}
+                        />
+                        <ActionButton
+                          action="delete"
+                          compact
+                          label={`Hapus ${row.username}`}
+                          onClick={() => onRemove(row.id)}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         )}
       </ControlSection>
 
