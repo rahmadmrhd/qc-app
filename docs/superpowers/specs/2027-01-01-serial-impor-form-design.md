@@ -1,0 +1,114 @@
+# Rancangan halaman Impor Serial Number (`/serial/import`)
+
+Tanggal: 2027-01-01. Status: menunggu persetujuan spek; mockup v4 dan aturan di bawah sudah disetujui pemilik produk 2027-01-01.
+
+Mengubah §7 spek `2026-12-26-revisi-ui-qc-dashboard-login-serial-design.md`. Aturan tanggal, pindah BU, dan pencatat di spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` tidak berubah.
+
+## 1. Tujuan
+
+Halaman disamakan dengan Impor Barang Masuk (kartu, lencana, pemeriksaan tipe), isi berkas bisa dilihat dan diperbaiki di tempat, dan Simpan tidak bisa ditekan sebelum semua masalah diputuskan.
+
+## 2. Langkah 1: "File dan kolom"
+
+- Pemilih sumber dan isian susunan berkas tetap.
+- **Tabel seperti spreadsheet** (`@revolist/react-datagrid`):
+  - menampilkan **semua** baris dengan nomor baris Excel; baris tidak bisa ditambah atau dihapus;
+  - sel bisa diedit dan menerima tempelan banyak sel;
+  - sel bermasalah berwarna, dengan alasan di kolom "Pemeriksaan";
+  - pemilih peran kolom ada di header tabel (menggantikan `ColumnMapping` di halaman ini saja) dan berlaku untuk semua tab menurut judul kolom;
+  - filter "Hanya bermasalah".
+- **Tab berkas di bawah tabel:** ganti tampilan per tab, centang ikut diimpor, hari atau bulan tab, jumlah baris dan jumlah masalah.
+- Edit hanya mengubah data yang diimpor, bukan berkas asli. Edit disimpan menurut tab, nomor baris Excel, dan kolom asli. Mengedit sel membuang nilai angka mentah sel itu, sehingga teks baru yang dipakai.
+- **Angka:** sel angka Excel dan Google Spreadsheet dibaca dari **nilai mentahnya**, bukan tampilan sel, dan tabel menampilkan angka lengkap (permintaan pemilik produk 2027-01-01; pembacaan ini sudah dilakukan `resolveNumericMeta`). Yang tetap ditahan: teks notasi ilmiah yang memang tersimpan di berkas (mis. CSV berisi `4.50E+11`, digitnya sudah hilang) dan angka di atas 15 digit (Excel hanya menyimpan 15 digit).
+- `-` dan `N/A` dianggap kosong di SN 1 dan SN 2.
+
+Masalah di Langkah 1: notasi ilmiah, angka di atas 15 digit, dua nomor dalam satu sel, nomor tidak sah, tanggal tidak sah, catatan terlalu panjang, serial ganda (SN 1 dan tanggal sama). Baris tanpa SN 1 dan SN 2 dilewati dan tidak menahan. **Lanjut ditahan** sampai tiap baris bermasalah diperbaiki atau diabaikan.
+
+## 3. Langkah 2: "Data default dan tipe"
+
+Urutan kartu: **Data default** (isian sekarang, termasuk stiker per tipe), **Pemeriksaan tipe**, **Hasil per serial**.
+
+### 3.1 Pemeriksaan tipe
+
+Tabel di desktop, kartu di ponsel: tipe di file, jumlah serial, tipe di sistem, status, aksi.
+
+| Status | Aksi | Menahan Simpan |
+|---|---|---|
+| Cocok | tidak ada | tidak |
+| Beda penulisan | Samakan nama | tidak |
+| Dipetakan | Lepas | tidak |
+| Belum ada | saran, Pilih tipe yang ada, Buat tipe, Abaikan | ya |
+| Ada di beberapa merk | saran per merk, Pilih tipe yang ada, Abaikan | ya |
+
+- "Samakan nama" mengubah nama tipe di seluruh sistem, jadi pakai dialog konfirmasi. Hanya bagi `item: edit` pada semua BU item; selain itu tombol nonaktif dengan alasan.
+- "Buat tipe" membuka `ItemFormDialog` dengan aturan `serialItemCreateAccess`.
+- Pemetaan hanya berlaku selama impor itu, tidak disimpan.
+
+### 3.2 Nomor seri menurut jumlah serial per unit
+
+Dihitung sesudah tipe diketahui. Ganti tipe = hitung ulang.
+
+| Kasus | Perlakuan |
+|---|---|
+| Tipe 1 serial, SN 1 dan SN 2 terisi | Pakai SN 1. SN 2 dicoret, "SN 2 diabaikan", tidak dikirim dan tidak diperiksa |
+| Tipe 1 serial, hanya SN 2 terisi | Pakai SN 2, "Dipakai dari SN 2" |
+| Tipe 2 serial, salah satu kosong atau keduanya sama | Ditahan: isi atau Abaikan |
+| Tipe 1 serial, SN 1 berbentuk MAC (12 heksadesimal) dan SN 2 terisi bukan MAC | Ditahan: Tukar, Pakai apa adanya, atau Abaikan |
+| SN 2 yang diabaikan sudah tercatat sebagai serial | Ditahan: Tetap simpan atau Abaikan (unitnya bisa tercatat dua kali) |
+
+Serial ganda diperiksa ulang atas **nomor final** (SN 2 yang diabaikan tidak ikut).
+
+### 3.3 Keputusan dan Abaikan
+
+- **Simpan ditahan** selama ada tipe atau serial yang belum diputuskan (keputusan pemilik produk 2027-01-01; alasan: mencegah klik Simpan tanpa memeriksa hasil). Teks penahan menyebut jumlahnya.
+- **Abaikan** = baris tidak disimpan. Bisa per serial, per tipe (semua barisnya), dan per jenis masalah (mis. "Abaikan 12: SN 2 kosong"). Selalu bisa dibatalkan. Tidak ada "Abaikan semua".
+- Setiap keputusan **menampilkan hasilnya**: SN 2 yang diketik tampil di bawah SN 1; "Ubah" membuka lagi isian berisi nilainya; lencana menyebut keputusannya ("SN 2 diisi", "Ditukar", "Tetap di RTL", "Pindah ke DST"). Jangan hanya "Sudah diputuskan".
+- SN 2 ketikan yang tidak sah, sama dengan SN 1, atau ganda tetap menahan.
+- Mengedit baris atau mengganti tipe menghapus keputusan dan status abaikan baris itu.
+- Tanggal sama di BU lain: pilihan per serial dan pilihan untuk semua tetap ada.
+
+### 3.4 Hasil per serial
+
+100 baris per muat, yang perlu keputusan paling atas. Sesudah Simpan: tersimpan, diabaikan, ditolak server, dan belum terkirim dihitung terpisah; "Coba lagi" dan "Impor berkas lain" tetap.
+
+Urutan hitung: nilai berkas + edit → tipe → nomor final → serial ganda → `serials.importPreview`.
+
+## 4. Isian tidak boleh hilang
+
+Edit sel, Abaikan, dan keputusan bertahan saat pindah Langkah 1 dan 2. Semuanya dijaga `useUnsavedChanges` dan `leaveBlocker`. Ganti file atau ubah centang header yang membuang edit meminta konfirmasi.
+
+## 5. Server
+
+Satu rute baca baru `serials.typeCheck` (POST, `serial: edit`):
+
+- masukan: maks. 200 teks tipe per permintaan;
+- cakupan: Item aktif pada BU ber-`serial: edit` milik pengguna (sama dengan pencocokan sekarang), lintas merk;
+- keluaran per tipe: status (`match`, `warn`, `multi`, `missing`), item cocok atau maks. 5 saran (`itemId`, nama, `serialCount`), dan `canRename`;
+- kecocokan lewat `normalizeModelKey` atas tipe dan nama lain; fungsi saran di `arrival/resolve.ts` dipakai bersama, tidak disalin.
+
+Alasan rute baru: `arrivals.checkSkus` butuh `arrival: edit` dan satu Brand.
+
+Cek "SN 2 yang diabaikan sudah tercatat" memakai `serials.importPreview` yang ada, dalam permintaan terpisah (agar tidak memengaruhi penilaian baris lain): hasil selain `create` dan `revive` = sudah tercatat. Tanpa perubahan server.
+
+## 6. Library tabel (hasil uji 2027-01-01)
+
+| Library | Hasil |
+|---|---|
+| `react-datasheet-grid` 4.11.6 | **Gagal.** Dependensinya (`react-resize-detector` 7) mengimpor `findDOMNode` yang sudah dihapus di React 19 |
+| `@revolist/react-datagrid` 4.35.0 (MIT) | **Dipakai.** Lihat angka di bawah |
+| Handsontable | Tidak diuji: lisensi berbayar |
+| Glide Data Grid | Tidak diuji: belum mendukung React 19 |
+
+Uji RevoGrid (elemen inti, di browser headless dengan CSP tanpa `unsafe-eval`): 10.000 baris tampil dalam sekitar 2,6 detik termasuk unduh dari CDN, 56 sel di DOM (virtualisasi), warna per sel, `select` di header, tempel 2x2, dan saring baris berjalan, tanpa pelanggaran CSP. Ukuran gabungan 119 KB gzip, potongan terbesar 26 KB (anggaran 600 KB).
+
+**Belum diuji, wajib di awal implementasi:** pembungkus React 19 di build Vite, sentuhan dan edit di ponsel nyata, desktop (`app://`), dan pembaca layar serta keyboard. Bila gagal, tanyakan pemilik produk.
+
+Library dimuat malas dan dikeluarkan dari pra-cache PWA, seperti SheetJS.
+
+## 7. Tidak termasuk
+
+Undo dan redo di tabel (fitur berbayar RevoGrid), tambah atau hapus baris, unduh kembali berkas yang sudah diedit, dan perubahan pada Impor Barang Masuk.
+
+## 8. Tes
+
+`sheet-import` (pemisahan nilai mentah, SN 1 kosong, `N/A`), aturan nomor per jumlah serial, penahan Lanjut dan Simpan, `import-save`, `import-verify`, `import-page` (tabel digantikan tiruan), rute `serials.typeCheck` (izin, cakupan BU, beberapa merk, `canRename`), potret kontrak. Fragmen changelog `server` dan `desktop`, butir impor di `CLAUDE.md`, dan `docs/e2e-checklist.md` diperbarui bersama kodenya.
