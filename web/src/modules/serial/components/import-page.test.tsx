@@ -359,4 +359,50 @@ describe('SerialImportPage', () => {
     await expect(toReview([], {}, `Serial Number,Tipe\n${lines.join('\n')}\n`)).rejects.toThrow();
     expect(screen.getByText(/maksimal 10000 per impor/)).toBeInTheDocument();
   }, 60_000);
+
+  const pairCsv = (count: number) =>
+    `Serial Number,Tipe\n${Array.from({ length: count }, (_, i) => `N${i},X1`).join('\n')}\n`;
+
+  test('mengisi SN 2 satu baris pada 600 baris hanya meminta ulang satu potongan', async () => {
+    itemRule = { serialCount: 2 };
+    vi.mocked(api).mockClear();
+    const user = await toReview([], {}, pairCsv(600));
+    await text(/600 dilewati$/);
+    expect(previewed()).toHaveLength(3);
+    await user.type(screen.getByRole('textbox', { name: 'SN 2 untuk N0' }), 'ZZ0{Enter}');
+    await text(/^1 baru, .*599 dilewati$/);
+    // Gerbang Barang Masuk berjeda 300 ms; sesudahnya tak boleh ada permintaan susulan.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(previewed()).toHaveLength(4);
+    // Ganti BU tetap memeriksa ulang semuanya.
+    await pickLink(screen, /Business Unit/, /Dua/);
+    await vi.waitFor(() => expect(previewed()).toHaveLength(7));
+  }, 120_000);
+
+  test('Tipe dua nomor tanpa SN 2 yang sudah tercatat: dilewati, tanpa kolom isian', async () => {
+    itemRule = { serialCount: 2 };
+    const sent: unknown[] = [];
+    const user = await toReview(sent, { ABC1: { outcome: 'skip' } }, undefined, () => ({
+      result: 'created',
+    }));
+    await text('Dilewati: sudah tercatat');
+    expect(screen.queryByRole('textbox', { name: 'SN 2 untuk ABC1' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Ditolak: Tipe berpasangan: isi SN 2 di baris ini')).toHaveLength(1);
+    await user.type(screen.getByRole('textbox', { name: 'SN 2 untuk ABC2' }), 'ZZ2{Enter}');
+    await save(user, /^Simpan 1 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect((sent[0] as { rows: { serial: string }[] }).rows.map((row) => row.serial)).toEqual([
+      'ABC2',
+    ]);
+  }, 60_000);
+
+  test('kembali ke langkah 1 lalu Lanjut memeriksa ulang data tersimpan', async () => {
+    vi.mocked(api).mockClear();
+    const user = await toReview([]);
+    await text(/^2 baru/);
+    expect(previewed()).toHaveLength(1);
+    await user.click(screen.getAllByRole('button', { name: /Kembali/ })[0] as HTMLElement);
+    await user.click(screen.getAllByRole('button', { name: 'Lanjut' })[0] as HTMLElement);
+    await vi.waitFor(() => expect(previewed()).toHaveLength(2));
+  }, 60_000);
 });

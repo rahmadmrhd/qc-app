@@ -347,9 +347,12 @@ export function SerialImportPage() {
   };
   const candidates = newestFirst(rows);
   // Server merantai baris bernomor sama dalam satu permintaan pratinjau, jadi baris yang mungkin ditolak diminta
-  // terpisah, satu baris per nomor.
+  // terpisah, satu baris per nomor. Baris yang SN 2-nya diisi di sini tetap di kelompok itu, terisi atau belum, agar
+  // batas potongan tidak bergeser (hanya potongan baris itu yang diminta ulang).
   const mayBeRejected = new Set(
-    candidates.filter((row) => rejectionFor(row, 'create') !== null).map((row) => row.clientId),
+    candidates
+      .filter((row) => needsSecond.has(row.clientId) || rejectionFor(row, 'create') !== null)
+      .map((row) => row.clientId),
   );
   const previewChunks = [
     ...importChunks(candidates.filter((row) => !mayBeRejected.has(row.clientId))),
@@ -672,7 +675,15 @@ export function SerialImportPage() {
             color="secondary"
             disabled={preparing}
             // Setelah kiriman pertama isian terkunci; satu-satunya jalan mundur adalah berkas baru.
-            onClick={payload ? reset : () => setStep(1)}
+            onClick={
+              payload
+                ? reset
+                : () => {
+                    // Lepas kueri pratinjau: "Lanjut" lagi harus memeriksa ulang, bukan memakai jawaban lama.
+                    setRows([]);
+                    setStep(1);
+                  }
+            }
           >
             {payload ? 'Impor berkas lain' : 'Kembali'}
           </Button>
@@ -894,7 +905,8 @@ export function SerialImportPage() {
                     return (
                       <tr key={row.clientId}>
                         <td className="border-b px-3 py-2 font-mono text-xs break-all">
-                          {needsSecond.has(row.clientId) ? (
+                          {needsSecond.has(row.clientId) &&
+                          (row.serial2 !== undefined || outcomeOf(row.clientId) !== 'skip') ? (
                             <>
                               {row.serial}
                               <SecondSerialInput

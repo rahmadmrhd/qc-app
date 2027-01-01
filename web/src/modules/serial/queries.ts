@@ -152,7 +152,10 @@ export function serialImportPreviewQueryOptions(
     queryFn: ({ signal }) =>
       limitedPreview(signal, () => api('serials.importPreview', { buId, rows: [...rows] })),
     networkMode: 'always',
-    staleTime: 0,
+    // Selama kuncinya sama (BU dan isi baris), kueri yang sempat dimatikan (gerbang Barang Masuk) tidak diulang.
+    // Tidak menjadi basi sesudah simpan: halaman tak memakai pratinjau lagi, dan `gcTime: 0` membuangnya begitu baris
+    // dikosongkan atau halaman ditutup.
+    staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
     retry: false,
     refetchInterval: false,

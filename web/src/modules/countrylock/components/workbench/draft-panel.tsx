@@ -6,7 +6,15 @@ import type { SerialItemQcFormDto } from '@shared/contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { proofMinimumOf } from '@shared/serials';
 import { ClipboardList } from 'lucide-react';
-import { type CSSProperties, memo, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
@@ -14,6 +22,7 @@ import { ConfirmRemoveDialog } from '@/modules/serial/components/confirm-remove-
 import { DraftList } from '@/modules/serial/components/draft-list';
 import { SelectionBar } from '@/modules/serial/components/selection-bar';
 import type { DraftControl, StagingRow } from '@/modules/serial/lib/draft';
+import { sendingRows, subscribeSending } from '@/modules/serial/lib/saved-rows';
 import { discardProofPhotos } from '@/modules/serial/queries';
 import { catalogQcFormOf } from '../../lib/catalog-options';
 import { DraftRecordList } from '../record-dialog';
@@ -89,6 +98,8 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
   const [removing, setRemoving] = useState<readonly StagingRow[]>([]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  // Kiriman yang belum dijawab (sesi habis di tengah Simpan): barisnya tidak boleh dihapus dari sini juga.
+  const lockedIds = useSyncExternalStore(subscribeSending, sendingRows);
 
   // Syarat foto dan Form QC per Tipe dari katalog lokal: belum tentu sudah tertulis di baris draft.
   const { shown, forms } = useMemo(() => {
@@ -113,16 +124,21 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
 
   const selectMany = useCallback(
     (ids: readonly string[], selected: boolean) => {
-      const target = new Set(ids);
+      const target = new Set(ids.filter((id) => !sendingRows().has(id)));
       replace((current) =>
         current.map((row) => (target.has(row.clientId) ? { ...row, selected } : row)),
       );
     },
     [replace],
   );
-  const selected = rows.filter((row) => row.selected);
+  const selected = rows.filter((row) => row.selected && !lockedIds.has(row.clientId));
 
-  function remove(removing: readonly StagingRow[]) {
+  function remove(requested: readonly StagingRow[]) {
+    const removing = requested.filter((row) => !sendingRows().has(row.clientId));
+    if (removing.length === 0) {
+      setRemoving([]);
+      return;
+    }
     const ids = new Set(removing.map((row) => row.clientId));
     void discardProofPhotos(removing.flatMap((row) => row.proofPhotos.map((photo) => photo.id)));
     replace((current) => current.filter((row) => !ids.has(row.clientId)));
@@ -153,6 +169,7 @@ const ReadOnlyDraft = memo(function ReadOnlyDraft({
         desktop={desktop}
         pageSize={100}
         readOnly
+        lockedIds={lockedIds}
         rows={shown}
         qcFormByItem={forms}
         onSelect={(id, on) => selectMany([id], on)}

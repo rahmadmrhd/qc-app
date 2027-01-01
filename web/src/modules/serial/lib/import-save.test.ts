@@ -182,3 +182,10 @@ test('nextWave: baris lama serial yang sama menunggu yang terbaru berhasil pasti
   expect(ids([], ['a', 'c'])).toEqual([]);
   expect(ids(['a', 'c'])).toEqual(['b', 'd']);
 });
+
+test('rejectionOf: baris yang sudah tercatat tidak diminta SN 2', () => {
+  const pair = { serialCount: 2 as const };
+  expect(rejectionOf({}, pair, null, 'skip')).toBeNull();
+  expect(rejectionOf({}, pair, null, 'recheck')).toMatch(/isi SN 2/);
+  expect(rejectionOf({}, pair, null, undefined)).toMatch(/isi SN 2/);
+});

@@ -17,7 +17,7 @@ vi.mock('@/lib/api', () => ({ api: apiMock }));
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 
-import { RecordPage } from './record-page';
+import { RecordPage, type RecordPageHandle } from './record-page';
 
 const account = (email: string) =>
   ({
@@ -364,4 +364,25 @@ test('gerbang Barang Masuk tidak membuang baris terkunci; dibuang sesudah kirima
   await waitFor(() => expect(serialInput('LIMA')).not.toBeInTheDocument());
   expect(rejected).toHaveBeenCalled();
   rejected.mockRestore();
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
+});
+
+test('Simpan dari penjaga keluar saat semua baris masih dikirim memberi tahu', async () => {
+  await saveStored([makeRow('DELAPAN', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  const handleRef: { current: RecordPageHandle | null } = { current: null };
+  const warned = vi.spyOn(toast, 'warning');
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecordPage handleRef={handleRef} />
+    </QueryClientProvider>,
+  );
+  await ready();
+  await expect(handleRef.current?.save()).resolves.toBe(false);
+  expect(warned).toHaveBeenCalledWith(expect.stringContaining('masih dikirim'), expect.anything());
+  expect(held).toHaveLength(1);
+  warned.mockRestore();
+  held[0]?.resolve();
+  await waitFor(() => expect(serialInput('DELAPAN')).not.toBeInTheDocument());
 });

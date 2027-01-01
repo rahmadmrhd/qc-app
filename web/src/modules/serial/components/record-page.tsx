@@ -1971,6 +1971,14 @@ function RecordPageInner({
 
   /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
   async function handleSave(external = false): Promise<boolean> {
+    // Semua baris menunggu jawaban kiriman lama: "Simpan dulu" pada penjaga keluar tak boleh diam.
+    const sent = sendingRows();
+    if (rowsRef.current.length > 0 && rowsRef.current.every((row) => sent.has(row.clientId))) {
+      toast.warning('Baris masih dikirim. Tunggu sampai server menjawab, lalu simpan lagi.', {
+        id: SAVE_TOAST_ID,
+      });
+      return false;
+    }
     if (saving || importing || preparingRef.current || !lockSave(saveToken)) return false;
     try {
       return await handleSaveLocked(external);

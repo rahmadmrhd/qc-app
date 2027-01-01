@@ -28,13 +28,17 @@ export function importRejection(
 /** Hasil yang membuat atau mengubah catatan serial; hanya ini yang terkena gerbang Barang Masuk (sama dengan server). */
 const CHANGES_RECORD: ReadonlySet<EntryOutcome> = new Set(['create', 'revive', 'recheck', 'move']);
 
-/** Alasan baris tidak dikirim. `outcome` `undefined` = belum dipratinjau. Aturan Item berlaku untuk semua baris. */
+/**
+ * Alasan baris tidak dikirim. `outcome` `undefined` = belum dipratinjau. Aturan Item berlaku untuk semua baris, kecuali
+ * SN 2 kosong pada baris yang sudah tercatat (`skip`): baris itu memang tidak dikirim.
+ */
 export function rejectionOf(
   row: SecondNumber,
   item: ImportItemRule | undefined,
   gateReason: string | null,
   outcome: EntryOutcome | undefined,
 ): string | null {
+  if (outcome === 'skip' && item?.serialCount === 2 && !row.serial2) return null;
   return importRejection(row, item) ?? (outcome && CHANGES_RECORD.has(outcome) ? gateReason : null);
 }
 
