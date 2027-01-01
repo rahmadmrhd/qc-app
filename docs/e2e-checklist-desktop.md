@@ -668,3 +668,18 @@ Spek `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.m
 | PD5 | Punya draft lama di `localStorage` (versi sebelumnya), buka `/serial/new` sebagai pemiliknya | Baris masuk draft bersama sekali, pencatat = akun itu, tanpa ganda |
 | PD6 | Putus jaringan, inject lebih dari 12 jam sejak terakhir tersambung | Baris tanpa pencatat; disimpan dengan izin penyimpan |
 | PD7 | Ekspor `.qcsn` dari draft berpencatat, buka berkasnya | Tidak memuat bukti pencatat |
+
+## Y. OCR Scan, kamera komputer (2027-01-01; BELUM diuji)
+
+Spek `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md`. Butuh webcam, stiker asli, dan perangkat uji.
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| OC1 | Nyalakan saklar OCR Scan, tunjukkan stiker asli tiap Merk ke webcam | Username dan password terbaca, masuk antrean dengan lencana "OCR komputer" |
+| OC2 | Tanpa internet dan tanpa login, ulangi OC1 | Tetap membaca |
+| OC3 | Pasang lewat installer, ulangi OC1 | Model termuat dari aplikasi terpasang, tanpa galat |
+| OC4 | Desktop lama dengan UI baru | Saklar OCR Scan tidak tampil |
+| OC5 | Panel web disembunyikan, mode Tunggal dan Multi | Panel Kamera OCR tetap tampil |
+| OC6 | Password dengan huruf mirip (mis. 0/O) terbaca salah | Alternatif dicoba; yang berhasil menggantikan password baris |
+| OC7 | Kasus terburuk: bawaan + antrean + diingat + 6 alternatif semuanya ditolak, Mikrotik dan Ubiquiti | Akun perangkat tidak terkunci |
+| OC8 | Stiker yang sudah ditolak tetap di depan kamera | Tidak ada percobaan login baru |
