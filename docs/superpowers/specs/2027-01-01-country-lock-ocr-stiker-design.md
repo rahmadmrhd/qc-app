@@ -1,4 +1,4 @@
-# Baca stiker (OCR) untuk kredensial Country Lock
+# OCR Scan untuk kredensial Country Lock
 
 Tanggal 2027-01-01. Status: **menunggu persetujuan pemilik**.
 Melanjutkan spek workbench `2026-12-07-country-lock-workbench-design.md` §5.14 (rancangan OCR yang ditunda) dan spek bundel `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 65 dan 69. Menggantikan §6.5 spek desktop `2026-11-06-qc-desktop-country-lock-design.md` (Tesseract, kemunculan ke-7).
@@ -60,7 +60,7 @@ Diuji dengan stiker buatan (password acak 10 karakter, 40% huruf mirip, buram, m
 Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat milik pemilik). Yang mengikat adalah teks di bagian ini.
 
 ### 3.1 Komputer
-- Di bagian **Kredensial** panel kontrol, di atas daftar antrean: saklar **Baca stiker (OCR)**. Bila menyala tampil pilihan sumber **Kamera komputer** | **Ponsel** dan baris **Format label** (§4). Saklar "Kredensial dinamis" di rancangan lama sudah tidak ada, jadi saklar OCR berdiri sendiri.
+- Di bagian **Kredensial** panel kontrol, di atas daftar antrean: saklar **OCR Scan**. Bila menyala tampil pilihan sumber **Kamera komputer** | **Ponsel** dan baris **Format label** (§4). Saklar "Kredensial dinamis" di rancangan lama sudah tidak ada, jadi saklar OCR berdiri sendiri.
 - Saklar dan sumber terakhir diingat di komputer itu [Usulan]. Kamera komputer menyala lagi sendiri saat halaman dibuka hanya bila saklar terakhir menyala.
 - **Sumber Kamera komputer:** panel **Kamera OCR** tersendiri di area tengah (bukan dialog), berdampingan dengan panel web. Tetap tampil saat panel web disembunyikan, di Tunggal maupun Multi [Pemilik]. Isi: pilih kamera, putar 90 derajat, zoom, pesan status, daftar kandidat. Tombol X mematikan OCR.
 - **Sumber Ponsel:** tanpa panel kamera [Pemilik]; hanya satu baris status ("Belum ada ponsel", "Ponsel terhubung", "Ponsel terhubung, sedang membaca") dan tombol QR.
@@ -69,9 +69,9 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Tiap baris antrean menampilkan username dan password apa adanya [Pemilik], asal (`OCR komputer`, `OCR ponsel`, `Manual`), dan keadaan: **Menunggu**, **Dicoba**, **Ditolak**, **Berhasil** + SN. Karakter rawan tertukar bergaris bawah kuning. Baris yang passwordnya dikoreksi menulis bacaan asalnya.
 
 ### 3.2 Ponsel, halaman 1: koneksi dan antrean [Pemilik]
-- Rute `/baca-stiker`, butir menu **Baca Stiker** di bagian Operasional, hanya tampil di ponsel, izin `countrylock: view` [Usulan].
+- Rute `/ocr-scan`, butir menu **OCR Scan** di bagian Operasional, hanya tampil di ponsel, izin `countrylock: view` [Usulan].
 - Belum terhubung: daftar komputer online milik akun yang sama, dan tombol **Scan QR di layar komputer**. Tidak ada komputer = petunjuk membuka halaman Country Lock di komputer.
-- Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Scan stiker**.
+- Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Mulai scan**.
 - Komputer terakhir diingat; bila masih online, langsung tersambung lagi [Usulan].
 
 ### 3.3 Ponsel, halaman 2: kamera OCR [Pemilik]
@@ -135,7 +135,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 
 ### 6.2 Menyambungkan
 - **Akun sama:** ponsel memilih komputer dari daftar.
-- **QR:** berisi tautan `<APP_ORIGIN>/baca-stiker?kode=<acak>`, berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang.
+- **QR:** berisi tautan `<APP_ORIGIN>/ocr-scan?code=<acak>`, berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang.
 - Komputer dapat memutus ponsel. Setelah diputus, ponsel beda akun harus scan QR lagi.
 
 ### 6.3 Pesan
