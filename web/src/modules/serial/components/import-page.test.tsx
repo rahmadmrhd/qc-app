@@ -105,6 +105,16 @@ describe('SerialImportPage', () => {
           wrongType.includes(serial) ? { ok: false, message: 'Tipe seharusnya Y' } : { ok: true },
         );
       }
+      if (id === 'serials.typeCheck') {
+        const x1 = { itemId: 'i1', label: 'X1', model: 'X1', serialCount: 1, canRename: false };
+        return {
+          types: (input as { types: string[] }).types.map((text) => ({
+            text,
+            status: text === 'X1' ? 'match' : 'missing',
+            items: [x1],
+          })),
+        };
+      }
       if (id === 'serials.itemOptions') {
         return { items: [{ id: 'i1', label: 'X1', model: 'X1', ...itemRule }] };
       }
@@ -543,5 +553,27 @@ describe('SerialImportPage', () => {
     // Tanpa judul kolom, nama kolom menjadi "Kolom A".
     expect(screen.getByLabelText('Kolom A baris 3')).toHaveValue('A/B');
     confirm.mockRestore();
+  }, 60_000);
+
+  test('Tipe tak dikenal: memilih saran menjadi Dipetakan, Lepas mengembalikannya', async () => {
+    const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,Y9\n');
+    await text('Belum ada');
+    await user.click(screen.getByRole('button', { name: 'X1' }));
+    await text('Dipetakan');
+    await text(/^1 baru/);
+    await user.click(screen.getByRole('button', { name: 'Lepas Y9' }));
+    await text('Belum ada');
+    await user.click(screen.getByRole('button', { name: 'Abaikan Y9' }));
+    await text('Dilewati: diabaikan');
+    await user.click(screen.getByRole('button', { name: 'Batal abaikan Y9' }));
+    await text('Belum ada');
+  }, 60_000);
+
+  test('"(tanpa tipe)" tampil hanya saat ada baris tanpa tipe dan Tipe default kosong', async () => {
+    const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,X1\nABC2,\n');
+    await text('(tanpa tipe)');
+    await pickLink(screen, 'Tipe untuk "(tanpa tipe)"', /X1/);
+    await vi.waitFor(() => expect(screen.queryByText('(tanpa tipe)')).not.toBeInTheDocument());
+    expect(user).toBeDefined();
   }, 60_000);
 });

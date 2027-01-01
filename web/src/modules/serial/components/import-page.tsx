@@ -13,13 +13,10 @@ import { type FormEvent, useDeferredValue, useMemo, useRef, useState } from 'rea
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { ImportStepper } from '@/components/import/import-stepper';
 import { FormPage } from '@/components/page/form-page';
-import { FormSection } from '@/components/page/form-section';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { describeError } from '@/lib/api/describe-error';
 import { leaveBlocker } from '@/lib/leave-blocker';
@@ -59,24 +56,24 @@ import {
 } from '../lib/sheet-import';
 import {
   serialImportPreviewQueryOptions,
-  serialItemMatchQueryOptions,
   serialItemsByIdQueryOptions,
   serialStickerOptionsQueryOptions,
+  serialTypeCheckQueryOptions,
   useSaveSerialBatch,
 } from '../queries';
+import { ImportDefaultCard } from './import-default-card';
 import { type CellChange, ImportFileStep } from './import-file-step';
-import { RecheckBuField, useWritableBus } from './recheck-bu-field';
-import { SerialItemPicker } from './serial-item-picker';
-import { SerialLocationField } from './serial-location-field';
-import { defaultStickerChoice, StickerChecklist, useApplicableStickers } from './sticker-checklist';
+import { ImportTypeCard, type PickedItem, type TypeRow } from './import-type-card';
+import { useWritableBus } from './recheck-bu-field';
+import { defaultStickerChoice } from './sticker-checklist';
 
 const FORM_ID = 'serial-import-form';
 const DISCARD_MESSAGE =
   'Sel yang sudah diedit dan baris yang diabaikan akan dibuang. Tetap lanjutkan?';
-const STEPS = ['File dan kolom', 'Default dan simpan'];
+const STEPS = ['File dan kolom', 'Data default dan tipe'];
 const FILE_MAX_BYTES = 10 * 1024 * 1024;
-/** Banyak teks Tipe berbeda yang dicocokkan otomatis (satu permintaan per teks); sisanya dipilih tangan. */
-const TYPE_MATCH_MAX = 50;
+/** `serials.typeCheck` menerima maks. 200 teks. */
+const TYPES_PER_REQUEST = 200;
 /** `serials.itemOptions` menerima maks. 50 id. */
 const IDS_PER_REQUEST = 50;
 const LEAVE_MESSAGE =
@@ -93,10 +90,6 @@ const EMPTY_SETTINGS: BookSettings = {
   toggled: {},
 };
 
-interface PickedItem {
-  itemId: string;
-  itemLabel: string;
-}
 const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
 type ImportRow = SheetRow & {
@@ -163,39 +156,6 @@ function outcomeText(outcome: EntryOutcome, buCode: string): string {
   }
 }
 
-function ItemStickers({
-  item,
-  buId,
-  chosen,
-  onChange,
-  disabled,
-}: {
-  item: PickedItem;
-  buId: string;
-  chosen: Map<string, number> | undefined;
-  onChange: (next: Map<string, number>) => void;
-  disabled: boolean;
-}) {
-  const applicable = useApplicableStickers(item.itemId, buId);
-  return (
-    <fieldset disabled={disabled} className="space-y-1">
-      <p className="text-sm font-medium">{item.itemLabel}</p>
-      <StickerChecklist
-        idPrefix={`import-${item.itemId}`}
-        state={applicable.state}
-        options={applicable.options}
-        chosen={chosen ?? defaultStickerChoice(applicable.options)}
-        onChange={onChange}
-      />
-      {(chosen?.size ?? applicable.options.length) > SERIAL_LIMITS.picksMax ? (
-        <p role="alert" className="text-sm text-destructive-text">
-          {TOO_MANY_STICKERS_MESSAGE}
-        </p>
-      ) : null}
-    </fieldset>
-  );
-}
-
 /** Nilai baru dipakai saat Enter atau keluar dari kolom, agar tidak memeriksa ke server tiap ketukan. */
 function SecondSerialInput({
   serial,
@@ -255,6 +215,8 @@ export function SerialImportPage() {
   const [note, setNote] = useState('');
   const [fallback, setFallback] = useState<PickedItem>(NO_ITEM);
   const [picked, setPicked] = useState<Record<string, PickedItem>>({});
+  // Tipe yang diabaikan (kunci `normalizeModelKey`); barisnya tidak disimpan.
+  const [ignoredTypes, setIgnoredTypes] = useState<ReadonlySet<string>>(new Set());
   const [stickerMode, setStickerMode] = useState<'none' | 'apply'>('none');
   const [stickerChoice, setStickerChoice] = useState<Record<string, Map<string, number>>>({});
   // Kiriman dibekukan saat Simpan pertama: pengulangan memakai isi dan `clientId` yang sama (idempoten di server).
@@ -296,32 +258,70 @@ export function SerialImportPage() {
   const stale = lateSettings !== settings || lateRoles !== roles || lateEdits !== edits;
 
   const typeTexts = new Map<string, string>();
+  const typeCounts = new Map<string, number>();
   for (const row of fileRows) {
     const key = normalizeModelKey(row.type);
+    typeCounts.set(key, (typeCounts.get(key) ?? 0) + 1);
     if (key !== '' && !typeTexts.has(key)) typeTexts.set(key, row.type);
   }
   const types = [...typeTexts];
-  const searches = useQueries({
-    queries: types.slice(0, TYPE_MATCH_MAX).map(([, text]) => serialItemMatchQueryOptions(text)),
+  const checks = useQueries({
+    queries: Array.from({ length: Math.ceil(types.length / TYPES_PER_REQUEST) }, (_, index) =>
+      serialTypeCheckQueryOptions(
+        types
+          .slice(index * TYPES_PER_REQUEST, (index + 1) * TYPES_PER_REQUEST)
+          .map(([, text]) => text),
+      ),
+    ),
   });
-  const matching = searches.some((search) => search.isPending && search.fetchStatus !== 'idle');
+  const matching = checks.some((query) => query.isPending);
+  const checkOf = new Map(
+    checks.flatMap((query) =>
+      (query.data?.types ?? []).map((entry) => [normalizeModelKey(entry.text), entry] as const),
+    ),
+  );
   const matches = new Map<string, PickedItem>();
-  types.forEach(([key], index) => {
-    const found = (searches[index]?.data?.items ?? []).filter(
-      (item) =>
-        normalizeModelKey(item.model ?? '') === key || normalizeModelKey(item.label) === key,
-    );
-    // Lebih dari satu Item bertipe sama (beda merk) = tidak ditebak.
-    if (found.length === 1 && found[0]) {
-      matches.set(key, { itemId: found[0].id, itemLabel: found[0].label });
+  for (const [key, entry] of checkOf) {
+    const found = entry.items[0];
+    if ((entry.status === 'match' || entry.status === 'warn') && found) {
+      matches.set(key, { itemId: found.itemId, itemLabel: found.label });
     }
-  });
+  }
   const itemFor = (type: string): PickedItem => {
     const key = normalizeModelKey(type);
     // Tipe tak dikenal tidak diam-diam memakai Item Default.
     return key === '' ? fallback : (matches.get(key) ?? picked[key] ?? NO_ITEM);
   };
-  const unmatched = matching ? [] : types.filter(([key]) => !matches.has(key));
+  const isIgnored = (row: ImportRow) => ignoredTypes.has(normalizeModelKey(row.type));
+  const typeRows: TypeRow[] = [
+    // Baris tanpa tipe hanya perlu diputuskan selama Tipe default kosong.
+    ...(typeCounts.has('') && fallback.itemId === '' ? [['', ''] as const] : []),
+    ...types,
+  ].map(([key, text]) => {
+    const check = checkOf.get(key);
+    const match = matches.get(key);
+    const chosen = match ?? picked[key];
+    const status = match
+      ? check?.status === 'warn'
+        ? 'warn'
+        : 'match'
+      : chosen
+        ? 'mapped'
+        : check?.status === 'multi'
+          ? 'multi'
+          : 'missing';
+    return {
+      key,
+      text,
+      count: typeCounts.get(key) ?? 0,
+      status,
+      item: chosen ?? null,
+      suggestions: chosen ? [] : (check?.items ?? []),
+      canRename: status === 'warn' && (check?.items[0]?.canRename ?? false),
+      ignored: ignoredTypes.has(key),
+    };
+  });
+  const checkFailed = checks.some((query) => query.isError);
 
   const itemIds = [
     ...new Set(fileRows.map((row) => itemFor(row.type).itemId).filter(Boolean)),
@@ -336,7 +336,7 @@ export function SerialImportPage() {
     itemQueries.flatMap((query) => (query.data?.items ?? []).map((item) => [item.id, item])),
   );
   const loadingItems = matching || itemQueries.some((query) => query.isPending);
-  const itemsFailed = itemQueries.some((query) => query.isError);
+  const itemsFailed = checkFailed || itemQueries.some((query) => query.isError);
 
   const needsSecond = new Set(
     fileRows
@@ -365,7 +365,7 @@ export function SerialImportPage() {
       gate.messageOf(row.serial, itemId) ?? gate.messageOf(row.serial2 ?? '', itemId);
     return rejectionOf(row, items.get(itemId), gateReason, outcome);
   };
-  const candidates = newestFirst(rows);
+  const candidates = newestFirst(rows.filter((row) => !isIgnored(row)));
   // Server merantai baris bernomor sama dalam satu permintaan pratinjau, jadi baris yang mungkin ditolak diminta
   // terpisah, satu baris per nomor. Baris yang SN 2-nya diisi di sini tetap di kelompok itu, terisi atau belum, agar
   // batas potongan tidak bergeser (hanya potongan baris itu yang diminta ulang).
@@ -423,7 +423,7 @@ export function SerialImportPage() {
     else if (outcome !== undefined) askSecond.add(clientId);
   }
   const rejections = new Map<string, string>();
-  for (const row of rows) {
+  for (const row of rows.filter((row) => !isIgnored(row))) {
     const reason = rejectionFor(row, outcomeOf(row.clientId));
     if (reason) rejections.set(row.clientId, reason);
   }
@@ -513,6 +513,7 @@ export function SerialImportPage() {
       });
       setRoles({});
       setPicked({});
+      setIgnoredTypes(new Set());
       clearFixes();
     } catch (error) {
       setReadError(sheetErrorText(error));
@@ -543,6 +544,30 @@ export function SerialImportPage() {
     setSameDate(NO_CHOICE);
     setTyped({});
     setStep(2);
+  }
+
+  /** Ganti tipe menghapus isian dan pilihan baris bertipe itu: penilaiannya dihitung ulang. */
+  function changeType(key: string, item: PickedItem | null) {
+    setPicked((prev) => {
+      const { [key]: _old, ...rest } = prev;
+      return item ? { ...rest, [key]: item } : rest;
+    });
+    const affected = new Set(
+      fileRows.filter((row) => normalizeModelKey(row.type) === key).map((row) => row.clientId),
+    );
+    const without = <T,>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([id]) => !affected.has(id)));
+    setTyped(without);
+    setSameDate((prev) => ({ ...prev, rows: without(prev.rows) }));
+  }
+
+  function ignoreType(key: string, value: boolean) {
+    setIgnoredTypes((prev) => {
+      const next = new Set(prev);
+      if (value) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   }
 
   async function stickersOf(itemId: string): Promise<SerialStickerPick[]> {
@@ -624,6 +649,8 @@ export function SerialImportPage() {
     setPayload(null);
     setResults(new Map());
     setSaveError(null);
+    setPicked({});
+    setIgnoredTypes(new Set());
     clearFixes();
   }
 
@@ -669,6 +696,7 @@ export function SerialImportPage() {
     if (result) return { text: result.message, tone: danger };
     const rejected = rejections.get(row.clientId);
     if (rejected) return { text: `Ditolak: ${rejected}`, tone: danger };
+    if (isIgnored(row)) return { text: 'Dilewati: diabaikan', tone: muted };
     if (sent.has(row.clientId)) return { text: 'Belum terkirim', tone: muted };
     const outcome = outcomeOf(row.clientId);
     if (!outcome) return { text: 'Belum diperiksa', tone: muted };
@@ -799,105 +827,54 @@ export function SerialImportPage() {
           />
         ) : (
           <>
-            <FormSection title="Default" columns={2}>
-              <RecheckBuField
-                id="serial-import-bu"
-                label="Business Unit"
-                required
-                choices={bus.bus ?? []}
-                value={bu}
-                onChange={(value) => {
-                  if (locked) return;
-                  setBu(value);
-                  setStickerChoice({});
-                  setSameDate(NO_CHOICE);
+            <ImportDefaultCard
+              locked={locked}
+              choices={bus.bus ?? []}
+              bu={bu}
+              onBu={(value) => {
+                setBu(value);
+                setStickerChoice({});
+                setSameDate(NO_CHOICE);
+              }}
+              location={location}
+              onLocation={setLocation}
+              fallback={fallback}
+              onFallback={setFallback}
+              note={note}
+              onNote={setNote}
+              sample={sample}
+              onSample={setSample}
+              stickerMode={stickerMode}
+              onStickerMode={setStickerMode}
+              stickerItems={
+                stickerMode === 'apply' && bu.buId !== '' && !loadingItems
+                  ? [...stickerItems.values()]
+                  : []
+              }
+              stickerChoice={stickerChoice}
+              onStickerChoice={(itemId, value) =>
+                setStickerChoice((prev) => ({ ...prev, [itemId]: value }))
+              }
+            />
+
+            {loadingItems ? (
+              <p role="status">Mencocokkan tipe…</p>
+            ) : (
+              <ImportTypeCard
+                rows={typeRows}
+                disabled={locked}
+                // Pemilih "(tanpa tipe)" mengisi Tipe default.
+                onPick={(key, item) =>
+                  key === '' ? setFallback(item ?? NO_ITEM) : changeType(key, item)
+                }
+                onIgnore={ignoreType}
+                onChanged={() => {
+                  for (const key of ['typeCheck', 'itemOptions', 'itemsById']) {
+                    void queryClient.invalidateQueries({ queryKey: ['serial', key] });
+                  }
                 }}
               />
-              <SerialLocationField
-                id="serial-import-location"
-                label="Lokasi"
-                required
-                disabled={locked}
-                value={location.id}
-                valueLabel={location.label}
-                onChange={(id, label) => setLocation({ id, label })}
-              />
-              <SerialItemPicker
-                id="serial-import-item"
-                label="Tipe (baris tanpa tipe di berkas)"
-                disabled={locked}
-                value={fallback}
-                onChange={(value) => setFallback(value ?? NO_ITEM)}
-              />
-              <div className="space-y-1">
-                <Label htmlFor="serial-import-note">Catatan (baris tanpa catatan)</Label>
-                <Input
-                  id="serial-import-note"
-                  value={note}
-                  maxLength={SERIAL_LIMITS.noteMax}
-                  disabled={locked}
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              </div>
-              <Label className="flex items-center gap-2">
-                <Checkbox
-                  checked={sample}
-                  disabled={locked}
-                  onCheckedChange={(value) => setSample(value === true)}
-                />
-                Sample (bila tak ada kolom Sample)
-              </Label>
-              <Select
-                id="serial-import-stickers"
-                label="Stiker"
-                value={stickerMode}
-                disabled={locked}
-                options={[
-                  { value: 'none', label: 'Tanpa stiker (stok tidak dipotong)' },
-                  { value: 'apply', label: 'Tempel stiker (stok dipotong)' },
-                ]}
-                onValueChange={(value) => setStickerMode(value as 'none' | 'apply')}
-              />
-            </FormSection>
-
-            {stickerMode === 'apply' && bu.buId !== '' && !loadingItems ? (
-              <FormSection title="Stiker per Tipe">
-                {[...stickerItems.values()].map((item) => (
-                  <ItemStickers
-                    key={item.itemId}
-                    item={item}
-                    buId={bu.buId}
-                    disabled={locked}
-                    chosen={stickerChoice[item.itemId]}
-                    onChange={(value) =>
-                      setStickerChoice((prev) => ({ ...prev, [item.itemId]: value }))
-                    }
-                  />
-                ))}
-              </FormSection>
-            ) : null}
-
-            {unmatched.length > 0 ? (
-              <FormSection
-                title="Tipe yang tidak dikenali"
-                description="Pilih Tipe untuk tiap nama di berkas; tanpa pilihan, barisnya ditolak."
-              >
-                {unmatched.map(([key, text]) => (
-                  <SerialItemPicker
-                    key={key}
-                    id={`serial-import-item-${key}`}
-                    label={`Tipe untuk "${text}"`}
-                    disabled={locked}
-                    value={picked[key] ?? NO_ITEM}
-                    onChange={(value) =>
-                      setPicked((prev) => ({ ...prev, [key]: value ?? NO_ITEM }))
-                    }
-                  />
-                ))}
-              </FormSection>
-            ) : null}
-
-            {loadingItems ? <p role="status">Mencocokkan tipe…</p> : null}
+            )}
             {checking && !loadingItems ? <p role="status">Memeriksa data tersimpan…</p> : null}
             {previewFailed ? (
               <Alert color="destructive">
@@ -927,7 +904,7 @@ export function SerialImportPage() {
                     variant="outline"
                     color="primary"
                     onClick={() => {
-                      for (const query of itemQueries) void query.refetch();
+                      for (const query of [...checks, ...itemQueries]) void query.refetch();
                     }}
                   >
                     Coba lagi
@@ -967,7 +944,7 @@ export function SerialImportPage() {
               {payload
                 ? `${saved} tersimpan, ${rows.length - saved - unsent.length} tidak disimpan, ${unsent.length} belum terkirim`
                 : previewing && !previewPending && !loadingItems
-                  ? `${summary.created} baru, ${summary.moved} pindah BU, ${summary.updated} diperbarui, ${summary.history} hanya masuk riwayat, ${summary.skipped + rejections.size} dilewati`
+                  ? `${summary.created} baru, ${summary.moved} pindah BU, ${summary.updated} diperbarui, ${summary.history} hanya masuk riwayat, ${summary.skipped + rejections.size + rows.filter(isIgnored).length} dilewati`
                   : `${rows.length} baris`}
             </p>
             <div className="max-h-[60dvh] overflow-auto rounded-lg border bg-card">
