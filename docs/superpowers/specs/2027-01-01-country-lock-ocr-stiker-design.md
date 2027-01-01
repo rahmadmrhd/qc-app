@@ -1,6 +1,6 @@
 # OCR Scan untuk kredensial Country Lock
 
-Tanggal 2027-01-01. Status: **menunggu persetujuan pemilik**.
+Tanggal 2027-01-01. Status: **disetujui pemilik 2027-01-01**, termasuk pengecualian dialog kredensial di §3.1.
 Melanjutkan spek workbench `2026-12-07-country-lock-workbench-design.md` §5.14 (rancangan OCR yang ditunda) dan spek bundel `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 65 dan 69. Menggantikan §6.5 spek desktop `2026-11-06-qc-desktop-country-lock-design.md` (Tesseract, kemunculan ke-7).
 
 Penanda: **[Pemilik]** = keputusan pemilik; **[Usulan]** = pilihan perancang, boleh dikoreksi.
