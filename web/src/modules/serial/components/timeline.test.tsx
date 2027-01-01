@@ -399,3 +399,14 @@ test('pencatatan baru, sesudah dihapus, riwayat impor, dan penyimpan lain diberi
   expect(screen.getByText('Dicatat di BU GDG')).toBeInTheDocument();
   expect(screen.getByText('Riwayat dari impor')).toBeInTheDocument();
 });
+
+test('order="date": impor berkas lama tidak menjadi "Terbaru"; halaman publik tetap menurut seq', () => {
+  const events = [event(1, { occurredOn: '2026-03-01' }), event(2, { occurredOn: '2026-01-05' })];
+  const { unmount } = render(
+    <Timeline events={events} order="date" foldPrevious={false} markLatest />,
+  );
+  expect(seqsShown()).toEqual(['2', '1']);
+  unmount();
+  render(<Timeline events={events} foldPrevious={false} markLatest />);
+  expect(seqsShown()).toEqual(['1', '2']);
+});
