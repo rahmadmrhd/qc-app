@@ -81,7 +81,7 @@ Plugin Vite menyajikan `OCR_BASE_PATH` (berkas `web/ocr-assets/` + `.wasm`/`.mjs
 
 **Files:**
 - Modify: `server/src/http/static.ts`, `desktop/src/main/app-protocol.ts`, `desktop/src/main/index.ts` (`createAppHandler`), `scripts/build-ui-manifest.ts`, `scripts/verify-dist.ts`, `desktop/scripts/verify-pack.ts`
-- Test: `server/src/http/static.test.ts`, `desktop/src/main/app-protocol.test.ts`, `scripts/build-ui-manifest.test.ts`, tes `verify-dist`
+- Test: `server/src/http/static.test.ts`, `desktop/src/main/app-protocol.test.ts`, `scripts/ui-manifest.test.ts`, `scripts/verify-dist.test.ts`
 
 **Interfaces:**
 - Consumes: `OCR_BASE_PATH`.
