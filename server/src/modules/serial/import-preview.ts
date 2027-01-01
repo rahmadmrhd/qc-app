@@ -9,12 +9,14 @@ import { wibDateIso } from '@shared/postel';
 import { type EntryState, entryOutcome, nextEntryState } from '@shared/serial-outcome';
 import { canWriteBu } from './access';
 import { loadSerialRowByNumber } from './repo';
-import { validationError } from './service';
+import { numbersSignature, validationError } from './service';
 import { loadEntry } from './take-over';
 
 interface Unit {
   state: EntryState | null;
   buCode: string;
+  /** Himpunan nomor baris yang sudah menulis unit ini (`unitWrittenViaOtherNumber` di Simpan). */
+  written?: ReadonlySet<string>;
 }
 
 /**
@@ -33,10 +35,11 @@ export async function previewSerialImport(
     throw validationError('rows', 'Tanggal tidak boleh di masa depan');
   }
   const target = await env.DB.prepare(
-    `SELECT code FROM business_units WHERE ${liveWhere()} AND id = ?`,
+    `SELECT code FROM business_units WHERE ${liveWhere()} AND id = ? AND status = 'active'`,
   )
     .bind(input.buId)
     .first<{ code: string }>();
+  if (!target) throw validationError('buId', 'BU tidak ditemukan atau tidak aktif');
   const units = new Map<string, Unit>();
   const rows: ApiOutput<'serials.importPreview'>['rows'] = [];
   // shortcut: beberapa kueri per serial (maks. 200 baris), baca sekaligus bila pratinjau terasa lambat.
@@ -57,6 +60,11 @@ export async function previewSerialImport(
       unit = { state: entry.state, buCode: entry.row?.bu_code.trim() ?? '' };
       if (entry.row) known.push(entry.row.serial, entry.row.serial2);
     }
+    const signature = numbersSignature(row);
+    if (unit.written && !unit.written.has(signature)) {
+      rows.push({ outcome: 'skip' });
+      continue;
+    }
     const at = { buId: input.buId, date: row.testDate };
     const outcome = entryOutcome({ mode: 'import', ...at }, unit.state);
     const showsBu = outcome === 'move' || outcome === 'choose' || outcome === 'history';
@@ -65,8 +73,11 @@ export async function previewSerialImport(
       state: nextEntryState(unit.state, outcome, at),
       buCode:
         outcome === 'create' || outcome === 'revive' || outcome === 'move'
-          ? (target?.code.trim() ?? '')
+          ? target.code.trim()
           : unit.buCode,
+      written: ['create', 'revive', 'recheck', 'move', 'history'].includes(outcome)
+        ? new Set([...(unit.written ?? []), signature])
+        : unit.written,
     };
     for (const number of known) {
       if (number !== '') units.set(number, next);

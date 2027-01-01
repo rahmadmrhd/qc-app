@@ -106,6 +106,8 @@ const DATED_TYPES: ReadonlySet<SerialEventType> = new Set<SerialEventType>([
 const ENTRY_TYPES: ReadonlySet<SerialEventType> = new Set<SerialEventType>([
   'recorded',
   'recheck',
+  'recheck_pass',
+  'recheck_fail',
   'report_failure',
 ]);
 

@@ -118,6 +118,17 @@ const move = (fromId: string, toId: string) => ({
 });
 
 describe('entryHistory', () => {
+  test('recheck_pass dan recheck_fail dihitung sudah ada di riwayat', () => {
+    const events = [
+      event(1, { data: { testDate: '2026-01-05' } }),
+      event(2, { type: 'recheck_pass', occurredOn: '2026-02-01' }),
+      event(3, { type: 'recheck_fail', occurredOn: '2026-02-03' }),
+    ];
+    const out = entryHistory(events, { buId: 'A', testDate: '2026-01-05' });
+    expect([...out.recorded]).toEqual(['A|2026-01-05', 'A|2026-02-01', 'A|2026-02-03']);
+    expect(out.lastDate).toBe('2026-02-03');
+  });
+
   test('recorded lama tidak memakai hari pencatatan', () => {
     expect(entryHistory([event(1)], { buId: 'A', testDate: '2026-01-05' }).lastDate).toBe(
       '2026-01-05',
