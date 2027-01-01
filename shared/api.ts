@@ -512,6 +512,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     status: 200,
   },
   'serials.importPreview': { verb: 'POST', path: '/serials/import-preview', status: 200 },
+  'serials.typeCheck': { verb: 'POST', path: '/serials/type-check', status: 200 },
   'serials.locationOptions': { verb: 'GET', path: '/serials/location-options' },
   'serials.buOptions': { verb: 'GET', path: '/serials/bu-options' },
   'serials.serviceLocations': { verb: 'GET', path: '/serials/service-locations' },

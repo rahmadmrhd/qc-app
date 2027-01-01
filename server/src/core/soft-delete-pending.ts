@@ -754,4 +754,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Subkueri kursor: tanggal kejadian jangkar halaman menurut (serial_id, seq) milik serial yang sudah lolos loadReadableSerialRow; anak serial, tanpa daftar lintas serial.',
   'server/src/modules/serial/report-manage.ts#serial_events@1#417df986':
     'wasBrokenBeforeCase pada removeUnits: membaca kejadian pembuka kasus itu sendiri untuk mengetahui status sebelum dilaporkan; serial induk sudah dimuat hidup lebih dulu.',
+  'server/src/modules/serial/type-check.ts#brands@1#8fddd32a':
+    'Nama merk terhapus tetap tampil pada Item hidup yang merujuknya (spek soft delete §5)',
 };

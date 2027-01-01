@@ -543,6 +543,7 @@ const WORST: Inputs = {
     serials: longList(SERIAL_LIMITS.batchRows, () => 'S'.repeat(SERIAL_LIMITS.serialMax)),
   },
   'serials.rowStickerOptions': { itemId: UUID, buId: UUID, serialId: UUID, recorder: RECORDER },
+  'serials.typeCheck': { types: longList(SERIAL_LIMITS.batchRows, () => 't'.repeat(200)) },
   'serials.importPreview': {
     buId: UUID,
     rows: longList(SERIAL_LIMITS.batchRows, () => ({

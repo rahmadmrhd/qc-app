@@ -156,6 +156,23 @@ export function validateSerialRowStickerOptions(
   return { ...validateSerialStickerOptions(raw), recorder: recorder as string };
 }
 
+export function validateSerialTypeCheck(raw: unknown): ApiInput<'serials.typeCheck'> {
+  const reader = readObject(raw);
+  const list = reader.raw('types');
+  const ok =
+    Array.isArray(list) &&
+    list.length > 0 &&
+    list.length <= SERIAL_LIMITS.batchRows &&
+    list.every((text) => typeof text === 'string' && text.length <= 200);
+  if (!ok)
+    reader.fail(
+      'types',
+      `1 sampai ${SERIAL_LIMITS.batchRows} teks, masing-masing maks. 200 karakter`,
+    );
+  reader.done();
+  return { types: list as string[] };
+}
+
 /**
  * Pratinjau impor: jawabannya sejajar dengan masukan, jadi baris tak sah menolak SELURUH permintaan dan baris ganda
  * dipertahankan.
