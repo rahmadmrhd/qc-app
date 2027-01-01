@@ -122,7 +122,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Alternatif hanya dicoba setelah login ditolak. Galat jaringan tidak memicunya.
 - Alternatif yang berhasil menjadi password baris itu, dan bacaan asalnya ditampilkan. Alternatif lainnya dibuang.
 - Alternatif tidak tampil sebagai baris antrean dan tidak dihitung dalam jumlah antrean. Keadaan "Ditolak" baru dipakai setelah semua alternatif ditolak; selama dicoba tertulis "Coba huruf mirip 1/3".
-- Mengubah baris secara manual membuang alternatifnya. Entri manual tidak punya alternatif.
+- Mengubah baris secara manual membuang alternatifnya. Entri manual tidak mendapat alternatif sendiri; alternatif hanya datang dari hasil scan, termasuk scan yang mirip dengan baris manual (§3.5; keputusan pemilik produk 2027-01-02, disetujui pemilik; alasan: alternatif berasal dari scan operator sendiri).
 - Aturan lama antrean tetap: kedaluwarsa 30 menit sejak terakhir dipakai, entri yang sedang dipakai inject tidak dapat diubah atau dihapus (pembacaan perangkat mode Tunggal tidak menahan entri), dan kredensial yang terbukti diingat terenkripsi.
 - Keadaan baris di Multi: **Berhasil** bila pernah berhasil di satu perangkat; **Dicoba** bila sedang dipakai login; **Ditolak** bila percobaan terakhir ditolak dan belum pernah berhasil; selain itu **Menunggu**.
 
