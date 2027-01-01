@@ -1247,8 +1247,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const memory = getAttemptMemory(req.attemptSession);
     const base = baseCredential(req.brand);
     const mac = await deviceMac(deps.bundles.peek()?.settings, req.host, deps.computerArp);
-    const remembered = deps.remembered?.forHost(req.host, req.port, mac) ?? [];
     for (;;) {
+      // Dibaca tiap putaran: yang dihapus/diubah operator selagi login berjalan tak dikirim lagi.
+      const remembered = deps.remembered?.forHost(req.host, req.port, mac) ?? [];
       const next = nextAttempt(memory, base, remembered);
       if (next === 'exhausted') {
         return {
@@ -1701,13 +1702,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const memory = getAttemptMemory(req.attemptSession);
       const base = baseCredential(req.brand, req.brandId);
       const mac = await deviceMac(deps.bundles.peek()?.settings, ip, deps.computerArp);
-      const remembered = deps.remembered?.forHost(ip, undefined, mac) ?? [];
       const knownSerial = req.knownInfo?.serial?.trim() || undefined;
       let last: InjectResult | null = null;
       for (;;) {
         if (controller.signal.aborted) {
           return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
         }
+        const remembered = deps.remembered?.forHost(ip, undefined, mac) ?? [];
         const next = nextAttempt(memory, base, remembered);
         if (next === 'exhausted' || !next) break;
         const { attempt, alternative } = next;

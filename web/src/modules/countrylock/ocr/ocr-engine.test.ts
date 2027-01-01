@@ -35,6 +35,20 @@ function fakeBitmap(): ImageBitmap {
 }
 
 describe('createOcrEngine', () => {
+  test('galat worker sesudah siap: mesin dianggap rusak, recognize berikutnya ditolak', async () => {
+    const worker = makeFakeWorker();
+    const enginePromise = createOcrEngine(undefined, {
+      createWorker: () => worker as unknown as Worker,
+    });
+    worker.emit({ type: 'ready' });
+    const engine = await enginePromise;
+    const running = engine.recognize(fakeBitmap());
+    worker.emitError();
+    await expect(running).rejects.toThrow();
+    await expect(engine.recognize(fakeBitmap())).rejects.toThrow();
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
   test('meneruskan kemajuan muat dan mengembalikan OcrWord[] dari worker', async () => {
     const worker = makeFakeWorker();
     const progress: Array<[number, number]> = [];

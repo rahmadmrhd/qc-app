@@ -60,7 +60,9 @@ export function createOcrEngine(
         failInit('failed');
         return;
       }
+      // Worker bisa mati total: recognize berikutnya tak boleh menggantung.
       rejectAll(new Error('Worker OCR berhenti karena galat'));
+      dispose();
     };
 
     worker.onmessage = (event: MessageEvent<OcrWorkerResponse>) => {

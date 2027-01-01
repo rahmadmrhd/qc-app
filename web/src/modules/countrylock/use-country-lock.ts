@@ -1080,7 +1080,6 @@ export function useCountryLock(
       )?.label || start.firmwareCode;
 
     let result: InjectResult;
-    const queueAtStart = credentialSigRef.current;
     try {
       result = await bridge.inject.run({
         id,
@@ -1267,11 +1266,6 @@ export function useCountryLock(
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
       // Kredensial ditolak: dialog progres ditutup.
       setProgress(null);
-      // Antrean berubah selagi inject berjalan: penolakan ini sudah basi, jangan mengunci.
-      if (credentialQueue.supported && credentialSigRef.current !== queueAtStart) {
-        toast.info('Antrean kredensial berubah. Tekan Inject lagi.');
-        return;
-      }
       if (credentialQueue.supported) {
         // Kandidat sudah dicoba habis oleh proses utama (lihat `readInfo`): berhenti sampai kredensial
         // ditambah/diubah, bukan dialog kredensial lama.

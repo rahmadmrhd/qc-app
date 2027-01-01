@@ -1037,6 +1037,43 @@ describe('registerIpc', () => {
       store.close();
     });
 
+    test('sandi tersimpan yang dihapus selagi login berjalan tidak dikirim lagi (readInfo dan injectRun)', async () => {
+      const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
+      const keep = () => {
+        for (const n of [1, 2]) {
+          const password = `REM${n}`;
+          remembered.add({ serial: `SN${n}`, host: '10.0.0.5', username: 'rem', password });
+        }
+      };
+      const tried: string[] = [];
+      const drop = (password: string) => {
+        tried.push(password);
+        if (!password.startsWith('REM')) return;
+        remembered.remove('rem', 'REM1');
+        remembered.remove('rem', 'REM2');
+      };
+      const { call, store } = setup({
+        remembered,
+        readDeviceInfo: vi.fn(async (_brand, conn) => {
+          drop(conn.password);
+          return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+        }),
+        runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+          drop(opts.password);
+          return { ok: false, reason: 'auth' };
+        }),
+        fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
+      });
+      keep();
+      await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(tried.filter((p) => p.startsWith('REM'))).toHaveLength(1);
+      tried.length = 0;
+      keep();
+      await call(BRIDGE_CHANNELS.injectRun, ubntInject());
+      expect(tried.filter((p) => p.startsWith('REM'))).toHaveLength(1);
+      store.close();
+    });
+
     test('sandi yang diingat dan berhasil masuk antrean sebagai Berhasil + SN (readInfo dan credentialTry)', async () => {
       const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
       remembered.add({ serial: 'SN1', host: '10.0.0.5', username: 'rem', password: 'REM_PW' });

@@ -6,7 +6,8 @@ import type {
 } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { toast } from 'sonner';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { isSafeToReload } from '@/app/pwa/safe-reload';
 import {
   createFakeBridge,
@@ -1553,12 +1554,13 @@ describe('perbaikan review OCR (2027-01-02)', () => {
     expect(calls).toBe(2);
   });
 
-  test('scan yang tiba selagi inject berjalan: penolakan tidak mengunci pada antrean lama', async () => {
+  test('scan selagi inject yang sudah dicoba dan ditolak proses utama: status habis, tanpa ajakan Inject lagi', async () => {
+    const info = vi.spyOn(toast, 'info');
     const { result, bridge } = await readyToInject({
       inject: {
         run: async () => {
           bridge.setCredentialEntries([
-            { id: 9, username: 'op', password: 'BARU', source: 'ocr-computer' },
+            { id: 9, username: 'op', password: 'BARU', source: 'ocr-computer', state: 'rejected' },
           ]);
           await new Promise((resolve) => setTimeout(resolve, 100));
           return { ok: false, stage: 'failed', message: 'Permission denied (password)' };
@@ -1566,8 +1568,8 @@ describe('perbaikan review OCR (2027-01-02)', () => {
       },
     });
     await injectOnce(result);
-    expect(result.current.credentialsExhausted).toBe(false);
-    expect(result.current.credentialPrompt).toBeNull();
+    expect(result.current.credentialsExhausted).toBe(true);
+    expect(info).not.toHaveBeenCalled();
   });
 
   test('keadaan baris berubah karena percobaan itu sendiri tidak membuat penolakan dianggap basi', async () => {
