@@ -59,6 +59,18 @@ const NOT_FOUND_MESSAGE = 'Laporan tidak ditemukan atau tautan sudah tidak berla
 const EVENTS_MAX = 500;
 const FILE_ID_MAX_LENGTH = 100;
 const FILE_REF_MESSAGES_MAX = 200;
+/** Field perubahan yang boleh tampil publik; field lain (catatan, Item, sample, tanggal uji) tetap internal. */
+const PUBLIC_CHANGE_FIELDS = new Set([
+  'status',
+  'stickers',
+  'custody',
+  'location',
+  'serial',
+  'bu',
+  'units',
+]);
+/** Saat mengambil alih catatan lama, lokasi dan posisinya ikut internal. */
+const TAKE_OVER_PUBLIC_FIELDS = new Set(['status', 'stickers']);
 
 const STATUS_SET: readonly string[] = SERIAL_STATUSES;
 const CUSTODY_SET: readonly string[] = SERIAL_CUSTODIES;
@@ -418,7 +430,13 @@ publicSerialApp.get('/serial-reports/:token', async (c) => {
         : [];
       const rawType = row.type.trim();
       const type = (EVENT_SET.includes(rawType) ? rawType : 'note') as SerialEventType;
-      const changes = event.changes.map((ch) => ({ field: ch.field, from: ch.from, to: ch.to }));
+      // Daftar putih: pindah BU atau hidup lagi mencatat isi catatan lama (hanya untuk linimasa internal).
+      const takenOver =
+        event.type === 'report_failure' && Boolean(event.data.bu || event.data.restored);
+      const publicFields = takenOver ? TAKE_OVER_PUBLIC_FIELDS : PUBLIC_CHANGE_FIELDS;
+      const changes = event.changes
+        .filter((ch) => publicFields.has(ch.field))
+        .map((ch) => ({ field: ch.field, from: ch.from, to: ch.to }));
       const stage =
         type === 'declare_broken'
           ? 'broken'
