@@ -52,7 +52,7 @@ Satu komponen `web/src/components/image-viewer/` untuk semua pratinjau foto: zoo
 - Impor tidak punya pilihan Cek Ulang. Serial yang sudah tercatat **tidak lagi ditolak**: tanggal baris dibandingkan dengan tanggal kejadian terakhir (lebih baru = pindah ke BU impor dan menimpa seperti Catat Baru lintas BU; lebih lama = hanya riwayat; tanggal sama di BU lain = pengguna memilih; sudah ada di riwayat = dilewati) (diubah 2027-01-01, disetujui pemilik produk; alasan: BU saat ini harus ditentukan tanggal catat terbaru, bukan urutan impor; spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` §4; menggantikan keputusan 2026-12-28). Pengguna memilih Default (BU, lokasi, stiker). Simpan lewat `serials.saveBatch` `mode: 'import'`, bertahap, terbaru dulu, `clientId` per baris stabil saat diulang.
 - Maksimal 10.000 baris per berkas (keputusan pemilik 2026-12-28): lebih dari itu alasan tampil di langkah 1 dan Lanjut tertahan.
 - Bawaan stiker di halaman impor = "Tanpa stiker" (disetujui pemilik produk 2026-12-28). Tabel pratinjau dan hasil merender 100 baris dengan "Muat lebih banyak", baris bermasalah didahulukan (agar berkas besar tidak membekukan halaman).
-- Tipe wajib foto atau berform QC aktif tidak dapat diimpor: baris ditolak dengan alasan (catat manual). Hasil per baris ditampilkan.
+- Tipe wajib foto atau berform QC aktif dapat diimpor tanpa foto dan tanpa hasil Form QC; Tipe dua nomor wajib dilengkapi SN 2, di berkas atau di halaman impor (keputusan pemilik produk 2027-01-01, spek `2027-01-01-serial-pencatat-dan-catat-ulang-design.md` bagian 4 butir 11; sebelumnya kedua Tipe itu ditolak). Hasil per baris ditampilkan.
 - Form Catat tidak lagi punya tombol impor Excel/Spreadsheet, dialog impornya, atau `?import=1`.
 
 ## 8. Form Catat Serial

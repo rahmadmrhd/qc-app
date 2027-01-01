@@ -620,6 +620,8 @@ Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.
 | PC4 | Impor tiga berkas berisi serial yang sama: BU X 5 Januari, BU Y 10 Maret, BU Z 2 Februari, dalam urutan acak | BU saat ini Y; riwayat memuat X, Z, Y menurut tanggal; "Pernah di" lengkap |
 | PC5 | Impor ulang salah satu berkas | Semua "Dilewati" (sudah tercatat); tidak ada kejadian atau stok ganda |
 | PC6 | Impor berkas BU lain bertanggal sama dengan kejadian terakhir | Halaman meminta memilih BU (semua sekaligus, bisa diubah per serial); mulai tertahan sampai dipilih |
+| PC6b | Impor Tipe wajib foto, Tipe ber-Form QC, dan Tipe dua nomor tanpa SN 2 | Dua Tipe pertama tersimpan tanpa foto dan form; baris dua nomor meminta SN 2 diisi di halaman impor sebelum ikut disimpan |
+| PC6c | Catat serial 10 November di BU X, koreksi tanggal ujinya ke 1 November, lalu impor berkas BU Y bertanggal 5 November | Serial pindah ke BU Y; mengimpor ulang berkas BU X 10 November dilewati |
 | PC7 | Di peramban: isi draft sebagai A, keluar, masuk sebagai B, keluar, masuk lagi sebagai A | B tidak melihat draft A; A mendapat draftnya utuh |
 | PC8 | Sunting draft lalu langsung tutup tab, buka lagi | Suntingan terakhir ada |
 | PC9 | Buka halaman laporan publik untuk serial yang disimpan orang lain dari pencatat | Tidak ada nama penyimpan |

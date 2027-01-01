@@ -65,6 +65,8 @@ Satu impor tetap untuk satu BU, jadi serial yang ada di beberapa BU datang dari 
 7. Riwayat serial diurutkan menurut tanggal kejadian, lalu urutan pencatatan, supaya berkas lama yang diimpor belakangan tidak tampil sebagai kejadian terbaru. Akibatnya cek ulang bertanggal mundur pada serial lama dapat pindah ke bawah kejadian yang dicatat lebih dulu; diterima pemilik produk 2027-01-01.
 8. Sebelum mulai, halaman impor menampilkan jumlah serial baru, pindah BU, hanya masuk riwayat, dan dilewati.
 9. Serial yang sudah dihapus lalu ada di berkas impor dihidupkan dengan data dari berkas, walau tanggalnya lebih lama daripada riwayat sebelum dihapus, karena dianggap tidak pernah ada. Riwayat sebelum dihapus tetap tersimpan, tetapi tidak dipakai saat membandingkan tanggal. Disetujui pemilik produk 2027-01-01.
+10. Tanggal uji yang dikoreksi lewat Ubah data ikut dipakai saat membandingkan tanggal. Contoh: serial dicatat di BU A 10 November, lalu dikoreksi menjadi 1 November; berkas BU B bertanggal 5 November memindahkannya ke BU B. Mengimpor ulang berkas BU A yang lama tetap dilewati, supaya koreksinya tidak tertimpa. Disetujui pemilik produk 2027-01-01.
+11. Tipe wajib foto bukti dan Tipe ber-Form QC tidak menghalangi impor; serialnya tersimpan tanpa foto dan tanpa hasil Form QC. Tipe dua nomor wajib punya pasangannya: bila SN 2 tidak ada di berkas, pengguna mengisinya di halaman impor sebelum menyimpan. Diputuskan pemilik produk 2027-01-01.
 
 ## 5. Hasil inject susulan
 
@@ -99,7 +101,7 @@ Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Count
 5. Serial yang berulang dalam satu berkas impor dengan tanggal berbeda dibawa semua (terbaru dulu): kemunculan berikutnya hanya masuk riwayat. Tanggal sama = dilewati.
 6. Rute lama `serials.reportNew` tidak dipakai tampilan dan tidak ikut aturan baru.
 7. Urutan tanggal kejadian lalu urutan pencatatan berlaku di riwayat serial (`serials.history`, `serials.get`, log aktivitas serial). Halaman publik, linimasa laporan, durasi, dan hasil QC terbaru tetap menurut urutan pencatatan. "Terakhir dicatat" pada pencarian serial mengabaikan baris yang hanya masuk riwayat.
-8. Pratinjau impor hanya menilai nasib baris (baru, pindah, riwayat, dilewati, pilih BU). Aturan Item, unit dua nomor, Barang Masuk, dan wajib foto baru dinilai saat simpan dan tampil di hasil per baris. Serial yang berulang dihitung tepat hanya di dalam satu kiriman 200 baris; keputusan saat simpan tetap benar.
+8. Pratinjau impor hanya menilai nasib baris (baru, pindah, riwayat, dilewati, pilih BU). Aturan Item dan Barang Masuk baru dinilai server saat simpan dan tampil di hasil per baris. Serial yang berulang dihitung tepat hanya di dalam satu kiriman 200 baris; keputusan saat simpan tetap benar.
 9. Baris yang hanya masuk riwayat menolak foto bukti dan Form QC, dan BU-nya mendapat hak baca serta ikut dihitung untuk izin hapus, sama seperti BU lain di "Pernah di".
 10. Laporan Tidak lolos berisi beberapa pencatat yang ditolak server karena hak BU dipecah per pencatat dan dikirim lagi, supaya hanya baris tanpa hak yang gagal. Kiriman normal tetap satu laporan per BU.
 11. Kiriman ulang laporan yang cocok tetap dijawab berhasil walau bukti pencatatnya sudah tidak berlaku. Bila penyimpan tidak boleh membaca BU itu, jawabannya (juga pada kiriman pertama) hanya nomor laporan dan isi yang ia kirim sendiri.
@@ -110,7 +112,7 @@ Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Count
 
 - Soft delete 2026-11-20 §5 butir 5: serial yang dicatat ulang sesudah dihapus tidak lagi menjadi catatan baru, kecuali keadaan bagian 2 butir 6.
 - Serial unik se-sistem 2026-11-18 §1 butir 4: BU yang pernah ditinggalkan boleh dimasuki lagi.
-- Perbaikan 2026-12-25 dan revisi 2026-12-26: Catat Baru menolak serial yang sudah tercatat hanya bila BU-nya sama. Untuk impor, keputusan 2026-12-28 (serial tercatat ditolak) diganti bagian 4.
+- Perbaikan 2026-12-25 dan revisi 2026-12-26: Catat Baru menolak serial yang sudah tercatat hanya bila BU-nya sama. Untuk impor, keputusan 2026-12-28 (serial tercatat ditolak) dan larangan mengimpor Tipe wajib foto atau ber-Form QC (revisi 2026-12-26 bagian 7) diganti bagian 4.
 - Hasil inject susulan 2026-12-31 bagian B butir 5 dan 8.
 - Catat Serial Number bersama 2026-11-18 keputusan 6: draft peramban tidak lagi dibuang saat keluar, dan halaman Catat Serial di aplikasi desktop memakai draft bersama (bagian 6).
 
