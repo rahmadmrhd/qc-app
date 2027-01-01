@@ -161,6 +161,17 @@ describe('bukti pencatat tidak membuat simpan lebih ketat', () => {
     expect(out.results[0]).toMatchObject({ result: 'created', message: '' });
   });
 
+  test('Cek Ulang tanpa ganti Item dan BU: tetap atas nama pencatat', async () => {
+    await seedSerial(env, { id: 'sn1', serial: 'AB12', itemId: 'i-b' });
+    const out = await ok(BOTH, 'serials.saveBatch', {
+      rows: [row({ itemId: 'i-b', recorder: await proofOfWriter() })],
+    });
+    expect(out.results[0]).toMatchObject({ result: 'rechecked', message: '' });
+    const event = await lastEvent('sn1');
+    expect(event.actor).toBe('Ani Pencatat');
+    expect(event.data.savedBy).toBeDefined();
+  });
+
   test('Lapor Rusak unit baru', async () => {
     const out = await ok(
       BOTH,
@@ -209,6 +220,38 @@ describe('pratinjau impor mengikuti Simpan', () => {
       ],
     });
     expect(out.rows.map((r: Json) => r.outcome)).toEqual(['create', 'skip', 'history']);
+  });
+});
+
+describe('jawaban laporan mengikuti hak baca penyimpan', () => {
+  const addByOther = async (id: string): Promise<void> => {
+    await ok(BOTH, 'serialReports.addUnits', {
+      id,
+      clientId: crypto.randomUUID(),
+      occurredOn: TODAY,
+      note: 'Catatan orang BU',
+      units: [unit({ serial: 'SUSULAN-1' })],
+    });
+  };
+
+  test('tanpa hak baca BU: kiriman pertama dan ulang tak memuat isi laporan', async () => {
+    const input = report('bu-a', [unit({ recorder: await proofOfWriter() })]);
+    const first = await ok(B, 'serialReports.create', input);
+    expect(first).toMatchObject({ units: [], timeline: [] });
+    await addByOther(first.id);
+    const again = await ok(B, 'serialReports.create', input);
+    expect(again).toMatchObject({ id: first.id, units: [], timeline: [], note: 'Rusak' });
+    expect(JSON.stringify(again)).not.toContain('SUSULAN-1');
+    expect(JSON.stringify(again)).not.toContain('Catatan orang BU');
+  });
+
+  test('boleh membaca BU: detail penuh', async () => {
+    const input = report('bu-a', [unit({ recorder: await proofOfWriter() })]);
+    const first = await ok(BOTH, 'serialReports.create', input);
+    await addByOther(first.id);
+    const again = await ok(BOTH, 'serialReports.create', input);
+    expect(again.units).toHaveLength(2);
+    expect(again.timeline.length).toBeGreaterThan(0);
   });
 });
 

@@ -237,23 +237,17 @@ export async function createSerialReport(
   input: CreateSerialReportInput,
 ): Promise<SerialReportDetailDto> {
   const recorders = new RecorderResolver(env, user);
-  // Jawaban dibaca dengan izin pencatat unit pertama: penyimpan bisa tak berhak membaca BU laporan.
-  const effectiveUser = async (): Promise<UserContext> =>
-    (await recorders.actorFor(input.units[0]?.recorder, input.buId)).effective;
-  const respond = async (id: string): Promise<SerialReportDetailDto> =>
-    getSerialReport(env, await effectiveUser(), { id });
-  // Kiriman ulang yang cocok tetap sukses walau bukti pencatat tak lagi berlaku dan penyimpan tak boleh membaca BU.
-  const replay = (report: SerialReportRow): Promise<SerialReportDetailDto> =>
-    effectiveUser().then((reader) =>
-      readableBuIds(reader).includes(input.buId)
-        ? getSerialReport(env, reader, { id: report.id.trim() })
-        : sentOnly(report, input),
-    );
+  // Bukti pencatat hanya untuk menulis (spek 2027-01-01 §1 butir 2): isi laporan dibaca dengan hak PENYIMPAN. Tanpa hak
+  // baca BU, jawabannya hanya kiriman itu sendiri (kiriman pertama maupun ulang).
+  const respond = async (report: SerialReportRow): Promise<SerialReportDetailDto> =>
+    readableBuIds(user).includes(input.buId)
+      ? getSerialReport(env, user, { id: report.id.trim() })
+      : sentOnly(report, input);
 
   const preExisting = await loadReportByClientId(env.DB, input.clientId);
   if (preExisting) {
     await assertReportReplayMatches(env, preExisting, user, input);
-    return replay(preExisting);
+    return respond(preExisting);
   }
 
   const today = wibDateIso(nowOf(env));
@@ -276,12 +270,10 @@ export async function createSerialReport(
   const buCode = buRow.code.trim();
   const period = caseNumberPeriod(today);
 
-  let createdReportId = '';
   const attempt = async (): Promise<void> => {
     const insideExisting = await loadReportByClientId(env.DB, input.clientId);
     if (insideExisting) {
       await assertReportReplayMatches(env, insideExisting, user, input);
-      createdReportId = insideExisting.id.trim();
       return;
     }
 
@@ -342,7 +334,6 @@ export async function createSerialReport(
       auditStmt,
     ];
     await env.DB.batch(statements);
-    createdReportId = reportId;
   };
 
   try {
@@ -360,12 +351,14 @@ export async function createSerialReport(
       const raced = await loadReportByClientId(env.DB, input.clientId);
       if (raced) {
         await assertReportReplayMatches(env, raced, user, input);
-        return replay(raced);
+        return respond(raced);
       }
       throw mapDuplicateError(error, SERIAL_CONFLICTS);
     }
     throw error;
   }
 
-  return respond(createdReportId);
+  const created = await loadReportByClientId(env.DB, input.clientId);
+  if (!created) throw new Error('Laporan tersimpan tidak terbaca');
+  return respond(created);
 }

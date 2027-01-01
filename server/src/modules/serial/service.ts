@@ -651,7 +651,14 @@ export async function createSerialOnce(
   }
   const row = parsed.row;
   // Izin dan pelaku baris ini = pencatatnya bila buktinya berlaku, selain itu penyimpan.
-  const actor = await recorders.actorFor(row.recorder, row.buId, row.itemId);
+  // Aturan Item hanya berlaku bila Item atau BU berubah (`itemCheck` Cek ulang): selain itu tetap atas nama pencatat.
+  const known = row.recorder === undefined ? null : await loadSerialRowByNumber(env.DB, row.serial);
+  const keepsItem = known?.bu_id.trim() === row.buId && known.item_id.trim() === row.itemId;
+  const actor = await recorders.actorFor(
+    row.recorder,
+    row.buId,
+    keepsItem ? undefined : row.itemId,
+  );
   const user = actor.effective;
   // Hak tulis BU lebih dulu: baris di luar hak dijawab generik tanpa membaca apa pun tentang BU/item itu.
   if (!canWriteBu(user, row.buId)) return failRow(row, ITEM_MESSAGE);
