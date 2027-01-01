@@ -72,24 +72,28 @@ const stockOf = async (): Promise<number> =>
     )[0].qty,
   );
 
+async function softDelete(id: string, deletedAt = DELETED_AT): Promise<void> {
+  for (const [table, key] of [
+    ['serials', 'id'],
+    ['serial_numbers', 'serial_id'],
+  ]) {
+    await env.DB.prepare(`UPDATE ${table} SET deleted_at = ?, deleted_by = ? WHERE ${key} = ?`)
+      .bind(deletedAt, BOTH, id)
+      .run();
+  }
+}
+
 async function seedDeleted(
   id: string,
   over: Partial<Parameters<typeof seedSerial>[1]> = {},
   deletedAt = DELETED_AT,
 ): Promise<void> {
   await seedSerial(env, { id, serial: 'AB12', itemId: 'i-a2', note: 'catatan lama', ...over });
-  await env.DB.prepare('UPDATE serials SET deleted_at = ?, deleted_by = ? WHERE id = ?')
-    .bind(deletedAt, BOTH, id)
-    .run();
-  await env.DB.prepare(
-    'UPDATE serial_numbers SET deleted_at = ?, deleted_by = ? WHERE serial_id = ?',
-  )
-    .bind(deletedAt, BOTH, id)
-    .run();
+  await softDelete(id, deletedAt);
 }
 const seedCase = (serialId: string, closedOn: string) =>
   env.DB.prepare(
-    "INSERT INTO serial_cases (id, number, serial_id, bu_id, opened_on, closed_on, created_at, created_by, updated_at, updated_by) VALUES ('c1', 'LP/A/2611-0001', ?, 'bu-a', '2026-11-12', ?, 't', 'x', 't', 'x')",
+    "INSERT INTO serial_cases (id, number, serial_id, bu_id, opened_on, closed_on, created_at, created_by, updated_at) VALUES ('c1', 'LP/A/2611-0001', ?, 'bu-a', '2026-11-12', ?, 't', 'x', 't')",
   )
     .bind(serialId, closedOn)
     .run();
@@ -106,9 +110,6 @@ beforeEach(async () => {
 describe('serial terhapus', () => {
   test.each(['new', 'recheck'])('dicatat lagi (%s): id sama, riwayat utuh, hidup', async (mode) => {
     await seedDeleted('sn1');
-    await env.DB.prepare(
-      "INSERT INTO serial_events (id, serial_id, case_id, seq, type, occurred_on, created_at, actor_id, actor_name, actor_team, message, changes_json, data_json) VALUES ('e1', 'sn1', '', 1, 'recorded', '2026-11-12', 't', 'u', 'U', 'qc', '', '[]', '{}')",
-    ).run();
     expect(await one({}, mode)).toMatchObject({ result: 'rechecked', id: 'sn1' });
     expect(await serialOf('sn1')).toMatchObject({ deleted_at: '', note: 'catatan lama' });
     const events = await eventsOf('sn1');
@@ -140,7 +141,7 @@ describe('serial terhapus', () => {
     await seedCase('sn1', '');
     expect(await one()).toMatchObject({ result: 'invalid' });
     expect(await serialOf('sn1')).toMatchObject({ deleted_at: DELETED_AT, status: 'reported' });
-    expect(await eventsOf('sn1')).toEqual([]);
+    expect((await eventsOf('sn1')).map((e) => e.type)).toEqual(['recorded']);
     expect(await liveSerials()).toBe(0);
   });
 
@@ -183,7 +184,7 @@ describe('serial terhapus', () => {
     const results = await Promise.all([one({ stickers }, 'new'), one({ stickers }, 'new')]);
     expect(results.map((r) => r.result).sort()).toEqual(['duplicate', 'rechecked']);
     expect(await liveSerials()).toBe(1);
-    expect((await eventsOf('sn1')).length).toBe(1);
+    expect((await eventsOf('sn1')).length).toBe(2);
     expect(await stockOf()).toBe(9);
     expect(await historyOf('sn1')).toEqual([['bu-a', true]]);
   });
@@ -195,7 +196,7 @@ describe('serial terhapus', () => {
     const checked = row();
     await save([checked]);
     for (const id of [made.id, 'sn1']) {
-      expect((await call(BOTH, 'serials.remove', { id })).ok).toBe(true);
+      await softDelete(id);
     }
     for (const input of [created, checked]) {
       for (const mode of [undefined, 'new']) {
@@ -218,7 +219,7 @@ describe('BU lain', () => {
     expect(await one({}, 'new')).toMatchObject({ result: 'duplicate' });
     expect(await one({ buId: 'bu-b' }, 'new')).toMatchObject({ result: 'rechecked', id: 'sn1' });
     expect((await serialOf('sn1')).bu_id).toBe('bu-b');
-    expect((await eventsOf('sn1'))[0]?.data.asNew).toBe(true);
+    expect((await eventsOf('sn1')).at(-1)?.data.asNew).toBe(true);
   });
 
   test('satu kiriman Catat Baru memuat serial sama di dua BU: hanya baris pertama', async () => {
@@ -258,7 +259,7 @@ describe('BU lain', () => {
     expect((await serialOf('sn1')).bu_id).toBe('bu-a');
   });
 
-  test('dua BU mencatat serentak: tepat satu BU sekarang dan dua kejadian', async () => {
+  test('dua BU mencatat serentak: tepat satu BU sekarang dan dua kejadian baru', async () => {
     await seedUser(env, {
       id: 'u-b-only',
       email: 'hanya-b@gmail.com',
@@ -271,7 +272,7 @@ describe('BU lain', () => {
     ]);
     expect(results.map((r) => r.result)).toEqual(['rechecked', 'rechecked']);
     expect((await historyOf('sn1')).filter(([, current]) => current).length).toBe(1);
-    expect((await eventsOf('sn1')).length).toBe(2);
+    expect((await eventsOf('sn1')).length).toBe(3);
     expect(await stockOf()).toBe(8);
   });
 });

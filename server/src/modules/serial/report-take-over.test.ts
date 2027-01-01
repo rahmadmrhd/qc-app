@@ -198,7 +198,8 @@ describe('serialReports.create: pindah BU, hidup lagi, pencatat lain', () => {
         unit({ serial: 'LAIN-2' }),
       ]),
     );
-    expect(second.units[0].bornFromReport).toBe(false);
+    // Urutan unit mengikuti nomor kasus, bukan urutan kiriman.
+    expect(second.units.find((u: Json) => u.serialId === serialId).bornFromReport).toBe(false);
     await remove(second.id, serialId);
     expect(await serialOf(serialId)).toMatchObject({ deleted_at: '', status: 'good' });
   });

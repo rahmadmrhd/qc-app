@@ -551,6 +551,7 @@ describe('serials.saveBatch', () => {
       ],
       locationId: LOC,
       locationName: 'WH',
+      testDate: '2026-11-12',
     });
     const entry = await env.DB.prepare(
       "SELECT kind, delta, serial_id, serial_event_id FROM sticker_stock_entries WHERE sticker_id = 's2'",

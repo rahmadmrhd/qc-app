@@ -321,19 +321,17 @@ describe('penolakan', () => {
     expect(await count('serial_events')).toBe(1);
   });
 
-  test('serial Rusak ditolak di semua BU', async () => {
+  test('serial Rusak ditolak di BU yang sama, diterima bila pindah BU (spek 2027-01-01 §3)', async () => {
     await env.DB.prepare("UPDATE serials SET status = 'broken' WHERE id = 'sn1'").run();
-    for (const [email, buId] of [
-      [W, 'bu-a'],
-      [BOTH, 'bu-b'],
-    ] as const) {
-      const out = await save(email, [row({ itemId: 'i-a2', buId })]);
-      expect(resultsOf(out)[0]).toMatchObject({
-        result: 'invalid',
-        message: 'Unit ini sudah dinyatakan rusak.',
-      });
-    }
+    const same = await save(W, [row({ itemId: 'i-a2', buId: 'bu-a' })]);
+    expect(resultsOf(same)[0]).toMatchObject({
+      result: 'invalid',
+      message: 'Unit ini sudah dinyatakan rusak.',
+    });
     expect(await count('serial_events')).toBe(1);
+    const moved = await save(BOTH, [row({ itemId: 'i-a2', buId: 'bu-b' })]);
+    expect(resultsOf(moved)[0]).toMatchObject({ result: 'rechecked' });
+    expect(await count('serial_events')).toBe(2);
   });
 
   const itemOf = async () =>
