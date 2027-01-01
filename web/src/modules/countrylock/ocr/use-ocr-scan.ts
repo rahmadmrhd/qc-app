@@ -33,11 +33,23 @@ export interface OcrProgress {
   total: number;
 }
 
+/** Satu bingkai yang selesai dibaca; dipakai halaman uji untuk mengukur waktu baca. */
+export interface OcrFrameInfo {
+  /** `Date.now()` saat bingkai mulai ditangkap. */
+  startedAt: number;
+  ms: number;
+  width: number;
+  height: number;
+  /** Tak ada teks dan tak ada kandidat yang masih menunggu. */
+  idle: boolean;
+}
+
 export interface UseOcrScanOptions {
   cameraId: string;
   rotate: OcrRotate;
   format: LabelFormat;
   onAddScan: (entry: ScanEntry) => Promise<ScanOutcome>;
+  onFrame?: (info: OcrFrameInfo) => void;
   /** Suntikan pembuat mesin OCR untuk tes. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
   /** Suntikan penangkap bingkai video untuk tes (jsdom tanpa kanvas/ImageBitmap). */
@@ -121,6 +133,7 @@ export function useOcrScan({
   rotate,
   format,
   onAddScan,
+  onFrame,
   createEngine = createOcrEngine,
   captureFrame = defaultCaptureFrame,
   frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS,
@@ -143,6 +156,8 @@ export function useOcrScan({
   rotateRef.current = rotate;
   const onAddScanRef = useRef(onAddScan);
   onAddScanRef.current = onAddScan;
+  const onFrameRef = useRef(onFrame);
+  onFrameRef.current = onFrame;
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
   const captureFrameRef = useRef(captureFrame);
@@ -255,6 +270,7 @@ export function useOcrScan({
           continue;
         }
         let bitmap: ImageBitmap | null = null;
+        const startedAt = Date.now();
         try {
           bitmap = await captureFrameRef.current(video, rotateRef.current);
         } catch {
@@ -268,6 +284,8 @@ export function useOcrScan({
           await wait(frameIntervalMs);
           continue;
         }
+        // Bitmap dipindahkan ke worker (ukurannya jadi 0), jadi dibaca sebelum `recognize`.
+        const { width, height } = bitmap;
         let words = null;
         try {
           words = await engine.recognize(bitmap);
@@ -289,8 +307,15 @@ export function useOcrScan({
 
         const now = Date.now();
         const tracker = trackerRef.current;
+        if (words.length === 0) tracker.expire(now);
+        onFrameRef.current?.({
+          startedAt,
+          ms: now - startedAt,
+          width,
+          height,
+          idle: words.length === 0 && tracker.list().length === 0,
+        });
         if (words.length === 0) {
-          tracker.expire(now);
           const list = tracker.list();
           setCandidates(list);
           setMsLeft(tracker.msLeft(now));

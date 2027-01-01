@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import type { OcrRotate } from '../../ocr/ocr-prefs';
-import { useOcrScan } from '../../ocr/use-ocr-scan';
+import { type OcrFrameInfo, useOcrScan } from '../../ocr/use-ocr-scan';
 import { PANEL_BAR_CLASS } from '../workbench/bar';
 import { SimilarPassword } from './similar-password';
 
@@ -26,6 +26,7 @@ export interface OcrCameraPanelProps {
   onRotate(): void;
   onClose(): void;
   onAddScan(entry: ScanEntry): Promise<ScanOutcome>;
+  onFrame?: (info: OcrFrameInfo) => void;
   /** Suntikan untuk tes unit. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
   captureFrame?: (video: HTMLVideoElement, rotate: OcrRotate) => Promise<ImageBitmap | null>;
@@ -40,6 +41,7 @@ export function OcrCameraPanel({
   onRotate,
   onClose,
   onAddScan,
+  onFrame,
   createEngine,
   captureFrame,
   frameIntervalMs,
@@ -49,6 +51,7 @@ export function OcrCameraPanel({
     rotate,
     format,
     onAddScan,
+    onFrame,
     createEngine,
     captureFrame,
     frameIntervalMs,
