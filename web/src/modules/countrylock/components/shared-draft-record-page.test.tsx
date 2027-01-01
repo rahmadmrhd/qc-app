@@ -2,6 +2,7 @@ import { SERIAL_LIMITS } from '@shared/serials';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { queryClient } from '@/app/query-client';
 import type { DraftControl, StagingRow } from '@/modules/serial/lib/draft';
 import { saveDraft } from '@/modules/serial/lib/draft-store';
 import { makeRow } from '@/modules/serial/test-support';
@@ -12,6 +13,8 @@ import { useDraftRows } from '../use-draft-rows';
 import { SharedDraftRecordPage } from './shared-draft-record-page';
 
 const me = { email: 'a@x.id', name: 'Ani', recorder: 'bukti' };
+const apiMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api', async (original) => ({ ...(await original()), api: apiMock }));
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 vi.mock('@/modules/serial/components/record-page', () => ({
   RecordPage: ({ draft }: { draft: DraftControl }) => (
@@ -41,6 +44,9 @@ afterEach(() => {
   cleanup();
   act(() => publishCountryLock(null));
   localStorage.clear();
+  me.recorder = 'bukti';
+  apiMock.mockReset();
+  queryClient.clear();
 });
 
 test('desktop: baris draft Country Lock tampil di /serial/new dan localStorage tidak ditulis', async () => {
@@ -82,5 +88,24 @@ test('desktop: draft rusak menampilkan galat dan tidak menulis apa pun', async (
   saveDraft('a@x.id', [makeRow('LAMA', { mode: 'new' })]);
   renderPage(bridge);
   expect(await screen.findByText('Berkas draft rusak')).toBeInTheDocument();
+  expect(localStorage.getItem(key)).toContain('LAMA');
+});
+
+test('akun tanpa bukti yang sudah dijawab server: draft lama tetap pindah, tanpa pencatat', async () => {
+  me.recorder = '';
+  apiMock.mockResolvedValue({ email: 'a@x.id', name: 'Ani' });
+  saveDraft('a@x.id', [makeRow('LAMA', { mode: 'new' })] as StagingRow[]);
+  renderPage(createFakeBridge());
+  expect(await screen.findByText('baris: LAMA=-')).toBeInTheDocument();
+  await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+});
+
+test('server tidak terjangkau: draft lama akun tanpa bukti ditunda', async () => {
+  me.recorder = '';
+  apiMock.mockRejectedValue(new Error('offline'));
+  saveDraft('a@x.id', [makeRow('LAMA', { mode: 'new' })] as StagingRow[]);
+  renderPage(createFakeBridge());
+  await waitFor(() => expect(apiMock).toHaveBeenCalled());
+  expect(screen.getByText('baris:')).toBeInTheDocument();
   expect(localStorage.getItem(key)).toContain('LAMA');
 });

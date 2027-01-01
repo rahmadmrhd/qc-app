@@ -200,11 +200,13 @@ export function useDraftRows(bridge: QcBridge, account?: () => RowRecorder | nul
       const edited = typeof change === 'function' ? change(rowsRef.current) : change;
       if (edited === rowsRef.current) return;
       const known = new Set(rowsRef.current.map((row) => row.clientId));
-      const changed = edited.map((row) =>
-        row.recorder === undefined && !known.has(row.clientId)
-          ? { ...row, recorder: accountRef.current?.() ?? null }
-          : row,
-      );
+      // Dibaca paling banyak sekali per `replace`: akun tersimpan dipulihkan dari `localStorage`.
+      let account: RowRecorder | null | undefined;
+      const changed = edited.map((row) => {
+        if (row.recorder !== undefined || known.has(row.clientId)) return row;
+        if (account === undefined) account = accountRef.current?.() ?? null;
+        return { ...row, recorder: account };
+      });
       const next = stampTargetEdits(rowsRef.current, changed, new Date().toISOString());
       setNow(next);
       dirtyRef.current = true;

@@ -2,7 +2,9 @@
 // ini hanya meminjamnya. Sengaja hanya mengimpor `runtime-store` agar kode Country Lock tak ikut bundel peramban.
 
 import { useEffect, useRef } from 'react';
+import { queryClient } from '@/app/query-client';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { meQueryOptions } from '@/modules/auth/queries';
 import { useMe } from '@/modules/auth/use-me';
 import { RecordPage, type RecordPageProps } from '@/modules/serial/components/record-page';
 import { clearDraft, loadDraft, saveDraft } from '@/modules/serial/lib/draft-store';
@@ -16,16 +18,28 @@ function useLegacyDraft(draft: DraftRows | undefined) {
   const ready = draft?.status === 'ready';
   const absorb = draft?.absorb;
   useEffect(() => {
-    // Tanpa bukti akun (mis. offline) pemindahan ditunda: baris tak boleh kehilangan pencatatnya.
-    if (!ready || !absorb || !me.recorder || done.current) return;
+    if (!ready || !absorb || done.current) return;
     const legacy = loadDraft(me.email);
     if (legacy.length === 0) return;
     done.current = true;
-    const recorder = { name: me.name, email: me.email, proof: me.recorder };
-    void absorb(legacy.map((row) => ({ ...row, recorder }))).then((left) => {
+    const move = async () => {
+      let proof = me.recorder;
+      if (!proof) {
+        // `me` tersimpan dari versi lama juga tanpa bukti: hanya jawaban server yang baru boleh memutuskan.
+        const fresh = await queryClient.fetchQuery({ ...meQueryOptions(), staleTime: 0 });
+        if (fresh.email !== me.email) return;
+        proof = fresh.recorder;
+      }
+      // Server menjawab tanpa bukti (mis. super admin tanpa baris pengguna): pindah tanpa pencatat.
+      const recorder = proof ? { name: me.name, email: me.email, proof } : null;
+      const left = await absorb(legacy.map((row) => ({ ...row, recorder })));
       if (left === null) return;
       if (left.length === 0) clearDraft(me.email);
       else saveDraft(me.email, left);
+    };
+    // Server tak terjangkau: ditunda, baris tak boleh kehilangan pencatatnya.
+    void move().catch(() => {
+      done.current = false;
     });
   }, [ready, absorb, me.email, me.name, me.recorder]);
 }

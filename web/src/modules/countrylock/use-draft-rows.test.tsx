@@ -709,6 +709,20 @@ describe('useDraftRows: pencatat baris', () => {
     localStorage.removeItem('qc.countrylock.inject-queue');
   });
 
+  test('akun dibaca sekali per replace, berapa pun baris barunya', async () => {
+    const account = vi.fn(() => null);
+    const bridge = createFakeBridge();
+    const view = renderHook(() => useDraftRows(bridge, account));
+    await waitFor(() => expect(view.result.current.status).toBe('ready'));
+    act(() =>
+      view.result.current.replace([
+        savedRow('AA11') as unknown as StagingRow,
+        savedRow('BB22') as unknown as StagingRow,
+      ]),
+    );
+    expect(account).toHaveBeenCalledTimes(1);
+  });
+
   test('entri pending lama masuk draft tanpa pencatat', async () => {
     const bridge = createFakeBridge();
     await bridge.pending.add({
