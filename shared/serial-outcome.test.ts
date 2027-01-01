@@ -5,6 +5,7 @@ import {
   type EntryState,
   entryHistory,
   entryOutcome,
+  nextEntryState,
 } from './serial-outcome';
 
 type Mode = 'new' | 'recheck' | 'import';
@@ -233,5 +234,17 @@ test.each(permutations(FILES).map((files) => [files.map((f) => f.buId).join(''),
     const recorded = [...entryHistory(events, current).recorded];
     recorded.sort((a, b) => a.slice(2).localeCompare(b.slice(2)));
     expect(recorded).toEqual(['A|2026-01-05', 'C|2026-02-02', 'B|2026-03-10']);
+  },
+);
+
+test.each(permutations(FILES).map((files) => [files.map((f) => f.buId).join(''), files] as const))(
+  'nextEntryState urutan %s: BU akhir B, dan baris yang sama sesudahnya dilewati',
+  (_order, files) => {
+    let entry: EntryState | null = null;
+    for (const file of files) {
+      entry = nextEntryState(entry, entryOutcome({ mode: 'import', ...file }, entry), file);
+    }
+    expect(entry?.buId).toBe('B');
+    for (const file of files) expect(entryOutcome({ mode: 'import', ...file }, entry)).toBe('skip');
   },
 );

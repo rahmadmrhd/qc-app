@@ -31,6 +31,7 @@ import {
 } from '@shared/serials';
 import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
+import { currentBuRowStmt } from './bu-history';
 import { injectEventData } from './inject-at';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
@@ -74,6 +75,9 @@ export const PAIR_SPLIT_MESSAGE = 'Dua nomor ini milik unit berbeda';
 export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah ada';
 /** Dua baris satu permintaan menunjuk unit yang sama (mis. nomor 1 dan nomor 2 di baris terpisah). */
 export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
+const HISTORY_EXTRA_MESSAGE =
+  'Baris yang hanya masuk riwayat tidak menerima foto bukti atau Form QC';
+const ALREADY_IN_HISTORY_MESSAGE = 'Sudah tercatat';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
 const NOT_FOUND_MESSAGE = 'Serial Number tidak ditemukan';
 const GENERIC_ITEM_MESSAGE = 'Tipe tidak ditemukan atau tidak bisa dipakai';
@@ -329,6 +333,85 @@ export async function planRecheckFromRow(
 }
 
 /**
+ * Baris impor yang lebih lama dari riwayat (spek 2027-01-01 §4): satu kejadian di tanggalnya, BU-nya tercatat "Pernah di".
+ * BU, Item, lokasi, status, stiker, dan stok tidak disentuh.
+ */
+async function planHistoryFromRow(
+  env: Env,
+  actor: SerialActor,
+  existing: SerialRow,
+  row: SerialRowInput,
+  memo: SerialLookupMemo,
+): Promise<RecheckPlan> {
+  const fail = (message: string): RecheckPlan => ({ ok: false, message });
+  const user = actor.effective;
+  // Tak ditempelkan ke mana pun, jadi ditolak daripada dibuang diam-diam.
+  if (row.qcForm !== undefined || row.proofPhotoIds !== undefined)
+    return fail(HISTORY_EXTRA_MESSAGE);
+  // Sebelum label Tipe disimpan: id sembarang tak boleh mengungkap nama Item.
+  if (!(await memo.activeItemWritableForBu(row.itemId, row.buId, user))) {
+    return fail(GENERIC_ITEM_MESSAGE);
+  }
+  const locationName = await memo.activeLocationName(row.locationId);
+  if (locationName === null) return fail(LOCATION_MESSAGE);
+  const target = await env.DB.prepare(
+    `SELECT code FROM business_units WHERE ${liveWhere()} AND id = ?`,
+  )
+    .bind(row.buId)
+    .first<{ code: string }>();
+  if (!target) return fail(BU_MESSAGE);
+  const serialId = existing.id.trim();
+  const now = nextStamp(nowIso(env), existing.updated_at);
+  return {
+    ok: true,
+    serialId,
+    statements: [
+      // CAS saja: serial yang berubah di sela membuat baris dinilai ulang.
+      updateSerialStmt(env.DB, {
+        id: serialId,
+        expectedUpdatedAt: existing.updated_at,
+        now,
+        actorEmail: user.email,
+        set: {},
+      }),
+      ...(row.buId === existing.bu_id.trim()
+        ? []
+        : [
+            currentBuRowStmt(env, serialId, existing.bu_id.trim()),
+            env.DB.prepare(
+              'INSERT IGNORE INTO serial_business_units (serial_id, bu_id, first_at, left_at) VALUES (?, ?, ?, ?)',
+            ).bind(serialId, row.buId, row.testDate, row.testDate),
+          ]),
+      insertNextEventStmt(env.DB, {
+        id: newId(),
+        serialId,
+        caseId: '',
+        type: 'recheck',
+        occurredOn: row.testDate,
+        now,
+        actorId: user.userId ?? '',
+        actorName: user.name,
+        actorTeam: 'qc',
+        message: row.note,
+        changes: [],
+        data: {
+          historyOnly: true,
+          entryBuId: row.buId,
+          entryBuCode: target.code.trim(),
+          testDate: row.testDate,
+          locationId: row.locationId,
+          locationName,
+          itemLabel: (await itemLabelOf(env.DB, row.itemId)) ?? '',
+          ...savedByData(actor),
+          ...(row.source === undefined ? {} : { source: row.source }),
+        },
+        clientId: row.clientId,
+      }),
+    ],
+  };
+}
+
+/**
  * Syarat dilewatinya "item aktif dan terlihat" pada `serials.stickerOptions` (jalur cek ulang): serial ada dan bertipe
  * `itemId`; `buId` boleh ditulis pengguna; BU tujuan aktif, kecuali BU saat ini (server tetap mengizinkan cek ulang di BU saat ini yang nonaktif).
  * Semua penolakan = `false` tanpa membedakan penyebab.
@@ -351,6 +434,22 @@ export async function recheckStickerTargetAllowed(
     .bind(buId)
     .first<{ ok: number }>();
   return target !== null;
+}
+
+/** Impor: baris yang tidak mengubah Item unit (sudah tercatat, hanya riwayat, atau masih harus dipilih). */
+export async function importKeepsItem(env: Env, row: SerialRowInput): Promise<boolean> {
+  const numbers = row.serial2 === undefined ? [row.serial] : [row.serial, row.serial2];
+  const { state } = await loadEntry(env, numbers);
+  const outcome = entryOutcome(
+    {
+      mode: 'import',
+      buId: row.buId,
+      date: row.testDate,
+      ...(row.sameDate === undefined ? {} : { sameDate: row.sameDate }),
+    },
+    state,
+  );
+  return outcome === 'skip' || outcome === 'history' || outcome === 'choose';
 }
 
 const rechecked = (row: SerialRowInput, id: string): SerialRowResult => ({
@@ -484,7 +583,12 @@ export async function recheckExistingSerial(
     // stok untuk satu unit. Serial yang sama diulang tetap cek ulang berulang yang sah (perilaku lama).
     // Catat Baru: unit yang sudah ditulis baris lain tak boleh dipindah BU oleh baris berikutnya (stok dua kali).
     const outcome = entryOutcome(
-      { mode: mode === 'new' ? 'new' : 'recheck', buId: row.buId, date: row.testDate },
+      {
+        mode: mode ?? 'recheck',
+        buId: row.buId,
+        date: row.testDate,
+        ...(row.sameDate === undefined ? {} : { sameDate: row.sameDate }),
+      },
       state,
     );
     if (
@@ -495,6 +599,22 @@ export async function recheckExistingSerial(
         clientId: row.clientId,
         result: 'duplicate',
         message: SAME_UNIT_MESSAGE,
+        serial: row.serial,
+      };
+    }
+    if (outcome === 'skip') {
+      return {
+        clientId: row.clientId,
+        result: 'duplicate',
+        message: ALREADY_IN_HISTORY_MESSAGE,
+        serial: row.serial,
+      };
+    }
+    if (outcome === 'choose') {
+      return {
+        clientId: row.clientId,
+        result: 'invalid',
+        message: `Tanggal catat sama dengan BU ${entry.bu_code.trim()}; pilih BU saat ini`,
         serial: row.serial,
       };
     }
@@ -509,10 +629,12 @@ export async function recheckExistingSerial(
     const plan: RecheckPlan =
       outcome === 'recheck' || outcome === 'move' || outcome === 'revive'
         ? await planRecheckFromRow(env, actor, entry, row, memo, outcome, mode)
-        : {
-            ok: false,
-            message: outcome === 'refuse-broken' ? BROKEN_MESSAGE : ACTIVE_CASE_MESSAGE,
-          };
+        : outcome === 'history'
+          ? await planHistoryFromRow(env, actor, entry, row, memo)
+          : {
+              ok: false,
+              message: outcome === 'refuse-broken' ? BROKEN_MESSAGE : ACTIVE_CASE_MESSAGE,
+            };
     if (!plan.ok) {
       return {
         clientId: row.clientId,
@@ -655,7 +777,7 @@ export async function lookupSerialsMany(
       ),
     ]);
     const events = await env.DB.prepare(
-      `SELECT e.serial_id, e.created_at, e.actor_name FROM serial_events e JOIN (SELECT serial_id, MAX(seq) AS seq FROM serial_events WHERE type <> 'inject_updated' AND serial_id IN (${visibleIds.map(() => '?').join(', ')}) GROUP BY serial_id) m ON m.serial_id = e.serial_id AND m.seq = e.seq`,
+      `SELECT e.serial_id, e.created_at, e.actor_name FROM serial_events e JOIN (SELECT serial_id, MAX(seq) AS seq FROM serial_events WHERE type <> 'inject_updated' AND LOCATE('"historyOnly":true', data_json) = 0 AND serial_id IN (${visibleIds.map(() => '?').join(', ')}) GROUP BY serial_id) m ON m.serial_id = e.serial_id AND m.seq = e.seq`,
     )
       .bind(...visibleIds)
       .all<{ serial_id: string; created_at: string; actor_name: string }>();

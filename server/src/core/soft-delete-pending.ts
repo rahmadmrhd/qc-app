@@ -376,9 +376,9 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penjaga ketidakcocokan versi (`updated_at`) atas serial menurut id yang baru dibaca penulis; serial yang berubah atau terhapus sejak dibaca mengubah `updated_at`-nya.',
   'server/src/modules/serial/inject-update.ts#serial_events@1#cbf746bf':
     'Kejadian milik satu serial yang barisnya sudah dimuat hidup lewat `loadSerialRowByNumber`.',
-  'server/src/modules/serial/history.ts#serial_events@1#c42b6fdb':
+  'server/src/modules/serial/history.ts#serial_events@2#4cc8f761':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/history.ts#serial_events@2#fc41b582':
+  'server/src/modules/serial/history.ts#serial_events@3#fc41b582':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/proof/attach.ts#business_units@1#71a9e696':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
@@ -428,11 +428,11 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
   'server/src/modules/serial/recheck-entry.ts#serial_events@2#cb0debcf':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/recheck-entry.ts#serial_events@3#a2c6793d':
+  'server/src/modules/serial/recheck-entry.ts#serial_events@3#0b6531f5':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/recheck-entry.ts#serial_events@4#a2c6793d':
+  'server/src/modules/serial/recheck-entry.ts#serial_events@4#0b6531f5':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/recheck-entry.ts#business_units@4#ae026f03':
+  'server/src/modules/serial/recheck-entry.ts#business_units@5#ae026f03':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
   'server/src/modules/serial/recheck-entry.ts#items@1#ae026f03':
     'Penampil rujukan: serial menampilkan nama item (LEFT JOIN) walau item terhapus; item terhapus tak dihitung/dipilih di jalur tulis (jalur tulis lain: `activeItemWritableForBu` (serial/repo.ts) menyaring hidup).',
@@ -542,7 +542,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama lokasi tampil walau lokasi terhapus (lokasi terhapus dibaca nonaktif, soft delete); jalur tulis memeriksa lokasi hidup (`activeLocationName` memakai `liveWhere`).',
   'server/src/modules/serial/repo.ts#serial_stickers@1#3f0e2215':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/repo.ts#serial_events@1#daa6e6f2':
+  'server/src/modules/serial/repo.ts#serial_events@1#2f61ef44':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/repo.ts#business_units@5#d6f99ed5':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
@@ -750,4 +750,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'bornFromReport pada removeUnits: membaca kejadian kasus itu sendiri (RECORDED_BEFORE_CASE_SQL) untuk menentukan asal catatan; serial induk sudah dimuat hidup lebih dulu.',
   'server/src/modules/serial/report-units.ts#serial_events@1#f224a6ac':
     'Penjaga idempotensi clientId: kejadian milik serial terhapus sengaja ikut dihitung agar kiriman ulang tidak menghidupkan atau menulis ulang serial.',
+  'server/src/modules/serial/history.ts#serial_events@1#f7c4e89f':
+    'Subkueri kursor: tanggal kejadian jangkar halaman menurut (serial_id, seq) milik serial yang sudah lolos loadReadableSerialRow; anak serial, tanpa daftar lintas serial.',
 };

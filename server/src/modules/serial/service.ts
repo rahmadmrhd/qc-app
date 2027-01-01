@@ -88,6 +88,7 @@ import { loadLatestQcResult } from './qc-result-read';
 import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
 import {
   findRecheckReplay,
+  importKeepsItem,
   recheckExistingSerial,
   recheckStickerTargetAllowed,
 } from './recheck-entry';
@@ -678,7 +679,8 @@ export async function createSerialOnce(
   }
   // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId (baru/cek ulang) dan SEBELUM cek ulang.
   const arrivalHit = await memo.arrivalMismatchFor(row);
-  if (arrivalHit !== null) {
+  // Impor: baris yang tak mengubah Item unit (hanya riwayat, sudah tercatat, belum dipilih) tak ditahan gerbang ini.
+  if (arrivalHit !== null && !(mode === 'import' && (await importKeepsItem(env, row)))) {
     const itemInfo = await memo.itemForArrivalGate(row.itemId, user);
     if (itemInfo !== null) {
       let allowed = itemInfo.writable;
@@ -799,7 +801,8 @@ export async function createSerialOnce(
         ...(row.inject === undefined ? {} : injectEventData(env, row.inject)),
         ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
       },
-      occurredOn: today,
+      // Kejadian impor bertanggal catat baris (tanggal itulah yang dibandingkan impor berikutnya).
+      occurredOn: mode === 'import' ? row.testDate : today,
       now,
     })),
     ...qcStatements,
@@ -873,8 +876,6 @@ export async function saveSerialBatch(
   input: SaveSerialBatchInput,
   user: UserContext,
 ): Promise<SaveSerialBatchOutput> {
-  // Ditolak sebelum baris mana pun dinilai: tanpa ini `import` berjalan sebagai cek ulang dan menulis data.
-  if (input.mode === 'import') throw appError('VALIDATION', 'Mode impor belum tersedia');
   const today = wibDateIso(nowOf(env));
   const results: SerialRowResult[] = [];
   const memo = new SerialLookupMemo(env);

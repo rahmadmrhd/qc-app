@@ -52,6 +52,35 @@ export function entryOutcome(
   return state.status === 'broken' ? 'refuse-broken' : 'recheck';
 }
 
+/** Keadaan sesudah `outcome` diterapkan: pratinjau impor memakainya untuk serial yang muncul beberapa kali. */
+export function nextEntryState(
+  state: EntryState | null,
+  outcome: EntryOutcome,
+  row: { buId: string; date: string },
+): EntryState | null {
+  const key = `${row.buId}|${row.date}`;
+  if (outcome === 'create' || outcome === 'revive') {
+    return {
+      buId: row.buId,
+      status: 'good',
+      openCase: false,
+      deleted: false,
+      lastDate: row.date,
+      recorded: new Set([key]),
+    };
+  }
+  if (state === null) return state;
+  if (outcome === 'history') return { ...state, recorded: new Set([...state.recorded, key]) };
+  if (outcome !== 'recheck' && outcome !== 'move') return state;
+  return {
+    ...state,
+    buId: row.buId,
+    status: 'good',
+    lastDate: row.date > state.lastDate ? row.date : state.lastDate,
+    recorded: new Set([...state.recorded, key]),
+  };
+}
+
 export interface EntryEvent {
   seq: number;
   type: SerialEventType;

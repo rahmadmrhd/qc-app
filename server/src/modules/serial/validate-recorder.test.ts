@@ -1,9 +1,6 @@
 // Validator izin pencatat dan mode impor (tanpa basis data).
 import { describe, expect, test } from 'bun:test';
-import type { Env } from '@server/core/env';
-import type { UserContext } from '@server/modules/access/context';
 import { validateAddSerialReportUnits, validateCreateSerialReport } from './report-validate';
-import { saveSerialBatch } from './service';
 import {
   parseSerialRow,
   validateSaveSerialBatch,
@@ -61,11 +58,6 @@ describe('baris saveBatch', () => {
   test('bukti terlalu panjang: baris invalid tanpa memuat nilainya', () => {
     const parsed = parseSerialRow({ ...row, recorder: TOO_LONG }, '2026-02-02');
     expect(!parsed.ok && parsed.message).toBe('Bukti pencatat tidak valid');
-  });
-
-  test('saveSerialBatch menolak mode import sebelum menyentuh apa pun', () => {
-    const run = saveSerialBatch({} as Env, { rows: [row], mode: 'import' }, {} as UserContext);
-    expect(run).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 });
 

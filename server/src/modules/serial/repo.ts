@@ -402,7 +402,7 @@ export interface SerialEventRow {
 export const EVENTS_MAX = 500;
 
 /**
- * Kejadian serial: maks. `EVENTS_MAX` yang TERBARU, terurut terbaru di atas (`seq` menurun). Dimuat satu baris lebih
+ * Kejadian serial: maks. `EVENTS_MAX` yang TERBARU menurut tanggal kejadian lalu `seq`, terbaru di atas. Dimuat satu baris lebih
  * banyak untuk mengetahui apakah ada yang terpotong.
  */
 export async function loadSerialEvents(
@@ -411,7 +411,7 @@ export async function loadSerialEvents(
 ): Promise<{ events: SerialEventRow[]; truncated: boolean }> {
   const rows = await db
     .prepare(
-      'SELECT id, case_id, seq, type, occurred_on, created_at, actor_name, actor_team, message, changes_json, data_json FROM serial_events WHERE serial_id = ? ORDER BY seq DESC LIMIT ?',
+      'SELECT id, case_id, seq, type, occurred_on, created_at, actor_name, actor_team, message, changes_json, data_json FROM serial_events WHERE serial_id = ? ORDER BY occurred_on DESC, seq DESC LIMIT ?',
     )
     .bind(serialId, EVENTS_MAX + 1)
     .all<SerialEventRow>();

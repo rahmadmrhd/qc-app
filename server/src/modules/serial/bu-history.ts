@@ -125,6 +125,13 @@ export async function involvedBuIdsMany(
   return new Map([...result].map(([id, set]) => [id, [...set]]));
 }
 
+/** Baris penghubung BU saat ini, bila belum ada (serial yang belum pernah pindah belum punya). */
+export function currentBuRowStmt(env: Env, serialId: string, buId: string): DbStatement {
+  return env.DB.prepare(
+    "INSERT IGNORE INTO serial_business_units (serial_id, bu_id, first_at, left_at) SELECT id, bu_id, created_at, '' FROM serials WHERE id = ? AND bu_id = ?",
+  ).bind(serialId, buId);
+}
+
 /**
  * Pernyataan pemindahan BU untuk `batch()` yang sama dengan kejadian cek ulang:
  *  1. memastikan baris BU asal ada (serial tanpa baris penghubung karena image lama),
@@ -138,9 +145,7 @@ export function moveBuStatements(
 ): DbStatement[] {
   const { serialId, fromBuId, toBuId, now } = input;
   return [
-    env.DB.prepare(
-      "INSERT IGNORE INTO serial_business_units (serial_id, bu_id, first_at, left_at) SELECT id, bu_id, created_at, '' FROM serials WHERE id = ? AND bu_id = ?",
-    ).bind(serialId, fromBuId),
+    currentBuRowStmt(env, serialId, fromBuId),
     env.DB.prepare(
       "UPDATE serial_business_units SET left_at = ? WHERE serial_id = ? AND bu_id = ? AND left_at = ''",
     ).bind(now, serialId, fromBuId),

@@ -1,4 +1,3 @@
-import { appError } from '@server/core/errors';
 import type { RouteTable } from '@server/core/router';
 import { expectNull, validateIdBatch } from '@server/core/validate';
 import { actOnSerial } from './act';
@@ -6,6 +5,7 @@ import { getSerialSettings, saveSerialSettings } from './alert';
 import { getSerialCase, listSerialCases } from './case-list';
 import { queryCreatorOptions } from './creator-options';
 import { serialHistory } from './history';
+import { previewSerialImport } from './import-preview';
 import { fetchSheet, validateFetchSheet } from './import-sheet';
 import { updateSerialInject } from './inject-update';
 import {
@@ -195,9 +195,7 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
     'serials.importPreview': {
       permission: { module: 'serial', level: 'edit' },
       validate: validateSerialImportPreview,
-      handler: () => {
-        throw appError('INTERNAL', 'Belum tersedia');
-      },
+      handler: (input, ctx) => previewSerialImport(ctx.env, ctx.user, input),
     },
     // Setiap lokasi aktif boleh dipilih (tanpa filter penugasan lokasi): lokasi pencatatan. Hanya pencatat (`serial: edit`);
     // tim servis tidak lagi memilih lokasi (kembali ke QC otomatis ke lokasi QC asal; laporan rusak 2026-11-14 §3 butir h).
