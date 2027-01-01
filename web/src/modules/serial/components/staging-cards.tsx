@@ -20,7 +20,13 @@ import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
 import { QcFormBadge } from './qc-form-badge';
 import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
-import { RowBadges, rowStatus, type StagingTableProps, TONE_CLASS } from './staging-table';
+import {
+  RowBadges,
+  rowStatus,
+  SENDING_STATUS,
+  type StagingTableProps,
+  TONE_CLASS,
+} from './staging-table';
 
 export type StagingCardsProps = Pick<
   StagingTableProps,
@@ -30,6 +36,7 @@ export type StagingCardsProps = Pick<
   | 'onSelectMany'
   | 'onOpenDetail'
   | 'disabled'
+  | 'lockedIds'
   | 'readOnly'
   | 'positions'
   | 'defaultStickers'
@@ -58,6 +65,7 @@ interface CardViewProps {
   onOpenDetail: StagingTableProps['onOpenDetail'];
   onVerdict?: StagingTableProps['onVerdict'];
   disabled: boolean;
+  locked: boolean;
   readOnly: boolean;
   /** Mode pilih (tekan lama): kotak centang tampil dan ketukan kartu mengubah pilihan. */
   selecting: boolean;
@@ -79,7 +87,8 @@ const CardView = memo(function CardView({
   onSelect,
   onOpenDetail,
   onVerdict,
-  disabled,
+  disabled: busy,
+  locked,
   readOnly,
   selecting,
   bind,
@@ -93,7 +102,10 @@ const CardView = memo(function CardView({
   failReportProblem,
   ownEmail,
 }: CardViewProps) {
-  const status = rowStatus(row, { formRequired, failReportProblem, ownEmail });
+  const disabled = busy || locked;
+  const status = locked
+    ? SENDING_STATUS
+    : rowStatus(row, { formRequired, failReportProblem, ownEmail });
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
@@ -281,6 +293,7 @@ export function StagingCards({
   onOpenDetail,
   onVerdict,
   disabled = false,
+  lockedIds,
   readOnly = false,
   positions,
   uploadEntries,
@@ -348,6 +361,7 @@ export function StagingCards({
             onOpenDetail={onOpenDetail}
             {...(onVerdict ? { onVerdict } : {})}
             disabled={disabled}
+            locked={lockedIds?.has(row.clientId) === true}
             readOnly={readOnly}
             selecting={selecting}
             bind={bind}

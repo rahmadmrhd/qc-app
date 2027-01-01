@@ -18,6 +18,32 @@ export function announceAnswers(): void {
   for (const listener of listeners) listener();
 }
 
+// Baris yang kirimannya belum dijawab. Halaman draft lain menguncinya: diubah lalu disimpan dengan `clientId` yang sama,
+// server menganggapnya kiriman ulang dan isi barunya hilang. Di memori saja: muat ulang memakai `sentKey`.
+let sending: ReadonlySet<string> = new Set();
+const sendingListeners = new Set<() => void>();
+
+export const sendingRows = () => sending;
+
+function publishSending(next: ReadonlySet<string>): void {
+  sending = next;
+  for (const listener of sendingListeners) listener();
+}
+
+export function subscribeSending(listener: () => void): () => void {
+  sendingListeners.add(listener);
+  return () => sendingListeners.delete(listener);
+}
+
+/** Dipanggil sebelum kirim; fungsi kembaliannya wajib dipanggil di `finally`. */
+export function markSending(ids: readonly string[]): () => void {
+  const mine = new Set(ids);
+  publishSending(new Set([...sending, ...mine]));
+  return () => publishSending(new Set([...sending].filter((id) => !mine.has(id))));
+}
+
+export const resetSendingForTests = () => publishSending(new Set());
+
 /** Halaman draft yang sedang terbuka diberi tahu, termasuk yang baru dibuka sesudah jawabannya tiba. */
 export function onAnswers(listener: () => void): () => void {
   listeners.add(listener);

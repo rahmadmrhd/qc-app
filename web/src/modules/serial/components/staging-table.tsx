@@ -58,6 +58,8 @@ export interface StagingTableProps {
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
   disabled?: boolean;
+  /** Baris yang kirimannya belum dijawab: tak bisa diubah, dipilih, atau dihapus. */
+  lockedIds?: ReadonlySet<string> | undefined;
   /** Tanpa masuk atau izin mencatat: isi tak dapat diubah, tetapi baris tetap dapat dipilih dan dihapus. */
   readOnly?: boolean;
   /** Nomor baris di draft utuh (daftar yang tersaring pencarian); tanpa ini = urutan tampil. */
@@ -84,6 +86,11 @@ export interface StagingTableProps {
 }
 
 const NO_UPLOADS: readonly UploadEntry[] = [];
+
+export const SENDING_STATUS = {
+  tone: 'warn',
+  text: 'Sedang dikirim. Baris terkunci sampai server menjawab.',
+} as const;
 
 /** Penanda sebuah baris: hasil dari server, rujukan yang harus dipilih ulang, atau kolom wajib yang kosong. */
 export function rowStatus(
@@ -365,6 +372,7 @@ interface RowViewProps
     | 'onSelectAll'
     | 'onSelectMany'
     | 'disabled'
+    | 'lockedIds'
     | 'showStamp'
     | 'uploadEntries'
     | 'positions'
@@ -379,6 +387,7 @@ interface RowViewProps
   };
   showStamp: boolean;
   disabled: boolean;
+  locked: boolean;
   row: StagingRow;
   index: number;
   /** Kolom "Form QC" tampil (ada baris berform di draft). */
@@ -403,7 +412,8 @@ const RowView = memo(function RowView({
   onOpenDetail,
   onVerdict,
   onRemove,
-  disabled,
+  disabled: busy,
+  locked,
   readOnly = false,
   showStamp,
   uploads,
@@ -416,7 +426,10 @@ const RowView = memo(function RowView({
   failReportProblem,
   ownEmail,
 }: RowViewProps) {
-  const status = rowStatus(row, { formRequired, failReportProblem, ownEmail });
+  const disabled = busy || locked;
+  const status = locked
+    ? SENDING_STATUS
+    : rowStatus(row, { formRequired, failReportProblem, ownEmail });
   const clientId = row.clientId;
   const rangeProps = checkboxProps(clientId);
   const selectedRef = useRef(row.selected);
@@ -606,6 +619,7 @@ export function StagingTable({
   onVerdict,
   onRemove,
   disabled = false,
+  lockedIds,
   readOnly = false,
   positions,
   showStamp = false,
@@ -721,6 +735,7 @@ export function StagingTable({
               {...(onVerdict ? { onVerdict } : {})}
               onRemove={onRemove}
               disabled={disabled}
+              locked={lockedIds?.has(row.clientId) === true}
               readOnly={readOnly}
               showStamp={showStamp}
               uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}

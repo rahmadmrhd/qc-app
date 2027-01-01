@@ -9,7 +9,16 @@ import {
 } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ScanBarcode } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { toast } from 'sonner';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import type { OwnerUploads } from '@/components/file-dialog/use-background-uploads';
@@ -116,7 +125,13 @@ import {
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
 import { type SaveConfirmSummary, saveConfirmSummaryOf } from '../lib/save-confirm';
-import { forgetAnswers, onAnswers } from '../lib/saved-rows';
+import {
+  forgetAnswers,
+  markSending,
+  onAnswers,
+  sendingRows,
+  subscribeSending,
+} from '../lib/saved-rows';
 import { useDraftProofUploads } from '../lib/use-draft-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
@@ -559,11 +574,10 @@ function RecordPageInner({
   const [saveToken] = useState(() => ({}));
   const proofUploadsRef = useRef(proofUploads);
   proofUploadsRef.current = proofUploads;
-  const uploadFiles = useCallback(
-    (owner: string, files: Parameters<OwnerUploads['add']>[0]) =>
-      proofUploadsRef.current.forOwner(owner).add(files),
-    [],
-  );
+  const sending = useSyncExternalStore(subscribeSending, sendingRows);
+  const uploadFiles = useCallback((owner: string, files: Parameters<OwnerUploads['add']>[0]) => {
+    if (!sendingRows().has(owner)) proofUploadsRef.current.forOwner(owner).add(files);
+  }, []);
   const retryUpload = useCallback(
     (key: string) => proofUploadsRef.current.forOwner('').retry(key),
     [],
@@ -682,7 +696,8 @@ function RecordPageInner({
           if (!present.has(key)) lookedUpRef.current.delete(key);
         }
         // Catat Baru: baris yang mungkin sudah tersimpan oleh kiriman kita sendiri tidak ditanyakan (dikirim ulang apa adanya).
-        const sentByUs = (row: StagingRow) => row.mode !== 'recheck' && row.attempted === true;
+        const sentByUs = (row: StagingRow) =>
+          sendingRows().has(row.clientId) || (row.mode !== 'recheck' && row.attempted === true);
         const pendingRows = all
           ? rowsRef.current.filter(
               (row) =>
@@ -1467,10 +1482,12 @@ function RecordPageInner({
 
   // Handler baris stabil (hanya membaca `rowsRef`) agar `memo(RowView)` mencegah render ulang ribuan sel.
   const patchRow = useCallback(
-    (clientId: string, change: (row: StagingRow) => StagingRow) =>
+    (clientId: string, change: (row: StagingRow) => StagingRow) => {
+      if (sendingRows().has(clientId)) return;
       setAllRows((current) =>
         current.map((row) => (row.clientId === clientId ? change(row) : row)),
-      ),
+      );
+    },
     [setAllRows],
   );
   const select = useCallback(
@@ -1479,12 +1496,15 @@ function RecordPageInner({
     [patchRow],
   );
   const selectAll = useCallback(
-    (selected: boolean) => setAllRows((current) => current.map((row) => ({ ...row, selected }))),
+    (selected: boolean) =>
+      setAllRows((current) =>
+        current.map((row) => (sendingRows().has(row.clientId) ? row : { ...row, selected })),
+      ),
     [setAllRows],
   );
   const selectMany = useCallback(
     (clientIds: readonly string[], selected: boolean) => {
-      const target = new Set(clientIds);
+      const target = new Set(clientIds.filter((id) => !sendingRows().has(id)));
       setAllRows((current) =>
         current.map((row) =>
           target.has(row.clientId) && row.selected !== selected ? { ...row, selected } : row,
@@ -1563,7 +1583,9 @@ function RecordPageInner({
   );
   // Membuang baris = foto draft barisnya ikut dibuang di server (upaya terbaik; sisanya disapu penjadwal).
   const dropRows = useCallback(
-    (ids: ReadonlySet<string>) => {
+    (requested: ReadonlySet<string>) => {
+      const ids = new Set([...requested].filter((id) => !sendingRows().has(id)));
+      if (ids.size === 0) return;
       dropAmbiguousFor(ids);
       cancelRowUploads(ids);
       let dropped: StagingRow[] = [];
@@ -1609,7 +1631,11 @@ function RecordPageInner({
   );
 
   function selectedIds(): Set<string> {
-    return new Set(rowsRef.current.filter((row) => row.selected).map((row) => row.clientId));
+    return new Set(
+      rowsRef.current
+        .filter((row) => row.selected && !sendingRows().has(row.clientId))
+        .map((row) => row.clientId),
+    );
   }
 
   function clearSelectedOutcome(row: StagingRow): StagingRow {
@@ -2015,6 +2041,9 @@ function RecordPageInner({
       let replayStopped = false;
       const totalRows = toReplay.reduce((sum, chunk) => sum + chunk.rows.length, 0);
       let sentRows = 0;
+      const release = markSending(
+        toReplay.flatMap((chunk) => chunk.rows.map((row) => row.clientId)),
+      );
       try {
         for (const [index, chunk] of toReplay.entries()) {
           setSaveProgress({
@@ -2095,6 +2124,7 @@ function RecordPageInner({
           }
         }
       } finally {
+        release();
         setSaving(false);
         setSaveProgress(null);
       }
@@ -2297,7 +2327,10 @@ function RecordPageInner({
     external: boolean,
     prior?: { tally: SaveSummary; reportsCreated: number; skipIds?: ReadonlySet<string> },
   ): Promise<boolean> {
-    const current = rowsRef.current.filter((row) => !prior?.skipIds?.has(row.clientId));
+    const current = rowsRef.current.filter(
+      (row) => !prior?.skipIds?.has(row.clientId) && !sendingRows().has(row.clientId),
+    );
+    if (current.length === 0 && !prior) return false;
     // F6: baris Cek ulang Tidak lolos di BU yang tak bisa ditulis / nonaktif ditandai sendiri tanpa menahan baris lain.
     const unreportableReasons = new Map<string, string>();
     for (const row of current) {
@@ -2449,6 +2482,7 @@ function RecordPageInner({
       failed: (prior?.tally.failed ?? 0) + unreportableReasons.size,
       skipped: (prior?.tally.skipped ?? 0) + skipped,
     };
+    const release = markSending(rowsToSend.map((row) => row.clientId));
     try {
       const reportChunks =
         reportData === null ? [] : buildNewReportChunks(failedRows, reportData, reportClientIdFor);
@@ -2630,6 +2664,7 @@ function RecordPageInner({
 
       setSummary(tally);
     } finally {
+      release();
       setSaving(false);
       setSaveProgress(null);
     }
@@ -2657,13 +2692,17 @@ function RecordPageInner({
     pendingRef.current = [];
     tallyRef.current = emptyTally();
     setChecking(0);
-    cancelRowUploads(rowsRef.current.map((row) => row.clientId));
-    void discardProofPhotos(proofIdsOf(rowsRef.current));
+    const removable = rowsRef.current.filter((row) => !sendingRows().has(row.clientId));
+    cancelRowUploads(removable.map((row) => row.clientId));
+    void discardProofPhotos(proofIdsOf(removable));
     reportClientIdsRef.current.clear();
     ambiguousReportChunksRef.current.clear();
     lastReportDraftRef.current = null;
-    setAllRows(() => []);
-    if (!draftRef.current) saveDraftNow(ownerKey, [], 'new');
+    setAllRows((current) => current.filter((row) => sendingRows().has(row.clientId)));
+    if (!draftRef.current) {
+      const left = rowsRef.current;
+      saveDraftNow(ownerKey, left, left.length === 0 ? 'new' : modeRef.current);
+    }
     setNotice(null);
     setSummary(null);
   }
@@ -2677,13 +2716,19 @@ function RecordPageInner({
   }
 
   const hasFailed = rows.some((row) => row.result === 'error');
+  // Selagi halaman ini sendiri menyimpan, seluruh form sudah terkunci.
+  const lockedIds = saving ? undefined : sending;
+  const openRows = useMemo(
+    () => (lockedIds?.size ? rows.filter((row) => !lockedIds.has(row.clientId)) : rows),
+    [rows, lockedIds],
+  );
 
   const saveLabel = saving ? (
     <BusyLabel>Menyimpan…</BusyLabel>
   ) : hasFailed ? (
     'Coba lagi'
   ) : (
-    `Simpan ${rows.length} serial`
+    `Simpan ${openRows.length} serial`
   );
   const arrivalTargets = useMemo(
     () =>
@@ -2709,10 +2754,10 @@ function RecordPageInner({
     }
     return map;
   }, [rows, me, arrivalMessageOf]);
-  const heldCount = rows.filter((row) => modeProblem(row) !== null).length;
+  const heldCount = openRows.filter((row) => modeProblem(row) !== null).length;
   // Duplikat Catat Baru dilewati saat Simpan, jadi tidak menahan tombol.
-  const sendable = rows.filter((row) => !isDuplicateNew(row));
-  const arrivalBlockedCount = rows.filter(
+  const sendable = openRows.filter((row) => !isDuplicateNew(row));
+  const arrivalBlockedCount = openRows.filter(
     (row) =>
       row.itemId !== '' &&
       firstArrivalMessage(arrivalMessageOf, [row.serial, row.serial2 ?? ''], row.itemId) !== null,
@@ -2725,7 +2770,10 @@ function RecordPageInner({
     const ids = new Set<string>();
     let first: string | null = null;
     for (const row of rowsRef.current) {
-      if (row.itemId === '' || row.source === 'countrylock') continue;
+      // Baris terkunci diperiksa lagi begitu kuncinya lepas (efek ini jalan tiap render).
+      if (row.itemId === '' || row.source === 'countrylock' || sendingRows().has(row.clientId)) {
+        continue;
+      }
       const message = firstArrivalMessage(
         arrivalMessageOf,
         [row.serial, row.serial2 ?? ''],
@@ -2885,6 +2933,7 @@ function RecordPageInner({
       active={active}
       rows={rows}
       disabled={saving}
+      lockedIds={lockedIds}
       onSelect={select}
       onSelectAll={selectAll}
       onSelectMany={selectMany}
@@ -3235,7 +3284,7 @@ function RecordPageInner({
             disabled={
               saving ||
               importing ||
-              rows.length === 0 ||
+              openRows.length === 0 ||
               uploadsBlocked ||
               incompletePairs > 0 ||
               formBlockedCount > 0 ||
@@ -3277,7 +3326,7 @@ function RecordPageInner({
                   disabled={
                     saving ||
                     importing ||
-                    rows.length === 0 ||
+                    openRows.length === 0 ||
                     uploadsBlocked ||
                     incompletePairs > 0 ||
                     formBlockedCount > 0 ||
@@ -3369,11 +3418,11 @@ function RecordPageInner({
       title={frame.title}
       onCancel={frame.onCancel}
       submitting={saving}
-      submitLabel={hasFailed ? 'Coba lagi' : `Simpan ${rows.length} serial`}
+      submitLabel={hasFailed ? 'Coba lagi' : `Simpan ${openRows.length} serial`}
       busyText="Menyimpan…"
       submitDisabled={
         importing ||
-        rows.length === 0 ||
+        openRows.length === 0 ||
         uploadsBlocked ||
         incompletePairs > 0 ||
         arrivalBlockedCount > 0 ||

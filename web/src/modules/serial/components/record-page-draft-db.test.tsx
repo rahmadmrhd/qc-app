@@ -4,9 +4,10 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { pickLink } from '@/test/link-field';
-import { RETARGETED_SAVED_MESSAGE, type StagingRow } from '../lib/draft';
+import type { StagingRow } from '../lib/draft';
 import { readDraftRecord, resetDraftDbForTests, writeDraftRecord } from '../lib/draft-db';
 import { makeRow } from '../test-support';
 
@@ -138,27 +139,34 @@ test('suntingan tersimpan sendiri ke IndexedDB sesudah jeda', async () => {
 
 /** `saveBatch` tertahan sampai `answer` dipanggil; panggilan ke-n memakai jawaban ke-n. */
 function holdSaves() {
-  const held: { resolve(): void; reject(error: Error): void }[] = [];
+  const held: {
+    rows: { clientId: string; serial: string }[];
+    resolve(): void;
+    reject(error: Error): void;
+  }[] = [];
   const base = apiMock.getMockImplementation() as (id: string) => Promise<unknown>;
-  apiMock.mockImplementation((id: string, input: { rows: { clientId: string }[] }) => {
-    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
-    if (id !== 'serials.saveBatch') return base(id);
-    return new Promise((resolve, reject) => {
-      held.push({
-        reject,
-        resolve: () =>
-          resolve({
-            results: input.rows.map((row) => ({
-              clientId: row.clientId,
-              result: 'created',
-              id: 's1',
-              message: '',
-              serial: '',
-            })),
-          }),
+  apiMock.mockImplementation(
+    (id: string, input: { rows: { clientId: string; serial: string }[] }) => {
+      if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+      if (id !== 'serials.saveBatch') return base(id);
+      return new Promise((resolve, reject) => {
+        held.push({
+          rows: input.rows,
+          reject,
+          resolve: () =>
+            resolve({
+              results: input.rows.map((row) => ({
+                clientId: row.clientId,
+                result: 'created',
+                id: 's1',
+                message: '',
+                serial: '',
+              })),
+            }),
+        });
       });
-    });
-  });
+    },
+  );
   return held;
 }
 
@@ -255,30 +263,105 @@ test('ditinggalkan lalu putus: penanda kiriman tertulis ke draft tersimpan dan h
   expect(serialInput('BARU2')).toBeInTheDocument();
 });
 
-test('baris diganti di halaman kedua selagi dikirim: tetap ada dengan clientId baru', async () => {
+const SENDING = /Sedang dikirim/;
+const save = () => screen.getByRole('button', { name: /^Simpan \d+ serial/ });
+async function confirmSave() {
+  await userEvent.click(save());
+  const confirm = await screen.findByRole('alertdialog');
+  await userEvent.click(within(confirm).getByRole('button', { name: /^Simpan/ }));
+}
+
+test('baris yang masih dikirim halaman lama terkunci, tak ikut dikirim lagi, baris lain tetap bisa', async () => {
   await saveStored([makeRow('EMPAT', { mode: 'new' })]);
   const held = holdSaves();
   await saveAndLeave(held);
   renderPage();
   await ready();
-  await renameRow('EMPAT', 'LIMA');
+  expect(screen.getByText(SENDING)).toBeInTheDocument();
+  for (const control of [
+    serialInput('EMPAT') as HTMLElement,
+    screen.getByRole('checkbox', { name: 'Pilih baris EMPAT' }),
+    screen.getByRole('button', { name: 'Detail EMPAT' }),
+    screen.getByRole('button', { name: 'Hapus EMPAT' }),
+    screen.getByLabelText('Tanggal uji EMPAT'),
+  ]) {
+    expect(control).toBeDisabled();
+  }
+  // Dialog Detail dan tambah foto tak bisa dibuka pada baris terkunci.
+  await userEvent.click(screen.getByRole('button', { name: 'Detail EMPAT' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  const row = serialInput('EMPAT')?.closest('tr') as HTMLElement;
+  // Selain teks status (hanya baca), tak ada tombol baris yang aktif, termasuk tambah foto.
+  for (const button of within(row).getAllByRole('button')) {
+    if (button.dataset.testid !== 'clamped-text') expect(button).toBeDisabled();
+  }
+  expect(screen.getByRole('button', { name: /^Simpan 0 serial/ })).toBeDisabled();
+
+  await addSerial('BARU3');
+  expect(serialInput('BARU3')).toBeEnabled();
+  await confirmSave();
+  await waitFor(() => expect(held).toHaveLength(2));
+  expect(held[1]?.rows.map((entry) => entry.serial)).toEqual(['BARU3']);
+  held[1]?.resolve();
+  await waitFor(() => expect(serialInput('BARU3')).not.toBeInTheDocument());
+  expect(serialInput('EMPAT')).toBeDisabled();
+
   held[0]?.resolve();
-  await waitFor(async () => expect(await storedSerials()).toEqual(['LIMA']));
-  expect((await storedRows())[0]?.clientId).not.toBe('id-EMPAT');
-  expect(serialInput('LIMA')).toBeInTheDocument();
-  expect(screen.getByText(RETARGETED_SAVED_MESSAGE)).toBeInTheDocument();
+  await waitFor(() => expect(serialInput('EMPAT')).not.toBeInTheDocument());
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
 });
 
-test('halaman kedua mengganti baris lalu ditutup sebelum jawaban tiba: suntingannya tetap tersimpan', async () => {
+test('kiriman lama putus: kunci lepas dan suntingan dikirim dengan clientId baru', async () => {
   await saveStored([makeRow('ENAM', { mode: 'new' })]);
   const held = holdSaves();
   await saveAndLeave(held);
-  const second = renderPage();
+  renderPage();
   await ready();
+  expect(serialInput('ENAM')).toBeDisabled();
+  held[0]?.reject(new Error('putus'));
+  await waitFor(() => expect(serialInput('ENAM')).toBeEnabled());
+  expect(screen.queryByText(SENDING)).not.toBeInTheDocument();
   await renameRow('ENAM', 'TUJUH');
-  await waitFor(async () => expect(await storedSerials()).toEqual(['TUJUH']));
-  second.unmount();
-  held[0]?.resolve();
-  await waitFor(async () => expect((await storedRows())[0]?.clientId).not.toBe('id-ENAM'));
-  expect(await storedSerials()).toEqual(['TUJUH']);
+  await confirmSave();
+  await waitFor(() => expect(held).toHaveLength(2));
+  expect(held[1]?.rows[0]).toMatchObject({ serial: 'TUJUH' });
+  expect(held[1]?.rows[0]?.clientId).not.toBe('id-ENAM');
+  held[1]?.resolve();
+  await waitFor(() => expect(serialInput('TUJUH')).not.toBeInTheDocument());
+  // Tulisan draft yang masih mengantre tidak boleh bocor ke tes berikutnya.
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
+});
+
+test('gerbang Barang Masuk tidak membuang baris terkunci; dibuang sesudah kiriman gagal', async () => {
+  await saveStored([makeRow('LIMA', { mode: 'new', itemId: 'i1' })]);
+  const held = holdSaves();
+  let reject = false;
+  const base = apiMock.getMockImplementation() as (id: string, input: unknown) => Promise<unknown>;
+  apiMock.mockImplementation((id: string, input: { items: object[] }) =>
+    id === 'arrivals.checkSerials'
+      ? Promise.resolve(
+          input.items.map((item) =>
+            reject ? { ...item, ok: false, message: 'Tipe tidak cocok' } : { ...item, ok: true },
+          ),
+        )
+      : base(id, input),
+  );
+  await saveAndLeave(held);
+  reject = true;
+  apiMock.mockClear();
+  const rejected = vi.spyOn(toast, 'error');
+  renderPage();
+  await ready();
+  await waitFor(() =>
+    expect(apiMock).toHaveBeenCalledWith('arrivals.checkSerials', expect.anything()),
+  );
+  expect(await screen.findByText(/Sedang dikirim/)).toBeInTheDocument();
+  // Baris belum boleh dinyatakan ditolak selagi masih dikirim.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(rejected).not.toHaveBeenCalled();
+  expect(serialInput('LIMA')).toBeDisabled();
+  held[0]?.reject(new Error('putus'));
+  await waitFor(() => expect(serialInput('LIMA')).not.toBeInTheDocument());
+  expect(rejected).toHaveBeenCalled();
+  rejected.mockRestore();
 });
