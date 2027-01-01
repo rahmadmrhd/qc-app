@@ -497,7 +497,9 @@ describe('SerialImportPage', () => {
 
   test('Abaikan per jenis masalah, dan keputusan bertahan sesudah Kembali', async () => {
     const { user } = await toFile();
-    await user.click(await screen.findByRole('button', { name: 'Abaikan 2: dua nomor dalam satu sel' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Abaikan 2: dua nomor dalam satu sel' }),
+    );
     await ready();
     await user.click(nextButton());
     await user.click(screen.getAllByRole('button', { name: /Kembali/ })[0] as HTMLElement);
