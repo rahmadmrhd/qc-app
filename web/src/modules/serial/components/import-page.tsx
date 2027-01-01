@@ -46,6 +46,7 @@ import {
   stickerPicks,
   summarizeImport,
   TOO_MANY_STICKERS_MESSAGE,
+  typedSeconds,
 } from '../lib/import-save';
 import { todayWib } from '../lib/locations';
 import { type BookSettings, extractBook, type SheetBook, tabsOf } from '../lib/sheet-book';
@@ -95,7 +96,7 @@ interface PickedItem {
 }
 const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
-type ImportRow = SheetRow & { clientId: string };
+type ImportRow = SheetRow & { clientId: string; serial2Error?: string | undefined };
 
 const ROWS_PER_PAGE = 100;
 
@@ -187,6 +188,40 @@ function ItemStickers({
   );
 }
 
+/** Nilai baru dipakai saat Enter atau keluar dari kolom, agar tidak memeriksa ke server tiap ketukan. */
+function SecondSerialInput({
+  serial,
+  value,
+  invalid,
+  disabled,
+  onCommit,
+}: {
+  serial: string;
+  value: string;
+  invalid: boolean;
+  disabled: boolean;
+  onCommit: (value: string) => void;
+}) {
+  return (
+    <Input
+      aria-label={`SN 2 untuk ${serial}`}
+      aria-invalid={invalid}
+      placeholder="SN 2"
+      className="mt-1 min-w-36 font-mono"
+      autoComplete="off"
+      defaultValue={value}
+      disabled={disabled}
+      onBlur={(event) => onCommit(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return;
+        // Enter di formulir akan menekan Simpan.
+        event.preventDefault();
+        onCommit(event.currentTarget.value);
+      }}
+    />
+  );
+}
+
 /** Halaman `/serial/import` (spek 2026-12-26 §7): Excel/Google Spreadsheet, simpan langsung lewat `serials.saveBatch`. */
 export function SerialImportPage() {
   const stack = useStackNavigation();
@@ -198,7 +233,9 @@ export function SerialImportPage() {
   const [book, setBook] = useState<SheetBook | null>(null);
   const [settings, setSettings] = useState<BookSettings>(EMPTY_SETTINGS);
   const [roles, setRoles] = useState<Record<string, SheetRole>>({});
-  const [rows, setRows] = useState<ImportRow[]>([]);
+  const [fileRows, setRows] = useState<ImportRow[]>([]);
+  // SN 2 yang diketik di pratinjau untuk baris bertipe dua nomor (kunci `clientId`).
+  const [typed, setTyped] = useState<Record<string, string>>({});
   // Default langkah 2.
   const [bu, setBu] = useState({ buId: '', buLabel: '' });
   const [location, setLocation] = useState({ id: '', label: '' });
@@ -239,7 +276,7 @@ export function SerialImportPage() {
   const stale = lateSettings !== settings || lateRoles !== roles;
 
   const typeTexts = new Map<string, string>();
-  for (const row of rows) {
+  for (const row of fileRows) {
     const key = normalizeModelKey(row.type);
     if (key !== '' && !typeTexts.has(key)) typeTexts.set(key, row.type);
   }
@@ -266,7 +303,9 @@ export function SerialImportPage() {
   };
   const unmatched = matching ? [] : types.filter(([key]) => !matches.has(key));
 
-  const itemIds = [...new Set(rows.map((row) => itemFor(row.type).itemId).filter(Boolean))].sort();
+  const itemIds = [
+    ...new Set(fileRows.map((row) => itemFor(row.type).itemId).filter(Boolean)),
+  ].sort();
   const idChunks = Array.from({ length: Math.ceil(itemIds.length / IDS_PER_REQUEST) }, (_, index) =>
     itemIds.slice(index * IDS_PER_REQUEST, (index + 1) * IDS_PER_REQUEST),
   );
@@ -278,6 +317,18 @@ export function SerialImportPage() {
   );
   const loadingItems = matching || itemQueries.some((query) => query.isPending);
   const itemsFailed = itemQueries.some((query) => query.isError);
+
+  const needsSecond = new Set(
+    fileRows
+      .filter((row) => !row.serial2 && items.get(itemFor(row.type).itemId)?.serialCount === 2)
+      .map((row) => row.clientId),
+  );
+  // Isian baris yang Tipe-nya sudah bukan dua nomor tidak dipakai.
+  const seconds = typedSeconds(
+    fileRows,
+    Object.fromEntries(Object.entries(typed).filter(([id]) => needsSecond.has(id))),
+  );
+  const rows = fileRows.map((row) => ({ ...row, ...seconds.get(row.clientId) }));
 
   const gate = useArrivalSerialCheck(
     rows.flatMap((row) => {
@@ -411,6 +462,7 @@ export function SerialImportPage() {
     setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
     setShown(ROWS_PER_PAGE);
     setSameDate(NO_CHOICE);
+    setTyped({});
     setStep(2);
   }
 
@@ -578,7 +630,10 @@ export function SerialImportPage() {
   const needsLook = (row: ImportRow) => {
     const result = results.get(row.clientId);
     if (result) return result.result !== 'created' && result.result !== 'rechecked';
-    if (rejections.has(row.clientId) || needsChoice(row)) return true;
+    // Tetap di atas sesudah diisi, agar kolom yang sedang dipakai tidak berpindah.
+    if (needsSecond.has(row.clientId) || rejections.has(row.clientId) || needsChoice(row)) {
+      return true;
+    }
     const outcome = outcomeOf(row.clientId);
     return outcome !== undefined && !isSendable(outcome);
   };
@@ -839,7 +894,24 @@ export function SerialImportPage() {
                     return (
                       <tr key={row.clientId}>
                         <td className="border-b px-3 py-2 font-mono text-xs break-all">
-                          {row.serial2 ? `${row.serial} / ${row.serial2}` : row.serial}
+                          {needsSecond.has(row.clientId) ? (
+                            <>
+                              {row.serial}
+                              <SecondSerialInput
+                                serial={row.serial}
+                                value={typed[row.clientId] ?? ''}
+                                invalid={row.serial2Error !== undefined}
+                                disabled={locked}
+                                onCommit={(value) =>
+                                  setTyped((prev) => ({ ...prev, [row.clientId]: value }))
+                                }
+                              />
+                            </>
+                          ) : row.serial2 ? (
+                            `${row.serial} / ${row.serial2}`
+                          ) : (
+                            row.serial
+                          )}
                         </td>
                         <td className="border-b px-3 py-2">
                           {itemFor(row.type).itemLabel || row.type || '—'}

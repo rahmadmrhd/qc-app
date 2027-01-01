@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { meQueryKey } from '@/modules/auth/queries';
 import { pickLink, pickSelect } from '@/test/link-field';
@@ -20,6 +20,11 @@ vi.mock('@/hooks/use-stack-navigation', () => ({
 }));
 
 describe('SerialImportPage', () => {
+  let itemRule: Record<string, unknown> = {};
+  beforeEach(() => {
+    itemRule = {};
+  });
+
   test('langkah 1: sumber Excel dan Google Spreadsheet saja, Lanjut tertahan sebelum ada berkas', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -65,7 +70,7 @@ describe('SerialImportPage', () => {
         );
       }
       if (id === 'serials.itemOptions') {
-        return { items: [{ id: 'i1', label: 'X1', model: 'X1', proofRequired: false }] };
+        return { items: [{ id: 'i1', label: 'X1', model: 'X1', ...itemRule }] };
       }
       return {
         businessUnits: [
@@ -267,6 +272,54 @@ describe('SerialImportPage', () => {
       .map(([, input]) => (input as { rows: { serial: string }[] }).rows.map((row) => row.serial));
     expect(requests.flat().sort()).toEqual(['DUA', 'DUA', 'SATU']);
     for (const serials of requests) expect(new Set(serials).size).toBe(serials.length);
+  }, 60_000);
+
+  const previewed = () =>
+    vi.mocked(api).mock.calls.filter(([id]) => id === 'serials.importPreview');
+
+  test('Tipe wajib foto atau berform QC tetap bisa diimpor', async () => {
+    itemRule = { proofRequired: true, qcForm: {} };
+    const sent: unknown[] = [];
+    const user = await toReview(sent, {}, undefined, () => ({ result: 'created' }));
+    await text(/^2 baru/);
+    await save(user, /^Simpan 2 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  }, 60_000);
+
+  test('Tipe dua nomor: SN 2 diisi di barisnya, baru diperiksa saat Enter, lalu ikut dikirim', async () => {
+    itemRule = { serialCount: 2 };
+    vi.mocked(api).mockClear();
+    const sent: unknown[] = [];
+    const user = await toReview(sent, { ABC2: { outcome: 'history' } }, undefined, () => ({
+      result: 'created',
+    }));
+    const input = (serial: string) => screen.getByRole('textbox', { name: `SN 2 untuk ${serial}` });
+    await vi.waitFor(() => expect(input('ABC2')).toBeInTheDocument());
+    await text(/2 dilewati$/);
+    expect(screen.getAllByText('Ditolak: Tipe berpasangan: isi SN 2 di baris ini')).toHaveLength(2);
+    const before = previewed().length;
+    await user.type(input('ABC1'), 'aa:bb:cc:dd:ee:ff');
+    expect(previewed()).toHaveLength(before);
+    await user.keyboard('{Enter}');
+    await text(/^1 baru, .*1 dilewati$/);
+    expect(previewed().length).toBeGreaterThan(before);
+    expect(sent).toHaveLength(0);
+    await user.type(input('ABC2'), 'abc1');
+    await user.tab();
+    await text('Ditolak: SN 2 sudah dipakai baris lain di berkas');
+    await user.clear(input('ABC2'));
+    await user.type(input('ABC2'), 'zz2');
+    await user.tab();
+    await text(/1 hanya masuk riwayat, 0 dilewati/);
+    await save(user, /^Simpan 2 baris/);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      rows: [
+        { serial: 'ABC1', serial2: 'AABBCCDDEEFF' },
+        { serial: 'ABC2', serial2: 'ZZ2' },
+      ],
+    });
+    expect(input('ABC1')).toBeDisabled();
   }, 60_000);
 
   test('galat sementara pada baris terbaru menahan baris lama serial yang sama', async () => {

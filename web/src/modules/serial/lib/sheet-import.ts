@@ -285,7 +285,11 @@ export interface SheetExtract {
   mappingError: string | null;
 }
 
-const SERIAL_REASONS = {
+/** SN 2 yang berarti "tidak ada". */
+export const secondSerialText = (raw: string): string =>
+  raw.trim() === '-' || raw.trim().toUpperCase() === 'N/A' ? '' : raw;
+
+export const SERIAL_REASONS = {
   empty: 'Serial Number kosong',
   too_long: 'Serial Number terlalu panjang',
   control_chars: 'Serial Number memuat karakter kontrol',
@@ -399,7 +403,7 @@ export function extractSheetRows(input: {
 
       const raw = serialText('serial');
       const raw2 = serialText('serial2');
-      const second = raw2 === '-' || raw2.toUpperCase() === 'N/A' ? '' : raw2;
+      const second = secondSerialText(raw2);
       // Baris pemisah atau total (tanpa serial sama sekali) bukan data.
       if (raw === '' && second === '') continue;
       const numbers = (second === '' ? [raw] : [raw, second]).map((value) =>

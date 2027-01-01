@@ -10,23 +10,67 @@ import {
   rejectionOf,
   stickerPicks,
   summarizeImport,
+  typedSeconds,
 } from './import-save';
 
-const plain = { proofRequired: false };
+const plain = {};
 
 describe('importRejection', () => {
-  test('wajib foto, berform QC, dan tanpa Item ditolak', () => {
+  test('tanpa Item ditolak; Item wajib foto atau berform QC boleh diimpor', () => {
     expect(importRejection({}, undefined)).toContain('Tipe belum');
-    expect(importRejection({}, { proofRequired: true })).toContain('foto');
-    expect(importRejection({}, { ...plain, qcForm: {} as never })).toContain('Form QC');
+    const strict = { proofRequired: true, qcForm: {} };
+    expect(importRejection({}, strict as never)).toBeNull();
     expect(importRejection({}, plain)).toBeNull();
   });
 
+  test('galat SN 2 ketikan menjadi alasannya', () => {
+    const pair = { serialCount: 2 as const };
+    expect(importRejection({ serial2Error: 'salah' }, pair)).toBe('salah');
+  });
+
   test('jumlah nomor harus cocok dengan Item', () => {
-    const pair = { ...plain, serialCount: 2 as const };
+    const pair = { serialCount: 2 as const };
     expect(importRejection({}, pair)).toContain('SN 2');
     expect(importRejection({ serial2: 'B' }, pair)).toBeNull();
     expect(importRejection({ serial2: 'B' }, plain)).toContain('satu nomor');
+  });
+});
+
+describe('typedSeconds', () => {
+  const rows = [
+    { clientId: 'a', serial: 'S1' },
+    { clientId: 'b', serial: 'S1' },
+    { clientId: 'c', serial: 'S2' },
+    { clientId: 'd', serial: 'S3', serial2: 'T3' },
+  ];
+
+  test('dinormalisasi seperti dari berkas; serial sama boleh memakai SN 2 sama; kosong diabaikan', () => {
+    const out = typedSeconds(rows, {
+      a: ' aa:bb:cc:dd:ee:ff ',
+      b: 'AABBCCDDEEFF',
+      c: '  ',
+      d: 'x',
+    });
+    expect(typedSeconds(rows, { a: '-', c: ' n/a ' }).size).toBe(0);
+    expect([...out]).toEqual([
+      ['a', { serial2: 'AABBCCDDEEFF' }],
+      ['b', { serial2: 'AABBCCDDEEFF' }],
+    ]);
+  });
+
+  test.each([
+    ['s1', 'sama dengan SN 1'],
+    ['S2', 'baris lain'],
+    ['T3', 'baris lain'],
+    ['x\u0007', 'karakter kontrol'],
+  ])('%j ditolak', (value, reason) => {
+    expect(typedSeconds(rows, { a: value }).get('a')?.serial2Error).toContain(reason);
+  });
+
+  test('SN 2 ketikan yang sama pada dua serial berbeda ditolak keduanya', () => {
+    const out = typedSeconds(rows, { a: 'Z9', c: 'z9' });
+    expect(out.get('a')?.serial2Error).toContain('baris lain');
+    expect(out.get('c')?.serial2Error).toContain('baris lain');
   });
 });
 
@@ -122,7 +166,7 @@ test('rejectionOf: gerbang Barang Masuk hanya untuk hasil yang menulis catatan; 
     expect(rejectionOf({}, plain, 'salah tipe', outcome)).toBe('salah tipe');
   for (const outcome of ['history', 'skip', 'choose', 'refuse-case', undefined] as const)
     expect(rejectionOf({}, plain, 'salah tipe', outcome)).toBeNull();
-  expect(rejectionOf({}, { proofRequired: true }, null, 'history')).toMatch(/foto bukti/);
+  expect(rejectionOf({}, { serialCount: 2 }, null, 'history')).toMatch(/isi SN 2/);
 });
 
 test('nextWave: baris lama serial yang sama menunggu yang terbaru berhasil pasti', () => {
