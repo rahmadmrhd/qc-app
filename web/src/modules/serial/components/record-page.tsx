@@ -1970,21 +1970,22 @@ function RecordPageInner({
     return allSaved;
   }
 
-  /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
-  async function handleSave(external = false): Promise<boolean> {
-    // Semua baris menunggu jawaban kiriman lama: "Simpan dulu" pada penjaga keluar tak boleh diam.
-    // Serial yang masih diperiksa belum menjadi baris; `handleSaveLocked` menunggunya.
+  /** Semua baris menunggu jawaban kiriman lama: "Simpan dulu" pada penjaga keluar tak boleh diam. */
+  function warnAllSending(): boolean {
     const sent = sendingRows();
-    if (
-      pendingRef.current.length === 0 &&
-      rowsRef.current.length > 0 &&
-      rowsRef.current.every((row) => sent.has(row.clientId))
-    ) {
-      toast.warning('Baris masih dikirim. Tunggu sampai server menjawab, lalu simpan lagi.', {
-        id: SAVE_TOAST_ID,
-      });
+    if (rowsRef.current.length === 0 || !rowsRef.current.every((row) => sent.has(row.clientId))) {
       return false;
     }
+    toast.warning('Baris masih dikirim. Tunggu sampai server menjawab, lalu simpan lagi.', {
+      id: SAVE_TOAST_ID,
+    });
+    return true;
+  }
+
+  /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
+  async function handleSave(external = false): Promise<boolean> {
+    // Serial yang masih diperiksa belum menjadi baris; `handleSaveLocked` menunggunya lalu memeriksa lagi.
+    if (pendingRef.current.length === 0 && warnAllSending()) return false;
     if (saving || importing || preparingRef.current || !lockSave(saveToken)) return false;
     try {
       return await handleSaveLocked(external);
@@ -2004,6 +2005,7 @@ function RecordPageInner({
       } finally {
         preparingRef.current = false;
       }
+      if (warnAllSending()) return false;
     }
     if (rowsRef.current.length === 0) return false;
     successToastRef.current = false;

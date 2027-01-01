@@ -393,8 +393,10 @@ export function SerialImportPage() {
     return planned && chosenOutcome(planned.outcome, choiceOf(clientId));
   };
   // Kolom SN 2 tampil hanya untuk baris yang diketahui perlu diisi. Selama potongannya diperiksa ulang, keadaan
-  // terakhirnya dipakai, agar kolom yang sedang diketik tidak hilang atau muncul sesaat.
+  // terakhirnya dipakai, agar kolom yang sedang diketik tidak hilang atau muncul sesaat. Tanpa pratinjau (BU kosong atau gagal) kolomnya tetap ada.
   const askSecond = useRef(new Set<string>()).current;
+  const asksSecond = (clientId: string) =>
+    askSecond.has(clientId) || (outcomeOf(clientId) === undefined && !previewPending);
   for (const clientId of needsSecond) {
     const outcome = outcomeOf(clientId);
     if (outcome === 'skip') askSecond.delete(clientId);
@@ -914,7 +916,7 @@ export function SerialImportPage() {
                       <tr key={row.clientId}>
                         <td className="border-b px-3 py-2 font-mono text-xs break-all">
                           {needsSecond.has(row.clientId) &&
-                          (row.serial2 !== undefined || askSecond.has(row.clientId)) ? (
+                          (row.serial2 !== undefined || asksSecond(row.clientId)) ? (
                             <>
                               {row.serial}
                               <SecondSerialInput

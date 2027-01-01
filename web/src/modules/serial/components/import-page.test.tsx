@@ -21,8 +21,10 @@ vi.mock('@/hooks/use-stack-navigation', () => ({
 
 describe('SerialImportPage', () => {
   let itemRule: Record<string, unknown> = {};
+  let previewFails = false;
   beforeEach(() => {
     itemRule = {};
+    previewFails = false;
   });
 
   test('langkah 1: sumber Excel dan Google Spreadsheet saja, Lanjut tertahan sebelum ada berkas', () => {
@@ -61,6 +63,7 @@ describe('SerialImportPage', () => {
         };
       }
       if (id === 'serials.importPreview') {
+        if (previewFails) throw new Error('Tidak ada koneksi');
         const { rows } = input as { rows: { serial: string }[] };
         return { rows: rows.map((row) => preview[row.serial] ?? { outcome: 'create' }) };
       }
@@ -394,6 +397,16 @@ describe('SerialImportPage', () => {
     expect((sent[0] as { rows: { serial: string }[] }).rows.map((row) => row.serial)).toEqual([
       'ABC2',
     ]);
+  }, 60_000);
+
+  test('pratinjau gagal: kolom SN 2 tetap tampil pada Tipe dua nomor', async () => {
+    itemRule = { serialCount: 2 };
+    previewFails = true;
+    await toReview([]);
+    await vi.waitFor(
+      () => expect(screen.getAllByRole('textbox', { name: /^SN 2 untuk/ })).toHaveLength(2),
+      { timeout: 10_000 },
+    );
   }, 60_000);
 
   test('kembali ke langkah 1 lalu Lanjut memeriksa ulang data tersimpan', async () => {

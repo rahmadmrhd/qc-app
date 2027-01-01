@@ -19,6 +19,20 @@ vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 
 import { RecordPage, type RecordPageHandle } from './record-page';
 
+const existing = (serial: string) => ({
+  serial,
+  id: 's1',
+  itemId: 'i1',
+  itemLabel: 'Cisco C9200',
+  buId: 'b1',
+  buCode: 'BU1',
+  status: 'good',
+  hasOpenCase: false,
+  recheckBuIds: ['b1'],
+  proofRequired: false,
+  proofMin: 0,
+});
+
 const account = (email: string) =>
   ({
     email,
@@ -443,5 +457,37 @@ test('serial yang masih diperiksa ikut ditunggu saat Simpan walau semua baris la
   await userEvent.click(within(confirm).getByRole('button', { name: /^Simpan/ }));
   await waitFor(() => expect(held).toHaveLength(2));
   for (const request of held) request.resolve();
+  await waitFor(async () => expect(await storedSerials()).toEqual([]));
+});
+
+test('serial yang diperiksa ternyata sudah tercatat: Simpan tetap memberi tahu baris lain masih dikirim', async () => {
+  await saveStored([makeRow('SEPULUH', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  const handleRef: { current: RecordPageHandle | null } = { current: null };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecordPage handleRef={handleRef} />
+    </QueryClientProvider>,
+  );
+  await ready();
+  const base = apiMock.getMockImplementation() as (id: string, input: unknown) => Promise<unknown>;
+  let answer: (() => void) | undefined;
+  apiMock.mockImplementation((id: string, input: unknown) =>
+    id === 'serials.lookupMany' && answer === undefined
+      ? new Promise((resolve) => {
+          answer = () => resolve({ found: [existing('TERCATAT')] });
+        })
+      : base(id, input),
+  );
+  await addSerial('TERCATAT');
+  const warned = vi.spyOn(toast, 'warning');
+  const saved = handleRef.current?.save();
+  (answer as (() => void) | undefined)?.();
+  await expect(saved).resolves.toBe(false);
+  expect(serialInput('TERCATAT')).not.toBeInTheDocument();
+  expect(warned).toHaveBeenCalledWith(expect.stringContaining('masih dikirim'), expect.anything());
+  warned.mockRestore();
+  held[0]?.resolve();
   await waitFor(async () => expect(await storedSerials()).toEqual([]));
 });
