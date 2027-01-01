@@ -14,7 +14,13 @@ import {
   type SerialRecordMode,
   type SerialStatus,
 } from '@shared/serials';
-import type { RowRecorder, StagingExisting, StagingRow, StagingSticker } from './draft';
+import {
+  type RowRecorder,
+  type StagingExisting,
+  type StagingRow,
+  type StagingSticker,
+  settleRow,
+} from './draft';
 import {
   type DraftRecord,
   deleteDraftRecord,
@@ -24,7 +30,7 @@ import {
 } from './draft-db';
 import { type ProofPhotoRef, proofThumbUrl } from './proof-source';
 import { parseStagingQcForm } from './qc-form';
-import { announceSavedRows, markRowsSaved, unsaved } from './saved-rows';
+import { announceAnswers, answerFor, recordAnswers } from './saved-rows';
 
 const PREFIX = 'qc.serial.draft:';
 
@@ -469,13 +475,41 @@ export function loadLocalDraft(ownerKey: string): StoredDraft {
   return { rows, mode: rows.length > 0 ? loadDraftMode(ownerKey) : 'new' };
 }
 
+/** Terapkan jawaban server yang sudah diketahui; daftar yang sama bila tak ada baris yang berubah. */
+export function unsaved(rows: readonly StagingRow[]): StagingRow[] {
+  let changed = false;
+  const next = rows.flatMap((row) => {
+    const answer = answerFor(row.clientId);
+    const settled = answer ? settleRow(row, answer) : row;
+    if (settled !== row) changed = true;
+    return settled ? [settled] : [];
+  });
+  return changed ? next : (rows as StagingRow[]);
+}
+
 /**
  * Buang baris yang sudah tersimpan dari draft yang SEKARANG tersimpan, bukan menulis ulang daftar milik pengirimnya
  * (halaman itu mungkin sudah ditinggalkan dan halaman lain sudah menambah baris).
  */
 export function dropSavedRows(ownerKey: string, sent: readonly StagingRow[]): void {
   if (sent.length === 0) return;
-  markRowsSaved(sent);
+  recordAnswers(sent);
+  settleStored(ownerKey);
+}
+
+/** Kiriman tak pasti sesudah halaman ditinggalkan: penandanya ditulis ke draft yang SEKARANG tersimpan. */
+export function markAttemptedRows(
+  ownerKey: string,
+  sent: readonly StagingRow[],
+  message: string,
+  attempted: boolean,
+): void {
+  if (sent.length === 0) return;
+  recordAnswers(sent, { message, attempted });
+  settleStored(ownerKey);
+}
+
+function settleStored(ownerKey: string): void {
   if (localOverride(ownerKey)) {
     writeLocal(ownerKey, loadDraft(ownerKey), loadDraftMode(ownerKey));
   }
@@ -484,13 +518,14 @@ export function dropSavedRows(ownerKey: string, sent: readonly StagingRow[]): vo
       for (const owner of [ownerKey, heldKey(ownerKey)]) {
         const record = await readDraftRecord(owner);
         if (!record) continue;
-        const rows = unsaved(record.rows);
-        if (rows.length === record.rows.length) continue;
+        const restored = restoreRows(record.rows, recordMode(record));
+        const rows = unsaved(restored);
+        if (rows === restored) continue;
         await (rows.length > 0 ? writeDraftRecord({ ...record, rows }) : deleteDraftRecord(owner));
       }
     });
   }
-  announceSavedRows(sent);
+  announceAnswers();
 }
 
 let queue: Promise<unknown> = Promise.resolve();

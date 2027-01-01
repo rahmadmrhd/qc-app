@@ -104,6 +104,7 @@ Permintaan pemilik produk 2027-01-01: draft halaman Catat Serial dan draft Count
 10. Laporan Tidak lolos berisi beberapa pencatat yang ditolak server karena hak BU dipecah per pencatat dan dikirim lagi, supaya hanya baris tanpa hak yang gagal. Kiriman normal tetap satu laporan per BU.
 11. Kiriman ulang laporan yang cocok tetap dijawab berhasil walau bukti pencatatnya sudah tidak berlaku. Bila penyimpan tidak boleh membaca BU itu, jawabannya hanya nomor laporan dan isi yang ia kirim sendiri.
 12. Halaman impor meminta pratinjau untuk semua baris. Ketidakcocokan dengan Barang Masuk hanya menolak baris yang akan membuat atau mengubah catatan; baris yang hanya masuk riwayat tetap diterima.
+13. Bila halaman Catat ditinggalkan saat simpan berjalan, jawaban server diterapkan ke draft yang sedang tersimpan: baris dibuang hanya bila isinya sama dengan yang terkirim; baris yang sudah diubah tetap ada sebagai baris baru. Batasnya: penanda ini berlaku per tab. Dua tab yang membuka draft yang sama tetap saling menimpa seperti sebelumnya, dan tab yang ditutup sebelum jawaban tiba tidak meninggalkan penanda.
 
 ## Keputusan lama yang berubah
 

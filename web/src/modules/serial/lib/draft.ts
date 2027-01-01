@@ -1045,6 +1045,44 @@ export function detachSentRow(
   };
 }
 
+/** Jawaban server atas `sent`; tanpa `failed` = tersimpan, dengan `failed` = mungkin tersimpan (jaringan/5xx). */
+export interface SentAnswer {
+  sent: StagingRow;
+  failed?: { message: string; attempted: boolean };
+}
+
+/**
+ * Terapkan jawaban pada salinan draft mana pun; `null` = baris dibuang. Yang dibandingkan isi kirimannya (`sendKeyOf`):
+ * baris yang sudah diganti tidak dibuang, hanya dilepas dari kiriman itu.
+ */
+export function settleRow(row: StagingRow, { sent, failed }: SentAnswer): StagingRow | null {
+  // Sudah ditandai: perubahan sesudahnya ditangani `detachEditedRow` saat Simpan.
+  if (failed && row.sentKey !== undefined) return row;
+  const sentKey = sendKeyOf(sent);
+  // `stickers: null` = pilihan bawaan yang belum disentuh, jadi sama dengan yang terkirim.
+  const filled = row.stickers === null ? { ...row, stickers: sent.stickers } : row;
+  if (sendKeyOf(filled) === sentKey) {
+    if (!failed) return null;
+    return {
+      ...filled,
+      sentKey,
+      result: 'error',
+      message: failed.message,
+      ...(failed.attempted ? { attempted: true } : {}),
+    };
+  }
+  const detached = detachSentRow(row, sent);
+  if (failed) return { ...detached, result: 'error', message: failed.message };
+  // Foto yang ikut terkirim sudah dipakai server.
+  const used = new Set(sent.proofPhotos.map((photo) => photo.id));
+  return {
+    ...detached,
+    proofPhotos: row.proofPhotos.filter((photo) => !used.has(photo.id)),
+    result: 'error',
+    message: RETARGETED_SAVED_MESSAGE,
+  };
+}
+
 /** Baris Cek ulang yang Simpan-nya dapat mencatat dan memotong stok dua kali. */
 export function isRepeatRecheck(row: StagingRow): boolean {
   return (

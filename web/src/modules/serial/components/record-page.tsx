@@ -83,10 +83,12 @@ import {
   dropSavedRows,
   loadLocalDraft,
   loadStoredDraft,
+  markAttemptedRows,
   resumeDraftGuard,
   type StoredDraft,
   saveDraftNow,
   storeDraft,
+  unsaved,
 } from '../lib/draft-store';
 import {
   isQueryableItemId,
@@ -114,7 +116,7 @@ import {
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
 import { type SaveConfirmSummary, saveConfirmSummaryOf } from '../lib/save-confirm';
-import { forgetSavedRows, onRowsSaved } from '../lib/saved-rows';
+import { forgetAnswers, onAnswers } from '../lib/saved-rows';
 import { useDraftProofUploads } from '../lib/use-draft-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
@@ -929,19 +931,16 @@ function RecordPageInner({
   const desktop = useIsDesktop();
   const modeName = useId();
 
-  // Halaman lain (yang sudah ditinggalkan saat mengirim) baru saja menyimpan baris yang juga ada di sini.
+  // Halaman lain (yang sudah ditinggalkan saat mengirim) baru saja mendapat jawaban atas baris yang juga ada di sini.
   useEffect(() => {
     if (draftRef.current) return;
-    return onRowsSaved((sent) => {
-      const ids = new Set(sent.map((row) => row.clientId));
-      if (!rowsRef.current.some((row) => ids.has(row.clientId))) return;
-      setAllRows((current) =>
-        detachRetargeted(current, sent, RETARGETED_SAVED_MESSAGE, true).filter(
-          (row) => !ids.has(row.clientId),
-        ),
-      );
+    return onAnswers(() => {
+      const before = rowsRef.current;
+      setAllRows(unsaved);
+      const kept = new Set(rowsRef.current.map((row) => row.clientId));
+      cancelRowUploads(before.map((row) => row.clientId).filter((id) => !kept.has(id)));
     });
-  }, [setAllRows]);
+  }, [setAllRows, cancelRowUploads]);
 
   // Halaman dibuka: penjaga keluar aktif lagi (dilepas saat keluar dari aplikasi).
   useEffect(() => {
@@ -1764,7 +1763,7 @@ function RecordPageInner({
 
   async function handleImported(result: QcsnImport, fileName: string) {
     setImporting(true);
-    forgetSavedRows(result.rows.map((row) => row.clientId));
+    forgetAnswers(result.rows.map((row) => row.clientId));
     try {
       const loadLocations = async () => {
         try {
@@ -1955,6 +1954,8 @@ function RecordPageInner({
   }
 
   async function handleSaveLocked(external: boolean): Promise<boolean> {
+    // Baris ini akan dikirim lagi: jawaban lama atasnya tak berlaku.
+    if (!draftRef.current) forgetAnswers(rowsRef.current.map((row) => row.clientId));
     // Penambahan yang masih diperiksa ikut disimpan.
     if (pendingRef.current.length > 0) {
       preparingRef.current = true;
@@ -2532,6 +2533,9 @@ function RecordPageInner({
             isAmbiguousReportError(error) ? chunk.rows.map((row) => [row.clientId, row]) : [],
           );
           const refused = refusedIds(error, chunk.rows);
+          if (!mountedRef.current && !draftRef.current) {
+            markAttemptedRows(ownerKey, [...inFlight.values()], message, false);
+          }
           setAllRows((current) =>
             current.map((row) => {
               if (!remaining.has(row.clientId)) return row;
@@ -2601,6 +2605,9 @@ function RecordPageInner({
             const inFlight = new Map(
               isAmbiguousReportError(error) ? batch.map((row) => [row.clientId, row]) : [],
             );
+            if (!mountedRef.current && !draftRef.current) {
+              markAttemptedRows(ownerKey, [...inFlight.values()], message, true);
+            }
             setAllRows((current) =>
               detachRetargeted(current, batch, message, false, isAmbiguousReportError(error)).map(
                 (row) =>

@@ -1,33 +1,37 @@
-import type { StagingRow } from './draft';
+import type { SentAnswer } from './draft';
 
-// Penanda baris draft yang sudah tersimpan di server. Halaman yang sudah ditinggalkan atau halaman kedua yang masih
-// memegang salinan lama tidak boleh menulisnya kembali. Hidup selama tab terbuka.
-const savedRows = new Map<string, StagingRow>();
-const listeners = new Set<(sent: StagingRow[]) => void>();
+// Jawaban server yang mungkin belum diketahui salinan draft lain: halaman yang sudah ditinggalkan, halaman kedua, atau
+// rekaman tersimpan. Diterapkan lewat `settleRow`. Hidup selama tab terbuka. Tanpa impor runtime (dipakai setup tes).
+const answers = new Map<string, SentAnswer>();
+const listeners = new Set<() => void>();
 
-export const unsaved = <T>(rows: readonly T[]) =>
-  rows.filter((row) => !savedRows.has((row as { clientId: string }).clientId));
+export const answerFor = (clientId: string) => answers.get(clientId);
 
-export function markRowsSaved(sent: readonly StagingRow[]): void {
-  for (const row of sent) savedRows.set(row.clientId, row);
+export function recordAnswers(
+  sent: readonly SentAnswer['sent'][],
+  failed?: SentAnswer['failed'],
+): void {
+  for (const row of sent) answers.set(row.clientId, { sent: row, ...(failed ? { failed } : {}) });
 }
 
-export function announceSavedRows(sent: readonly StagingRow[]): void {
-  for (const listener of listeners) listener([...sent]);
+export function announceAnswers(): void {
+  for (const listener of listeners) listener();
 }
 
 /** Halaman draft yang sedang terbuka diberi tahu, termasuk yang baru dibuka sesudah jawabannya tiba. */
-export function onRowsSaved(listener: (sent: StagingRow[]) => void): () => void {
+export function onAnswers(listener: () => void): () => void {
   listeners.add(listener);
-  if (savedRows.size > 0) listener([...savedRows.values()]);
+  if (answers.size > 0) listener();
   return () => listeners.delete(listener);
 }
 
-/** Berkas `.qcsn` membawa `clientId` lama: baris yang diimpor lagi harus tetap tersimpan. Tanpa `ids` = semua. */
-export function forgetSavedRows(ids?: Iterable<string>): void {
+/**
+ * Lupakan jawaban: baris dikirim ulang, atau berkas `.qcsn` membawa `clientId` lama. Tanpa `ids` = semua.
+ */
+export function forgetAnswers(ids?: Iterable<string>): void {
   if (!ids) {
-    savedRows.clear();
+    answers.clear();
     return;
   }
-  for (const id of ids) savedRows.delete(id);
+  for (const id of ids) answers.delete(id);
 }

@@ -6,6 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { pickLink } from '@/test/link-field';
+import { RETARGETED_SAVED_MESSAGE, type StagingRow } from '../lib/draft';
 import { readDraftRecord, resetDraftDbForTests, writeDraftRecord } from '../lib/draft-db';
 import { makeRow } from '../test-support';
 
@@ -223,4 +224,61 @@ test('ditinggalkan lalu sebagian gagal: hanya baris yang tersimpan yang dibuang'
   await waitFor(() => expect(held).toHaveLength(2));
   held[1]?.reject(new Error('putus'));
   await waitFor(async () => expect(await storedSerials()).toEqual(['DUA']));
+});
+
+const storedRows = async (owner = 'a@x.com') =>
+  ((await readDraftRecord(owner))?.rows ?? []) as StagingRow[];
+
+async function renameRow(from: string, to: string) {
+  const input = screen.getByRole('textbox', { name: `Serial ${from}` });
+  await userEvent.type(input, to, { initialSelectionStart: 0, initialSelectionEnd: from.length });
+  await userEvent.tab();
+}
+
+test('ditinggalkan lalu putus: penanda kiriman tertulis ke draft tersimpan dan halaman yang terbuka', async () => {
+  await saveStored([makeRow('PUTUS', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  renderPage();
+  await ready();
+  await addSerial('BARU2');
+  held[0]?.reject(new Error('putus'));
+  await waitFor(async () =>
+    expect(await storedRows()).toMatchObject([
+      { serial: 'PUTUS', clientId: 'id-PUTUS', attempted: true, result: 'error' },
+      { serial: 'BARU2' },
+    ]),
+  );
+  expect((await storedRows())[0]?.sentKey).toContain('PUTUS');
+  window.dispatchEvent(new Event('pagehide'));
+  await waitFor(async () => expect((await storedRows())[0]).toMatchObject({ attempted: true }));
+  expect(serialInput('BARU2')).toBeInTheDocument();
+});
+
+test('baris diganti di halaman kedua selagi dikirim: tetap ada dengan clientId baru', async () => {
+  await saveStored([makeRow('EMPAT', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  renderPage();
+  await ready();
+  await renameRow('EMPAT', 'LIMA');
+  held[0]?.resolve();
+  await waitFor(async () => expect(await storedSerials()).toEqual(['LIMA']));
+  expect((await storedRows())[0]?.clientId).not.toBe('id-EMPAT');
+  expect(serialInput('LIMA')).toBeInTheDocument();
+  expect(screen.getByText(RETARGETED_SAVED_MESSAGE)).toBeInTheDocument();
+});
+
+test('halaman kedua mengganti baris lalu ditutup sebelum jawaban tiba: suntingannya tetap tersimpan', async () => {
+  await saveStored([makeRow('ENAM', { mode: 'new' })]);
+  const held = holdSaves();
+  await saveAndLeave(held);
+  const second = renderPage();
+  await ready();
+  await renameRow('ENAM', 'TUJUH');
+  await waitFor(async () => expect(await storedSerials()).toEqual(['TUJUH']));
+  second.unmount();
+  held[0]?.resolve();
+  await waitFor(async () => expect((await storedRows())[0]?.clientId).not.toBe('id-ENAM'));
+  expect(await storedSerials()).toEqual(['TUJUH']);
 });
