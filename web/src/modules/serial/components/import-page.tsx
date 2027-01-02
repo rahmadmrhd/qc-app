@@ -318,7 +318,7 @@ export function SerialImportPage() {
           .getQueriesData<{ items: SerialItemOptionDto[] }>({ queryKey: ['serial', 'itemsById'] })
           .flatMap(([, data]) => data?.items ?? [])
           .filter((item) => ids.includes(item.id));
-        return known.length > 0 ? { items: known } : undefined;
+        return known.length > 0 ? { items: known, nextCursor: null } : undefined;
       },
     })),
   });
