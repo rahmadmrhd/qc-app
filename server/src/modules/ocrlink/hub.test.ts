@@ -8,10 +8,12 @@ import {
   issueQrCode,
   listOwnedComputers,
   OCR_STREAM_MAX_TOTAL,
+  ocrLinkIdOf,
   openComputerStream,
   openPhoneStream,
   resetOcrLinkState,
   resolveTargetComputer,
+  revalidateOcrLinkStreams,
   sendCommandToComputer,
   sendReplyToPhone,
   sendSnapshotToPhone,
@@ -129,10 +131,10 @@ describe('hub OCR link', () => {
     expect((await fB.next())?.event).toBe('ready');
 
     expect(listOwnedComputers(OWNER_A)).toEqual([
-      { computerId: 'same-id', name: 'PC-A', phoneConnected: false },
+      expect.objectContaining({ computerId: 'same-id', name: 'PC-A', phoneConnected: false }),
     ]);
     expect(listOwnedComputers(OWNER_B)).toEqual([
-      { computerId: 'same-id', name: 'PC-B', phoneConnected: false },
+      expect.objectContaining({ computerId: 'same-id', name: 'PC-B', phoneConnected: false }),
     ]);
 
     const phoneA = await openPhoneStream(env, OWNER_A, {
@@ -367,7 +369,8 @@ describe('hub OCR link', () => {
 
     // Komputer menutup aliran (mis. halaman ditutup/reload tanpa menyambung lagi)
     await compFrames.cancel();
-    expect(listOwnedComputers(OWNER_A)).toEqual([]);
+    // Selama jeda offline komputer masih terdaftar (spek §6.3).
+    expect(listOwnedComputers(OWNER_A)).toHaveLength(1);
     // Selama komputer offline, perintah tidak diantrekan
     expect(
       sendCommandToComputer(targetBefore, OWNER_A, sampleCommand('cmd-lost', 'V'), clock.now),
@@ -376,6 +379,7 @@ describe('hub OCR link', () => {
     // Melewati jeda offline -> ponsel mendapat `offline` dan aliran ditutup
     expect((await phoneFrames.next(300))?.event).toBe('offline');
     expect(activeOcrStreamCount()).toBe(0);
+    expect(listOwnedComputers(OWNER_A)).toEqual([]);
   });
 
   test('komputer menyambung lagi dalam jeda offline dengan epoch sama -> ponsel bertahan dan komputer menerima phone-joined', async () => {
@@ -417,7 +421,8 @@ describe('hub OCR link', () => {
     const joined = await compFrames2.next();
     expect(joined?.event).toBe('phone-joined');
     expect(JSON.parse(joined?.data ?? '{}')).toEqual({ sameAccount: true });
-    // Ponsel tidak mendapat `offline` walau melewati jeda offline awal
+    // Ponsel diberi `ready` lagi (agar melaporkan ulang kameranya), dan tidak mendapat `offline`
+    expect((await phoneFrames.next())?.event).toBe('ready');
     expect(await phoneFrames.next(180)).toBeNull();
     expect(activeOcrStreamCount()).toBe(2);
   });
@@ -450,7 +455,7 @@ describe('hub OCR link', () => {
     expect(rotated.ok).toBe(true);
     expect((await phoneFrames.next())?.event).toBe('disconnected');
     expect(listOwnedComputers(OWNER_A)).toEqual([
-      { computerId: 'pc-1', name: 'PC-1', phoneConnected: false },
+      expect.objectContaining({ computerId: 'pc-1', phoneConnected: false }),
     ]);
   });
 
@@ -526,5 +531,126 @@ describe('hub OCR link', () => {
     expect(sendReplyToPhone(OWNER_A, 'pc-1', 'cmd-20', 'ok', clock.now)).toBe('rate-limited');
     clock.now += 1000;
     expect(sendReplyToPhone(OWNER_A, 'pc-1', 'cmd-21', 'ok', clock.now)).toBe('ok');
+  });
+
+  function computer(env: Env, epoch = 'ep-1', expiresAt = BASE + 600_000) {
+    const opened = openComputerStream(env, OWNER_A, {
+      computerId: 'pc-1',
+      name: 'PC-1',
+      epoch,
+      expiresAt,
+    });
+    if (!opened.ok) throw new Error('comp gagal');
+    return opened.response;
+  }
+
+  async function phoneOf(env: Env, email: string, proof?: string, linkId?: string) {
+    const opened = await openPhoneStream(env, email, {
+      computerId: 'pc-1',
+      proof,
+      linkId,
+      expiresAt: BASE + 90_000_000,
+    });
+    if (!opened.ok) throw new Error('phone gagal');
+    return readFrames(opened.response);
+  }
+
+  const proofFor = (expiresAt: number) =>
+    signOcrProof(
+      SECRET,
+      { phoneEmail: PHONE, ownerEmail: OWNER_A, computerId: 'pc-1', epoch: 'ep-1' },
+      expiresAt,
+    );
+
+  const bigSnapshot = (): OcrSnapshot => ({
+    ...sampleSnapshot('x'),
+    brandName: 'x'.repeat(65_000),
+  });
+
+  test('klien yang berhenti membaca diputus; satu potret 64 KB masih muat', async () => {
+    const clock = { now: BASE };
+    const env = fakeEnv(clock);
+    computer(env);
+    await phoneOf(env, OWNER_A);
+    sendSnapshotToPhone(OWNER_A, 'pc-1', bigSnapshot(), clock.now);
+    expect(activeOcrStreamCount()).toBe(2);
+    sendSnapshotToPhone(OWNER_A, 'pc-1', bigSnapshot(), clock.now);
+    sendSnapshotToPhone(OWNER_A, 'pc-1', bigSnapshot(), clock.now);
+    expect(activeOcrStreamCount()).toBe(1);
+
+    // Arah komputer: antrean perintah yang tak dibaca juga dibatasi.
+    const target = await resolveTargetComputer(env, OWNER_A, 'pc-1', undefined);
+    if (!target) throw new Error('target kosong');
+    for (let i = 0; i < 700; i++) {
+      clock.now += 1000;
+      sendCommandToComputer(target, OWNER_A, sampleCommand(`c${i}`, 'V'.repeat(256)), clock.now);
+    }
+    expect(activeOcrStreamCount()).toBe(0);
+  });
+
+  test('aliran ponsel beda akun berakhir saat bukti kedaluwarsa', async () => {
+    const clock = { now: BASE };
+    const env = fakeEnv(clock);
+    computer(env, 'ep-1', BASE + 90_000_000);
+    const frames = await phoneOf(env, PHONE, await proofFor(BASE + 60_000));
+    expect((await frames.next())?.event).toBe('ready');
+    clock.now = BASE + 61_000;
+    await revalidateOcrLinkStreams();
+    expect(activeOcrStreamCount()).toBe(1);
+  });
+
+  test('akun pemilik: bukti diabaikan, juga yang sudah kedaluwarsa', async () => {
+    const clock = { now: BASE };
+    const env = fakeEnv(clock);
+    computer(env);
+    for (const proof of [await proofFor(BASE - 60_000), 'rusak', '']) {
+      expect(await resolveTargetComputer(env, OWNER_A, 'pc-1', proof)).not.toBeNull();
+    }
+  });
+
+  test('ponsel akun sama dengan linkId lama diberi disconnected tanpa menggusur ponsel aktif', async () => {
+    const clock = { now: BASE };
+    const env = fakeEnv(clock);
+    computer(env, 'ep-1');
+    const oldLinkId = listOwnedComputers(OWNER_A)[0]?.linkId;
+    expect(oldLinkId).toBe(ocrLinkIdOf('pc-1', 'ep-1'));
+    expect(oldLinkId).not.toContain('ep-1');
+    computer(env, 'ep-2');
+    const active = await phoneOf(env, OWNER_A, undefined, ocrLinkIdOf('pc-1', 'ep-2'));
+    expect((await active.next())?.event).toBe('ready');
+
+    const stale = await phoneOf(env, OWNER_A, undefined, oldLinkId);
+    expect((await stale.next())?.event).toBe('disconnected');
+    expect(await stale.next(50)).toBeNull();
+    expect(await active.next(50)).toBeNull();
+    expect(activeOcrStreamCount()).toBe(2);
+  });
+
+  test('galat DB saat periksa ulang dicoba lagi di sapuan berikutnya', async () => {
+    const clock = { now: BASE };
+    let reads = 0;
+    const env = {
+      ...fakeEnv(clock),
+      DB: {
+        prepare() {
+          reads += 1;
+          throw new Error('db mati');
+        },
+      },
+    } as unknown as Env;
+    computer(env, 'ep-1', BASE + 90_000_000);
+    clock.now += 5 * 60_000;
+    await revalidateOcrLinkStreams();
+    clock.now += 30_000;
+    await revalidateOcrLinkStreams();
+    expect(reads).toBe(2);
+    expect(activeOcrStreamCount()).toBe(1);
+  });
+
+  test('shutdown menutup aliran OCR sebelum server.stop()', async () => {
+    const source = await Bun.file(new URL('../../main.ts', import.meta.url)).text();
+    const close = source.indexOf('closeAllOcrLinkStreams();');
+    expect(close).toBeGreaterThan(-1);
+    expect(close).toBeLessThan(source.indexOf('await server.stop()'));
   });
 });

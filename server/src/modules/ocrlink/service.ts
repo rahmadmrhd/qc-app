@@ -18,6 +18,8 @@ import {
   type DeliverResult,
   issueQrCode,
   listOwnedComputers,
+  normEmail,
+  ocrLinkIdOf,
   resolveTargetComputer,
   sendCommandToComputer,
   sendReplyToPhone,
@@ -108,7 +110,8 @@ export async function claimOcrCode(
     },
     now + OCR_LINK_LIMITS.proofMs,
   );
-  return { computerId: claimed.computerId, name: claimed.name, proof };
+  const linkId = ocrLinkIdOf(claimed.computerId, claimed.epoch);
+  return { computerId: claimed.computerId, name: claimed.name, linkId, proof };
 }
 
 export function publishOcrSnapshot(env: Env, ownerEmail: string, input: OcrPublishInput): null {
@@ -129,6 +132,11 @@ export async function sendOcrCommand(
   input: OcrCommandInput,
 ): Promise<null> {
   const target = await resolveTargetComputer(env, phoneEmail, input.computerId, input.proof);
-  if (!target) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
+  // Sesudah "Putuskan", perintah tertunda ponsel akun sendiri tidak boleh masuk (beda akun: epoch ada di bukti).
+  const stale =
+    target?.ownerEmail === normEmail(phoneEmail) &&
+    input.linkId !== undefined &&
+    input.linkId !== ocrLinkIdOf(target.computerId, target.epoch);
+  if (!target || stale) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
   return handleDeliver(sendCommandToComputer(target, phoneEmail, input.command, nowOf(env)));
 }

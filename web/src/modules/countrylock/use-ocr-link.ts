@@ -23,6 +23,10 @@ import type { CredentialRow } from './use-credentials';
 export const PUBLISH_INTERVAL_MS = 200;
 const PUBLISH_RETRY_MS = 1_000;
 const MEMO_MAX = 500;
+/** Permintaan potret yang menggantung tak boleh menahan potret berikutnya. */
+const SEND_TIMEOUT_MS = 10_000;
+// Per komputer dan id perintah, tingkat modul: bertahan lintas sambung ulang, "Putuskan", dan pindah halaman.
+const processed = new Map<string, Promise<OcrReplyResult>>();
 
 export function supportsOcrLink(bridge: QcBridge | null): bridge is QcBridge {
   return bridge !== null && bridge.version >= OCR_LINK_BRIDGE_VERSION && !!bridge.ocrLink;
@@ -80,8 +84,6 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
   const [epochRev, setEpochRev] = useState(0);
   const computerRef = useRef<string | null>(null);
   const publishRef = useRef<() => void>(() => {});
-  // Bertahan lintas sambung ulang dan "Putuskan": perintah yang dikirim ulang tak dijalankan dua kali.
-  const memoRef = useRef(new Map<string, Promise<OcrReplyResult>>());
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   const body = JSON.stringify(options.snapshot);
 
@@ -112,10 +114,14 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
         sending = true;
         let wait = PUBLISH_INTERVAL_MS;
         try {
-          await api('ocrLink.publish', {
-            computerId,
-            snapshot: fitSnapshot({ ...optionsRef.current.snapshot, session, more: 0 }),
-          });
+          await api(
+            'ocrLink.publish',
+            {
+              computerId,
+              snapshot: fitSnapshot({ ...optionsRef.current.snapshot, session, more: 0 }),
+            },
+            { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) },
+          );
         } catch (error) {
           // Hanya galat sementara yang diulang. Ponsel pergi (404) atau potret ditolak: tunggu perubahan berikutnya.
           if (!(error instanceof ApiError) || error.status === 429 || error.status >= 500) {
@@ -136,6 +142,18 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
         switch (command.type) {
           case 'add': {
             if (command.manual) {
+              // `add` menghapus ingatan penolakan dan mencoba ulang di semua perangkat Multi.
+              const known = (await current.bridge.credentials.list()).find(
+                (row) =>
+                  row.username === command.username &&
+                  (row.password === command.password || row.original === command.password),
+              );
+              if (known) {
+                // `original` = password yang ditolak sebelum alternatifnya berhasil.
+                return known.state === 'rejected' || known.password !== command.password
+                  ? 'already-rejected'
+                  : 'exists';
+              }
               await current.add({ username: command.username, password: command.password });
               return 'ok';
             }
@@ -186,14 +204,14 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
       const handle = (raw: unknown) => {
         const command = parseOcrCommand(raw);
         if (!command) return;
-        const memo = memoRef.current;
-        let result = memo.get(command.id);
+        const key = `${computerId}\n${command.id}`;
+        let result = processed.get(key);
         if (!result) {
           // Berurutan, dan dicatat sebelum selesai agar kiriman ulang tak menjalankannya lagi.
           result = queueRef.current.then(() => run(command)).catch((): OcrReplyResult => 'invalid');
           queueRef.current = result;
-          memo.set(command.id, result);
-          if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value as string);
+          processed.set(key, result);
+          if (processed.size > MEMO_MAX) processed.delete(processed.keys().next().value as string);
         }
         void result.then((value) =>
           // Balasan yang hilang diminta lagi oleh ponsel dengan id yang sama.

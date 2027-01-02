@@ -644,6 +644,7 @@ Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §3,
 | OS9 | Pakai QR yang sudah dipakai atau lewat 2 menit | "Kode habis, scan QR lagi." |
 | OS10 | Ponsel kedua menyambung ke komputer yang sama, saat kamera ponsel pertama terbuka | Yang pertama: kamera tertutup, "Diambil alih ponsel lain", ada "Sambungkan lagi" |
 | OS11 | Komputer tekan Putuskan | Ponsel diberi tahu dan lupa komputer itu, juga pada akun yang sama |
+| OS11b | Kunci layar ponsel (akun sama), komputer tekan Putuskan, lalu buka kunci ponsel | Ponsel tidak tersambung diam-diam: "Komputer memutus sambungan" dan kembali ke daftar |
 | OS12 | Restart server dengan ponsel beda akun tersambung; ulangi sesudah Putuskan | Sebelum Putuskan tersambung lagi sendiri; sesudah Putuskan tidak tersambung tanpa QR baru |
 | OS13 | Muat ulang halaman Country Lock di komputer (tersambung lagi dalam 10 detik) | Ponsel tetap "Terhubung" dan menerima antrean baru; perintah yang dikirim di sela itu dikirim ulang |
 | OS13b | Tutup aplikasi komputer lebih dari 10 detik, lalu buka lagi | Ponsel "Menyambungkan lagi", lalu "Komputer offline atau sambungan sudah diputus..."; tersambung lagi sendiri saat komputer kembali |

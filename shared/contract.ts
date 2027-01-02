@@ -4670,6 +4670,8 @@ export interface OcrComputerDto {
   computerId: string;
   name: string;
   phoneConnected: boolean;
+  /** Berganti tiap "Putuskan"; dikirim ponsel pada alirannya. */
+  linkId: string;
 }
 
 export interface OcrCodeInput {
@@ -4688,6 +4690,7 @@ export interface OcrClaimInput {
 export interface OcrClaimOutput {
   computerId: string;
   name: string;
+  linkId: string;
   proof: string;
 }
 
@@ -4705,5 +4708,6 @@ export interface OcrReplyInput {
 export interface OcrCommandInput {
   computerId: string;
   proof?: string;
+  linkId?: string;
   command: OcrCommand;
 }

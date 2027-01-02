@@ -165,7 +165,9 @@ describe('rute REST dan SSE ocrLink', () => {
       name: string;
       phoneConnected: boolean;
     }>;
-    expect(listA).toEqual([{ computerId: 'pc-shared', name: 'Meja-A', phoneConnected: false }]);
+    expect(listA).toEqual([
+      expect.objectContaining({ computerId: 'pc-shared', name: 'Meja-A', phoneConnected: false }),
+    ]);
 
     // Buat kode QR untuk komputer A
     const codeRes = await postJson(
@@ -197,8 +199,9 @@ describe('rute REST dan SSE ocrLink', () => {
     expect((await phoneFrames.next())?.event).toBe('ready');
     expect((await compFrames.next())?.event).toBe('phone-joined');
 
-    // Bukti akun lain ditolak 404
-    const wrongAccount = await openPhone(OWNER_B, 'pc-shared', claimed.proof);
+    // Bukti milik ponsel lain ditolak 404 (akun ini tak punya komputer ber-id itu)
+    await seedUser(env, { id: 'u-x', email: 'ocr-x@gmail.com', roleIds: ['r-cl'] });
+    const wrongAccount = await openPhone('ocr-x@gmail.com', 'pc-shared', claimed.proof);
     expect(wrongAccount.status).toBe(404);
 
     // Perintah dari ponsel ke komputer A tidak masuk ke komputer B yang id-nya kembar
@@ -518,5 +521,32 @@ describe('rute REST dan SSE ocrLink', () => {
       console.warn = origWarn;
       console.error = origError;
     }
+  });
+
+  test('aliran ponsel: linkId basi = disconnected, linkId tak sah = 422', async () => {
+    const compRes = await openComputer(OWNER_A, 'pc-link', 'Meja-Link', 'ep-1');
+    const cookie = await cookieHeader(OWNER_A);
+    const open = (linkId: string) =>
+      app.request(
+        `${API_BASE}/ocr-link/phone-stream?computerId=pc-link&linkId=${linkId}`,
+        { headers: { cookie } },
+        { ...env, clientIp: '127.0.0.1' },
+      );
+    const stale = await open('basi');
+    expect(stale.status).toBe(200);
+    expect(await stale.text()).toContain('event: disconnected');
+    expect((await open('a.b')).status).toBe(422);
+    await compRes.body?.cancel();
+  });
+
+  test('perintah ber-linkId basi dari akun sendiri ditolak 404', async () => {
+    const compRes = await openComputer(OWNER_A, 'pc-cmd', 'Meja-Cmd', 'ep-1');
+    const res = await postJson('/ocr-link/commands', OWNER_A, {
+      computerId: 'pc-cmd',
+      linkId: 'basi',
+      command: { id: 'cmd-basi', type: 'camera', open: true },
+    });
+    expect(res.status).toBe(404);
+    await compRes.body?.cancel();
   });
 });

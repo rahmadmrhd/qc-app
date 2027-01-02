@@ -80,11 +80,13 @@ function fakeServer() {
         return new Response(body);
       }
       if (url.endsWith('/computers')) {
-        return json([{ computerId: 'pc-1', name: 'PC Meja', phoneConnected: false }]);
+        return json([
+          { computerId: 'pc-1', name: 'PC Meja', phoneConnected: false, linkId: 'link-1' },
+        ]);
       }
       if (url.endsWith('/claim')) {
         return claim.status === 200
-          ? json({ computerId: 'pc-2', name: 'PC Lain', proof: 'bukti' })
+          ? json({ computerId: 'pc-2', name: 'PC Lain', linkId: 'link-2', proof: 'bukti' })
           : json({ code: 'NOT_FOUND', detail: 'x' }, claim.status);
       }
       commands.push((JSON.parse(String(init?.body)) as { command: Command }).command);
@@ -290,6 +292,7 @@ describe('OcrScanPage', () => {
     expect(onCodeUsed).toHaveBeenCalledOnce();
     expect(localStorage.getItem(PHONE_TARGET_KEY)).toContain('bukti');
     await waitFor(() => expect(server.streams).toHaveLength(1));
+    expect(server.stream().url).toContain('linkId=link-2');
   });
 
   test('klaim gagal menulis kode habis', async () => {
@@ -298,5 +301,39 @@ describe('OcrScanPage', () => {
     renderPage({ code: 'k'.repeat(43) });
     await screen.findByText('Kode habis, scan QR lagi.');
     expect(screen.getByRole('button', { name: 'Scan QR di layar komputer' })).toBeDefined();
+  });
+
+  test('linkId komputer yang dipilih diingat dan dikirim pada aliran', async () => {
+    const server = fakeServer();
+    await connect(server);
+    expect(server.stream().url).toContain('linkId=link-1');
+    expect(localStorage.getItem(PHONE_TARGET_KEY)).toContain('link-1');
+  });
+
+  test('komputer menyambung ulang: kamera ponsel dilaporkan lagi', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
+    await waitFor(() => expect(server.of('camera')).toHaveLength(1));
+    // Sudah dibalas, jadi bukan pengiriman ulang biasa.
+    act(() =>
+      server.stream().send('reply', { commandId: server.of('camera')[0]?.id, result: 'ok' }),
+    );
+    await screen.findAllByText('Diterima komputer');
+    act(() => server.stream().send('ready'));
+    act(() => server.stream().send('snapshot', SNAPSHOT));
+    await waitFor(() => expect(server.of('camera')).toHaveLength(2), { timeout: 3_000 });
+    expect(server.of('camera')[1]).toMatchObject({ open: true });
+  });
+
+  test('balasan stale menyebut baris yang sedang dipakai', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    await addManual(user, 'satu');
+    await waitFor(() => expect(server.of('add')).toHaveLength(1));
+    act(() =>
+      server.stream().send('reply', { commandId: server.of('add')[0]?.id, result: 'stale' }),
+    );
+    await screen.findByText(/sedang dipakai/);
   });
 });

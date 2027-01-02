@@ -33,7 +33,13 @@ export function ComputerPicker({
                 variant="outline"
                 color="secondary"
                 className="h-auto w-full justify-start py-3"
-                onClick={() => onPick({ computerId: computer.computerId, name: computer.name })}
+                onClick={() =>
+                  onPick({
+                    computerId: computer.computerId,
+                    name: computer.name,
+                    linkId: computer.linkId,
+                  })
+                }
               >
                 <Monitor aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-left">{computer.name}</span>

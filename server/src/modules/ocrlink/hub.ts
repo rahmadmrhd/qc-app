@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Env } from '@server/core/env';
 import { nowOf } from '@server/core/env';
 import { loadUserContext } from '@server/modules/access/context';
@@ -19,6 +20,8 @@ import { generateQrCode, hashQrCode, verifyOcrProof } from './proof';
 export const OCR_STREAM_HEARTBEAT_MS = 5_000;
 export const OCR_STREAM_MAX_TOTAL = 500;
 export const OCR_STREAM_REVALIDATE_MS = 5 * 60 * 1000;
+/** Antrean keluar per aliran: satu potret 64 KB dan beberapa detak selalu muat. */
+const QUEUE_MAX_BYTES = 2 * OCR_LINK_LIMITS.messageBytes;
 const CODES_SWEEP_THRESHOLD = 100;
 const RATE_BUCKETS_SWEEP_THRESHOLD = 500;
 
@@ -82,6 +85,8 @@ export interface TargetComputer {
   computerId: string;
   name: string;
   epoch: string;
+  /** Hanya bila cocok lewat bukti. */
+  proofExpiresAt?: number;
 }
 
 const activeStreams = new Set<StreamConn>();
@@ -91,12 +96,20 @@ const rateBuckets = new Map<string, RateBucket>();
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 let revalidateTimer: ReturnType<typeof setInterval> | undefined;
 
-function normEmail(email: string): string {
+export function normEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
 function computerKey(ownerEmail: string, computerId: string): string {
   return `${normEmail(ownerEmail)}\n${computerId}`;
+}
+
+/** Pengenal buram "sambungan komputer saat ini": berganti tiap "Putuskan", tanpa membocorkan epoch. */
+export function ocrLinkIdOf(computerId: string, epoch: string): string {
+  return createHash('sha256')
+    .update(`qc:ocr-link-id\n${computerId}\n${epoch}`)
+    .digest('base64url')
+    .slice(0, 22);
 }
 
 function sseHeaders(): Record<string, string> {
@@ -222,25 +235,35 @@ function makeStreamBody(
   const write = (text: string): void => {
     if (closed || controller === undefined) return;
     try {
-      controller.enqueue(encoder.encode(text));
+      const bytes = encoder.encode(text);
+      if (bytes.byteLength > (controller.desiredSize ?? 0)) {
+        // Klien berhenti membaca. `error`, bukan `close`: antrean berisi sandi langsung dibuang.
+        controller.error();
+        close();
+        return;
+      }
+      controller.enqueue(bytes);
     } catch {
       close();
     }
   };
 
-  const body = new ReadableStream<Uint8Array>({
-    start(c) {
-      controller = c;
-      conn = init(write, close, () => closed);
-      activeStreams.add(conn);
-      ensureTimers();
-      write('retry: 3000\nevent: ready\ndata: {}\n\n');
-      onReady?.(conn);
+  const body = new ReadableStream<Uint8Array>(
+    {
+      start(c) {
+        controller = c;
+        conn = init(write, close, () => closed);
+        activeStreams.add(conn);
+        ensureTimers();
+        write('retry: 3000\nevent: ready\ndata: {}\n\n');
+        onReady?.(conn);
+      },
+      cancel() {
+        close();
+      },
     },
-    cancel() {
-      close();
-    },
-  });
+    new ByteLengthQueuingStrategy({ highWaterMark: QUEUE_MAX_BYTES }),
+  );
 
   return new Response(body, { status: 200, headers: sseHeaders() });
 }
@@ -276,13 +299,13 @@ export async function revalidateOcrLinkStreams(overrideEnv?: Env): Promise<void>
     const needsCheck =
       overrideEnv !== undefined || now - conn.validatedAt >= OCR_STREAM_REVALIDATE_MS;
     if (!expired && !needsCheck) continue;
-    conn.validatedAt = now;
 
     let allowed = !expired;
     if (allowed) {
       try {
         const user = await loadUserContext(env, conn.email);
         allowed = user !== null && hasLevel(user.permissions.countrylock, 'view');
+        conn.validatedAt = now;
       } catch {
         continue; // Galat DB sementara: coba lagi di putaran berikutnya.
       }
@@ -389,6 +412,8 @@ export function openComputerStream(
     (conn) => {
       if (targetSlot.phone !== null) {
         conn.sendEvent('phone-joined', { sameAccount: targetSlot.phone.email === email });
+        // Komputer lupa kamera ponsel terbuka; `ready` membuat ponsel melaporkannya lagi.
+        targetSlot.phone.sendEvent('ready', {});
       }
     },
   );
@@ -403,18 +428,18 @@ export async function resolveTargetComputer(
 ): Promise<TargetComputer | null> {
   const normalizedPhone = normEmail(phoneEmail);
   const now = nowOf(env);
-  if (proof === undefined) {
-    const slot = computers.get(computerKey(normalizedPhone, computerId));
-    if (!slot || slot.stream === null) return null;
+  // Komputer milik akun sendiri: bukti (boleh basi) diabaikan.
+  const own = computers.get(computerKey(normalizedPhone, computerId));
+  if (own && own.stream !== null) {
     return {
-      key: slot.key,
-      ownerEmail: slot.ownerEmail,
-      computerId: slot.computerId,
-      name: slot.name,
-      epoch: slot.epoch,
+      key: own.key,
+      ownerEmail: own.ownerEmail,
+      computerId: own.computerId,
+      name: own.name,
+      epoch: own.epoch,
     };
   }
-  if (proof === '') return null;
+  if (proof === undefined || proof === '') return null;
   for (const slot of computers.values()) {
     if (slot.computerId !== computerId || slot.stream === null) continue;
     const valid = await verifyOcrProof(
@@ -435,6 +460,8 @@ export async function resolveTargetComputer(
         computerId: slot.computerId,
         name: slot.name,
         epoch: slot.epoch,
+        // Bagian ke-3 token = detik kedaluwarsa (`signed-link.ts`), sudah diverifikasi di atas.
+        proofExpiresAt: Number(proof.split('.')[2]) * 1000,
       };
     }
   }
@@ -444,12 +471,22 @@ export async function resolveTargetComputer(
 export async function openPhoneStream(
   env: Env,
   phoneEmail: string,
-  input: { computerId: string; proof: string | undefined; expiresAt: number },
+  input: { computerId: string; proof: string | undefined; linkId?: string; expiresAt: number },
 ): Promise<OpenOcrStreamResult | { ok: false; reason: 'not-found' }> {
   const target = await resolveTargetComputer(env, phoneEmail, input.computerId, input.proof);
   if (!target) return { ok: false, reason: 'not-found' };
   const slot = computers.get(target.key);
   if (!slot || slot.stream === null) return { ok: false, reason: 'not-found' };
+
+  // Komputer memutus selagi ponsel akun ini tidur. Dicek sebelum menggusur ponsel aktif.
+  if (
+    input.linkId !== undefined &&
+    slot.ownerEmail === normEmail(phoneEmail) &&
+    input.linkId !== ocrLinkIdOf(slot.computerId, slot.epoch)
+  ) {
+    const gone = formatEvent('disconnected', {});
+    return { ok: true, response: new Response(gone, { headers: sseHeaders() }) };
+  }
 
   const replacingPhone = slot.phone !== null;
   if (!replacingPhone && activeStreams.size >= OCR_STREAM_MAX_TOTAL) {
@@ -473,7 +510,7 @@ export async function openPhoneStream(
         email: normalizedPhone,
         ownerEmail: slot.ownerEmail,
         computerId: slot.computerId,
-        expiresAt: input.expiresAt,
+        expiresAt: Math.min(input.expiresAt, target.proofExpiresAt ?? input.expiresAt),
         validatedAt: nowOf(env),
         write,
         close,
@@ -501,8 +538,10 @@ export function listOwnedComputers(ownerEmail: string): OcrComputerDto[] {
   const email = normEmail(ownerEmail);
   const out: OcrComputerDto[] = [];
   for (const slot of computers.values()) {
-    if (slot.ownerEmail !== email || slot.stream === null) continue;
+    // Slot tanpa aliran hanya ada selama jeda offline; masih terdaftar (spek §6.3).
+    if (slot.ownerEmail !== email) continue;
     out.push({
+      linkId: ocrLinkIdOf(slot.computerId, slot.epoch),
       computerId: slot.computerId,
       name: slot.name,
       phoneConnected: slot.phone !== null,

@@ -37,6 +37,12 @@ export function fakeOcrServer() {
       const path = url.replace('/api/v1/ocr-link/', '');
       posts.push({ path, body: JSON.parse(String(init?.body ?? 'null')) });
       const status = failures[path]?.shift();
+      // 0 = permintaan menggantung sampai dibatalkan.
+      if (status === 0) {
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+        });
+      }
       if (status !== undefined) return new Response('', { status });
       return new Response(
         JSON.stringify(path === 'codes' ? { code: 'k'.repeat(43), expiresAt: '' } : null),

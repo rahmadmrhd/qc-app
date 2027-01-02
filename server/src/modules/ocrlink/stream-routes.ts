@@ -14,7 +14,7 @@ import { openComputerStream, openPhoneStream } from './hub';
 /**
  * Rute SSE sambungan OCR (dipasang di `app.ts` SEBELUM kernel REST):
  * - `GET /api/v1/ocr-link/computer-stream?computerId&name&epoch`
- * - `GET /api/v1/ocr-link/phone-stream?computerId` (+ header `X-QC-Ocr-Proof` opsional untuk beda akun)
+ * - `GET /api/v1/ocr-link/phone-stream?computerId&linkId` (+ header `X-QC-Ocr-Proof` opsional untuk beda akun)
  */
 
 const NAME_MAX = 100;
@@ -77,10 +77,15 @@ ocrPhoneStreamApp.get('/', async (c) => {
   const computerId = c.req.query('computerId') ?? '';
   if (!OCR_LINK_ID_RE.test(computerId)) return fail('VALIDATION', 'ID komputer tidak valid');
   const proof = c.req.header(OCR_LINK_PROOF_HEADER);
+  const linkId = c.req.query('linkId');
+  if (linkId !== undefined && !OCR_LINK_ID_RE.test(linkId)) {
+    return fail('VALIDATION', 'ID sambungan tidak valid');
+  }
 
   const opened = await openPhoneStream(c.env, auth.email, {
     computerId,
     proof,
+    linkId,
     expiresAt: auth.expiresAt,
   });
   if (!opened.ok) {

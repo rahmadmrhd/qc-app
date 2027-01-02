@@ -95,11 +95,25 @@ export function validateOcrCommandInput(raw: unknown): OcrCommandInput {
       proof = rawProof;
     }
   }
+  const rawLinkId = reader.raw('linkId');
+  let linkId: string | undefined;
+  if (rawLinkId !== undefined) {
+    if (typeof rawLinkId !== 'string' || !OCR_LINK_ID_RE.test(rawLinkId)) {
+      reader.fail('linkId', 'ID sambungan tidak valid');
+    } else {
+      linkId = rawLinkId;
+    }
+  }
   const command = parseOcrCommand(reader.raw('command'));
   if (command === null) {
     reader.fail('command', 'Perintah tidak valid');
   }
   reader.done();
   if (command === null) throw new Error('unreachable');
-  return proof === undefined ? { computerId, command } : { computerId, proof, command };
+  return {
+    computerId,
+    ...(proof !== undefined && { proof }),
+    ...(linkId !== undefined && { linkId }),
+    command,
+  };
 }

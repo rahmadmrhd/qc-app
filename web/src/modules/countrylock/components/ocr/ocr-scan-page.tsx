@@ -112,9 +112,10 @@ export function OcrScanPage({
   const sourceRef = useRef(snapshot?.source);
   const snapshotRef = useRef(snapshot);
   const resumeRef = useRef(false);
+  // Harus sebelum efek potret: `ready` dan potret bisa tiba pada render yang sama.
   useEffect(() => {
-    if (status !== 'connected') resumeRef.current = true;
-  }, [status]);
+    if (link.readies > 0) resumeRef.current = true;
+  }, [link.readies]);
   useEffect(() => {
     if (snapshot === snapshotRef.current) return;
     snapshotRef.current = snapshot;

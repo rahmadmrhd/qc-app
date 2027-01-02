@@ -136,9 +136,9 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 
 ### 6.2 Menyambungkan
 - **Akun sama:** ponsel memilih komputer dari daftar.
-- **QR:** berisi tautan `<APP_ORIGIN>/ocr-scan?code=<acak>`, berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang.
+- **QR:** berisi tautan `<alamat server>/ocr-scan?code=<acak>` (alamat server di pengaturan desktop, origin yang sama dengan `APP_ORIGIN`), berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang. Aliran ponsel beda akun berakhir saat bukti itu kedaluwarsa. Bila akun ponsel sama dengan pemilik komputer, bukti diabaikan, juga yang sudah kedaluwarsa.
 - Komputer dapat memutus ponsel (**Putuskan**). Komputer menyimpan **epoch** sambungan di `settings.json` desktop; bukti sambungan ikut menandatangani epoch itu, dan Putuskan menggantinya. Bukti lama tidak berlaku lagi, juga sesudah server restart, sehingga ponsel beda akun harus scan QR lagi (2027-01-02, disetujui pemilik produk).
-- Keputusan pelaksanaan 2027-01-02: Putuskan juga memutus ponsel dengan akun yang sama; ponsel itu melupakan komputer tersebut dan dapat memilihnya lagi dari daftar.
+- Keputusan pelaksanaan 2027-01-02: Putuskan juga memutus ponsel dengan akun yang sama; ponsel itu melupakan komputer tersebut dan dapat memilihnya lagi dari daftar. Agar berlaku juga bagi ponsel yang sedang tidur saat itu, daftar komputer dan klaim QR membawa `linkId` (hash dari id komputer dan epoch, bukan epochnya) yang disimpan ponsel dan dikirim pada alirannya; `linkId` basi dari akun pemilik dijawab "diputus".
 
 ### 6.3 Pesan
 - Komputer adalah **sumber kebenaran** antrean. Ia mengirim potret (id sesi antrean, mode, Merk, format, sumber, antrean beserta keadaannya; dipotong sesuai §6.4) saat ponsel tersambung dan tiap berubah. Perintah ubah dan hapus membawa id sesi itu; dari sesi lama ditolak, karena nomor baris dipakai ulang sesudah aplikasi dibuka ulang (2027-01-02, disetujui pemilik produk).
@@ -150,7 +150,8 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Mengubah atau menghapus dari ponsel berlaku sama seperti di komputer, termasuk membuang sandi yang diingat di disk [Usulan].
 - Aliran di komputer lewat proksi renderer adalah pemakaian baru (aliran notifikasi desktop memakai proses utama). Tidak memakai `Last-Event-ID`: tiap sambungan dimulai dengan potret utuh.
 - Aliran terputus = kedua sisi menyambung ulang sendiri; ponsel menulis "Menyambungkan lagi" dan tetap dapat membaca stiker.
-- Komputer dianggap offline setelah alirannya hilang 10 detik.
+- Komputer dianggap offline setelah alirannya hilang 10 detik; selama jeda itu ia tetap ada di daftar komputer. Bila komputer menyambung lagi, ponsel yang masih terpasang diberi `ready` lagi agar melaporkan ulang kamera yang terbuka.
+- Aliran yang antrean keluarnya melewati 128 KB (klien berhenti membaca) diputus dan antreannya dibuang; klien menyambung ulang dan mendapat potret utuh.
 - Asumsi yang sudah berlaku di notifikasi dipakai lagi: satu proses server, keadaan di memori, detak 5 detik. Batas koneksinya terpisah dari notifikasi agar tidak saling menutup.
 
 ### 6.4 Batas

@@ -61,7 +61,7 @@ describe('useOcrLink', () => {
   test('ketikan manual ponsel masuk sebagai entri manual, bukan scan', async () => {
     const initial = options();
     const { server } = await mount(initial);
-    server.stream().send('command', { ...add, manual: true });
+    server.stream().send('command', { ...add, id: 'm1', manual: true });
     await waitFor(() => expect(server.of('replies')).toHaveLength(1));
     expect(initial.add).toHaveBeenCalledWith({ username: 'op', password: SECRET });
     expect(initial.addScan).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('useOcrLink', () => {
     const initial = options();
     const { server, rerender } = await mount(initial);
     server.stream().send('phone-joined', { sameAccount: false });
-    server.stream().send('command', add);
+    server.stream().send('command', { ...add, id: 's1' });
     await waitFor(() => expect(server.of('replies')).toHaveLength(1));
     const stored = JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
     expect(stored).not.toContain(SECRET);
@@ -195,5 +195,53 @@ describe('useOcrLink', () => {
     rerender({ ...initial, enabled: false });
     await waitFor(() => expect(server.stream().aborted).toBe(true));
     for (const spy of spies) spy.mockRestore();
+  });
+
+  test('ketikan manual tidak menambah ulang pasangan yang ada atau pernah ditolak', async () => {
+    const bridge = createFakeBridge();
+    const entry = { id: 1, username: 'op', source: 'ocr-phone' as const };
+    bridge.setCredentialEntries([
+      { ...entry, password: 'ditolak', state: 'rejected' },
+      { ...entry, id: 2, password: 'menunggu', state: 'waiting' },
+      { ...entry, id: 3, password: 'benar', original: 'salah', state: 'success' },
+    ]);
+    const initial = options({ bridge });
+    const { server } = await mount(initial);
+    for (const password of ['ditolak', 'menunggu', 'salah']) {
+      server.stream().send('command', { ...add, id: `i4-${password}`, password, manual: true });
+    }
+    await waitFor(() => expect(server.of('replies')).toHaveLength(3));
+    expect(server.of('replies').map((reply) => reply.result)).toEqual([
+      'already-rejected',
+      'exists',
+      'already-rejected',
+    ]);
+    expect(initial.add).not.toHaveBeenCalled();
+  });
+
+  test('perintah yang sudah diproses tetap diingat sesudah halaman ditinggalkan', async () => {
+    const initial = options();
+    const { server, unmount } = await mount(initial);
+    server.stream().send('command', { ...add, id: 'r1' });
+    await waitFor(() => expect(server.of('replies')).toHaveLength(1));
+    unmount();
+    const again = renderHook(() => useOcrLink(initial));
+    await waitFor(() => expect(again.result.current.ready).toBe(true));
+    server.stream().send('command', { ...add, id: 'r1' });
+    await waitFor(() => expect(server.of('replies')).toHaveLength(2));
+    expect(initial.addScan).toHaveBeenCalledTimes(1);
+  });
+
+  test('potret yang menggantung dibatalkan dan tidak menahan potret berikutnya', async () => {
+    const timeout = new AbortController();
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timeout.signal);
+    const initial = options();
+    const { server } = await mount(initial);
+    server.failures.snapshot = [0];
+    server.stream().send('phone-joined', { sameAccount: true });
+    await waitFor(() => expect(server.of('snapshot')).toHaveLength(1));
+    act(() => timeout.abort());
+    await waitFor(() => expect(server.of('snapshot')).toHaveLength(2), { timeout: 3_000 });
+    spy.mockRestore();
   });
 });

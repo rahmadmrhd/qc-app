@@ -26,6 +26,8 @@ const SEND_TIMEOUT_MS = 10_000;
 export interface PhoneTarget {
   computerId: string;
   name: string;
+  /** Berganti bila komputer memutus; server menolak yang lama (juga akun sendiri). */
+  linkId?: string;
   /** Hanya dari QR; komputer milik akun sendiri tak memerlukannya. */
   proof?: string;
 }
@@ -46,7 +48,7 @@ const REPLY_TEXT: Record<OcrReplyResult, string> = {
   ok: 'Diterima komputer',
   exists: 'Sudah ada di antrean',
   'already-rejected': 'Sudah dicoba, ditolak',
-  stale: 'Antrean di komputer sudah berubah, coba lagi',
+  stale: 'Ditolak: baris sedang dipakai atau antrean di komputer sudah berubah, coba lagi',
   invalid: 'Ditolak komputer: isi tidak valid',
 };
 
@@ -59,6 +61,7 @@ function loadTarget(): PhoneTarget | null {
     return {
       computerId: raw.computerId,
       name: raw.name,
+      ...(typeof raw.linkId === 'string' && { linkId: raw.linkId }),
       ...(typeof raw.proof === 'string' && { proof: raw.proof }),
     };
   } catch {
@@ -88,6 +91,8 @@ export function usePhoneLink() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  /** Naik tiap `ready`: tersambung, atau komputer menyambung ulang. */
+  const [readies, setReadies] = useState(0);
 
   const targetRef = useRef(target);
   targetRef.current = target;
@@ -117,6 +122,7 @@ export function usePhoneLink() {
             {
               computerId: to.computerId,
               ...(to.proof !== undefined && { proof: to.proof }),
+              ...(to.linkId !== undefined && { linkId: to.linkId }),
               command: item.command,
             },
             { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) },
@@ -185,8 +191,8 @@ export function usePhoneLink() {
     async (code: string) => {
       setError('');
       try {
-        const { computerId, name, proof } = await api('ocrLink.claim', { code });
-        setTarget({ computerId, name, proof });
+        const { computerId, name, linkId, proof } = await api('ocrLink.claim', { code });
+        setTarget({ computerId, name, linkId, proof });
       } catch (cause) {
         const status = cause instanceof ApiError ? cause.status : 0;
         setError(
@@ -211,13 +217,17 @@ export function usePhoneLink() {
       controller.abort();
     };
     void connectSse({
-      url: `/api/v1/ocr-link/phone-stream?${new URLSearchParams({ computerId: target.computerId })}`,
+      url: `/api/v1/ocr-link/phone-stream?${new URLSearchParams({
+        computerId: target.computerId,
+        ...(target.linkId !== undefined && { linkId: target.linkId }),
+      })}`,
       headers: target.proof === undefined ? {} : { [OCR_LINK_PROOF_HEADER]: target.proof },
       signal: controller.signal,
       onEvent: (event, data) => {
         if (event === 'ready') {
           connectedRef.current = true;
           setStatus('connected');
+          setReadies((n) => n + 1);
           // Balasan yang hilang selagi putus diminta lagi seketika.
           for (const item of pendingRef.current.values()) item.sentAt = 0;
           void pump();
@@ -265,6 +275,7 @@ export function usePhoneLink() {
     target,
     status,
     snapshot,
+    readies,
     sending,
     notice,
     error,
