@@ -18,6 +18,7 @@ import { countryLockPublicApp } from '@server/modules/countrylock/public-routes'
 import { publicDashboardApp } from '@server/modules/dashboard/public-routes';
 import { desktopApp } from '@server/modules/desktop/routes';
 import { notificationStreamApp } from '@server/modules/notification/stream-routes';
+import { ocrComputerStreamApp, ocrPhoneStreamApp } from '@server/modules/ocrlink/stream-routes';
 import { publicSerialApp } from '@server/modules/serial/public-routes';
 import { publicQcResultApp } from '@server/modules/serial/qc-public-routes';
 import { getRoutes } from '@server/routes';
@@ -59,6 +60,8 @@ export function createApp(routes: RouteTable): Hono<AppBindings> {
   // Aliran SSE notifikasi desktop: satu-satunya rute `/api/v1` di luar `API_ROUTES` (respons berumur panjang, bukan
   // JSON tunggal); dipasang SEBELUM `rest` v1 agar tak tertelan kernel.
   app.route('/api/v1/notifications/stream', notificationStreamApp);
+  app.route('/api/v1/ocr-link/computer-stream', ocrComputerStreamApp);
+  app.route('/api/v1/ocr-link/phone-stream', ocrPhoneStreamApp);
   for (const version of apiVersionsInUse(Object.keys(API_ROUTES))) {
     const rest = new Hono<AppBindings>();
     registerRest(rest, routes, version);

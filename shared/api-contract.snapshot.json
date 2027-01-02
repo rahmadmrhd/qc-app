@@ -1131,6 +1131,42 @@
     "status": 200
   },
   {
+    "id": "ocrLink.claim",
+    "verb": "POST",
+    "path": "/ocr-link/claim",
+    "status": 200
+  },
+  {
+    "id": "ocrLink.code",
+    "verb": "POST",
+    "path": "/ocr-link/codes",
+    "status": 200
+  },
+  {
+    "id": "ocrLink.command",
+    "verb": "POST",
+    "path": "/ocr-link/commands",
+    "status": 200
+  },
+  {
+    "id": "ocrLink.computers",
+    "verb": "GET",
+    "path": "/ocr-link/computers",
+    "status": 200
+  },
+  {
+    "id": "ocrLink.publish",
+    "verb": "POST",
+    "path": "/ocr-link/snapshot",
+    "status": 200
+  },
+  {
+    "id": "ocrLink.reply",
+    "verb": "POST",
+    "path": "/ocr-link/replies",
+    "status": 200
+  },
+  {
     "id": "postelFiles.get",
     "verb": "GET",
     "path": "/postel-files/{id}",

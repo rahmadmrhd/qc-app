@@ -45,6 +45,7 @@ import type { HandoverStatus } from './handover';
 import type { ItemDetection } from './item-detect';
 import type { ItemFilter } from './item-match';
 import type { NotificationDto } from './notifications';
+import type { OcrCommand, OcrReplyResult, OcrSnapshot } from './ocr-link';
 import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
 import type { QcAnswers, QcFormField } from './qc-form';
@@ -2972,6 +2973,12 @@ export interface ApiContract {
   'clBundles.get': { input: GetClBundleInput; output: ClBundleDetailDto };
   'clBundles.reactivate': { input: ReactivateClBundleInput; output: ClBundleDto };
   'clImport.run': { input: ImportClInput; output: ImportClResult };
+  'ocrLink.computers': { input: null; output: OcrComputerDto[] };
+  'ocrLink.code': { input: OcrCodeInput; output: OcrCodeOutput };
+  'ocrLink.claim': { input: OcrClaimInput; output: OcrClaimOutput };
+  'ocrLink.publish': { input: OcrPublishInput; output: null };
+  'ocrLink.reply': { input: OcrReplyInput; output: null };
+  'ocrLink.command': { input: OcrCommandInput; output: null };
 }
 
 export type ApiId = keyof ApiContract;
@@ -4657,4 +4664,46 @@ export interface RemoveArrivalInput {
 
 export interface RestoreArrivalInput {
   id: string;
+}
+
+export interface OcrComputerDto {
+  computerId: string;
+  name: string;
+  phoneConnected: boolean;
+}
+
+export interface OcrCodeInput {
+  computerId: string;
+}
+
+export interface OcrCodeOutput {
+  code: string;
+  expiresAt: string;
+}
+
+export interface OcrClaimInput {
+  code: string;
+}
+
+export interface OcrClaimOutput {
+  computerId: string;
+  name: string;
+  proof: string;
+}
+
+export interface OcrPublishInput {
+  computerId: string;
+  snapshot: OcrSnapshot;
+}
+
+export interface OcrReplyInput {
+  computerId: string;
+  commandId: string;
+  result: OcrReplyResult;
+}
+
+export interface OcrCommandInput {
+  computerId: string;
+  proof?: string;
+  command: OcrCommand;
 }
