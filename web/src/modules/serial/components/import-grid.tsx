@@ -172,9 +172,11 @@ function IssueCell({ model, callbacksRef }: IssueCellProps) {
         color="secondary"
         size="xs"
         data-ignored={ignored}
-        onClick={() => {
+        onClick={(event) => {
           const { pressed, onToggleIgnore } = callbacksRef.current;
-          onToggleIgnore(rowKey, !(pressed.current ?? ignored));
+          // detail 0 = dari keyboard: arah yang tercatat saat pointerdown bisa sisa klik yang batal.
+          const seen = event.detail === 0 ? ignored : (pressed.current ?? ignored);
+          onToggleIgnore(rowKey, !seen);
           pressed.current = null;
         }}
       >
@@ -380,9 +382,11 @@ export default function ImportGrid({
       const input = wrapRef.current?.querySelector<HTMLInputElement>('revogr-edit input');
       if (!input || event.target === input) return;
       input.dispatchEvent(
-        // Tab, bukan Enter: Enter memindahkan fokus dan menggeser tabel sebelum klik sampai.
-        new window.KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true }),
+        // Tanpa bubbles: pendengar RevoGrid di document memindahkan fokus dan menggeser tabel sebelum klik sampai.
+        new window.KeyboardEvent('keydown', { key: 'Tab', code: 'Tab' }),
       );
+      // Tanpa pemindahan fokus, editor harus ditutup sendiri.
+      void wrapRef.current?.querySelector('revo-grid')?.clearFocus?.();
     };
     document.addEventListener('pointerdown', commit, true);
     return () => document.removeEventListener('pointerdown', commit, true);

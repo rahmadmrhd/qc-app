@@ -180,7 +180,7 @@ function shownCell(
 ): string {
   const meta = sheet.numericMeta?.[row]?.[col];
   // Juga sebelum kolomnya dipetakan, agar salinan dari kolom itu tidak membawa "m/d/yy".
-  const dated = role === 'date' || (!isSerialRole(role) && /[yd]/i.test(bareFormat(meta?.z)));
+  const dated = role === 'date' || (role === 'ignore' && /[yd]/i.test(bareFormat(meta?.z)));
   if (meta && dated) {
     const parts = cellDate(sheet, row, col, date1904);
     const iso =
@@ -192,19 +192,24 @@ function shownCell(
   return text.replace(/\r\n|[\r\n]/g, isSerialRole(role) ? ' / ' : ' ');
 }
 
-/** Teks kolom berperan serial tiap baris, untuk mengenali baris yang nilainya ikut berubah saat peran diganti. */
+/**
+ * Teks kolom berperan serial tiap baris, untuk mengenali baris yang nilainya ikut berubah saat peran diganti.
+ * `primaryOnly`: hanya nomor pengenal baris (SN 1, atau SN 2 bila SN 1 kosong).
+ */
 export function serialTextsOf(
   sheets: readonly ParsedSheet[],
   roles: Readonly<Record<string, SheetRole>>,
+  primaryOnly = false,
 ): Map<string, string> {
   const out = new Map<string, string>();
   for (const sheet of sheets) {
     const assigned = rolesOf(headerNamesOf(sheet), roles);
     const columns = [assigned.indexOf('serial'), assigned.indexOf('serial2')];
     sheet.rows.forEach((cells, at) => {
+      const texts = columns.map((col) => (col < 0 ? '' : (cells[col] ?? '')));
       out.set(
         rowKeyOf(sheet.sheetName, sheet.rowExcelNumbers?.[at] ?? at + 2),
-        JSON.stringify(columns.map((col) => (col < 0 ? '' : (cells[col] ?? '')))),
+        JSON.stringify(primaryOnly ? texts[0] || texts[1] : texts),
       );
     });
   }

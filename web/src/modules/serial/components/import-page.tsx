@@ -983,12 +983,15 @@ export function SerialImportPage() {
             onRoles={(next) => {
               // "Pakai apa adanya" dan "Abaikan" berlaku untuk nomor yang dilihat saat dipilih.
               const sheets = tabs.map((tab) => tab.sheet);
-              const before = serialTextsOf(sheets, roles);
-              const after = serialTextsOf(sheets, next);
-              const keep = (prev: ReadonlySet<string>) =>
-                new Set([...prev].filter((key) => before.get(key) === after.get(key)));
-              setAsIs(keep);
-              setIgnored(keep);
+              const keep = (primaryOnly: boolean) => {
+                const before = serialTextsOf(sheets, roles, primaryOnly);
+                const after = serialTextsOf(sheets, next, primaryOnly);
+                return (prev: ReadonlySet<string>) =>
+                  new Set([...prev].filter((key) => before.get(key) === after.get(key)));
+              };
+              setAsIs(keep(false));
+              // Memetakan SN 2 tidak boleh menghidupkan lagi baris yang sengaja diabaikan.
+              setIgnored(keep(true));
               setRoles(next);
             }}
             extract={extract}

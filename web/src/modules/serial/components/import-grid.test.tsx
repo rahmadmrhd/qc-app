@@ -47,9 +47,14 @@ test('menekan di luar editor yang terbuka menyimpannya lebih dulu', () => {
   const keys: string[] = [];
   const input = screen.getByLabelText('editor terbuka');
   input.addEventListener('keydown', (event) => keys.push(event.key));
+  const leaked: string[] = [];
+  const outside = (event: KeyboardEvent) => leaked.push(event.key);
+  document.addEventListener('keydown', outside);
   fireEvent.pointerDown(input);
   expect(keys).toEqual([]);
   fireEvent.pointerDown(document.body);
-  // Tab menyimpan tanpa memindahkan fokus, jadi tabel tidak meloncat sebelum klik sampai.
   expect(keys).toEqual(['Tab']);
+  // Pendengar RevoGrid di document memindahkan fokus pada Tab, jadi tabel meloncat sebelum klik sampai.
+  expect(leaked).toEqual([]);
+  document.removeEventListener('keydown', outside);
 });

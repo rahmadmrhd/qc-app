@@ -680,14 +680,12 @@ describe('SerialImportPage', () => {
     confirm.mockRestore();
   }, 60_000);
 
-  test('peran kolom serial yang berubah membatalkan Abaikan baris yang nilainya ikut berubah', async () => {
+  test('memetakan SN 2 tidak membatalkan Abaikan', async () => {
     const { user } = await toFile('Serial Number,Tipe,Kode\nABC1,X1,K1\nABC2,X1,K2\n');
     await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));
     expect(screen.getByRole('button', { name: 'Batal abaikan baris 3' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Jadikan SN 2: Kode' }));
-    await vi.waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Abaikan baris 3' })).toBeInTheDocument(),
-    );
+    expect(screen.getByRole('button', { name: 'Batal abaikan baris 3' })).toBeInTheDocument();
   }, 60_000);
 
   test('memperbaiki satu baris tidak menghapus pilihan BU baris lain', async () => {
