@@ -1,9 +1,10 @@
 import type { OcrWord } from '@countrylock/ocr/assets';
 import type { OcrSnapshot } from '@shared/ocr-link';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { clearSession, markAuthenticated } from '@/modules/auth/session';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import { PHONE_TARGET_KEY, RESEND_MS } from '../../use-phone-link';
 import { OcrScanPage, type OcrScanPageProps } from './ocr-scan-page';
@@ -45,6 +46,7 @@ function fakeServer() {
     [];
   const commands: Command[] = [];
   const claim = { status: 200 };
+  const phoneStream = { status: 200 };
   /** Status gagal untuk POST perintah berikutnya, sekali per entri. */
   const failures: number[] = [];
   vi.stubGlobal(
@@ -57,6 +59,7 @@ function fakeServer() {
           headers: { 'content-type': 'application/json' },
         });
       if (url.includes('phone-stream')) {
+        if (phoneStream.status !== 200) return new Response('', { status: phoneStream.status });
         let controller!: ReadableStreamDefaultController<Uint8Array>;
         const body = new ReadableStream<Uint8Array>({
           start: (c) => {
@@ -98,6 +101,7 @@ function fakeServer() {
     streams,
     commands,
     claim,
+    phoneStream,
     failures,
     stream: () => streams.at(-1) as (typeof streams)[number],
     of: (type: string) => commands.filter((command) => command.type === type),
@@ -282,6 +286,43 @@ describe('OcrScanPage', () => {
     await screen.findByText(/Komputer memutus sambungan/);
     expect(localStorage.getItem(PHONE_TARGET_KEY)).toBeNull();
     expect(server.stream().aborted).toBe(true);
+  });
+
+  test('batas ponsel per akun ditulis alasannya', async () => {
+    const server = fakeServer();
+    server.phoneStream.status = 429;
+    localStorage.setItem(PHONE_TARGET_KEY, JSON.stringify({ computerId: 'pc-2', name: 'PC Lain' }));
+    renderPage();
+    await screen.findByText(/Akun ini sudah dipakai di 5 ponsel/);
+  });
+
+  test('komputer tersimpan bertahan untuk akun yang sama dan hilang di akun lain', async () => {
+    const server = fakeServer();
+    markAuthenticated('a@contoh.test');
+    await connect(server);
+    cleanup();
+
+    renderPage();
+    await waitFor(() => expect(server.streams).toHaveLength(2));
+    cleanup();
+
+    markAuthenticated('b@contoh.test');
+    renderPage();
+    await screen.findByRole('button', { name: 'Scan QR di layar komputer' });
+    expect(server.streams).toHaveLength(2);
+    clearSession();
+  });
+
+  test('komputer tersimpan milik akun lain tidak ditampilkan', async () => {
+    const server = fakeServer();
+    localStorage.setItem(
+      PHONE_TARGET_KEY,
+      JSON.stringify({ computerId: 'pc-2', name: 'PC Lama', owner: 'lain@contoh.test' }),
+    );
+    renderPage();
+    await screen.findByRole('button', { name: 'Scan QR di layar komputer' });
+    expect(screen.queryByText('PC Lama')).toBeNull();
+    expect(server.streams).toHaveLength(0);
   });
 
   test('kode dari tautan diklaim sekali lalu dibuang dari alamat', async () => {

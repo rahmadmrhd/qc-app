@@ -64,6 +64,8 @@ export interface UseOcrLinkOptions {
 export interface UseOcrLink {
   /** Aliran komputer tersambung ke server (syarat membuat kode QR). */
   ready: boolean;
+  /** Ditolak karena akun ini sudah membuka batas komputer. */
+  limited: boolean;
   connected: boolean;
   /** Naik tiap ponsel bergabung, juga ponsel pengganti (server tak mengirim `phone-left` untuk yang lama). */
   joins: number;
@@ -79,6 +81,7 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const [ready, setReady] = useState(false);
+  const [limited, setLimited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [reading, setReading] = useState(false);
   const [joins, setJoins] = useState(0);
@@ -240,8 +243,10 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
         url: `/api/v1/ocr-link/computer-stream?${query}`,
         signal,
         onEvent: (event, data) => {
-          if (event === 'ready') setReady(true);
-          else if (event === 'phone-joined') {
+          if (event === 'ready') {
+            setReady(true);
+            setLimited(false);
+          } else if (event === 'phone-joined') {
             joined = true;
             setConnected(true);
             setReading(false);
@@ -250,7 +255,8 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
           } else if (event === 'phone-left') drop();
           else if (event === 'command') handle(data);
         },
-        onDisconnect: () => {
+        onDisconnect: (status) => {
+          setLimited(status === 429);
           setReady(false);
           drop();
         },
@@ -263,6 +269,7 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
       publishRef.current = () => {};
       computerRef.current = null;
       setReady(false);
+      setLimited(false);
       setConnected(false);
       setReading(false);
     };
@@ -282,5 +289,5 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
     setEpochRev((rev) => rev + 1);
   }, [bridge]);
 
-  return { ready, connected, joins, reading, createCode, disconnect };
+  return { ready, limited, connected, joins, reading, createCode, disconnect };
 }

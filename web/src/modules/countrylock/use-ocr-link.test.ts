@@ -58,6 +58,17 @@ async function mount(initial: UseOcrLinkOptions) {
 }
 
 describe('useOcrLink', () => {
+  test('ditolak batas komputer: limited, lalu pulih saat tempat tersedia', async () => {
+    const server = fakeOcrServer();
+    server.failures['computer-stream'] = [429];
+    const initial = options();
+    const { result } = renderHook(() => useOcrLink(initial));
+    await waitFor(() => expect(result.current.limited).toBe(true));
+    expect(result.current.ready).toBe(false);
+    await waitFor(() => expect(result.current.ready).toBe(true), { timeout: 3_000 });
+    expect(result.current.limited).toBe(false);
+  });
+
   test('ketikan manual ponsel masuk sebagai entri manual, bukan scan', async () => {
     const initial = options();
     const { server } = await mount(initial);
