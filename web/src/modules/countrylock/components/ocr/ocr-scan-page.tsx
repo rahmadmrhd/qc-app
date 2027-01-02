@@ -1,6 +1,7 @@
 // OCR Scan di ponsel (spek §3.2-§3.4): pilih komputer atau scan QR-nya, antrean yang sama dengan komputer,
 // lalu kamera OCR. Komputer sumber kebenaran; tak ada yang disimpan di ponsel selain identitas komputer.
 
+import { OCR_LINK_LIMITS } from '@shared/ocr-link';
 import { ScanText } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
@@ -27,6 +28,7 @@ const STATUS_TEXT: Record<PhoneLinkStatus, string> = {
   connecting: 'Menyambungkan...',
   connected: 'Terhubung',
   reconnecting: 'Menyambungkan lagi',
+  limit: `Akun ini sudah dipakai di ${OCR_LINK_LIMITS.phonesPerUser} ponsel`,
   lost: 'Komputer offline atau sambungan sudah diputus. Scan QR lagi bila perlu.',
   replaced: 'Diambil alih ponsel lain',
   denied: 'Tidak diizinkan. Masuk lagi atau minta akses Country Lock.',

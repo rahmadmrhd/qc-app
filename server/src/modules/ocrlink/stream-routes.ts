@@ -43,6 +43,12 @@ async function authenticate(
   return { email: user.email, expiresAt: session.exp };
 }
 
+/** 429 agar klien membedakannya dari server penuh (503) dan menampilkan alasannya. */
+function userFull(): Response {
+  const error = appError('UNAVAILABLE', 'Batas sambungan per akun tercapai');
+  return problemResponse(toProblem(error, newRequestId(), { status: 429 }));
+}
+
 export const ocrComputerStreamApp = new Hono<AppBindings>();
 
 ocrComputerStreamApp.get('/', async (c) => {
@@ -64,7 +70,11 @@ ocrComputerStreamApp.get('/', async (c) => {
     epoch,
     expiresAt: auth.expiresAt,
   });
-  if (!opened.ok) return fail('UNAVAILABLE', 'Server sedang penuh, coba lagi sebentar');
+  if (!opened.ok) {
+    return opened.reason === 'user-full'
+      ? userFull()
+      : fail('UNAVAILABLE', 'Server sedang penuh, coba lagi sebentar');
+  }
   return opened.response;
 });
 
@@ -89,6 +99,7 @@ ocrPhoneStreamApp.get('/', async (c) => {
     expiresAt: auth.expiresAt,
   });
   if (!opened.ok) {
+    if (opened.reason === 'user-full') return userFull();
     return opened.reason === 'full'
       ? fail('UNAVAILABLE', 'Server sedang penuh, coba lagi sebentar')
       : fail('NOT_FOUND', 'Tujuan tidak ditemukan atau sedang offline');

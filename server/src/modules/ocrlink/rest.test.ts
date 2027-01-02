@@ -338,6 +338,13 @@ describe('rute REST dan SSE ocrLink', () => {
     await phoneRes.body?.cancel();
   });
 
+  test('komputer ke-4 satu akun ditolak 429', async () => {
+    for (const id of ['lim1', 'lim2', 'lim3']) {
+      expect((await openComputer(OWNER_A, id, id, 'ep')).status).toBe(200);
+    }
+    expect((await openComputer(OWNER_A, 'lim4', 'lim4', 'ep')).status).toBe(429);
+  });
+
   test('klaim gagal dibatasi rate_limits 20 per 10 menit per IP', async () => {
     const ip = '198.51.100.77';
     for (let i = 0; i < 20; i++) {

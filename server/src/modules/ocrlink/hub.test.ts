@@ -353,7 +353,7 @@ describe('hub OCR link', () => {
       openPhoneStream(env, OWNER_A, { computerId, proof, expiresAt: BASE + 600_000 });
 
     for (const id of ['a1', 'a2', 'a3']) expect(computer(OWNER_A, id).ok).toBe(true);
-    expect(computer(OWNER_A, 'a4')).toEqual({ ok: false, reason: 'full' });
+    expect(computer(OWNER_A, 'a4')).toEqual({ ok: false, reason: 'user-full' });
     expect(computer(OWNER_A, 'a1').ok).toBe(true);
     expect(computer(OWNER_B, 'b1').ok).toBe(true);
 
@@ -368,7 +368,7 @@ describe('hub OCR link', () => {
         BASE,
       );
     for (const id of ['b1', 'b2']) expect((await phone(id, await proofFor(id))).ok).toBe(true);
-    expect(await phone('b3', await proofFor('b3'))).toEqual({ ok: false, reason: 'full' });
+    expect(await phone('b3', await proofFor('b3'))).toEqual({ ok: false, reason: 'user-full' });
     expect((await phone('a1')).ok).toBe(true);
   });
 
@@ -386,7 +386,7 @@ describe('hub OCR link', () => {
     if (!first.ok) throw new Error('aliran tidak terbuka');
     void first.response.body?.cancel();
     expect(activeOcrStreamCount()).toBe(2);
-    expect(open('a4')).toEqual({ ok: false, reason: 'full' });
+    expect(open('a4')).toEqual({ ok: false, reason: 'user-full' });
     expect(open('a1').ok).toBe(true);
   });
 

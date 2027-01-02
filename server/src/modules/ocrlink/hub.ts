@@ -20,7 +20,10 @@ import { generateQrCode, hashQrCode, verifyOcrProof } from './proof';
 export const OCR_STREAM_HEARTBEAT_MS = 5_000;
 export const OCR_STREAM_MAX_TOTAL = 500;
 /** Per akun, agar satu akun tak menghabiskan slot semua orang. Ditolak, bukan menggusur: penggusuran bergantian. */
-const MAX_PER_USER = { computer: 3, phone: 5 } as const;
+const MAX_PER_USER = {
+  computer: OCR_LINK_LIMITS.computersPerUser,
+  phone: OCR_LINK_LIMITS.phonesPerUser,
+} as const;
 export const OCR_STREAM_REVALIDATE_MS = 5 * 60 * 1000;
 /** Antrean keluar per aliran: satu potret 64 KB dan beberapa detak selalu muat. */
 const QUEUE_MAX_BYTES = 2 * OCR_LINK_LIMITS.messageBytes;
@@ -82,7 +85,9 @@ interface RateBucket {
   count: number;
 }
 
-export type OpenOcrStreamResult = { ok: true; response: Response } | { ok: false; reason: 'full' };
+export type OpenOcrStreamResult =
+  | { ok: true; response: Response }
+  | { ok: false; reason: 'full' | 'user-full' };
 export type DeliverResult = 'ok' | 'not-found' | 'rate-limited';
 
 export interface TargetComputer {
@@ -369,7 +374,7 @@ export function openComputerStream(
   if (!replacingActive && activeStreams.size >= OCR_STREAM_MAX_TOTAL) {
     return { ok: false, reason: 'full' };
   }
-  if (!existing && userFull('computer', email)) return { ok: false, reason: 'full' };
+  if (!existing && userFull('computer', email)) return { ok: false, reason: 'user-full' };
 
   let slot = existing;
   if (!slot) {
@@ -524,7 +529,7 @@ export async function openPhoneStream(
   }
   // Mengganti ponsel akun sendiri di komputer ini tidak menambah aliran.
   if (slot.phone?.email !== normalizedPhone && userFull('phone', normalizedPhone)) {
-    return { ok: false, reason: 'full' };
+    return { ok: false, reason: 'user-full' };
   }
 
   const oldPhone = slot.phone;

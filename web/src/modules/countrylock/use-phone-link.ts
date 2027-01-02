@@ -15,6 +15,7 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/api-error';
 import { connectSse } from '@/lib/sse-fetch';
 import { newUuid } from '@/lib/uuid';
+import { getSession } from '@/modules/auth/session';
 
 export const PHONE_TARGET_KEY = 'qc.ocr-link.computer';
 /** Perintah tanpa balasan selama ini dikirim ulang dengan id yang sama. */
@@ -36,6 +37,7 @@ export type PhoneLinkStatus =
   | 'connecting'
   | 'connected'
   | 'reconnecting'
+  | 'limit'
   | 'lost'
   | 'replaced'
   | 'denied'
@@ -61,8 +63,12 @@ export function forgetPhoneTarget(): void {
 
 function loadTarget(): PhoneTarget | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(PHONE_TARGET_KEY) ?? 'null') as PhoneTarget | null;
+    const raw = JSON.parse(localStorage.getItem(PHONE_TARGET_KEY) ?? 'null') as
+      | (PhoneTarget & { owner?: string })
+      | null;
     if (typeof raw?.computerId !== 'string' || typeof raw.name !== 'string') return null;
+    // Milik akun lain (sesi habis lalu akun berbeda masuk): jangan tampilkan.
+    if ((raw.owner ?? null) !== getSession().email) return null;
     return {
       computerId: raw.computerId,
       name: raw.name,
@@ -76,7 +82,8 @@ function loadTarget(): PhoneTarget | null {
 
 function saveTarget(target: PhoneTarget | null): void {
   try {
-    if (target) localStorage.setItem(PHONE_TARGET_KEY, JSON.stringify(target));
+    const owner = getSession().email ?? undefined;
+    if (target) localStorage.setItem(PHONE_TARGET_KEY, JSON.stringify({ ...target, owner }));
     else localStorage.removeItem(PHONE_TARGET_KEY);
   } catch {
     // Penyimpanan diblokir: sambungan tetap berlaku selama halaman terbuka.
@@ -259,7 +266,7 @@ export function usePhoneLink() {
         else {
           connectedRef.current = false;
           // 404 = komputer offline, atau bukti tak berlaku lagi (diputus / lewat 12 jam): tetap dicoba.
-          setStatus(httpStatus === 404 ? 'lost' : 'reconnecting');
+          setStatus(httpStatus === 404 ? 'lost' : httpStatus === 429 ? 'limit' : 'reconnecting');
         }
       },
     });

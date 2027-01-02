@@ -19,7 +19,9 @@ import type { UseOcrLink } from '../../use-ocr-link';
 export function ocrPhoneStatusText({
   connected,
   reading,
-}: Pick<UseOcrLink, 'connected' | 'reading'>): string {
+  limited,
+}: Pick<UseOcrLink, 'connected' | 'reading' | 'limited'>): string {
+  if (limited) return `Akun ini sudah dipakai di ${OCR_LINK_LIMITS.computersPerUser} komputer`;
   if (!connected) return 'Belum ada ponsel';
   return reading ? 'Ponsel terhubung, sedang membaca' : 'Ponsel terhubung';
 }

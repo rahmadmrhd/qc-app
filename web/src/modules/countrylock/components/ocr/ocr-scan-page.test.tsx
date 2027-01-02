@@ -45,6 +45,7 @@ function fakeServer() {
     [];
   const commands: Command[] = [];
   const claim = { status: 200 };
+  const phoneStream = { status: 200 };
   /** Status gagal untuk POST perintah berikutnya, sekali per entri. */
   const failures: number[] = [];
   vi.stubGlobal(
@@ -57,6 +58,7 @@ function fakeServer() {
           headers: { 'content-type': 'application/json' },
         });
       if (url.includes('phone-stream')) {
+        if (phoneStream.status !== 200) return new Response('', { status: phoneStream.status });
         let controller!: ReadableStreamDefaultController<Uint8Array>;
         const body = new ReadableStream<Uint8Array>({
           start: (c) => {
@@ -98,6 +100,7 @@ function fakeServer() {
     streams,
     commands,
     claim,
+    phoneStream,
     failures,
     stream: () => streams.at(-1) as (typeof streams)[number],
     of: (type: string) => commands.filter((command) => command.type === type),
@@ -282,6 +285,26 @@ describe('OcrScanPage', () => {
     await screen.findByText(/Komputer memutus sambungan/);
     expect(localStorage.getItem(PHONE_TARGET_KEY)).toBeNull();
     expect(server.stream().aborted).toBe(true);
+  });
+
+  test('batas ponsel per akun ditulis alasannya', async () => {
+    const server = fakeServer();
+    server.phoneStream.status = 429;
+    localStorage.setItem(PHONE_TARGET_KEY, JSON.stringify({ computerId: 'pc-2', name: 'PC Lain' }));
+    renderPage();
+    await screen.findByText(/Akun ini sudah dipakai di 5 ponsel/);
+  });
+
+  test('komputer tersimpan milik akun lain tidak ditampilkan', async () => {
+    const server = fakeServer();
+    localStorage.setItem(
+      PHONE_TARGET_KEY,
+      JSON.stringify({ computerId: 'pc-2', name: 'PC Lama', owner: 'lain@contoh.test' }),
+    );
+    renderPage();
+    await screen.findByRole('button', { name: 'Scan QR di layar komputer' });
+    expect(screen.queryByText('PC Lama')).toBeNull();
+    expect(server.streams).toHaveLength(0);
   });
 
   test('kode dari tautan diklaim sekali lalu dibuang dari alamat', async () => {

@@ -12,6 +12,8 @@ export function fakeOcrServer() {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('computer-stream')) {
+        const refused = failures['computer-stream']?.shift();
+        if (refused !== undefined) return new Response('', { status: refused });
         let controller!: ReadableStreamDefaultController<Uint8Array>;
         const body = new ReadableStream<Uint8Array>({
           start: (c) => {

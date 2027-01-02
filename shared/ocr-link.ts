@@ -8,6 +8,9 @@ export const OCR_LINK_LIMITS = {
   codeMs: 120_000,
   proofMs: 43_200_000,
   offlineMs: 10_000,
+  /** Aliran per akun; di atasnya ditolak dengan status 429. */
+  computersPerUser: 3,
+  phonesPerUser: 5,
 } as const;
 
 export const OCR_LINK_CODE_RE = /^[A-Za-z0-9_-]{43}$/;

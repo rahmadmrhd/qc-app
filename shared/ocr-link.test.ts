@@ -45,6 +45,8 @@ describe('OCR_LINK_LIMITS dan kode QR', () => {
       codeMs: 120_000,
       proofMs: 43_200_000,
       offlineMs: 10_000,
+      computersPerUser: 3,
+      phonesPerUser: 5,
     });
   });
 
