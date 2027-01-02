@@ -735,6 +735,8 @@ describe('SerialImportPage', () => {
     const user = await toReview([], {}, 'Serial Number,Tipe,Catatan\nABC1,X1,a\nABC2,X1,b\n');
     await user.click(await screen.findByRole('button', { name: 'Abaikan serial ABC2' }));
     await user.click(back());
+    // Diabaikan di kedua langkah tetap satu baris.
+    await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));
     await user.clear(screen.getByLabelText('Catatan baris 3'));
     await user.type(screen.getByLabelText('Catatan baris 3'), 'ubah');
     await user.tab();

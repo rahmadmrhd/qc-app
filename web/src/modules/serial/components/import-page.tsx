@@ -561,12 +561,14 @@ export function SerialImportPage() {
   function tellReleased(count: number) {
     if (count > 0) toast.info(`${count} baris tidak lagi diabaikan`);
   }
-  const skippedIn = (keys: ReadonlySet<string>) => [...skipped].filter((k) => keys.has(k)).length;
+  const skippedIn = (keys: ReadonlySet<string>) => [...skipped].filter((k) => keys.has(k));
   function releaseIgnored(
     update: (prev: ReadonlySet<string>) => ReadonlySet<string>,
-    alsoReleased = 0,
+    alsoReleased: readonly string[] = [],
   ) {
-    tellReleased(ignored.size - update(ignored).size + alsoReleased);
+    const kept = update(ignored);
+    // Satu baris bisa diabaikan di kedua langkah: dihitung sekali.
+    tellReleased(new Set([...ignored].filter((k) => !kept.has(k)).concat(alsoReleased)).size);
     setIgnored(update);
   }
 
@@ -650,7 +652,7 @@ export function SerialImportPage() {
       reviewed.set(row.key, now);
     }
     if (changed.size > 0) {
-      tellReleased(skippedIn(changed));
+      tellReleased(skippedIn(changed).length);
       forget(changed);
       setSameDate((prev) => ({ ...prev, all: '' }));
     }
