@@ -13,6 +13,7 @@ import { ZoomSlider } from '@/components/camera/zoom-slider';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { isDesktop } from '@/lib/platform';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import type { OcrRotate } from '../../ocr/ocr-prefs';
 import { type OcrFrameInfo, type OcrScanPhase, useOcrScan } from '../../ocr/use-ocr-scan';
@@ -63,11 +64,15 @@ export function OcrCameraPanel({
 
   const { camera } = scan;
   // Izin ditolak dan kamera sibuk bisa diperbaiki operator, jadi sebabnya ditulis.
-  const cameraKind = camera.state.status === 'error' ? camera.state.kind : null;
+  // Hanya di fase galat: "versi lama" didahulukan dan tak punya tombol Coba lagi.
+  const cameraKind =
+    scan.phase === 'error' && camera.state.status === 'error' ? camera.state.kind : null;
   const statusText =
-    cameraKind === 'denied' || cameraKind === 'busy'
-      ? CAMERA_ERROR_TEXT[cameraKind]
-      : (phaseText?.[scan.phase] ?? scan.statusText);
+    cameraKind === 'denied' && isDesktop()
+      ? 'Izin kamera ditolak. Izinkan di Setelan Windows > Privasi & keamanan > Kamera, lalu coba lagi.'
+      : cameraKind === 'denied' || cameraKind === 'busy'
+        ? CAMERA_ERROR_TEXT[cameraKind]
+        : (phaseText?.[scan.phase] ?? scan.statusText);
   // Kamera tersimpan sudah dicabut (`exact` gagal, daftar kamera kosong): kosongkan pilihan agar kamera bawaan dicoba.
   // Izin ditolak atau kamera sibuk tidak menghapus pilihan.
   const cameraMissing = camera.state.status === 'error' && camera.state.kind === 'notfound';

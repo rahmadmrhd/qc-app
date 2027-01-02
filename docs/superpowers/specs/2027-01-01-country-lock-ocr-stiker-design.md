@@ -96,7 +96,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
   - baris **Ditolak** dan bacaannya password yang belum pernah dicoba: menggantikan passwordnya, alternatif dibuat ulang tanpa password yang sudah ditolak, kembali ke Menunggu.
   Mencoba ulang pasangan yang sama hanya lewat tindakan operator (ubah atau hapus lalu tambah).
 - Paling banyak 3 kandidat teratas yang ditampilkan.
-- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
+- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Izin kamera ditolak dan kamera sibuk ditulis sebabnya (di aplikasi desktop, izin ditolak mengarah ke Setelan Windows). Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
 
 ## 4. Format label [Pemilik: cara aplikasi lama dipertahankan]
 
