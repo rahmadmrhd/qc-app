@@ -221,7 +221,7 @@ export function guessRole(header: string): SheetRole {
   if (/^(serial|serialnumber|sn|mac|macaddress|nomorseri|noseri|noserial|nosn)2$/.test(name)) {
     return 'serial2';
   }
-  if (/serial|^sn$|^nosn$|mac|nomorseri|noseri/.test(name)) return 'serial';
+  if (/serial|^(no)?sn1?$|mac|nomorseri|noseri/.test(name)) return 'serial';
   if (/tipe|type|model|sku/.test(name)) return 'type';
   if (/sample|sampel/.test(name)) return 'sample';
   if (/catatan|keterangan|note/.test(name)) return 'note';

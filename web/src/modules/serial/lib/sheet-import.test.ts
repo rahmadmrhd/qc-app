@@ -5,6 +5,7 @@ import {
   extractSheetRows,
   guessPattern,
   guessPeriodFromFileName,
+  guessRole,
   headerNamesOf,
   isoDateOf,
   parseDateText,
@@ -259,4 +260,13 @@ describe('extractSheetRows', () => {
     expect(out.problems.map((p) => p.kind)).toEqual(['precision']);
     expect(out.rows[0]).toMatchObject({ first: 'S1', secondBad: true });
   });
+});
+
+test('judul bernomor 1 dikenali sebagai Serial Number', () => {
+  expect(['SN 1', 'SN1', 'No SN 1', 'SN 2'].map(guessRole)).toEqual([
+    'serial',
+    'serial',
+    'serial',
+    'serial2',
+  ]);
 });
