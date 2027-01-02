@@ -63,7 +63,7 @@ function renderPage(recognize = vi.fn(async () => WORDS)) {
 const results = () => screen.queryByRole('list', { name: 'Hasil scan', hidden: true });
 
 describe('OcrScanPage', () => {
-  test('scan masuk sekali dengan lama baca, kamera mati saat ditutup, lalu bisa diulang', async () => {
+  test('scan masuk sekali, kamera mati saat ditutup, lalu bisa diulang', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -73,7 +73,6 @@ describe('OcrScanPage', () => {
     const list = results() as HTMLElement;
     expect(within(list).getAllByRole('listitem', { hidden: true })).toHaveLength(1);
     expect(list.textContent).toContain('admin');
-    expect(list.textContent).toContain('dtk');
     expect(screen.getByText(/Bingkai 640×480/)).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: 'Tutup Kamera OCR' }));
@@ -93,7 +92,7 @@ describe('OcrScanPage', () => {
     expect(JSON.stringify(setItem.mock.calls)).not.toContain('A0B1X9K2');
   });
 
-  test('kandidat yang diketuk ditandai manual, tanpa lama baca', async () => {
+  test('kandidat yang diketuk ditandai manual', async () => {
     let calls = 0;
     renderPage(vi.fn(async () => (calls++ === 0 ? WORDS : [])));
     const user = userEvent.setup();
@@ -101,6 +100,5 @@ describe('OcrScanPage', () => {
     await user.click(await screen.findByRole('button', { name: /admin \// }));
     await waitFor(() => expect(results()).not.toBeNull());
     expect(results()?.textContent).toContain('dipilih manual');
-    expect(results()?.textContent).not.toContain('dtk');
   });
 });

@@ -70,7 +70,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 
 ### 3.2 Ponsel, halaman 1: koneksi dan antrean [Pemilik]
 - Rute `/ocr-scan`, butir menu **OCR Scan** di bagian Operasional, hanya tampil di ponsel, izin `countrylock: view` [Usulan].
-- **Halaman uji untuk Gerbang 1** (keputusan pemilik 2027-01-02: dibuat dulu, tanpa sambungan ke desktop; alasan: gerbang ponsel tidak dapat diuji tanpa halaman ponsel): `/ocr-scan` hanya berisi **Mulai scan** (kamera), **Format label**, dan daftar hasil beserta lama baca. Hasil hanya di memori halaman: tidak disimpan, dikirim, atau dicatat. Daftar komputer, QR, antrean bersama, dan SSE menyusul sesudah gerbang lulus.
+- **Halaman uji untuk Gerbang 1** (keputusan pemilik 2027-01-02: dibuat dulu, tanpa sambungan ke desktop; alasan: gerbang ponsel tidak dapat diuji tanpa halaman ponsel): `/ocr-scan` hanya berisi **Mulai scan** (kamera), **Format label**, dan daftar hasil. Hasil hanya di memori halaman: tidak disimpan, dikirim, atau dicatat. Daftar komputer, QR, antrean bersama, dan SSE menyusul sesudah gerbang lulus.
 - Belum terhubung: daftar komputer online milik akun yang sama, dan tombol **Scan QR di layar komputer**. Tidak ada komputer = petunjuk membuka halaman Country Lock di komputer.
 - Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Mulai scan**.
 - Komputer terakhir diingat; bila masih online, langsung tersambung lagi [Usulan].
@@ -187,7 +187,7 @@ Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`,
 ## 10. Pengujian dan gerbang
 
 - **Gerbang 1, sebelum mengerjakan UI:** percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Yang menunggu gerbang ponsel hanya UI ponsel; kamera komputer cukup diuji dengan webcam [Usulan].
-- Lama baca di halaman uji dihitung dari saat bingkai pertama yang memuat teks **ditangkap** sampai hasil diterima; hitungan diulang bila layar kosong dari teks dan kandidat. Waktu muat model tidak termasuk.
+- Halaman uji tidak menghitung lama baca (keputusan pemilik 2027-01-02; alasan: saat "diarahkan" tidak dapat diketahui kamera, jadi angka otomatis menyesatkan). Batas 5 detik dinilai pemilik sendiri; halaman hanya menampilkan ukuran bingkai dan milidetik per bingkai.
 - Gerbang yang sama memastikan: `ppu-paddle-ocr` berjalan di Web Worker pada Chrome, Safari iOS, dan Electron; SSE dapat dibaca lewat `app://qc`; dan percobaan login ditolak sebanyak kasus terburuk (bawaan Merk + antrean + yang diingat + 6 alternatif) di Mikrotik dan Ubiquiti tidak mengunci akun. Bila mengunci, jatah diturunkan dan dilaporkan ke pemilik.
 - Tes murni: penguraian format, hitungan kandidat, pembersihan 5 detik, alternatif, urutan percobaan di Tunggal dan Multi.
 - Tes server: isolasi antarakun, kode sekali pakai, izin dicabut saat aliran terbuka, batas, sentinel password.

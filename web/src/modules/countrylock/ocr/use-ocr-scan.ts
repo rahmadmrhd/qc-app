@@ -33,15 +33,11 @@ export interface OcrProgress {
   total: number;
 }
 
-/** Satu bingkai yang selesai dibaca; dipakai halaman uji untuk mengukur waktu baca. */
+/** Satu bingkai yang selesai dibaca; halaman uji menampilkannya untuk mencari sebab bila lambat. */
 export interface OcrFrameInfo {
-  /** `Date.now()` saat bingkai mulai ditangkap. */
-  startedAt: number;
   ms: number;
   width: number;
   height: number;
-  /** Tak ada teks dan tak ada kandidat yang masih menunggu. */
-  idle: boolean;
 }
 
 export interface UseOcrScanOptions {
@@ -309,15 +305,9 @@ export function useOcrScan({
 
         const now = Date.now();
         const tracker = trackerRef.current;
-        if (words.length === 0) tracker.expire(now);
-        onFrameRef.current?.({
-          startedAt,
-          ms: now - startedAt,
-          width,
-          height,
-          idle: words.length === 0 && tracker.list().length === 0,
-        });
+        onFrameRef.current?.({ ms: now - startedAt, width, height });
         if (words.length === 0) {
+          tracker.expire(now);
           const list = tracker.list();
           setCandidates(list);
           setMsLeft(tracker.msLeft(now));

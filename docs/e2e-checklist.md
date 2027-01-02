@@ -629,7 +629,7 @@ Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.
 
 ## Halaman uji OCR Scan di ponsel, Gerbang 1 (2027-01-02)
 
-Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §10. Jalankan di Android (Chrome) **dan** iPhone (Safari) lewat HTTPS, dengan akun berizin `countrylock: view`. Catat model ponsel, lama baca, ukuran bingkai, dan milidetik per bingkai yang tampil di bawah kamera.
+Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §10. Jalankan di Android (Chrome) **dan** iPhone (Safari) lewat HTTPS, dengan akun berizin `countrylock: view`. Catat model ponsel, perkiraan lama baca (stopwatch bila ragu), ukuran bingkai, dan milidetik per bingkai yang tampil di bawah kamera.
 
 | # | Langkah | Hasil yang diharapkan |
 |---|---|---|

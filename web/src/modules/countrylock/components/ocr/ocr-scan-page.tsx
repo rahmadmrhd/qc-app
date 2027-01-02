@@ -22,17 +22,8 @@ import { SimilarPassword } from './similar-password';
 interface ScanResult {
   username: string;
   password: string;
-  /** Detik sejak bingkai pertama berisi teks; `null` bila tak terukur. */
-  seconds: number | null;
   picked: boolean;
 }
-
-// Dua desimal agar 5,04 detik tak tampak sebagai 5 (batas Gerbang 1). Ketukan kandidat tidak diberi waktu.
-const timeText = ({ seconds, picked }: ScanResult) => {
-  if (picked) return 'dipilih manual';
-  if (seconds === null) return '-';
-  return `${seconds.toLocaleString('id-ID', { maximumFractionDigits: 2 })} dtk`;
-};
 
 // Teks bawaan panel berbicara soal desktop dan antrean, yang belum ada di halaman ini.
 const PHASE_TEXT = {
@@ -56,30 +47,19 @@ export function OcrScanPage(engineProps: OcrScanPageProps) {
   const [frame, setFrame] = useState<OcrFrameInfo | null>(null);
   const resultsRef = useRef(results);
   resultsRef.current = results;
-  const firstSeenRef = useRef<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
   function openCamera() {
-    firstSeenRef.current = null;
     setFrame(null);
     setOpen(true);
   }
 
-  function onFrame(info: OcrFrameInfo) {
-    setFrame(info);
-    if (info.idle) firstSeenRef.current = null;
-    else firstSeenRef.current ??= info.startedAt;
-  }
-
   async function onAddScan(entry: ScanEntry, picked = false): Promise<ScanOutcome> {
-    const since = firstSeenRef.current;
-    firstSeenRef.current = null;
     const { username, password } = entry;
     if (resultsRef.current.some((r) => r.username === username && r.password === password)) {
       return 'exists';
     }
-    const seconds = since === null ? null : (Date.now() - since) / 1000;
-    resultsRef.current = [{ username, password, seconds, picked }, ...resultsRef.current];
+    resultsRef.current = [{ username, password, picked }, ...resultsRef.current];
     setResults(resultsRef.current);
     return 'added';
   }
@@ -131,7 +111,9 @@ export function OcrScanPage(engineProps: OcrScanPageProps) {
                   {result.username} /{' '}
                   <SimilarPassword password={result.password} charset={format.charset} />
                 </span>
-                <span className="shrink-0 text-muted-foreground">{timeText(result)}</span>
+                {result.picked ? (
+                  <span className="shrink-0 text-muted-foreground">dipilih manual</span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -162,15 +144,13 @@ export function OcrScanPage(engineProps: OcrScanPageProps) {
                 onRotate={() => setRotate(((rotate + 90) % 360) as OcrRotate)}
                 onClose={() => setOpen(false)}
                 onAddScan={onAddScan}
-                onFrame={onFrame}
+                onFrame={setFrame}
                 phaseText={PHASE_TEXT}
               />
             </div>
             <div className="shrink-0 border-t px-3 py-2 text-xs text-muted-foreground">
               <p className="break-all">
-                {last
-                  ? `Terakhir: ${last.username} (${timeText(last)}), total ${results.length}`
-                  : 'Belum ada hasil.'}
+                {last ? `Terakhir: ${last.username}, total ${results.length}` : 'Belum ada hasil.'}
               </p>
               {results.length > 0 ? (
                 // Mengulang stiker yang sama tanpa menutup kamera dan memuat model lagi.
