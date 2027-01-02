@@ -118,7 +118,7 @@ Library dimuat malas dan dikeluarkan dari pra-cache PWA, seperti SheetJS.
 
 ## 7. Tidak termasuk
 
-Undo dan redo di tabel (fitur berbayar RevoGrid), tambah atau hapus baris, unduh kembali berkas yang sudah diedit, dan perubahan pada Impor Barang Masuk.
+Undo dan redo di tabel (fitur berbayar RevoGrid), tambah atau hapus baris, unduh kembali berkas yang sudah diedit, dan perubahan pada Impor Barang Masuk (kecuali komponen "Pemeriksaan tipe" bersama dan posisi gulir di 3.1).
 
 ## 8. Tes
 

@@ -151,7 +151,7 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
      sampai semua SKU berstatus cocok, peringatan, atau dipetakan. Tiap baris menawarkan tipe yang namanya
      mirip (paling atas) dan dua tombol cepat: "Pilih tipe yang ada" (satu klik pada saran, atau cari tipe
      lain milik Brand dan BU itu; pilihan hanya berlaku di impor ini) dan "Buat tipe" yang membuka dialog Tambah Item
-     dengan Brand, BU, dan nama tipe terisi dari SKU. Begitu selesai, hasil pemeriksaan diperbarui otomatis.
+     dengan Brand, BU, dan nama tipe terisi dari SKU. Begitu selesai, hasil pemeriksaan diperbarui otomatis tanpa menggeser posisi gulir (permintaan pemilik produk 2027-01-02).
    Tombol hanya aktif bagi pengguna yang berhak `item: edit` pada semua BU Item terkait; selain itu tombol
    dinonaktifkan dengan alasan terlihat.
 5. Pengiriman ke server bertahap (potongan, tiap potongan idempoten lewat `clientId`), entry diaktifkan hanya

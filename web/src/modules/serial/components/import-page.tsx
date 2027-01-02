@@ -297,6 +297,7 @@ export function SerialImportPage() {
       item: chosen ?? null,
       suggestions: chosen ? [] : (check?.items ?? []),
       canRename: status === 'warn' && (check?.items[0]?.canRename ?? false),
+      model: status === 'warn' ? check?.items[0]?.model : undefined,
       ignored: ignoredTypes.has(key),
     };
   });
@@ -935,6 +936,9 @@ export function SerialImportPage() {
     const item = itemFor(row.type);
     if (item.itemId) stickerItems.set(item.itemId, item);
   }
+  // Selagi diperiksa ulang `sendable` kosong sementara; daftar lama dipertahankan agar halaman tidak loncat.
+  const stickerList = useRef<PickedItem[]>([]);
+  if (!loadingItems && !checking) stickerList.current = [...stickerItems.values()];
 
   return (
     <FormPage
@@ -1041,9 +1045,7 @@ export function SerialImportPage() {
               stickerMode={stickerMode}
               onStickerMode={setStickerMode}
               stickerItems={
-                stickerMode === 'apply' && bu.buId !== '' && !matching
-                  ? [...stickerItems.values()]
-                  : []
+                stickerMode === 'apply' && bu.buId !== '' && !matching ? stickerList.current : []
               }
               stickerChoice={stickerChoice}
               onStickerChoice={(itemId, value) =>
@@ -1066,6 +1068,7 @@ export function SerialImportPage() {
                 }}
               />
             )}
+            {loadingItems && !matching ? <p role="status">Memuat data tipe…</p> : null}
             {checking && !loadingItems ? <p role="status">Memeriksa data tersimpan…</p> : null}
             {previewFailed ? (
               <Alert color="destructive">

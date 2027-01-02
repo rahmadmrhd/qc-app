@@ -144,7 +144,7 @@ export function TypeCheckTable({
                     row.tone === 'warn' && 'bg-warning-text/8',
                   )}
                 >
-                  <td className="border-b px-3 py-2 font-medium whitespace-nowrap">{row.name}</td>
+                  <td className="border-b px-3 py-2 font-medium wrap-anywhere">{row.name}</td>
                   {columns.map((column, index) => (
                     <td
                       key={column.id}

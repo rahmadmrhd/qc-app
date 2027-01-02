@@ -65,8 +65,10 @@ describe('SerialImportPage', () => {
   let itemRule: Record<string, unknown> = {};
   let previewFails = false;
   let holdItems = false;
+  let holdPreview = false;
   beforeEach(() => {
     holdItems = false;
+    holdPreview = false;
     itemRule = {};
     previewFails = false;
   });
@@ -107,6 +109,7 @@ describe('SerialImportPage', () => {
         };
       }
       if (id === 'serials.importPreview') {
+        if (holdPreview) return new Promise(() => {});
         if (previewFails) throw new Error('Tidak ada koneksi');
         const { rows } = input as { rows: { serial: string }[] };
         return { rows: rows.map((row) => preview[row.serial] ?? { outcome: 'create' }) };
@@ -598,6 +601,17 @@ describe('SerialImportPage', () => {
     expect(card).toBeInTheDocument();
     expect(screen.queryByText('Mencocokkan tipe…')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Simpan/ })[0]).toBeDisabled();
+  }, 60_000);
+
+  test('Stiker per Tipe tidak hilang selagi pratinjau diperiksa ulang', async () => {
+    const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,Y9\nABC2,X1\n');
+    await text('Belum ada');
+    await pickSelect(screen, /Stiker/, /Tempel stiker/);
+    await text('Stiker per Tipe');
+    holdPreview = true;
+    await user.click(screen.getByRole('button', { name: 'X1' }));
+    await text(/^Dipetakan ke /);
+    expect(screen.getByText('Stiker per Tipe')).toBeInTheDocument();
   }, 60_000);
 
   test('"(tanpa tipe)" tampil hanya saat ada baris tanpa tipe dan Tipe default kosong', async () => {

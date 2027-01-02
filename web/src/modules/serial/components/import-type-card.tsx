@@ -37,6 +37,8 @@ export interface TypeRow {
   item: PickedItem | null;
   suggestions: SerialTypeCheckDto['items'];
   canRename: boolean;
+  /** Nama Tipe tanpa merk, untuk pratinjau "Samakan nama". */
+  model?: string;
   ignored: boolean;
 }
 
@@ -274,7 +276,7 @@ export function ImportTypeCard({
     key: row.key,
     name: nameOf(row),
     cells: [row.count],
-    itemName: row.item?.itemLabel ?? null,
+    itemName: row.item?.itemLabel ?? (row.status === 'multi' ? 'Beberapa merk' : null),
     badge: <span key="status">{badge(row)}</span>,
     tone: row.ignored
       ? undefined
@@ -341,7 +343,10 @@ export function ImportTypeCard({
       >
         {renaming ? (
           <div className="space-y-3 text-sm">
-            <RenameNamePreview from={renaming.item?.itemLabel ?? ''} to={renaming.text} />
+            <RenameNamePreview
+              from={renaming.model ?? renaming.item?.itemLabel ?? ''}
+              to={renaming.text}
+            />
             {renameError ? (
               <Alert color="destructive">
                 <AlertDescription>{renameError}</AlertDescription>
