@@ -204,16 +204,19 @@ describe('useOcrLink', () => {
       { ...entry, password: 'ditolak', state: 'rejected' },
       { ...entry, id: 2, password: 'menunggu', state: 'waiting' },
       { ...entry, id: 3, password: 'benar', original: 'salah', state: 'success' },
+      // Alternatif huruf mirip yang sudah ditolak sementara barisnya masih berjalan.
+      { ...entry, id: 4, password: 'A0B', rejected: ['AOB'], state: 'waiting' },
     ]);
     const initial = options({ bridge });
     const { server } = await mount(initial);
-    for (const password of ['ditolak', 'menunggu', 'salah']) {
+    for (const password of ['ditolak', 'menunggu', 'salah', 'AOB']) {
       server.stream().send('command', { ...add, id: `i4-${password}`, password, manual: true });
     }
-    await waitFor(() => expect(server.of('replies')).toHaveLength(3));
+    await waitFor(() => expect(server.of('replies')).toHaveLength(4));
     expect(server.of('replies').map((reply) => reply.result)).toEqual([
       'already-rejected',
       'exists',
+      'already-rejected',
       'already-rejected',
     ]);
     expect(initial.add).not.toHaveBeenCalled();

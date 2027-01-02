@@ -149,10 +149,12 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
               const known = (await current.bridge.credentials.list()).find(
                 (row) =>
                   row.username === command.username &&
-                  (row.password === command.password || row.original === command.password),
+                  (row.password === command.password ||
+                    row.original === command.password ||
+                    row.rejected?.includes(command.password)),
               );
               if (known) {
-                // `original` = password yang ditolak sebelum alternatifnya berhasil.
+                // Selain password utama baris yang belum ditolak, yang cocok di sini sudah pernah ditolak.
                 return known.state === 'rejected' || known.password !== command.password
                   ? 'already-rejected'
                   : 'exists';

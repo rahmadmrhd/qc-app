@@ -365,6 +365,8 @@ export interface CredentialListDto {
   altIndex?: number;
   altTotal?: number;
   original?: string;
+  /** Password yang sudah ditolak perangkat untuk baris ini. */
+  rejected?: string[];
 }
 
 /**

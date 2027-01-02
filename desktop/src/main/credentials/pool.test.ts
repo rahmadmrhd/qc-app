@@ -294,3 +294,17 @@ describe('createCredentialPool', () => {
     });
   });
 });
+
+test('list memuat password yang sudah ditolak', () => {
+  const pool = createCredentialPool({ now: () => 1 });
+  const { id } = pool.addScan({
+    username: 'op',
+    password: 'A0B',
+    seen: [],
+    charset: 'upper',
+    source: 'ocr-phone',
+  });
+  expect(pool.list()[0]?.rejected).toBeUndefined();
+  pool.report(id, 'AOB', 'rejected');
+  expect(pool.list()[0]?.rejected).toEqual(['AOB']);
+});
