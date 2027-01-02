@@ -730,6 +730,18 @@ describe('SerialImportPage', () => {
     info.mockRestore();
   }, 60_000);
 
+  test('Abaikan di langkah 2 yang batal karena sel disunting diberi tahu', async () => {
+    const info = vi.spyOn(toast, 'info');
+    const user = await toReview([], {}, 'Serial Number,Tipe,Catatan\nABC1,X1,a\nABC2,X1,b\n');
+    await user.click(await screen.findByRole('button', { name: 'Abaikan serial ABC2' }));
+    await user.click(back());
+    await user.clear(screen.getByLabelText('Catatan baris 3'));
+    await user.type(screen.getByLabelText('Catatan baris 3'), 'ubah');
+    await user.tab();
+    expect(info).toHaveBeenLastCalledWith('1 baris tidak lagi diabaikan');
+    info.mockRestore();
+  }, 60_000);
+
   test('memetakan SN 2 tidak membatalkan Abaikan', async () => {
     const { user } = await toFile('Serial Number,Tipe,Kode\nABC1,X1,K1\nABC2,X1,K2\n');
     await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));

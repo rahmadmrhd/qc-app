@@ -558,9 +558,15 @@ export function SerialImportPage() {
   }
 
   /** Abaikan yang batal sendiri (sel disunting, peran kolom diganti) tidak boleh hilang diam-diam. */
-  function releaseIgnored(update: (prev: ReadonlySet<string>) => ReadonlySet<string>) {
-    const released = ignored.size - update(ignored).size;
-    if (released > 0) toast.info(`${released} baris tidak lagi diabaikan`);
+  function tellReleased(count: number) {
+    if (count > 0) toast.info(`${count} baris tidak lagi diabaikan`);
+  }
+  const skippedIn = (keys: ReadonlySet<string>) => [...skipped].filter((k) => keys.has(k)).length;
+  function releaseIgnored(
+    update: (prev: ReadonlySet<string>) => ReadonlySet<string>,
+    alsoReleased = 0,
+  ) {
+    tellReleased(ignored.size - update(ignored).size + alsoReleased);
     setIgnored(update);
   }
 
@@ -577,7 +583,7 @@ export function SerialImportPage() {
       [...prev].some((key) => touched.has(key))
         ? new Set([...prev].filter((key) => !touched.has(key)))
         : prev;
-    releaseIgnored(untouched);
+    releaseIgnored(untouched, skippedIn(touched));
     setAsIs(untouched);
     forget(touched);
   }
@@ -644,6 +650,7 @@ export function SerialImportPage() {
       reviewed.set(row.key, now);
     }
     if (changed.size > 0) {
+      tellReleased(skippedIn(changed));
       forget(changed);
       setSameDate((prev) => ({ ...prev, all: '' }));
     }
