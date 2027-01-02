@@ -51,7 +51,13 @@ import {
   type Unit,
 } from '../lib/import-units';
 import { todayWib } from '../lib/locations';
-import { type BookSettings, extractBook, type SheetBook, tabsOf } from '../lib/sheet-book';
+import {
+  type BookSettings,
+  extractBook,
+  type SheetBook,
+  serialTextsOf,
+  tabsOf,
+} from '../lib/sheet-book';
 import { type CellEdits, editKeyOf, rowKeyOf } from '../lib/sheet-edits';
 import {
   guessPattern,
@@ -328,7 +334,10 @@ export function SerialImportPage() {
     units.flatMap((unit) => {
       const { itemId } = itemFor(unit.type);
       const serials = unit.serial2 ? [unit.serial, unit.serial2] : [unit.serial];
-      return serials.map((serial) => ({ serial, itemId }));
+      // Satu nomor tak sah menggagalkan seluruh permintaan cek.
+      return serials
+        .filter((serial) => serialProblem(serial) === null)
+        .map((serial) => ({ serial, itemId }));
     }),
   );
   const gateReasonOf = (unit: RowUnit) => {
@@ -354,7 +363,8 @@ export function SerialImportPage() {
         (unit) =>
           (serialCountOf(unit) === 2 &&
             (unit.second === '' || unit.second === unit.serial || unit.secondBad)) ||
-          unit.hold !== null ||
+          // Menurut isi berkas, bukan keputusan, agar keputusan tidak menggeser potongan lain.
+          resolveUnit(unit, serialCountOf(unit), {}).hold !== null ||
           gateReasonOf(unit) !== null,
       )
       .map((unit) => unit.key),
@@ -614,7 +624,7 @@ export function SerialImportPage() {
     }
     if (changed.size > 0) {
       forget(changed);
-      setSameDate(NO_CHOICE);
+      setSameDate((prev) => ({ ...prev, all: '' }));
     }
     setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
     setStep(2);
@@ -970,7 +980,17 @@ export function SerialImportPage() {
               setSettings((prev) => ({ ...prev, ...patch }));
             }}
             roles={roles}
-            onRoles={setRoles}
+            onRoles={(next) => {
+              // "Pakai apa adanya" dan "Abaikan" berlaku untuk nomor yang dilihat saat dipilih.
+              const sheets = tabs.map((tab) => tab.sheet);
+              const before = serialTextsOf(sheets, roles);
+              const after = serialTextsOf(sheets, next);
+              const keep = (prev: ReadonlySet<string>) =>
+                new Set([...prev].filter((key) => before.get(key) === after.get(key)));
+              setAsIs(keep);
+              setIgnored(keep);
+              setRoles(next);
+            }}
             extract={extract}
             reading={reading}
             error={readError}

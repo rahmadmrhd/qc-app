@@ -48,7 +48,7 @@ export interface ImportGridProps {
   rows: readonly GridRow[]; // sudah disaring pemanggil
   onEdit: (changes: { rowKey: string; column: string; value: string }[]) => void;
   onRole: (column: string, role: SheetRole) => void;
-  onToggleIgnore: (rowKey: string) => void;
+  onToggleIgnore: (rowKey: string, ignore: boolean) => void;
   onAsIs: (rowKey: string) => void;
 }
 
@@ -68,8 +68,10 @@ interface InternalRow {
 
 interface GridCallbacks {
   onRole: (column: string, role: SheetRole) => void;
-  onToggleIgnore: (rowKey: string) => void;
+  onToggleIgnore: (rowKey: string, ignore: boolean) => void;
   onAsIs: (rowKey: string) => void;
+  /** Keadaan baris saat tombolnya ditekan (`pointerdown`), sebelum editor tersimpan. */
+  pressed: { current: boolean | null };
 }
 
 type AnyTemplateProps = ColumnDataSchemaModel | ColumnTemplateProp;
@@ -169,7 +171,12 @@ function IssueCell({ model, callbacksRef }: IssueCellProps) {
         variant="outline"
         color="secondary"
         size="xs"
-        onClick={() => callbacksRef.current.onToggleIgnore(rowKey)}
+        data-ignored={ignored}
+        onClick={() => {
+          const { pressed, onToggleIgnore } = callbacksRef.current;
+          onToggleIgnore(rowKey, !(pressed.current ?? ignored));
+          pressed.current = null;
+        }}
       >
         {ignored ? 'Batal abaikan' : 'Abaikan'}
       </Button>
@@ -230,15 +237,18 @@ export default function ImportGrid({
     wrap?.addEventListener('beforepaste', listen);
     return () => wrap?.removeEventListener('beforepaste', listen);
   }, []);
+  const pressed = useRef<boolean | null>(null);
   const callbacksRef = useRef<GridCallbacks>({
     onRole,
     onToggleIgnore,
     onAsIs,
+    pressed,
   });
   callbacksRef.current = {
     onRole,
     onToggleIgnore,
     onAsIs,
+    pressed,
   };
 
   const { propByKey, keyByProp } = useMemo(() => {
@@ -365,10 +375,13 @@ export default function ImportGrid({
   // grid masih memuat data asalnya. `pointerdown` mendahului `click` yang mengganti data.
   useEffect(() => {
     const commit = (event: Event) => {
+      const button = (event.target as Element | null)?.closest<HTMLElement>('[data-ignored]');
+      pressed.current = button ? button.dataset.ignored === 'true' : null;
       const input = wrapRef.current?.querySelector<HTMLInputElement>('revogr-edit input');
       if (!input || event.target === input) return;
       input.dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }),
+        // Tab, bukan Enter: Enter memindahkan fokus dan menggeser tabel sebelum klik sampai.
+        new window.KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true }),
       );
     };
     document.addEventListener('pointerdown', commit, true);

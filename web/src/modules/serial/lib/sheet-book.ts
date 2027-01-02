@@ -8,6 +8,7 @@ import {
 import type { GridColumn, GridRow } from '../components/import-grid';
 import { applyEdits, type CellEdits, rowKeyOf } from './sheet-edits';
 import {
+  bareFormat,
   cellDate,
   extractSheetRows,
   headerNamesOf,
@@ -177,7 +178,10 @@ function shownCell(
   role: SheetRole,
   date1904: boolean,
 ): string {
-  if (role === 'date' && sheet.numericMeta?.[row]?.[col]) {
+  const meta = sheet.numericMeta?.[row]?.[col];
+  // Juga sebelum kolomnya dipetakan, agar salinan dari kolom itu tidak membawa "m/d/yy".
+  const dated = role === 'date' || (!isSerialRole(role) && /[yd]/i.test(bareFormat(meta?.z)));
+  if (meta && dated) {
     const parts = cellDate(sheet, row, col, date1904);
     const iso =
       parts?.year && parts.month && parts.day && isoDateOf(parts.year, parts.month, parts.day);
@@ -185,7 +189,26 @@ function shownCell(
   }
   const text = resolveSheetCellText(sheet, row, col, isSerialRole(role));
   // Editor satu baris membuang baris baru, sehingga "A\nB" akan tersimpan sebagai "AB".
-  return isSerialRole(role) ? text.replace(/\r\n|[\r\n]/g, ' / ') : text;
+  return text.replace(/\r\n|[\r\n]/g, isSerialRole(role) ? ' / ' : ' ');
+}
+
+/** Teks kolom berperan serial tiap baris, untuk mengenali baris yang nilainya ikut berubah saat peran diganti. */
+export function serialTextsOf(
+  sheets: readonly ParsedSheet[],
+  roles: Readonly<Record<string, SheetRole>>,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const sheet of sheets) {
+    const assigned = rolesOf(headerNamesOf(sheet), roles);
+    const columns = [assigned.indexOf('serial'), assigned.indexOf('serial2')];
+    sheet.rows.forEach((cells, at) => {
+      out.set(
+        rowKeyOf(sheet.sheetName, sheet.rowExcelNumbers?.[at] ?? at + 2),
+        JSON.stringify(columns.map((col) => (col < 0 ? '' : (cells[col] ?? '')))),
+      );
+    });
+  }
+  return out;
 }
 
 /** Peran unik pindah: kolom lain yang setab dengan kolom terpilih dan berperan sama menjadi Abaikan. */

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { expect, test, vi } from 'vitest';
 import ImportGrid from './import-grid';
 
@@ -8,9 +9,7 @@ vi.mock('@revolist/react-datagrid', () => ({
     <>
       <div data-testid="sel" />
       <input aria-label="editor" />
-      <revogr-edit>
-        <input aria-label="editor terbuka" />
-      </revogr-edit>
+      {createElement('revogr-edit', null, <input aria-label="editor terbuka" />)}
     </>
   ),
   Template: () => () => null,
@@ -51,5 +50,6 @@ test('menekan di luar editor yang terbuka menyimpannya lebih dulu', () => {
   fireEvent.pointerDown(input);
   expect(keys).toEqual([]);
   fireEvent.pointerDown(document.body);
-  expect(keys).toEqual(['Enter']);
+  // Tab menyimpan tanpa memindahkan fokus, jadi tabel tidak meloncat sebelum klik sampai.
+  expect(keys).toEqual(['Tab']);
 });

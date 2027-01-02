@@ -181,6 +181,10 @@ function fromExcelSerial(value: number, date1904: boolean): DateParts {
   return { day: date.getUTCDate(), month: date.getUTCMonth() + 1, year: date.getUTCFullYear() };
 }
 
+/** Format angka Excel tanpa teks literal dan tanda kurung, agar hurufnya bisa dibaca sebagai kode. */
+export const bareFormat = (z: unknown) =>
+  typeof z === 'string' ? z.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '') : '';
+
 /** Sel tanggal: angka Excel dibaca dari nilai mentahnya (bukan teks tampilan yang bergantung format lokal). */
 export function cellDate(
   sheet: ParsedSheet,
@@ -191,7 +195,7 @@ export function cellDate(
   const meta = sheet.numericMeta?.[row]?.[col];
   const text = sheet.rows[row]?.[col] ?? '';
   if (!meta) return parseDateText(text);
-  const format = typeof meta.z === 'string' ? meta.z.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '') : '';
+  const format = bareFormat(meta.z);
   // 36526..73051 = 1 Januari 2000 sampai 31 Desember 2099.
   if (/[yd]/i.test(format) || (meta.v >= 36_526 && meta.v <= 73_051)) {
     return fromExcelSerial(meta.v, date1904);

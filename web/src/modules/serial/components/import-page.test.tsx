@@ -50,7 +50,7 @@ vi.mock('./import-grid', () => ({
             </td>
             <td>{row.issue}</td>
             <td>
-              <button type="button" onClick={() => onToggleIgnore(row.key)}>
+              <button type="button" onClick={() => onToggleIgnore(row.key, !row.ignored)}>
                 {row.ignored ? 'Batal abaikan' : 'Abaikan'} baris {row.excelRow}
               </button>
             </td>
@@ -678,6 +678,47 @@ describe('SerialImportPage', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Baris pertama adalah judul kolom' }));
     expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
+  }, 60_000);
+
+  test('peran kolom serial yang berubah membatalkan Abaikan baris yang nilainya ikut berubah', async () => {
+    const { user } = await toFile('Serial Number,Tipe,Kode\nABC1,X1,K1\nABC2,X1,K2\n');
+    await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));
+    expect(screen.getByRole('button', { name: 'Batal abaikan baris 3' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Jadikan SN 2: Kode' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Abaikan baris 3' })).toBeInTheDocument(),
+    );
+  }, 60_000);
+
+  test('memperbaiki satu baris tidak menghapus pilihan BU baris lain', async () => {
+    const other = { outcome: 'choose', currentBuCode: 'GDG' };
+    const user = await toReview([], { ABC1: other }, 'Serial Number,Tipe\nABC1,X1\nABC2,X1\n');
+    await screen.findByRole('combobox', { name: 'BU untuk ABC1' }, { timeout: 10_000 });
+    await pickSelect(screen, 'BU untuk ABC1', /Tetap di GDG/);
+    await user.click(back());
+    await user.clear(cell(3));
+    await user.type(cell(3), 'ABC3');
+    await user.tab();
+    await ready();
+    await user.click(nextButton());
+    await vi.waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'BU untuk ABC1' })).toHaveValue('Tetap di GDG'),
+    );
+  }, 60_000);
+
+  test('nomor yang tidak sah tidak dikirim ke cek Barang Masuk', async () => {
+    itemRule = { serialCount: 2 };
+    await toReview([], {}, `Serial Number,Tipe,Serial Number 2\nABC1,X1,${'L'.repeat(70)}\n`);
+    await text(/belum diselesaikan/);
+    await vi.waitFor(() =>
+      expect(vi.mocked(api).mock.calls.some(([id]) => id === 'arrivals.checkSerials')).toBe(true),
+    );
+    const checked = vi
+      .mocked(api)
+      .mock.calls.filter(([id]) => id === 'arrivals.checkSerials')
+      .flatMap(([, input]) => (input as { items: { serial: string }[] }).items)
+      .map((item) => item.serial);
+    expect([...new Set(checked)]).toEqual(['ABC1']);
   }, 60_000);
 
   const TWO_COLUMNS = 'Serial Number,Tipe,Serial Number 2\n';

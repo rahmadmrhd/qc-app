@@ -119,7 +119,9 @@ export function ImportFileStep({
   function changeRole(header: string, value: SheetRole) {
     onRoles(
       reassignRole(
-        tabs.map((entry) => headerNamesOf(entry.sheet)),
+        tabs
+          .filter((entry) => entry.checked || entry.name === tab?.name)
+          .map((entry) => headerNamesOf(entry.sheet)),
         roles,
         header,
         value,
@@ -309,7 +311,7 @@ export function ImportFileStep({
                 rows={shownRows}
                 onEdit={edit}
                 onRole={changeRole}
-                onToggleIgnore={(key) => onIgnore([key], !ignored.has(key))}
+                onToggleIgnore={(key, ignore) => onIgnore([key], ignore)}
                 onAsIs={(key) => onAsIs([key])}
               />
             </Suspense>
