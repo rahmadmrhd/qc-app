@@ -1,9 +1,10 @@
 import type { OcrWord } from '@countrylock/ocr/assets';
 import type { OcrSnapshot } from '@shared/ocr-link';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { clearSession, markAuthenticated } from '@/modules/auth/session';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import { PHONE_TARGET_KEY, RESEND_MS } from '../../use-phone-link';
 import { OcrScanPage, type OcrScanPageProps } from './ocr-scan-page';
@@ -293,6 +294,23 @@ describe('OcrScanPage', () => {
     localStorage.setItem(PHONE_TARGET_KEY, JSON.stringify({ computerId: 'pc-2', name: 'PC Lain' }));
     renderPage();
     await screen.findByText(/Akun ini sudah dipakai di 5 ponsel/);
+  });
+
+  test('komputer tersimpan bertahan untuk akun yang sama dan hilang di akun lain', async () => {
+    const server = fakeServer();
+    markAuthenticated('a@contoh.test');
+    await connect(server);
+    cleanup();
+
+    renderPage();
+    await waitFor(() => expect(server.streams).toHaveLength(2));
+    cleanup();
+
+    markAuthenticated('b@contoh.test');
+    renderPage();
+    await screen.findByRole('button', { name: 'Scan QR di layar komputer' });
+    expect(server.streams).toHaveLength(2);
+    clearSession();
   });
 
   test('komputer tersimpan milik akun lain tidak ditampilkan', async () => {
