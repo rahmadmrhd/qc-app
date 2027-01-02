@@ -107,6 +107,7 @@ const ROUTE_KINDS: Record<string, PageKind> = {
   '/item/brands': 'index',
   '/item/brands/$brandId': 'view',
   '/item/new': 'form-narrow',
+  '/ocr-scan': 'index',
   '/postel': 'index',
   '/postel/$postelId': 'view',
   '/postel/$postelId/edit': 'form-narrow',

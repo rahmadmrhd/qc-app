@@ -33,11 +33,20 @@ export interface OcrProgress {
   total: number;
 }
 
+/** Satu bingkai yang selesai dibaca; halaman uji menampilkannya untuk mencari sebab bila lambat. */
+export interface OcrFrameInfo {
+  ms: number;
+  width: number;
+  height: number;
+}
+
 export interface UseOcrScanOptions {
   cameraId: string;
   rotate: OcrRotate;
   format: LabelFormat;
-  onAddScan: (entry: ScanEntry) => Promise<ScanOutcome>;
+  /** `picked` = kandidat diketuk operator, bukan lolos 5 bacaan. */
+  onAddScan: (entry: ScanEntry, picked?: boolean) => Promise<ScanOutcome>;
+  onFrame?: (info: OcrFrameInfo) => void;
   /** Suntikan pembuat mesin OCR untuk tes. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
   /** Suntikan penangkap bingkai video untuk tes (jsdom tanpa kanvas/ImageBitmap). */
@@ -121,6 +130,7 @@ export function useOcrScan({
   rotate,
   format,
   onAddScan,
+  onFrame,
   createEngine = createOcrEngine,
   captureFrame = defaultCaptureFrame,
   frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS,
@@ -143,6 +153,8 @@ export function useOcrScan({
   rotateRef.current = rotate;
   const onAddScanRef = useRef(onAddScan);
   onAddScanRef.current = onAddScan;
+  const onFrameRef = useRef(onFrame);
+  onFrameRef.current = onFrame;
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
   const captureFrameRef = useRef(captureFrame);
@@ -194,16 +206,17 @@ export function useOcrScan({
   }, [engineAttempt]);
 
   const submitAccepted = useCallback(
-    async (accepted: { username: string; password: string; seen: string[] }) => {
+    async (accepted: { username: string; password: string; seen: string[] }, picked?: boolean) => {
       let outcome: ScanOutcome = 'invalid';
       try {
-        outcome = await onAddScanRef.current({
+        const entry: ScanEntry = {
           username: accepted.username,
           password: accepted.password,
           seen: accepted.seen,
           charset: formatRef.current.charset,
           source: 'ocr-computer',
-        });
+        };
+        outcome = await (picked ? onAddScanRef.current(entry, true) : onAddScanRef.current(entry));
       } catch {
         // Teks tetap: pesan galat jembatan bisa memuat sandi.
         outcomeUntilRef.current = Date.now() + OUTCOME_HOLD_MS;
@@ -255,6 +268,7 @@ export function useOcrScan({
           continue;
         }
         let bitmap: ImageBitmap | null = null;
+        const startedAt = Date.now();
         try {
           bitmap = await captureFrameRef.current(video, rotateRef.current);
         } catch {
@@ -268,6 +282,8 @@ export function useOcrScan({
           await wait(frameIntervalMs);
           continue;
         }
+        // Bitmap dipindahkan ke worker (ukurannya jadi 0), jadi dibaca sebelum `recognize`.
+        const { width, height } = bitmap;
         let words = null;
         try {
           words = await engine.recognize(bitmap);
@@ -289,6 +305,7 @@ export function useOcrScan({
 
         const now = Date.now();
         const tracker = trackerRef.current;
+        onFrameRef.current?.({ ms: now - startedAt, width, height });
         if (words.length === 0) {
           tracker.expire(now);
           const list = tracker.list();
@@ -339,7 +356,7 @@ export function useOcrScan({
       });
       setCandidates([]);
       setMsLeft(0);
-      await submitAccepted(accepted);
+      await submitAccepted(accepted, true);
     },
     [submitAccepted],
   );

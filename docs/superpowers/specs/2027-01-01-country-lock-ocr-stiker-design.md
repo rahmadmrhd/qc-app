@@ -70,6 +70,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 
 ### 3.2 Ponsel, halaman 1: koneksi dan antrean [Pemilik]
 - Rute `/ocr-scan`, butir menu **OCR Scan** di bagian Operasional, hanya tampil di ponsel, izin `countrylock: view` [Usulan].
+- **Halaman uji untuk Gerbang 1** (keputusan pemilik 2027-01-02: dibuat dulu, tanpa sambungan ke desktop; alasan: gerbang ponsel tidak dapat diuji tanpa halaman ponsel): `/ocr-scan` hanya berisi **Mulai scan** (kamera), **Format label**, dan daftar hasil. Hasil hanya di memori halaman: tidak disimpan, dikirim, atau dicatat. Daftar komputer, QR, antrean bersama, dan SSE menyusul di PR 2; sejak 2027-01-02 tidak lagi menunggu gerbang (§10).
 - Belum terhubung: daftar komputer online milik akun yang sama, dan tombol **Scan QR di layar komputer**. Tidak ada komputer = petunjuk membuka halaman Country Lock di komputer.
 - Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Mulai scan**.
 - Komputer terakhir diingat; bila masih online, langsung tersambung lagi [Usulan].
@@ -95,7 +96,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
   - baris **Ditolak** dan bacaannya password yang belum pernah dicoba: menggantikan passwordnya, alternatif dibuat ulang tanpa password yang sudah ditolak, kembali ke Menunggu.
   Mencoba ulang pasangan yang sama hanya lewat tindakan operator (ubah atau hapus lalu tambah).
 - Paling banyak 3 kandidat teratas yang ditampilkan.
-- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
+- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Izin kamera ditolak dan kamera sibuk ditulis sebabnya (di aplikasi desktop, izin ditolak mengarah ke Setelan Windows). Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
 
 ## 4. Format label [Pemilik: cara aplikasi lama dipertahankan]
 
@@ -185,7 +186,8 @@ Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`,
 
 ## 10. Pengujian dan gerbang
 
-- **Gerbang 1, sebelum mengerjakan UI:** percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Yang menunggu gerbang ponsel hanya UI ponsel; kamera komputer cukup diuji dengan webcam [Usulan].
+- **Gerbang 1** (semula sebelum mengerjakan UI ponsel; sejak 2027-01-02 tidak lagi menahan pengerjaan PR 2, dan dinilai begitu perangkat tersedia; keputusan pemilik; alasan: belum ada perangkat uji, menunggu membuat fitur lama selesai; risiko yang diterima: bila ponsel ternyata terlalu lambat, UI ponsel sudah terlanjur dibangun): percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Kamera komputer cukup diuji dengan webcam [Usulan].
+- Halaman uji tidak menghitung lama baca (keputusan pemilik 2027-01-02; alasan: saat "diarahkan" tidak dapat diketahui kamera, jadi angka otomatis menyesatkan). Batas 5 detik dinilai pemilik sendiri; halaman hanya menampilkan ukuran bingkai dan milidetik per bingkai.
 - Gerbang yang sama memastikan: `ppu-paddle-ocr` berjalan di Web Worker pada Chrome, Safari iOS, dan Electron; SSE dapat dibaca lewat `app://qc`; dan percobaan login ditolak sebanyak kasus terburuk (bawaan Merk + antrean + yang diingat + 6 alternatif) di Mikrotik dan Ubiquiti tidak mengunci akun. Bila mengunci, jatah diturunkan dan dilaporkan ke pemilik.
 - Tes murni: penguraian format, hitungan kandidat, pembersihan 5 detik, alternatif, urutan percobaan di Tunggal dan Multi.
 - Tes server: isolasi antarakun, kode sekali pakai, izin dicabut saat aliran terbuka, batas, sentinel password.

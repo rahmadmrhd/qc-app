@@ -26,6 +26,8 @@ export interface LabelFormatDialogProps {
   open: boolean;
   onOpenChange(open: boolean): void;
   brandName?: string;
+  /** Ganti keterangan bawaan "Disimpan per Merk di komputer ini.". */
+  description?: string;
   format: LabelFormat;
   onSave(format: LabelFormat): void;
 }
@@ -117,6 +119,7 @@ export function LabelFormatDialog({
   open,
   onOpenChange,
   brandName,
+  description,
   format,
   onSave,
 }: LabelFormatDialogProps) {
@@ -127,9 +130,10 @@ export function LabelFormatDialog({
         <FormDialogHeader>
           <FormDialogTitle>Format label OCR</FormDialogTitle>
           <FormDialogDescription>
-            {brandName
-              ? `Disimpan untuk Merk ${brandName} di komputer ini.`
-              : 'Disimpan per Merk di komputer ini.'}
+            {description ??
+              (brandName
+                ? `Disimpan untuk Merk ${brandName} di komputer ini.`
+                : 'Disimpan per Merk di komputer ini.')}
           </FormDialogDescription>
         </FormDialogHeader>
         {open ? (

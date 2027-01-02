@@ -29,6 +29,7 @@ import {
   PackagePlus,
   QrCode,
   Router,
+  ScanText,
   Settings,
   Settings2,
   Shapes,
@@ -65,6 +66,8 @@ export interface NavItem {
   desktopOnly?: boolean;
   /** Hanya tampil di peramban (jembatan `window.qcBridge` tak ada); kebalikan `desktopOnly`. */
   webOnly?: boolean;
+  /** Hanya tampil di ponsel (lebar layar ponsel). */
+  phoneOnly?: boolean;
   /**
    * Disembunyikan dari sidebar dan peluncur di ponsel (viewport < 768 px; mis. fitur yang butuh aplikasi desktop).
    * Rutenya tetap dapat dibuka lewat URL.
@@ -216,6 +219,14 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: { module: 'countrylock', level: 'view' },
         opensDesktopApp: true,
         hideOnPhone: true,
+      },
+      {
+        label: 'OCR Scan',
+        to: '/ocr-scan',
+        icon: ScanText,
+        permission: { module: 'countrylock', level: 'view' },
+        webOnly: true,
+        phoneOnly: true,
       },
     ],
   },
@@ -480,6 +491,7 @@ function isItemVisible(
 ): boolean {
   // Fitur yang butuh aplikasi desktop disembunyikan di ponsel, bukan di jendela sempit aplikasi desktop (Electron).
   if (item.hideOnPhone && phone && !desktop) return false;
+  if (item.phoneOnly && !phone) return false;
   if (item.desktopOnly && !desktop) return false;
   if (item.webOnly && desktop) return false;
   if (item.visible && !item.visible(me)) return false;

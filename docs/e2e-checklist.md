@@ -626,3 +626,16 @@ Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.
 | PC7 | Di peramban: isi draft sebagai A, keluar, masuk sebagai B, keluar, masuk lagi sebagai A | B tidak melihat draft A; A mendapat draftnya utuh |
 | PC8 | Sunting draft lalu langsung tutup tab, buka lagi | Suntingan terakhir ada |
 | PC9 | Buka halaman laporan publik untuk serial yang disimpan orang lain dari pencatat | Tidak ada nama penyimpan |
+
+## Halaman uji OCR Scan di ponsel, Gerbang 1 (2027-01-02)
+
+Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §10. Jalankan di Android (Chrome) **dan** iPhone (Safari) lewat HTTPS, dengan akun berizin `countrylock: view`. Catat model ponsel, perkiraan lama baca (stopwatch bila ragu), ukuran bingkai, dan milidetik per bingkai yang tampil di bawah kamera.
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| OS1 | Menu > Operasional > OCR Scan > Mulai scan, izinkan kamera | Model termuat dengan persen, lalu kamera belakang tampil |
+| OS2 | Jauhkan dari teks, lalu arahkan ke satu stiker yang jelas | Hasil masuk daftar dalam **5 detik** atau kurang; username dan password sama dengan stiker |
+| OS3 | Catat hasil segera (hilang bila halaman dimuat ulang). Ketuk "Hapus hasil" di bawah kamera, ulangi OS2 sepuluh kali dengan beberapa stiker dan pencahayaan | Catat berapa yang lulus 5 detik dan berapa yang salah baca |
+| OS4 | Stiker dengan label selain `User`/`Password` | Atur "Format label"; hasil terbaca |
+| OS5 | Tombol kembali ponsel saat kamera terbuka | Kamera mati, kembali ke daftar hasil |
+| OS6 | Muat ulang halaman | Daftar hasil kosong |
