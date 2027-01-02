@@ -72,6 +72,27 @@ export interface ApiProxyDeps {
   onServerBuild?: (id: string) => void;
 }
 
+/**
+ * Di `protocol.handle` Electron, `request.signal` tak pernah aktif saat renderer abort atau memuat
+ * ulang; yang dipanggil hanya `cancel` body respons. Tanpa ini sambungan SSE ke server tertinggal.
+ */
+function abortOnCancel(
+  body: ReadableStream<Uint8Array>,
+  upstream: AbortController,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel() {
+      upstream.abort();
+    },
+  });
+}
+
 function problem(status: number, code: string, title: string, detail: string): Response {
   return new Response(
     JSON.stringify({
@@ -159,11 +180,12 @@ export function createApiProxy(deps: ApiProxyDeps): (request: Request) => Promis
     if (stored) headers.set('Authorization', `Bearer ${stored.token}`);
 
     const hasBody = method !== 'GET' && method !== 'HEAD' && request.body !== null;
+    const abort = new AbortController();
     const init: RequestInit & { duplex?: 'half' } = {
       method,
       headers,
       redirect: 'manual',
-      signal: request.signal,
+      signal: AbortSignal.any([request.signal, abort.signal]),
     };
     if (hasBody) {
       init.body = request.body;
@@ -200,7 +222,7 @@ export function createApiProxy(deps: ApiProxyDeps): (request: Request) => Promis
     }
     const responseHeaders = new Headers(upstream.headers);
     for (const name of DROP_RESPONSE_HEADERS) responseHeaders.delete(name);
-    return new Response(upstream.body, {
+    return new Response(upstream.body && abortOnCancel(upstream.body, abort), {
       status: upstream.status,
       statusText: upstream.statusText,
       headers: responseHeaders,
