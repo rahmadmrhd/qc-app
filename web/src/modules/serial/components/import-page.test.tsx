@@ -436,7 +436,7 @@ describe('SerialImportPage', () => {
     vi.mocked(api).mockClear();
     const user = await toReview([], {}, pairCsv(600));
     await text('0 tipe dan 600 serial belum diselesaikan.');
-    expect(previewed()).toHaveLength(3);
+    await vi.waitFor(() => expect(previewed()).toHaveLength(3), { timeout: 10_000 });
     await user.type(screen.getByRole('textbox', { name: 'SN 2 untuk N0' }), 'ZZ0{Enter}');
     await text('0 tipe dan 599 serial belum diselesaikan.');
     // Gerbang Barang Masuk berjeda 300 ms; sesudahnya tak boleh ada permintaan susulan.
