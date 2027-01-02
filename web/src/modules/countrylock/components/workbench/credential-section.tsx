@@ -4,7 +4,7 @@
 
 import type { LabelFormat } from '@countrylock/ocr/label-format';
 import { TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ActionButton } from '@/components/action-button';
 import {
   FormDialog,
@@ -41,6 +41,55 @@ export interface OcrControlsProps {
   formatDisabled?: boolean;
   onToggle(enabled: boolean): void;
   onEditFormat(): void;
+  /** Hanya bila jembatan >= 33 (`OCR_LINK_BRIDGE_VERSION`): pilihan sumber scan. */
+  link?: {
+    source: 'computer' | 'phone';
+    /** Alasan Ponsel nonaktif (belum masuk atau tanpa izin). */
+    phoneDisabledReason?: string;
+    onSourceChange(source: 'computer' | 'phone'): void;
+    /** Baris status sambungan, hanya saat sumber Ponsel. */
+    status?: ReactNode;
+  };
+}
+
+const SOURCES = [
+  { id: 'computer', label: 'Kamera komputer' },
+  { id: 'phone', label: 'Ponsel' },
+] as const;
+
+function SourcePicker({ link }: { link: NonNullable<OcrControlsProps['link']> }) {
+  return (
+    <div className="space-y-1.5 border-t pt-2">
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className="sr-only">Sumber scan</legend>
+        <div className="grid grid-cols-2 gap-1 rounded-lg border p-0.5">
+          {SOURCES.map((option) => {
+            const pressed = link.source === option.id;
+            return (
+              <Button
+                key={option.id}
+                type="button"
+                size="sm"
+                variant={pressed ? 'soft' : 'ghost'}
+                color={pressed ? 'primary' : 'secondary'}
+                aria-pressed={pressed}
+                disabled={option.id === 'phone' && link.phoneDisabledReason !== undefined}
+                onClick={() => {
+                  if (!pressed) link.onSourceChange(option.id);
+                }}
+              >
+                {option.label}
+              </Button>
+            );
+          })}
+        </div>
+      </fieldset>
+      {link.phoneDisabledReason ? (
+        <p className="text-xs text-muted-foreground">{link.phoneDisabledReason}</p>
+      ) : null}
+      {link.status}
+    </div>
+  );
 }
 
 export interface ManualCredentialNotice {
@@ -241,6 +290,7 @@ export function CredentialSection({
                     />
                   </button>
                 </div>
+                {ocr.enabled && ocr.link ? <SourcePicker link={ocr.link} /> : null}
                 {ocr.enabled ? (
                   <div className="flex items-center justify-between gap-2 border-t pt-2 text-xs">
                     <div className="min-w-0">
@@ -291,7 +341,9 @@ export function CredentialSection({
               <ul className="space-y-2">
                 {rows.map((row) => {
                   const status = rowStateBadge(row);
-                  const sourceLabel = row.source === 'ocr-computer' ? 'OCR komputer' : 'Manual';
+                  const scanned = row.source === 'ocr-computer' || row.source === 'ocr-phone';
+                  const sourceLabel =
+                    row.source === 'ocr-phone' ? 'OCR ponsel' : scanned ? 'OCR komputer' : 'Manual';
                   const charset =
                     ocr?.format.charset ?? (/[a-z]/.test(row.password) ? 'mixed' : 'upper');
                   const showSuccessSerial =
@@ -305,7 +357,7 @@ export function CredentialSection({
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="truncate font-mono text-sm">
-                          {row.source === 'ocr-computer' ? (
+                          {scanned ? (
                             <>
                               {row.username} /{' '}
                               <SimilarPassword password={row.password} charset={charset} />

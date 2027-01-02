@@ -191,6 +191,18 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     status: vi.fn(() => webStatus),
   };
   const terminal = { open: vi.fn(), write: vi.fn(), resize: vi.fn(), close: vi.fn() };
+  let ocrEpoch = 'ep-1';
+  const ocrLink = {
+    identity: vi.fn(() => ({
+      computerId: 'pc-1',
+      name: 'PC-UJI',
+      epoch: ocrEpoch,
+      session: 'sess-1',
+    })),
+    rotate: vi.fn(() => {
+      ocrEpoch = 'ep-2';
+    }),
+  };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
     state: 'idle',
@@ -308,6 +320,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     injectPreflight: vi.fn(async () => null),
     deviceWeb,
     terminal,
+    ocrLink,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -333,6 +346,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     router,
     deviceWeb,
     terminal,
+    ocrLink,
     clStore,
     clBundles,
     bundleSync,
@@ -848,6 +862,32 @@ describe('registerIpc', () => {
       expect(await call(BRIDGE_CHANNELS.credentialAddScan, entry)).toBe('added');
       expect(deps.credentials.addScan).toHaveBeenCalledWith(entry);
       expect(deps.multi.addScanned).toHaveBeenCalledWith(entry);
+      const phoneEntry = { ...entry, password: 'B02', source: 'ocr-phone' as const };
+      expect(await call(BRIDGE_CHANNELS.credentialAddScan, phoneEntry)).toBe('added');
+      expect(deps.credentials.addScan).toHaveBeenCalledWith(phoneEntry);
+      await expect(
+        call(BRIDGE_CHANNELS.credentialAddScan, { ...entry, source: 'manual' }),
+      ).rejects.toThrow(/Argumen tidak valid/);
+      store.close();
+    });
+
+    test('OCR Link v33: identity tetap dan rotate hanya mengganti epoch', async () => {
+      const { call, store } = setup();
+      const first = await call(BRIDGE_CHANNELS.ocrLinkIdentity);
+      expect(first).toEqual({
+        computerId: 'pc-1',
+        name: 'PC-UJI',
+        epoch: 'ep-1',
+        session: 'sess-1',
+      });
+      await call(BRIDGE_CHANNELS.ocrLinkRotate);
+      const second = await call(BRIDGE_CHANNELS.ocrLinkIdentity);
+      expect(second).toEqual({
+        computerId: 'pc-1',
+        name: 'PC-UJI',
+        epoch: 'ep-2',
+        session: 'sess-1',
+      });
       store.close();
     });
 
@@ -880,6 +920,7 @@ describe('registerIpc', () => {
           state: 'success',
           serial: 's',
           original: 'A018',
+          rejected: ['A018'],
         },
       ]);
       store.close();
@@ -983,6 +1024,7 @@ describe('registerIpc', () => {
           state: 'success',
           serial: 'SN-OCR',
           original: 'A018',
+          rejected: ['A018'],
           devices: [{ serial: 'SN-OCR' }],
         },
       ]);

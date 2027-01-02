@@ -82,6 +82,7 @@ export {
   NOTIFICATIONS_BRIDGE_VERSION,
   NOTIFICATIONS_CHANGE_EVENT,
   OCR_BRIDGE_VERSION,
+  OCR_LINK_BRIDGE_VERSION,
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
   ROUTER_BRIDGE_VERSION,
@@ -364,6 +365,8 @@ export interface CredentialListDto {
   altIndex?: number;
   altTotal?: number;
   original?: string;
+  /** Password yang sudah ditolak perangkat untuk baris ini. */
+  rejected?: string[];
 }
 
 /**
@@ -399,6 +402,13 @@ export interface UnsavedReport {
   writing: boolean;
   dialog: boolean;
   autoInject: boolean;
+}
+
+export interface OcrLinkIdentityDto {
+  computerId: string;
+  name: string;
+  epoch: string;
+  session: string;
 }
 
 export interface QcBridge {
@@ -601,6 +611,11 @@ export interface QcBridge {
     close(id: string): Promise<void>;
     onData(listener: (event: TerminalDataDto) => void): () => void;
     onStatus(listener: (status: TerminalStatusDto) => void): () => void;
+  };
+  /** Jembatan v33 (`OCR_LINK_BRIDGE_VERSION`): identitas komputer dan epoch sambungan OCR ponsel. */
+  ocrLink?: {
+    identity(): Promise<OcrLinkIdentityDto>;
+    rotate(): Promise<void>;
   };
   /** Jembatan v26: port tanpa alamat IP dimasukkan ke bridge komputer, sesudah dikonfirmasi operator. */
   routerPort: {
@@ -960,7 +975,7 @@ export const CredentialAddScanSchema = z.strictObject({
   password: plain(256, 1),
   seen: z.array(plain(256, 1)).max(SEEN_MAX),
   charset: z.enum(['upper', 'mixed']),
-  source: z.literal('ocr-computer'),
+  source: z.enum(['ocr-computer', 'ocr-phone']),
 });
 
 /** ID entri antrean kredensial tambahan (Task 15); id 0 = bawaan profil Merk, bukan entri antrean, jadi minimal 1. */
@@ -1215,6 +1230,8 @@ export const BRIDGE_ARGS = {
   credentialUpdate: z.tuple([CredentialUpdateSchema]),
   credentialRemove: z.tuple([CredentialIdSchema]),
   credentialTry: z.tuple([CredentialTrySchema]),
+  ocrLinkIdentity: z.tuple([]),
+  ocrLinkRotate: z.tuple([]),
   routerPortInspect: z.tuple([]),
   routerPortAdd: z.tuple([RouterPortAddSchema]),
   multiStart: z.tuple([MultiStartSchema]),

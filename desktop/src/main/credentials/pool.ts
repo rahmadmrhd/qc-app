@@ -48,6 +48,7 @@ export interface CredentialListItem extends CredentialAttempt {
   altIndex?: number;
   altTotal?: number;
   original?: string;
+  rejected?: string[];
 }
 
 export interface CredentialPoolDeps {
@@ -109,6 +110,7 @@ function toListItem(e: QueuedCredential): CredentialListItem {
   const altTotal = e.alternatives?.length ?? 0;
   if (altTotal > 0) item.altTotal = altTotal;
   if (e.original !== undefined && e.original !== '') item.original = e.original;
+  if (e.rejected?.length) item.rejected = e.rejected;
   return item;
 }
 

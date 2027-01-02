@@ -942,6 +942,45 @@ const WORST: Inputs = {
     note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
   },
   'arrivals.restore': { id: UUID },
+  'ocrLink.code': { computerId: UUID },
+  'ocrLink.claim': { code: 'A'.repeat(43) },
+  'ocrLink.publish': {
+    computerId: UUID,
+    snapshot: {
+      session: UUID,
+      mode: 'multi',
+      brandId: UUID,
+      brandName: 'Mikrotik',
+      format: { username: '{username|user}', password: '{password|pass|pw}', charset: 'mixed' },
+      source: 'phone',
+      rows: longList(50, (index) => ({
+        id: index + 1,
+        username: 'u'.repeat(128),
+        password: 'p'.repeat(256),
+        source: 'ocr-phone' as const,
+        state: 'waiting' as const,
+        altIndex: 1,
+        altTotal: 3,
+        original: 'o'.repeat(256),
+        serial: 'S'.repeat(128),
+      })),
+      more: 50,
+    },
+  },
+  'ocrLink.reply': { computerId: UUID, commandId: UUID, result: 'already-rejected' },
+  'ocrLink.command': {
+    computerId: UUID,
+    proof: `v1.${'f'.repeat(64)}.1999999999.${'A'.repeat(43)}`,
+    command: {
+      id: UUID,
+      type: 'add',
+      username: 'u'.repeat(128),
+      password: 'p'.repeat(256),
+      seen: longList(10, () => 's'.repeat(256)),
+      charset: 'mixed',
+      picked: true,
+    },
+  },
 };
 
 const BODY_VERBS = new Set(['POST', 'PUT', 'PATCH']);

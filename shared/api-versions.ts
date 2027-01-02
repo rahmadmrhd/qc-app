@@ -63,6 +63,7 @@ export const API_GROUP_VERSIONS: Record<string, GroupVersions> = {
   items: { latest: 1, deprecated: [] },
   jobs: { latest: 1, deprecated: [] },
   notifications: { latest: 1, deprecated: [] },
+  ocrLink: { latest: 1, deprecated: [] },
   postelFiles: { latest: 1, deprecated: [] },
   postelSettings: { latest: 1, deprecated: [] },
   postels: { latest: 1, deprecated: [] },

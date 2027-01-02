@@ -17,7 +17,12 @@ describe('createSettingsStore', () => {
   test('nilai bawaan serverUrl dan ethernetAdapterMac null; set lalu get bertahan setelah buka ulang', () => {
     const file = join(dir, 'sub', 'settings.json');
     const store = createSettingsStore(file);
-    expect(store.get()).toEqual({ serverUrl: DEFAULT_SERVER_URL, ethernetAdapterMac: null });
+    expect(store.get()).toEqual({
+      serverUrl: DEFAULT_SERVER_URL,
+      ethernetAdapterMac: null,
+      ocrComputerId: null,
+      ocrEpoch: null,
+    });
     store.set({ serverUrl: 'https://qc-dev.rhd.my.id' });
     expect(store.get().serverUrl).toBe('https://qc-dev.rhd.my.id');
     expect(createSettingsStore(file).get().serverUrl).toBe('https://qc-dev.rhd.my.id');
@@ -29,11 +34,15 @@ describe('createSettingsStore', () => {
     expect(createSettingsStore(file).get()).toEqual({
       serverUrl: DEFAULT_SERVER_URL,
       ethernetAdapterMac: null,
+      ocrComputerId: null,
+      ocrEpoch: null,
     });
     writeFileSync(file, JSON.stringify({ serverUrl: 42 }));
     expect(createSettingsStore(file).get()).toEqual({
       serverUrl: DEFAULT_SERVER_URL,
       ethernetAdapterMac: null,
+      ocrComputerId: null,
+      ocrEpoch: null,
     });
   });
 
@@ -47,6 +56,8 @@ describe('createSettingsStore', () => {
     expect(store.get()).toEqual({
       serverUrl: 'https://qc-dev.rhd.my.id',
       ethernetAdapterMac: null,
+      ocrComputerId: null,
+      ocrEpoch: null,
     });
     expect('packageDir' in store.get()).toBe(false);
     // Tulis ulang membuang bidang lama dari berkas.
@@ -141,6 +152,25 @@ describe('ethernetAdapterMac', () => {
     const store = createSettingsStore(file);
     store.set({ serverUrl: 'https://qc.rhd.my.id' });
     const saved = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    expect(Object.keys(saved).sort()).toEqual(['ethernetAdapterMac', 'serverUrl']);
+    expect(Object.keys(saved).sort()).toEqual([
+      'ethernetAdapterMac',
+      'ocrComputerId',
+      'ocrEpoch',
+      'serverUrl',
+    ]);
+  });
+});
+
+describe('ocrComputerId dan ocrEpoch', () => {
+  test('nilai sah bertahan setelah buka ulang dan nilai tak sah menjadi null', () => {
+    const file = join(dir, 'settings.json');
+    const store = createSettingsStore(file);
+    store.set({ ocrComputerId: 'comp-1_a', ocrEpoch: 'ep-1_b' });
+    expect(createSettingsStore(file).get().ocrComputerId).toBe('comp-1_a');
+    expect(createSettingsStore(file).get().ocrEpoch).toBe('ep-1_b');
+
+    writeFileSync(file, JSON.stringify({ ocrComputerId: 'bad id', ocrEpoch: 'x'.repeat(65) }));
+    expect(createSettingsStore(file).get().ocrComputerId).toBeNull();
+    expect(createSettingsStore(file).get().ocrEpoch).toBeNull();
   });
 });

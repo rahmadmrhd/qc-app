@@ -6,15 +6,20 @@ import type { ScanEntry, ScanOutcome } from '@countrylock/credentials/pool';
 import { READINGS_NEEDED } from '@countrylock/ocr/candidates';
 import type { LabelFormat } from '@countrylock/ocr/label-format';
 import { RotateCw, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type MouseEvent, useEffect, useRef } from 'react';
 import { formatZoom } from '@/components/camera/camera-caps';
+import { nextDevice, ScanCameraControls } from '@/components/camera/camera-controls';
+import { CAMERA_ERROR_TEXT } from '@/components/camera/use-camera-stream';
+import { usePinchZoom } from '@/components/camera/use-pinch-zoom';
 import { ZoomSlider } from '@/components/camera/zoom-slider';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { isDesktop } from '@/lib/platform';
+import { cn } from '@/lib/utils';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import type { OcrRotate } from '../../ocr/ocr-prefs';
-import { useOcrScan } from '../../ocr/use-ocr-scan';
+import { type OcrFrameInfo, type OcrScanPhase, useOcrScan } from '../../ocr/use-ocr-scan';
 import { PANEL_BAR_CLASS } from '../workbench/bar';
 import { SimilarPassword } from './similar-password';
 
@@ -25,7 +30,13 @@ export interface OcrCameraPanelProps {
   onCameraChange(deviceId: string): void;
   onRotate(): void;
   onClose(): void;
-  onAddScan(entry: ScanEntry): Promise<ScanOutcome>;
+  onAddScan(entry: ScanEntry, picked?: boolean): Promise<ScanOutcome>;
+  /** Ganti teks status bawaan (bawaannya berbicara soal antrean desktop). */
+  phaseText?: Partial<Record<OcrScanPhase, string>>;
+  onFrame?: (info: OcrFrameInfo) => void;
+  /** Layar sentuh ponsel: senter, ganti kamera, zoom mengambang, cubit, dan ketuk untuk fokus. */
+  touch?: boolean;
+  source?: ScanEntry['source'];
   /** Suntikan untuk tes unit. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
   captureFrame?: (video: HTMLVideoElement, rotate: OcrRotate) => Promise<ImageBitmap | null>;
@@ -40,6 +51,10 @@ export function OcrCameraPanel({
   onRotate,
   onClose,
   onAddScan,
+  onFrame,
+  phaseText,
+  touch,
+  source,
   createEngine,
   captureFrame,
   frameIntervalMs,
@@ -49,12 +64,24 @@ export function OcrCameraPanel({
     rotate,
     format,
     onAddScan,
+    onFrame,
+    source,
     createEngine,
     captureFrame,
     frameIntervalMs,
   });
 
   const { camera } = scan;
+  // Izin ditolak dan kamera sibuk bisa diperbaiki operator, jadi sebabnya ditulis.
+  // Hanya di fase galat: "versi lama" didahulukan dan tak punya tombol Coba lagi.
+  const cameraKind =
+    scan.phase === 'error' && camera.state.status === 'error' ? camera.state.kind : null;
+  const statusText =
+    cameraKind === 'denied' && isDesktop()
+      ? 'Izin kamera ditolak. Izinkan di Setelan Windows > Privasi & keamanan > Kamera, lalu coba lagi.'
+      : cameraKind === 'denied' || cameraKind === 'busy'
+        ? CAMERA_ERROR_TEXT[cameraKind]
+        : (phaseText?.[scan.phase] ?? scan.statusText);
   // Kamera tersimpan sudah dicabut (`exact` gagal, daftar kamera kosong): kosongkan pilihan agar kamera bawaan dicoba.
   // Izin ditolak atau kamera sibuk tidak menghapus pilihan.
   const cameraMissing = camera.state.status === 'error' && camera.state.kind === 'notfound';
@@ -69,6 +96,26 @@ export function OcrCameraPanel({
     : cameraOptions.some((o) => o.value === camera.activeDeviceId)
       ? camera.activeDeviceId
       : (cameraOptions[0]?.value ?? '');
+
+  const pinch = usePinchZoom({
+    zoom: camera.zoom,
+    range: camera.zoomRange,
+    setZoom: (value) => void camera.setZoom(value),
+  });
+  const gestures = touch
+    ? {
+        onPointerDown: pinch.onPointerDown,
+        onPointerMove: pinch.onPointerMove,
+        onPointerUp: pinch.onPointerUp,
+        onPointerCancel: pinch.onPointerCancel,
+        onClick: (event: MouseEvent<HTMLDivElement>) => {
+          // Gambar yang diputar tak bisa dipetakan ke titik sensor.
+          if (rotate !== 0 || pinch.wasPinching()) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          camera.focusAt({ x: event.clientX - box.left, y: event.clientY - box.top }, box);
+        },
+      }
+    : {};
 
   const progressPct =
     scan.progress && scan.progress.total > 0
@@ -137,7 +184,13 @@ export function OcrCameraPanel({
         </Button>
       </div>
 
-      <div className="relative min-h-[160px] flex-1 overflow-hidden bg-black">
+      <div
+        {...gestures}
+        className={cn(
+          'relative min-h-[160px] flex-1 overflow-hidden bg-black',
+          touch && 'touch-none',
+        )}
+      >
         <video
           ref={camera.videoRef}
           autoPlay
@@ -147,7 +200,15 @@ export function OcrCameraPanel({
           style={rotate === 0 ? undefined : { transform: `rotate(${rotate}deg)` }}
         />
 
-        {camera.zoomRange ? (
+        {touch ? (
+          <ScanCameraControls
+            camera={camera}
+            onSwitchCamera={() => {
+              const next = nextDevice(camera, selectedCamera);
+              if (next) onCameraChange(next.id);
+            }}
+          />
+        ) : camera.zoomRange ? (
           <div className="absolute top-1/2 right-2 flex -translate-y-1/2 flex-col items-center gap-1">
             <span className="rounded bg-black/60 px-1.5 py-0.5 font-mono text-[11px] text-white">
               {formatZoom(camera.zoom)}
@@ -166,7 +227,7 @@ export function OcrCameraPanel({
             role="alert"
             className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/90 p-4 text-center"
           >
-            <p className="text-sm font-medium text-destructive-text">{scan.statusText}</p>
+            <p className="text-sm font-medium text-destructive-text">{statusText}</p>
             {scan.canRetry ? (
               <Button
                 type="button"
@@ -182,7 +243,7 @@ export function OcrCameraPanel({
         ) : scan.phase === 'loading-model' || scan.phase === 'loading-camera' ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-background/80 p-4 text-center">
             <p className="text-sm text-muted-foreground">
-              {progressPct !== null ? `${scan.statusText} (${progressPct}%)` : scan.statusText}
+              {progressPct !== null ? `${statusText} (${progressPct}%)` : scan.statusText}
             </p>
           </div>
         ) : null}
@@ -192,7 +253,7 @@ export function OcrCameraPanel({
         {scan.phase !== 'outdated' && scan.phase !== 'error' ? (
           <div className="flex items-center justify-between gap-2 text-xs">
             <p role="status" className={`min-w-0 truncate font-medium ${statusToneClass}`}>
-              {scan.statusText}
+              {statusText}
             </p>
             {scan.candidates.length > 0 && secondsLeft > 0 ? (
               <span className="shrink-0 text-muted-foreground">Reset {secondsLeft} dtk</span>

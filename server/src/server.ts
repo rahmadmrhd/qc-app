@@ -23,6 +23,7 @@ import { drainVisitRecordings } from '@server/modules/dashboard/share-visits';
 import { backfillItemKeys } from '@server/modules/item/key-backfill';
 import { closeAllNotificationStreams } from '@server/modules/notification/stream-hub';
 import { createWebPushSender } from '@server/modules/notification/web-push';
+import { closeAllOcrLinkStreams } from '@server/modules/ocrlink/hub';
 import { backfillPostelStickers } from '@server/modules/postel/stickers';
 import {
   backfillSerialBusinessUnits,
@@ -225,6 +226,7 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
       await ready.catch(() => {}); // runner dimulai (atau tidak) sebelum dihentikan
       // Aliran SSE desktop ditutup dulu: koneksi berumur panjang tak boleh menahan shutdown (klien menyambung ulang).
       closeAllNotificationStreams();
+      closeAllOcrLinkStreams();
       await Promise.all(stops.map((stop) => stop()));
       await drainVisitRecordings(); // pencatatan kunjungan di latar selesai sebelum pool ditutup
       if (ownsDb) await db.close();

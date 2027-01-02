@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppDesktopRouteImport } from './routes/_app/desktop'
 import { Route as AppForbiddenRouteImport } from './routes/_app/forbidden'
+import { Route as AppOcrScanRouteImport } from './routes/_app/ocr-scan'
 import { Route as DashboardPublikTokenRouteImport } from './routes/dashboard-publik.$token'
 import { Route as HasilQcTokenRouteImport } from './routes/hasil-qc.$token'
 import { Route as LaporanTokenRouteImport } from './routes/laporan.$token'
@@ -126,6 +127,11 @@ const AppDesktopRoute = AppDesktopRouteImport.update({
 const AppForbiddenRoute = AppForbiddenRouteImport.update({
   id: '/forbidden',
   path: '/forbidden',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppOcrScanRoute = AppOcrScanRouteImport.update({
+  id: '/ocr-scan',
+  path: '/ocr-scan',
   getParentRoute: () => AppRoute,
 } as any)
 const DashboardPublikTokenRoute = DashboardPublikTokenRouteImport.update({
@@ -575,6 +581,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/desktop': typeof AppDesktopRoute
   '/forbidden': typeof AppForbiddenRoute
+  '/ocr-scan': typeof AppOcrScanRoute
   '/dashboard-publik/$token': typeof DashboardPublikTokenRoute
   '/hasil-qc/$token': typeof HasilQcTokenRoute
   '/laporan/$token': typeof LaporanTokenRoute
@@ -664,6 +671,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/desktop': typeof AppDesktopRoute
   '/forbidden': typeof AppForbiddenRoute
+  '/ocr-scan': typeof AppOcrScanRoute
   '/dashboard-publik/$token': typeof DashboardPublikTokenRoute
   '/hasil-qc/$token': typeof HasilQcTokenRoute
   '/laporan/$token': typeof LaporanTokenRoute
@@ -756,6 +764,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_app/desktop': typeof AppDesktopRoute
   '/_app/forbidden': typeof AppForbiddenRoute
+  '/_app/ocr-scan': typeof AppOcrScanRoute
   '/dashboard-publik/$token': typeof DashboardPublikTokenRoute
   '/hasil-qc/$token': typeof HasilQcTokenRoute
   '/laporan/$token': typeof LaporanTokenRoute
@@ -849,6 +858,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/desktop'
     | '/forbidden'
+    | '/ocr-scan'
     | '/dashboard-publik/$token'
     | '/hasil-qc/$token'
     | '/laporan/$token'
@@ -938,6 +948,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/desktop'
     | '/forbidden'
+    | '/ocr-scan'
     | '/dashboard-publik/$token'
     | '/hasil-qc/$token'
     | '/laporan/$token'
@@ -1029,6 +1040,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_app/desktop'
     | '/_app/forbidden'
+    | '/_app/ocr-scan'
     | '/dashboard-publik/$token'
     | '/hasil-qc/$token'
     | '/laporan/$token'
@@ -1166,6 +1178,13 @@ declare module '@tanstack/react-router' {
       path: '/forbidden'
       fullPath: '/forbidden'
       preLoaderRoute: typeof AppForbiddenRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/ocr-scan': {
+      id: '/_app/ocr-scan'
+      path: '/ocr-scan'
+      fullPath: '/ocr-scan'
+      preLoaderRoute: typeof AppOcrScanRouteImport
       parentRoute: typeof AppRoute
     }
     '/dashboard-publik/$token': {
@@ -1755,6 +1774,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppDesktopRoute: typeof AppDesktopRoute
   AppForbiddenRoute: typeof AppForbiddenRoute
+  AppOcrScanRoute: typeof AppOcrScanRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAccessAuditRoute: typeof AppAccessAuditRoute
   AppAccessPushRoute: typeof AppAccessPushRoute
@@ -1841,6 +1861,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppDesktopRoute: AppDesktopRoute,
   AppForbiddenRoute: AppForbiddenRoute,
+  AppOcrScanRoute: AppOcrScanRoute,
   AppIndexRoute: AppIndexRoute,
   AppAccessAuditRoute: AppAccessAuditRoute,
   AppAccessPushRoute: AppAccessPushRoute,

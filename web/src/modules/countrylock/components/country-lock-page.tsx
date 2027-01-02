@@ -6,6 +6,7 @@ import { CREDENTIAL_TRY_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 
 import type { DeviceWebTarget } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
+import type { LabelFormat } from '@countrylock/ocr/label-format';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
@@ -51,6 +52,7 @@ import type { CountryLockCore } from '../use-country-lock-core';
 import { useUnknownProblemToast } from '../use-country-lock-toasts';
 import { useDeviceWeb } from '../use-device-web';
 import { useMultiCredential } from '../use-multi-credential';
+import { supportsOcrLink, toOcrRows, useOcrLink } from '../use-ocr-link';
 import { useOverlayOpen } from '../use-overlay-open';
 import { supportsBrandMove, supportsRouterRotation } from '../use-router-rotation';
 import { type TerminalSpec, useTerminal } from '../use-terminal';
@@ -65,6 +67,7 @@ import { MultiPanel, multiRowOf } from './multi-panel';
 import { NetworkCard } from './network-card';
 import { LabelFormatDialog } from './ocr/label-format-dialog';
 import { OcrCameraPanel } from './ocr/ocr-camera-panel';
+import { OcrPhoneStatus } from './ocr/ocr-phone-status';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
 import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
@@ -130,6 +133,7 @@ function useOptionalSidebar(): ReturnType<typeof useSidebar> | null {
 export function CountryLockPage({
   canRecord = false,
   signedIn = isAuthenticated(),
+  canLink = false,
 }: {
   /**
    * Boleh mencatat Serial Number di halaman ini: data pengguna termuat (di dalam AppShell) dan izin `serial: edit`.
@@ -139,23 +143,29 @@ export function CountryLockPage({
   canRecord?: boolean;
   /** Dipakai hanya untuk membedakan dua alasan `draftNote` saat `!canRecord`; route tak pernah mengirimnya. */
   signedIn?: boolean;
+  /** Sudah masuk dan berizin `countrylock: view`: sumber Ponsel untuk OCR Scan boleh dipakai. */
+  canLink?: boolean;
 }) {
   const core = useCountryLockRuntime();
   useEffect(() => wantCountryLock(), []);
   if (!core) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
-  return <CountryLockView core={core} canRecord={canRecord} signedIn={signedIn} />;
+  return (
+    <CountryLockView core={core} canRecord={canRecord} signedIn={signedIn} canLink={canLink} />
+  );
 }
 
 function CountryLockView({
   core,
   canRecord,
   signedIn,
+  canLink,
 }: {
   core: CountryLockCore;
   canRecord: boolean;
   signedIn: boolean;
+  canLink: boolean;
 }) {
   const workbenchHeight = useWorkbenchHeight();
   const {
@@ -266,6 +276,38 @@ function CountryLockView({
   const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
   const ocrSupported = credentialQueue.ocrSupported;
   const ocrEnabled = ocrSupported && ocrPrefs.enabled;
+  const linkSupported = ocrSupported && supportsOcrLink(bridge);
+  // Tanpa sambungan ponsel, pilihan `phone` yang tersimpan berlaku seperti Kamera komputer.
+  const ocrSource = linkSupported && canLink ? ocrPrefs.source : 'computer';
+  // formatRev memicu baca ulang sesudah format disimpan; brandId berganti otomatis memuat format Merk baru.
+  void formatRev;
+  const ocrFormat = loadLabelFormat(brandId ?? '');
+  const selectedBrandName = brandChoices.find((b) => b.brandId === brandId)?.name;
+  function saveOcrFormat(next: LabelFormat) {
+    if (brandId === null) return;
+    saveLabelFormat(brandId, next);
+    setFormatRev((rev) => rev + 1);
+  }
+  const ocrLink = useOcrLink({
+    bridge,
+    enabled: linkSupported && canLink && ocrPrefs.enabled,
+    snapshot: {
+      mode: activeMode,
+      brandId: brandId ?? '',
+      brandName: selectedBrandName ?? '',
+      format: ocrFormat,
+      source: ocrSource,
+      rows: toOcrRows(credentialQueue.rows),
+    },
+    addScan: credentialQueue.addScan,
+    add: credentialQueue.add,
+    update: credentialQueue.update,
+    remove: credentialQueue.remove,
+    onFormat: saveOcrFormat,
+    onCamera: (open) => {
+      if (open) setOcrPrefs({ source: 'phone' });
+    },
+  });
   const multiCredential = useMultiCredential({
     bridge,
     devices: multi.snapshot?.devices ?? [],
@@ -608,11 +650,6 @@ function CountryLockView({
       (multiParts?.footer ?? null)
     );
 
-  // formatRev memicu baca ulang setelah simpan dialog; brandId berganti otomatis memuat format Merk baru.
-  void formatRev;
-  const ocrFormat = loadLabelFormat(brandId ?? '');
-  const selectedBrandName = brandChoices.find((b) => b.brandId === brandId)?.name;
-
   const controlPanel = bundle ? (
     <ControlPanel
       sections={{
@@ -646,6 +683,21 @@ function CountryLockView({
                     formatDisabled: brandId === null,
                     onToggle: (enabled) => setOcrPrefs({ enabled }),
                     onEditFormat: () => setFormatOpen(true),
+                    link: linkSupported
+                      ? {
+                          source: ocrSource,
+                          phoneDisabledReason: canLink
+                            ? undefined
+                            : signedIn
+                              ? 'Ponsel butuh izin Country Lock dan data pengguna termuat.'
+                              : 'Masuk dulu untuk memakai ponsel.',
+                          onSourceChange: (source) => setOcrPrefs({ source }),
+                          status:
+                            ocrSource === 'phone' ? (
+                              <OcrPhoneStatus bridge={bridge} link={ocrLink} />
+                            ) : undefined,
+                        }
+                      : undefined,
                   }
                 : undefined
             }
@@ -714,17 +766,18 @@ function CountryLockView({
   const onToggleWeb = () => layout.setFlag('showWeb', !layout.prefs.showWeb);
 
   const nextRotate = (current: OcrRotate): OcrRotate => ((current + 90) % 360) as OcrRotate;
-  const ocrPanel = ocrEnabled ? (
-    <OcrCameraPanel
-      cameraId={ocrPrefs.cameraId}
-      rotate={ocrPrefs.rotate}
-      format={ocrFormat}
-      onCameraChange={(cameraId) => setOcrPrefs({ cameraId })}
-      onRotate={() => setOcrPrefs({ rotate: nextRotate(ocrPrefs.rotate) })}
-      onClose={() => setOcrPrefs({ enabled: false })}
-      onAddScan={credentialQueue.addScan}
-    />
-  ) : undefined;
+  const ocrPanel =
+    ocrEnabled && ocrSource === 'computer' ? (
+      <OcrCameraPanel
+        cameraId={ocrPrefs.cameraId}
+        rotate={ocrPrefs.rotate}
+        format={ocrFormat}
+        onCameraChange={(cameraId) => setOcrPrefs({ cameraId })}
+        onRotate={() => setOcrPrefs({ rotate: nextRotate(ocrPrefs.rotate) })}
+        onClose={() => setOcrPrefs({ enabled: false })}
+        onAddScan={credentialQueue.addScan}
+      />
+    ) : undefined;
 
   const editor = (toolbar: ReactNode) => (
     <EditorArea
@@ -1214,12 +1267,7 @@ function CountryLockView({
         onOpenChange={setFormatOpen}
         brandName={selectedBrandName}
         format={ocrFormat}
-        onSave={(next) => {
-          if (brandId) {
-            saveLabelFormat(brandId, next);
-            setFormatRev((r) => r + 1);
-          }
-        }}
+        onSave={saveOcrFormat}
       />
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />

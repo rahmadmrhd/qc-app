@@ -17,6 +17,7 @@ import { itemRoutes } from '@server/modules/item/routes';
 import { jobsRoutes } from '@server/modules/jobs/routes';
 import { pushRoutes } from '@server/modules/notification/push-routes';
 import { notificationRoutes } from '@server/modules/notification/routes';
+import { ocrLinkRoutes } from '@server/modules/ocrlink/routes';
 import { postelRoutes } from '@server/modules/postel/routes';
 import { qcFormRoutes } from '@server/modules/qcform/routes';
 import { qrcodeRoutes } from '@server/modules/qrcode/routes';
@@ -49,6 +50,7 @@ function realRoutes(): RouteTable {
     ...postelRoutes(),
     ...qcFormRoutes(),
     ...notificationRoutes(),
+    ...ocrLinkRoutes(),
     ...desktopApiRoutes(),
     ...guideRoutes(),
     ...pushRoutes(),

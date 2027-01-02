@@ -60,18 +60,19 @@ Diuji dengan stiker buatan (password acak 10 karakter, 40% huruf mirip, buram, m
 Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat milik pemilik). Yang mengikat adalah teks di bagian ini.
 
 ### 3.1 Komputer
-- Di bagian **Kredensial** panel kontrol, di atas daftar antrean: saklar **OCR Scan**. Bila menyala tampil pilihan sumber **Kamera komputer** | **Ponsel** dan baris **Format label** (§4). Saklar "Kredensial dinamis" di rancangan lama sudah tidak ada, jadi saklar OCR berdiri sendiri.
+- Di bagian **Kredensial** panel kontrol, di atas daftar antrean: saklar **OCR Scan**. Bila menyala tampil pilihan sumber **Kamera komputer** | **Ponsel** (hanya bila jembatan desktop >= 33, §7; 2027-01-02, disetujui pemilik produk) dan baris **Format label** (§4). Saklar "Kredensial dinamis" di rancangan lama sudah tidak ada, jadi saklar OCR berdiri sendiri.
 - Saklar dan sumber terakhir diingat di komputer itu [Usulan]. Kamera komputer menyala lagi sendiri saat halaman dibuka hanya bila saklar terakhir menyala.
 - **Sumber Kamera komputer:** panel **Kamera OCR** tersendiri di area tengah (bukan dialog), berdampingan dengan panel web. Tetap tampil saat panel web disembunyikan, di Tunggal maupun Multi [Pemilik]. Isi: pilih kamera, putar 90 derajat, zoom, pesan status, daftar kandidat. Tombol X mematikan OCR.
-- **Sumber Ponsel:** tanpa panel kamera [Pemilik]; hanya satu baris status ("Belum ada ponsel", "Ponsel terhubung", "Ponsel terhubung, sedang membaca") dan tombol QR.
+- **Sumber Ponsel:** tanpa panel kamera [Pemilik]; hanya satu baris status ("Belum ada ponsel", "Ponsel terhubung", "Ponsel terhubung, sedang membaca"), tombol QR, dan tombol **Putuskan** (§6.2; 2027-01-02, disetujui pemilik produk).
 - Selama saklar OCR menyala, dialog kredensial **tidak terbuka sendiri** sesudah login ditolak. Panel Kredensial menampilkan pemberitahuan dengan tombol **Ketik manual** yang membuka dialog itu [Usulan; mengecualikan keputusan pemilik 2026-12-28 selama OCR menyala].
 - Panel kamera tidak boleh tertutup penampil web perangkat (`WebContentsView`): keduanya wilayah tata letak terpisah.
 - Tiap baris antrean menampilkan username dan password apa adanya [Pemilik], asal (`OCR komputer`, `OCR ponsel`, `Manual`), dan keadaan: **Menunggu**, **Dicoba**, **Ditolak**, **Berhasil** + SN. Karakter rawan tertukar bergaris bawah kuning. Baris yang passwordnya dikoreksi menulis bacaan asalnya.
 
 ### 3.2 Ponsel, halaman 1: koneksi dan antrean [Pemilik]
 - Rute `/ocr-scan`, butir menu **OCR Scan** di bagian Operasional, hanya tampil di ponsel, izin `countrylock: view` [Usulan].
+- Halaman uji tanpa sambungan (PR 1, untuk Gerbang 1) sudah **diganti** halaman tersambung ini (2027-01-02, sesuai rencana PR 2). Akibatnya **Mulai scan** baru aktif sesudah terhubung ke komputer. Potret antrean hanya di memori halaman ponsel; yang disimpan hanya id komputer, nama, dan bukti sambungan.
 - Belum terhubung: daftar komputer online milik akun yang sama, dan tombol **Scan QR di layar komputer**. Tidak ada komputer = petunjuk membuka halaman Country Lock di komputer.
-- Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Mulai scan**.
+- Terhubung: nama komputer dan modenya, tombol **Ganti**, format label, antrean yang sama dengan komputer (tambah, ubah, hapus), tombol **Mulai scan**. Bila potret dipotong (§6.4), di bawah antrean tertulis "N baris lain hanya di komputer" (2027-01-02, disetujui pemilik produk).
 - Komputer terakhir diingat; bila masih online, langsung tersambung lagi [Usulan].
 
 ### 3.3 Ponsel, halaman 2: kamera OCR [Pemilik]
@@ -95,7 +96,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
   - baris **Ditolak** dan bacaannya password yang belum pernah dicoba: menggantikan passwordnya, alternatif dibuat ulang tanpa password yang sudah ditolak, kembali ke Menunggu.
   Mencoba ulang pasangan yang sama hanya lewat tindakan operator (ubah atau hapus lalu tambah).
 - Paling banyak 3 kandidat teratas yang ditampilkan.
-- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
+- Pesan status membedakan: belum ada teks, label tidak cocok dengan format, sedang membaca, sudah ada di antrean, kamera atau model gagal dimuat (dengan **Coba lagi**). Kegagalan menambahkan kandidat ke antrean ditulis "Gagal menambahkan ke antrean" (bukan "label tidak cocok"); mesin OCR yang gagal membaca beruntun sesudah siap dianggap gagal dimuat. Izin kamera ditolak dan kamera sibuk ditulis sebabnya (di aplikasi desktop, izin ditolak mengarah ke Setelan Windows). Kamera tersimpan yang sudah tidak ada diganti kamera bawaan.
 
 ## 4. Format label [Pemilik: cara aplikasi lama dipertahankan]
 
@@ -135,30 +136,38 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 
 ### 6.2 Menyambungkan
 - **Akun sama:** ponsel memilih komputer dari daftar.
-- **QR:** berisi tautan `<APP_ORIGIN>/ocr-scan?code=<acak>`, berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang.
-- Komputer dapat memutus ponsel. Setelah diputus, ponsel beda akun harus scan QR lagi.
+- **QR:** berisi tautan `<alamat server>/ocr-scan?code=<acak>` (alamat server di pengaturan desktop, origin yang sama dengan `APP_ORIGIN`), berlaku 2 menit dan sekali pakai. Ponsel yang belum masuk diarahkan ke login lalu **kembali ke tautan yang sama** (sekarang login selalu ke Beranda dan kode hilang). Ponsel tetap harus masuk dan berizin, tetapi **akunnya boleh berbeda** [Usulan: komputer meja QC sering memakai akun bersama]. Ponsel lalu memegang bukti sambungan bertanda tangan yang berlaku 12 jam dan hanya untuk akun dan komputer itu, supaya tetap tersambung setelah server dimulai ulang. Aliran ponsel beda akun berakhir saat bukti itu kedaluwarsa. Bila akun ponsel sama dengan pemilik komputer, bukti diabaikan, juga yang sudah kedaluwarsa.
+- Komputer dapat memutus ponsel (**Putuskan**). Komputer menyimpan **epoch** sambungan di `settings.json` desktop; bukti sambungan ikut menandatangani epoch itu, dan Putuskan menggantinya. Bukti lama tidak berlaku lagi, juga sesudah server restart, sehingga ponsel beda akun harus scan QR lagi (2027-01-02, disetujui pemilik produk).
+- Komputer tersimpan terikat ke akun yang menyimpannya, jadi akun lain di ponsel yang sama tidak melihatnya walau sesi sebelumnya habis tanpa keluar (2027-01-02, disetujui pemilik produk). Keluar akun di ponsel membuang komputer tersimpan (id, nama, bukti sambungan), sehingga akun berikutnya di ponsel yang sama memilih ulang (2027-01-02, disetujui pemilik produk; alasan: ponsel dapat dipakai bergantian).
+- Keputusan pelaksanaan 2027-01-02: Putuskan juga memutus ponsel dengan akun yang sama; ponsel itu melupakan komputer tersebut dan dapat memilihnya lagi dari daftar. Agar berlaku juga bagi ponsel yang sedang tidur saat itu, daftar komputer dan klaim QR membawa `linkId` (hash dari id komputer dan epoch, bukan epochnya) yang disimpan ponsel dan dikirim pada alirannya; `linkId` basi dari akun pemilik dijawab "diputus".
 
 ### 6.3 Pesan
-- Komputer adalah **sumber kebenaran** antrean. Ia mengirim potret utuh (mode, Merk, format, sumber, antrean beserta keadaannya) saat ponsel tersambung dan tiap berubah.
+- Komputer adalah **sumber kebenaran** antrean. Ia mengirim potret (id sesi antrean, mode, Merk, format, sumber, antrean beserta keadaannya; dipotong sesuai §6.4) saat ponsel tersambung dan tiap berubah. Perintah ubah dan hapus membawa id sesi itu; dari sesi lama ditolak, karena nomor baris dipakai ulang sesudah aplikasi dibuka ulang (2027-01-02, disetujui pemilik produk).
 - Ponsel mengirim perintah: tambah, ubah, hapus, ubah format, kamera dibuka/ditutup. Tidak ada perintah lain.
+- Keputusan pelaksanaan 2027-01-02: perintah tambah punya tanda opsional `manual: true` untuk password yang diketik di ponsel, sehingga tidak dibuatkan alternatif (mengikuti §5).
+- Keputusan pelaksanaan 2027-01-02: potret membawa nomor urut; server membuang potret yang tiba sesudah potret yang lebih baru.
 - Server hanya meneruskan antara peserta sambungan yang sama. Server tidak menyimpan isi pesan, juga tidak di memori setelah diteruskan.
 - Tiap perintah ponsel punya id. Komputer membalas tiap id (diterima, sudah ada, atau ditolak beserta alasannya) dan mengabaikan id yang sudah diproses, juga setelah baris itu diubah atau dihapus. Ponsel menandai "Mengirim" dan mengirim ulang hanya id yang belum dibalas. Perintah tertunda hanya di memori halaman.
-- Menambah ulang pasangan yang sudah ada tidak dilakukan, karena di Multi itu memicu login ulang pada perangkat yang daftarnya sudah habis.
+- Menambah ulang pasangan yang sudah ada tidak dilakukan, karena di Multi itu memicu login ulang pada perangkat yang daftarnya sudah habis. Ini juga berlaku bagi password yang diketik di ponsel dan sama dengan alternatif huruf mirip yang sudah ditolak: daftar kredensial jembatan membawa `rejected` (tetap jembatan v33 karena v33 belum dirilis; 2027-01-02, disetujui pemilik produk). Ketikan manual di komputer tetap boleh mencoba ulang.
 - Mengubah atau menghapus dari ponsel berlaku sama seperti di komputer, termasuk membuang sandi yang diingat di disk [Usulan].
 - Aliran di komputer lewat proksi renderer adalah pemakaian baru (aliran notifikasi desktop memakai proses utama). Tidak memakai `Last-Event-ID`: tiap sambungan dimulai dengan potret utuh.
 - Aliran terputus = kedua sisi menyambung ulang sendiri; ponsel menulis "Menyambungkan lagi" dan tetap dapat membaca stiker.
-- Komputer dianggap offline setelah alirannya hilang 10 detik.
+- Komputer dianggap offline setelah alirannya hilang 10 detik; selama jeda itu ia tetap ada di daftar komputer. Bila komputer menyambung lagi, ponsel yang masih terpasang diberi `ready` lagi agar melaporkan ulang kamera yang terbuka.
+- Aliran yang antrean keluarnya melewati 128 KB (klien berhenti membaca) diputus dan antreannya dibuang; klien menyambung ulang dan mendapat potret utuh.
 - Asumsi yang sudah berlaku di notifikasi dipakai lagi: satu proses server, keadaan di memori, detak 5 detik. Batas koneksinya terpisah dari notifikasi agar tidak saling menutup.
+- Batas koneksi: 500 total, dan per akun 3 komputer serta 5 ponsel. Sambungan di atas batas ditolak, bukan menggusur yang lama (penggusuran membuat keduanya bergantian menyambung); menyambung ulang ke komputer yang sama tidak dihitung; komputer dihitung per komputer, termasuk selama jeda offline (2027-01-02, disetujui pemilik produk; alasan: satu akun tidak boleh menghabiskan slot semua pengguna). Yang ditolak dijawab 429 dan menulis "Akun ini sudah dipakai di 3 komputer" atau "5 ponsel", lalu tetap mencoba lagi (2027-01-02, disetujui pemilik produk; alasan: tanpa alasan, penolakan tampak seperti gangguan).
 
 ### 6.4 Batas
-Pesan maks. 64 KB; username 128 dan password 256 karakter tanpa karakter kontrol; antrean yang dikirim maks. 100 baris; 20 pesan per detik per sambungan.
+Pesan maks. 64 KB; username 128 dan password 256 karakter tanpa karakter kontrol; antrean yang dikirim maks. 100 baris; 20 pesan per detik per sambungan. Potret yang melebihi 100 baris atau 64 KB dipotong dari belakang, dan ponsel menulis "N baris lain hanya di komputer" (2027-01-02, disetujui pemilik produk).
+
+Keputusan pelaksanaan 2027-01-02: isian format label (§4) dibatasi sama, Username 128 dan Password 256 karakter, karena potret dengan format lebih panjang ditolak.
 
 ## 7. Jembatan desktop
 
-Versi 32 (sekarang 31), `UI_MIN_BRIDGE_VERSION` tetap 12. Jembatan lama = saklar OCR tidak tampil.
+Versi 32 untuk kamera komputer dan **33** (`OCR_LINK_BRIDGE_VERSION`) untuk ponsel; `UI_MIN_BRIDGE_VERSION` tetap 12 (v33: 2027-01-02, disetujui pemilik produk; alasan: v32 sudah ada di `dev` dan menolak asal selain `ocr-computer`). Jembatan di bawah 32 = saklar OCR tidak tampil. Jembatan 32 = saklar dan kamera komputer jalan, sumber Ponsel tidak tampil.
 - `credentials.add` menerima alternatif dan asal.
-- `credentials.list` memuat asal, keadaan, kemajuan alternatif, dan bacaan asal.
-- Nama komputer untuk daftar di ponsel.
+- `credentials.list` memuat asal, keadaan, kemajuan alternatif, bacaan asal, dan password yang sudah ditolak (`rejected`).
+- v33: `ocrLink.identity` (id komputer acak, nama komputer untuk daftar di ponsel, epoch, id sesi antrean) dan `ocrLink.rotate` (epoch baru); `credentials.addScan` menerima asal `ocr-phone`.
 
 Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`, dipakai Tunggal dan Multi. Penguraian teks OCR menjadi pasangan dan hitungan kandidat juga murni dan dipakai komputer dan ponsel, satu definisi.
 
@@ -185,8 +194,10 @@ Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`,
 
 ## 10. Pengujian dan gerbang
 
-- **Gerbang 1, sebelum mengerjakan UI:** percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Yang menunggu gerbang ponsel hanya UI ponsel; kamera komputer cukup diuji dengan webcam [Usulan].
+- **Gerbang 1** (semula sebelum mengerjakan UI ponsel; sejak 2027-01-02 tidak lagi menahan pengerjaan PR 2, dan dinilai begitu perangkat tersedia; keputusan pemilik; alasan: belum ada perangkat uji, menunggu membuat fitur lama selesai; risiko yang diterima: bila ponsel ternyata terlalu lambat, UI ponsel sudah terlanjur dibangun): percobaan di ponsel Android dan iPhone dengan stiker asli. Lulus bila satu stiker yang jelas masuk antrean dalam **5 detik** sejak diarahkan. Bila tidak lulus, coba berurutan: gambar lebih kecil, hanya area bidik, lalu model yang lebih kecil; hasilnya dilaporkan ke pemilik sebelum lanjut. Ambang 5 bacaan tidak diturunkan tanpa persetujuan pemilik. Pemilik yang menguji. Kamera komputer cukup diuji dengan webcam [Usulan].
+- Halaman uji tidak menghitung lama baca (keputusan pemilik 2027-01-02; alasan: saat "diarahkan" tidak dapat diketahui kamera, jadi angka otomatis menyesatkan). Batas 5 detik dinilai pemilik sendiri; halaman hanya menampilkan ukuran bingkai dan milidetik per bingkai. Sejak halaman tersambung menggantikan halaman uji (2027-01-02), gerbang di ponsel butuh komputer online dengan desktop berjembatan 33.
 - Gerbang yang sama memastikan: `ppu-paddle-ocr` berjalan di Web Worker pada Chrome, Safari iOS, dan Electron; SSE dapat dibaca lewat `app://qc`; dan percobaan login ditolak sebanyak kasus terburuk (bawaan Merk + antrean + yang diingat + 6 alternatif) di Mikrotik dan Ubiquiti tidak mengunci akun. Bila mengunci, jatah diturunkan dan dilaporkan ke pemilik.
+- Bukti SSE lewat `app://qc` (2027-01-02, Electron 45.0.0, `createApiProxy` asli, token palsu, server lokal): bingkai tiba bertahap (selang 1 detik). `AbortController.abort()` dan `location.reload()` **tidak** memutus sambungan ke server (ditunggu 20 detik) karena `request.signal` di `protocol.handle` tidak pernah aktif; hanya `cancel` pada body respons yang dipanggil. Perbaikan kandidat yang diuji di spike (cancel body memicu `AbortController` untuk `net.fetch`): putus dalam 7 ms (abort) dan 19-22 ms (reload). Perbaikan itu **sudah diterapkan** di `desktop/src/main/api-proxy.ts` (`abortOnCancel`; 2027-01-02, disetujui pemilik produk). Angka milidetik di atas dari spike, bukan dari kode yang diterapkan. Diulang dengan kode proksi yang di-commit (Electron asli, tanpa pembungkus): putus 7 ms (abort) dan 16 ms (reload). Batas yang diketahui: abort sebelum header respons tiba tidak sampai ke server (ditunggu 20 detik); aliran SSE langsung mengirim header, dan potret yang terlambat dibuang lewat nomor urut.
 - Tes murni: penguraian format, hitungan kandidat, pembersihan 5 detik, alternatif, urutan percobaan di Tunggal dan Multi.
 - Tes server: isolasi antarakun, kode sekali pakai, izin dicabut saat aliran terbuka, batas, sentinel password.
 - Tes web: sinkron dua arah, kirim ulang, ganti sumber, putus dan sambung.

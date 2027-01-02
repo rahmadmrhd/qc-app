@@ -36,6 +36,7 @@ import {
   NOTIFICATIONS_BRIDGE_VERSION,
   NOTIFICATIONS_CHANGE_EVENT,
   OCR_BRIDGE_VERSION,
+  OCR_LINK_BRIDGE_VERSION,
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
   PendingEntrySchema,
@@ -198,7 +199,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(32);
+    expect(BRIDGE_VERSION).toBe(33);
+    expect(OCR_LINK_BRIDGE_VERSION).toBe(33);
     expect(OCR_BRIDGE_VERSION).toBe(32);
     expect(BUNDLE_APPLY_BRIDGE_VERSION).toBe(20);
     expect(ROUTER_ROTATION_BRIDGE_VERSION).toBe(19);
@@ -818,7 +820,8 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('tujuh kanal qc:credentials:* (v26 menambah tryDevice, v32 menambah addScan), peristiwa qc:credentials:changed, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(32);
+    expect(BRIDGE_VERSION).toBe(33);
+    expect(OCR_LINK_BRIDGE_VERSION).toBe(33);
     expect(OCR_BRIDGE_VERSION).toBe(32);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
@@ -851,7 +854,13 @@ describe('kanal credentials (jembatan v17)', () => {
     expect(ok({ ...valid, seen: [''] })).toBe(false);
     expect(ok({ ...valid, seen: ['a\nb'] })).toBe(false);
     expect(ok({ ...valid, charset: 'lower' })).toBe(false);
+    expect(ok({ ...valid, source: 'ocr-phone' })).toBe(true);
     expect(ok({ ...valid, source: 'manual' })).toBe(false);
+    expect(ok({ ...valid, source: 'lain' })).toBe(false);
+    expect(BRIDGE_ARGS.ocrLinkIdentity.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.ocrLinkIdentity.safeParse(['x']).success).toBe(false);
+    expect(BRIDGE_ARGS.ocrLinkRotate.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.ocrLinkRotate.safeParse(['x']).success).toBe(false);
     expect(BRIDGE_ARGS.credentialAddScan.safeParse([]).success).toBe(false);
     expect(BRIDGE_ARGS.credentialAddScan.safeParse([valid, 'lebih']).success).toBe(false);
     // credentialAdd lama tetap menolak field scan

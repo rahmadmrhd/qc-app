@@ -6,7 +6,7 @@ import { UiUpdateBanner } from '@/app/shell/ui-update-banner';
 import { PageContent } from '@/components/page/page-container';
 import { ApiError } from '@/lib/api/api-error';
 import { getBridge } from '@/lib/platform';
-import { canRecordSerials } from '@/modules/auth/permissions';
+import { can, canRecordSerials } from '@/modules/auth/permissions';
 import { meQueryOptions } from '@/modules/auth/queries';
 import { clearSession, isAuthenticated } from '@/modules/auth/session';
 import { CountryLockPage } from '@/modules/countrylock/components/country-lock-page';
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/country-lock')({
   // `bleed`: ruang kerja memenuhi sisa layar tanpa padding di `<main>`.
   staticData: { pageWidth: 'full', bleed: true },
   beforeLoad: async ({ context }) => {
-    if (!isAuthenticated()) return { withShell: false, canRecord: false };
+    if (!isAuthenticated()) return { withShell: false, canRecord: false, canLink: false };
     try {
       // Dibatasi waktu: tanpa salinan tersimpan dan server menggantung, halaman tak boleh menunggu tanpa batas.
       const me = await Promise.race([
@@ -33,25 +33,29 @@ export const Route = createFileRoute('/country-lock')({
         ),
       ]);
       // Mencatat Serial Number di halaman ini butuh cangkang (data pengguna termuat) dan izin `serial: edit`.
-      return { withShell: true, canRecord: canRecordSerials(me) };
+      return {
+        withShell: true,
+        canRecord: canRecordSerials(me),
+        canLink: can(me, 'countrylock', 'view'),
+      };
     } catch (error) {
       if (error instanceof ApiError && error.code === 'UNAUTHENTICATED') {
         clearSession();
         context.queryClient.clear();
       }
-      return { withShell: false, canRecord: false };
+      return { withShell: false, canRecord: false, canLink: false };
     }
   },
   component: CountryLockRoute,
 });
 
 function CountryLockRoute() {
-  const { withShell, canRecord } = Route.useRouteContext();
+  const { withShell, canRecord, canLink } = Route.useRouteContext();
   // Di aplikasi desktop (jembatan ada) tampil halaman Country Lock; di peramban hanya ajakan membuka desktop.
   const bridge = getBridge();
   // `<main>` tanpa padding (bleed): ajakan di peramban memberi jarak sendiri.
   const content = bridge ? (
-    <CountryLockPage canRecord={canRecord} />
+    <CountryLockPage canRecord={canRecord} canLink={canLink} />
   ) : (
     <div className="p-4">
       <OpenInDesktop />

@@ -572,7 +572,7 @@ test('countrylock view: butir Country Lock ada di section Operasional; section C
   ]);
   expect(countryLockGroup('view', 'Country Lock')).toBeUndefined();
   expect(NAV_GROUPS.find((group) => group.label === 'Operasional')?.items.at(-1)?.label).toBe(
-    'Country Lock',
+    'OCR Scan',
   );
   expect(itemTo('/country-lock')).toMatchObject({
     permission: { module: 'countrylock', level: 'view' },
@@ -708,4 +708,15 @@ test('Riwayat Gudang menyala di form pencatatan dan tidak ada butir Stok Ready',
     expect(isNavItemActive(history, at('/serial/gudang'))).toBe(true);
     expect(isNavItemActive(history, at('/serial/gudang/riwayat/d1'))).toBe(true);
   }
+});
+
+test('OCR Scan hanya di ponsel peramban, butuh countrylock view', () => {
+  const labels = (level: 'none' | 'view', desktop: boolean, phone: boolean) =>
+    flattenNavItems(
+      visibleNavGroups(NAV_GROUPS, stickerMe({ countrylock: level }), undefined, desktop, phone),
+    ).map((entry) => entry.label);
+  expect(labels('view', false, true)).toContain('OCR Scan');
+  expect(labels('view', false, false)).not.toContain('OCR Scan');
+  expect(labels('view', true, true)).not.toContain('OCR Scan');
+  expect(labels('none', false, true)).not.toContain('OCR Scan');
 });

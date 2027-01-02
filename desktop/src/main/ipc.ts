@@ -27,6 +27,7 @@ import {
   type InjectResult,
   type NetworkApplyResponse,
   type NetworkStatus,
+  type OcrLinkIdentityDto,
   type PingResult,
   type RotationResult,
   type RotationStatus,
@@ -286,6 +287,11 @@ export interface IpcDeps {
     DeviceWebHost,
     'open' | 'reload' | 'openExternal' | 'close' | 'setBounds' | 'setVisible' | 'status'
   >;
+  /** Identitas dan epoch sambungan OCR ponsel (jembatan v33). */
+  ocrLink: {
+    identity(): OcrLinkIdentityDto;
+    rotate(): void;
+  };
   /** Terminal SSH (jembatan v29): alamat, sandi, dan blokir inject diputuskan host di proses utama. */
   terminal: Pick<TerminalHost, 'open' | 'write' | 'resize' | 'close'>;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
@@ -1154,6 +1160,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.credentialAddScan, async (_event, ...args): Promise<ScanOutcome> => {
     const [entry] = parseArgs(BRIDGE_ARGS.credentialAddScan, args);
     return deps.credentials.addScan(entry);
+  });
+
+  handle(BRIDGE_CHANNELS.ocrLinkIdentity, async (_event, ...args): Promise<OcrLinkIdentityDto> => {
+    parseArgs(BRIDGE_ARGS.ocrLinkIdentity, args);
+    return deps.ocrLink.identity();
+  });
+
+  handle(BRIDGE_CHANNELS.ocrLinkRotate, async (_event, ...args): Promise<void> => {
+    parseArgs(BRIDGE_ARGS.ocrLinkRotate, args);
+    deps.ocrLink.rotate();
   });
 
   handle(
