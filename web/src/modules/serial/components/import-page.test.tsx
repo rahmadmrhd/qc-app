@@ -64,7 +64,9 @@ vi.mock('./import-grid', () => ({
 describe('SerialImportPage', () => {
   let itemRule: Record<string, unknown> = {};
   let previewFails = false;
+  let holdItems = false;
   beforeEach(() => {
+    holdItems = false;
     itemRule = {};
     previewFails = false;
   });
@@ -125,6 +127,7 @@ describe('SerialImportPage', () => {
         };
       }
       if (id === 'serials.itemOptions') {
+        if (holdItems) return new Promise(() => {});
         return { items: [{ id: 'i1', label: 'X1', model: 'X1', ...itemRule }] };
       }
       return {
@@ -575,7 +578,7 @@ describe('SerialImportPage', () => {
     const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,Y9\n');
     await text('Belum ada');
     await user.click(screen.getByRole('button', { name: 'X1' }));
-    await text('Dipetakan');
+    await text(/^Dipetakan ke /);
     await text(/^1 baru/);
     await user.click(screen.getByRole('button', { name: 'Lepas Y9' }));
     await text('Belum ada');
@@ -585,10 +588,26 @@ describe('SerialImportPage', () => {
     await text('Belum ada');
   }, 60_000);
 
+  test('memilih saran tidak melepas kartu tipe selagi data Tipe dimuat', async () => {
+    const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,Y9\n');
+    await text('Belum ada');
+    const card = screen.getByRole('region', { name: 'Pemeriksaan tipe' });
+    holdItems = true;
+    await user.click(screen.getByRole('button', { name: 'X1' }));
+    await text(/^Dipetakan ke /);
+    expect(card).toBeInTheDocument();
+    expect(screen.queryByText('Mencocokkan tipe…')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Simpan/ })[0]).toBeDisabled();
+  }, 60_000);
+
   test('"(tanpa tipe)" tampil hanya saat ada baris tanpa tipe dan Tipe default kosong', async () => {
     const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,X1\nABC2,\n');
     await text('(tanpa tipe)');
-    await pickLink(screen, 'Tipe untuk "(tanpa tipe)"', /X1/);
+    await user.click(
+      screen.getByRole('button', { name: 'Pilih tipe yang ada untuk (tanpa tipe)' }),
+    );
+    await pickLink(screen, /Tipe di sistem/, /X1/);
+    await user.click(screen.getByRole('button', { name: 'Petakan' }));
     await vi.waitFor(() => expect(screen.queryByText('(tanpa tipe)')).not.toBeInTheDocument());
     expect(user).toBeDefined();
   }, 60_000);

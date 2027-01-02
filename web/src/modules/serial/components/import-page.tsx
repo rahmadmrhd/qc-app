@@ -309,12 +309,23 @@ export function SerialImportPage() {
     itemIds.slice(index * IDS_PER_REQUEST, (index + 1) * IDS_PER_REQUEST),
   );
   const itemQueries = useQueries({
-    queries: idChunks.map((ids) => serialItemsByIdQueryOptions(ids)),
+    queries: idChunks.map((ids) => ({
+      ...serialItemsByIdQueryOptions(ids),
+      // Pilihan baru mengganti kunci: Tipe yang sudah dimuat tetap dipakai, agar halaman tidak menyusut.
+      placeholderData: () => {
+        const known = queryClient
+          .getQueriesData<{ items: SerialItemOptionDto[] }>({ queryKey: ['serial', 'itemsById'] })
+          .flatMap(([, data]) => data?.items ?? [])
+          .filter((item) => ids.includes(item.id));
+        return known.length > 0 ? { items: known } : undefined;
+      },
+    })),
   });
   const items = new Map<string, SerialItemOptionDto>(
     itemQueries.flatMap((query) => (query.data?.items ?? []).map((item) => [item.id, item])),
   );
-  const loadingItems = matching || itemQueries.some((query) => query.isPending);
+  const loadingItems =
+    matching || itemQueries.some((query) => query.isPending || query.isPlaceholderData);
   const itemsFailed = checkFailed || itemQueries.some((query) => query.isError);
 
   const serialCountOf = (row: ImportRow): 1 | 2 | undefined => {
@@ -416,7 +427,8 @@ export function SerialImportPage() {
   const previewFailed = previewing && allPreviews.some((query) => query.isError);
   const choiceOf = (key: string) => sameDate.rows[key] ?? sameDate.all;
   const holdFor = (unit: RowUnit, outcome: EntryOutcome | undefined): Hold | null =>
-    loadingItems
+    // Hanya baris yang Tipenya belum dimuat yang belum dinilai; yang lain tetap apa adanya.
+    matching || (loadingItems && !items.has(itemFor(unit.type).itemId))
       ? null
       : holdOf({
           unit: unit.hold,
@@ -1029,7 +1041,7 @@ export function SerialImportPage() {
               stickerMode={stickerMode}
               onStickerMode={setStickerMode}
               stickerItems={
-                stickerMode === 'apply' && bu.buId !== '' && !loadingItems
+                stickerMode === 'apply' && bu.buId !== '' && !matching
                   ? [...stickerItems.values()]
                   : []
               }
@@ -1039,7 +1051,7 @@ export function SerialImportPage() {
               }
             />
 
-            {loadingItems ? (
+            {matching ? (
               <p role="status">Mencocokkan tipe…</p>
             ) : (
               <ImportTypeCard
@@ -1119,7 +1131,7 @@ export function SerialImportPage() {
               </p>
             ) : null}
 
-            {openTypes.size + openRows > 0 && payload === null && !loadingItems ? (
+            {openTypes.size + openRows > 0 && payload === null && !matching ? (
               <p role="alert" className="text-sm text-warning-text">
                 {openTypes.size} tipe dan {openRows} serial belum diselesaikan.
               </p>

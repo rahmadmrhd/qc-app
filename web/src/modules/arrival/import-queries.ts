@@ -93,9 +93,15 @@ async function fetchSkuChecks(input: CheckArrivalSkusInput): Promise<ArrivalSkuC
 
 /** Pemeriksaan daftar SKU unik terhadap Item milik Brand dan BU entry di server, termasuk `skuMap` lokal. */
 export function arrivalSkuCheckQueryOptions(input: CheckArrivalSkusInput) {
+  const queryKey = arrivalImportKeys.skuCheck(input.brandId, input.buId, input.skus, input.skuMap);
+  // Kunci tanpa bagian pemetaan.
+  const scope = (key: readonly unknown[]) => JSON.stringify(key.slice(0, -1));
   return queryOptions({
-    queryKey: arrivalImportKeys.skuCheck(input.brandId, input.buId, input.skus, input.skuMap),
+    queryKey,
     queryFn: () => fetchSkuChecks(input),
+    // Hanya pemetaan yang berubah: hasil lama tetap tampil (posisi scroll bertahan), `isFetching` menahan Simpan.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && scope(previousQuery.queryKey) === scope(queryKey) ? previous : undefined,
     enabled: input.brandId !== '' && input.buId !== '' && input.skus.length > 0,
     staleTime: 0,
     retry: false,
