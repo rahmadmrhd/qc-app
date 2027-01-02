@@ -8,6 +8,7 @@ import {
   resolveNumericMeta,
   sheetCellLocation,
 } from '@/modules/arrival/lib/read-sheet';
+import { rowKeyOf } from './sheet-edits';
 
 /** `monthly` = satu berkas satu bulan, tab = tanggal; `yearly` = satu berkas satu tahun, tab = bulan. */
 export type SheetPattern = 'monthly' | 'yearly' | 'single';
@@ -180,8 +181,12 @@ function fromExcelSerial(value: number, date1904: boolean): DateParts {
   return { day: date.getUTCDate(), month: date.getUTCMonth() + 1, year: date.getUTCFullYear() };
 }
 
+/** Format angka Excel tanpa teks literal dan tanda kurung, agar hurufnya bisa dibaca sebagai kode. */
+export const bareFormat = (z: unknown) =>
+  typeof z === 'string' ? z.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '') : '';
+
 /** Sel tanggal: angka Excel dibaca dari nilai mentahnya (bukan teks tampilan yang bergantung format lokal). */
-function cellDate(
+export function cellDate(
   sheet: ParsedSheet,
   row: number,
   col: number,
@@ -190,7 +195,7 @@ function cellDate(
   const meta = sheet.numericMeta?.[row]?.[col];
   const text = sheet.rows[row]?.[col] ?? '';
   if (!meta) return parseDateText(text);
-  const format = typeof meta.z === 'string' ? meta.z.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '') : '';
+  const format = bareFormat(meta.z);
   // 36526..73051 = 1 Januari 2000 sampai 31 Desember 2099.
   if (/[yd]/i.test(format) || (meta.v >= 36_526 && meta.v <= 73_051)) {
     return fromExcelSerial(meta.v, date1904);
@@ -216,7 +221,7 @@ export function guessRole(header: string): SheetRole {
   if (/^(serial|serialnumber|sn|mac|macaddress|nomorseri|noseri|noserial|nosn)2$/.test(name)) {
     return 'serial2';
   }
-  if (/serial|^sn$|^nosn$|mac|nomorseri|noseri/.test(name)) return 'serial';
+  if (/serial|^(no)?sn1?$|mac|nomorseri|noseri/.test(name)) return 'serial';
   if (/tipe|type|model|sku/.test(name)) return 'type';
   if (/sample|sampel/.test(name)) return 'sample';
   if (/catatan|keterangan|note/.test(name)) return 'note';
@@ -257,8 +262,15 @@ export interface SheetPeriod {
 }
 
 export interface SheetRow {
-  serial: string;
-  serial2?: string;
+  /** Tab + nomor baris Excel; kunci keputusan di halaman. */
+  key: string;
+  /** SN 1 dan SN 2 ternormalisasi; `''` = kosong. Nomor mana yang dipakai ditentukan `resolveUnit`. */
+  first: string;
+  second: string;
+  firstMac: boolean;
+  secondMac?: boolean;
+  /** SN 2 tidak bisa dipakai (presisi atau dua nomor dalam satu sel), bila Tipenya memakai dua nomor. */
+  secondBad?: boolean;
   /** Teks kolom Tipe apa adanya; kosong = pakai Item bawaan. */
   type: string;
   /** Tiada = berkas tak punya kolom Sample (ikut isian Default). */
@@ -269,7 +281,19 @@ export interface SheetRow {
   excelRow: number;
 }
 
+export type ProblemKind =
+  | 'scientific'
+  | 'precision'
+  | 'two_numbers'
+  | 'bad_serial'
+  | 'bad_date'
+  | 'long_note'
+  | 'duplicate';
+
 export interface SheetProblem {
+  key: string;
+  column: 'serial' | 'serial2' | 'date' | 'note';
+  kind: ProblemKind;
   tab: string;
   excelRow: number;
   value: string;
@@ -281,6 +305,8 @@ export interface SheetExtract {
   problems: SheetProblem[];
   warnings: LongNumberWarning[];
   perTab: { name: string; count: number }[];
+  /** `rowKey` baris tanpa SN 1 dan SN 2. */
+  blank: string[];
   /** Pesan pemetaan kolom; bila terisi, `rows` kosong. */
   mappingError: string | null;
 }
@@ -294,6 +320,12 @@ export const SERIAL_REASONS = {
   too_long: 'Serial Number terlalu panjang',
   control_chars: 'Serial Number memuat karakter kontrol',
 } as const;
+
+const TWO_NUMBERS = /[/;\r\n]/;
+const MAC_WRITTEN = /^(?:(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{4}\.){2}[0-9a-f]{4})$/i;
+/** MAC: 12 heksadesimal ber-huruf A-F, atau ditulis dengan pemisah MAC. 12 angka polos bukan MAC. */
+const looksMac = (raw: string) =>
+  MAC_WRITTEN.test(raw) || (/^[0-9a-f]{12}$/i.test(raw) && /[a-f]/i.test(raw));
 
 const SAMPLE_WORDS = /^(y|ya|yes|true|1|x|v|✓|sample|sampel)$/i;
 
@@ -344,12 +376,17 @@ export function extractSheetRows(input: {
   period: SheetPeriod;
   date1904: boolean;
   today: string;
+  /** `rowKey` yang diabaikan pengguna. */
+  ignored?: ReadonlySet<string>;
+  /** `rowKey` yang dua nomor dalam satu selnya dipakai apa adanya. */
+  asIs?: ReadonlySet<string>;
 }): SheetExtract {
   const out: SheetExtract = {
     rows: [],
     problems: [],
     warnings: [],
     perTab: [],
+    blank: [],
     mappingError: null,
   };
   const firstSeen = new Map<string, string>();
@@ -373,16 +410,22 @@ export function extractSheetRows(input: {
     let count = 0;
     for (let index = 0; index < sheet.rows.length; index++) {
       const excelRow = sheet.rowExcelNumbers?.[index] ?? index + 2;
-      const problem = (value: string, reason: string) => {
-        out.problems.push({ tab, excelRow, value, reason });
+      const key = rowKeyOf(tab, excelRow);
+      const problem = (
+        column: SheetProblem['column'],
+        kind: ProblemKind,
+        value: string,
+        reason: string,
+      ) => {
+        out.problems.push({ key, tab, excelRow, column, kind, value, reason });
       };
       const textOf = (role: SheetRole) => {
         const col = columnOf(role);
         return col < 0 ? '' : (sheet.rows[index]?.[col] ?? '').trim();
       };
-      const serialText = (role: 'serial' | 'serial2') => {
+      const serialCell = (role: 'serial' | 'serial2') => {
         const col = columnOf(role);
-        if (col < 0) return '';
+        if (col < 0) return { text: '', scientific: false, precision: false };
         const meta = sheet.numericMeta?.[index]?.[col];
         const resolved = meta
           ? resolveNumericMeta(meta, { stripTrailingZeroDecimals: true })
@@ -398,50 +441,77 @@ export function extractSheetRows(input: {
             value: resolved.text,
           });
         }
-        return resolved.text.trim();
+        const text = secondSerialText(resolved.text).trim();
+        return { text, scientific, precision: resolved.precisionRisk };
       };
 
-      const raw = serialText('serial');
-      const raw2 = serialText('serial2');
-      const second = secondSerialText(raw2);
+      const one = serialCell('serial');
+      const two = serialCell('serial2');
       // Baris pemisah atau total (tanpa serial sama sekali) bukan data.
-      if (raw === '' && second === '') continue;
-      const numbers = (second === '' ? [raw] : [raw, second]).map((value) =>
-        normalizeSerial(value),
-      );
-      const bad = numbers.map((number) => serialProblem(number)).find((reason) => reason !== null);
+      if (one.text === '' && two.text === '') {
+        out.blank.push(key);
+        continue;
+      }
+      if (input.ignored?.has(key)) continue;
+      const main = one.text === '' ? two : one;
+      const mainColumn = one.text === '' ? 'serial2' : 'serial';
+      const usable = (text: string) =>
+        !TWO_NUMBERS.test(text) || (!/[\r\n]/.test(text) && input.asIs?.has(key) === true);
+      if (!usable(main.text)) {
+        problem(mainColumn, 'two_numbers', main.text, 'Dua nomor dalam satu sel');
+        continue;
+      }
+      if (main.scientific) {
+        problem(mainColumn, 'scientific', main.text, 'Angka tersimpan dalam notasi ilmiah');
+        continue;
+      }
+      if (main.precision) {
+        problem(mainColumn, 'precision', main.text, 'Angka lebih dari 15 digit, periksa nomornya');
+        continue;
+      }
+      const first = normalizeSerial(one.text);
+      const second = normalizeSerial(two.text);
+      const primary = first || second;
+      const bad = serialProblem(primary);
       if (bad) {
-        problem(raw, SERIAL_REASONS[bad]);
+        problem(mainColumn, 'bad_serial', main.text, SERIAL_REASONS[bad]);
         continue;
       }
       const note = stripControlChars(textOf('note'));
       if ([...note].length > SERIAL_LIMITS.noteMax) {
-        problem(raw, `Catatan lebih dari ${SERIAL_LIMITS.noteMax} karakter`);
+        problem(
+          'note',
+          'long_note',
+          primary,
+          `Catatan lebih dari ${SERIAL_LIMITS.noteMax} karakter`,
+        );
         continue;
       }
       const dateColumn = columnOf('date');
       const cell = dateColumn < 0 ? null : cellDate(sheet, index, dateColumn, input.date1904);
       const resolved = testDateOf(input.period, date, cell, dateColumn >= 0, textOf('date'));
       if ('reason' in resolved) {
-        problem(numbers[0] as string, resolved.reason);
+        problem('date', 'bad_date', primary, resolved.reason);
         continue;
       }
       if (resolved.date > input.today) {
-        problem(numbers[0] as string, `Tanggal uji ${resolved.date} di masa depan`);
+        problem('date', 'bad_date', primary, `Tanggal uji ${resolved.date} di masa depan`);
         continue;
       }
       // Serial yang sama bertanggal beda tetap dibawa (riwayat); ganda hanya bila tanggalnya juga sama.
-      const seen = numbers.find((number) => firstSeen.has(`${number}|${resolved.date}`));
+      const seen = firstSeen.get(`${primary}|${resolved.date}`);
       if (seen !== undefined) {
-        problem(seen, `Ganda, sudah ada di ${firstSeen.get(`${seen}|${resolved.date}`)}`);
+        problem(mainColumn, 'duplicate', primary, `Ganda, sudah ada di ${seen}`);
         continue;
       }
-      for (const number of numbers)
-        firstSeen.set(`${number}|${resolved.date}`, `tab "${tab}" baris ${excelRow}`);
-      const [serial, serial2] = numbers as [string, string | undefined];
+      firstSeen.set(`${primary}|${resolved.date}`, `tab "${tab}" baris ${excelRow}`);
       out.rows.push({
-        serial,
-        ...(serial2 === undefined || serial2 === serial ? {} : { serial2 }),
+        key,
+        first,
+        second,
+        firstMac: looksMac(one.text),
+        secondMac: looksMac(two.text),
+        ...(two.precision || !usable(two.text) ? { secondBad: true } : {}),
         type: textOf('type'),
         ...(columnOf('sample') < 0 ? {} : { sample: SAMPLE_WORDS.test(textOf('sample')) }),
         note,

@@ -1,45 +1,38 @@
 /** Aturan halaman impor Serial Number: baris yang ditolak sebelum dikirim dan pembagian kiriman. Murni. */
-import type { SerialItemOptionDto, SerialStickerPick } from '@shared/contract';
+import type { SerialStickerPick } from '@shared/contract';
 import type { EntryOutcome } from '@shared/serial-outcome';
-import { normalizeSerial, SERIAL_LIMITS, serialProblem } from '@shared/serials';
-import { SERIAL_REASONS, secondSerialText } from './sheet-import';
-
-export type ImportItemRule = Pick<SerialItemOptionDto, 'serialCount'>;
-
-/** `serial2Error`: SN 2 yang diketik di pratinjau tidak sah. */
-type SecondNumber = { serial2?: string | undefined; serial2Error?: string | undefined };
-
-/**
- * Alasan baris tidak dapat diimpor (selain "sudah tercatat"), atau `null`. Item wajib foto atau berform QC boleh
- * diimpor (keputusan pemilik 2027-01-01); server tetap penegak.
- */
-export function importRejection(
-  row: SecondNumber,
-  item: ImportItemRule | undefined,
-): string | null {
-  if (!item) return 'Tipe belum dipilih atau tidak bisa dipakai';
-  if (item.serialCount === 2 && !row.serial2) {
-    return row.serial2Error ?? 'Tipe berpasangan: isi SN 2 di baris ini';
-  }
-  if (item.serialCount !== 2 && row.serial2) return 'Tipe ini hanya punya satu nomor, SN 2 terisi';
-  return null;
-}
+import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
+import type { Hold } from './import-units';
 
 /** Hasil yang membuat atau mengubah catatan serial; hanya ini yang terkena gerbang Barang Masuk (sama dengan server). */
 const CHANGES_RECORD: ReadonlySet<EntryOutcome> = new Set(['create', 'revive', 'recheck', 'move']);
 
 /**
- * Alasan baris tidak dikirim. `outcome` `undefined` = belum dipratinjau. Aturan Item berlaku untuk semua baris, kecuali
- * SN 2 kosong pada baris yang sudah tercatat (`skip`): baris itu memang tidak dikirim.
+ * Alasan baris belum boleh disimpan, atau `null`. `unit` dari `resolveUnit`; `outcome` `undefined` = belum dipratinjau.
+ * Baris yang sudah tercatat (`skip`) tidak dikirim, jadi isian nomornya tidak perlu diputuskan.
  */
-export function rejectionOf(
-  row: SecondNumber,
-  item: ImportItemRule | undefined,
-  gateReason: string | null,
-  outcome: EntryOutcome | undefined,
-): string | null {
-  if (outcome === 'skip' && item?.serialCount === 2 && !row.serial2) return null;
-  return importRejection(row, item) ?? (outcome && CHANGES_RECORD.has(outcome) ? gateReason : null);
+export function holdOf({
+  unit,
+  duplicate,
+  recorded2,
+  gateReason,
+  outcome,
+}: {
+  unit: Hold | null;
+  duplicate: boolean;
+  /** SN 2 yang diabaikan ternyata sudah tercatat dan belum disetujui. */
+  recorded2: boolean;
+  gateReason: string | null;
+  outcome: EntryOutcome | undefined;
+}): Hold | null {
+  if (unit === 'no_item') return unit;
+  if (duplicate) return 'duplicate';
+  if (outcome === 'skip') return null;
+  if (unit) return unit;
+  if (recorded2) return 'recorded2';
+  if (outcome?.startsWith('refuse')) return 'refused';
+  if (outcome && CHANGES_RECORD.has(outcome) && gateReason) return 'refused';
+  return outcome === 'choose' ? 'choose' : null;
 }
 
 const numbersOf = (row: { serial: string; serial2?: string | undefined }) =>
@@ -60,43 +53,6 @@ export function nextWave<
     for (const number of numbers) held.add(number);
     return free && !tried.has(row.clientId);
   });
-}
-
-/**
- * SN 2 yang diketik di pratinjau (`typed`, kunci `clientId`) untuk baris yang berkasnya tanpa SN 2. Baris ber-SN 1 sama
- * adalah unit yang sama, jadi boleh memakai SN 2 yang sama.
- */
-export function typedSeconds(
-  rows: readonly { clientId: string; serial: string; serial2?: string | undefined }[],
-  typed: Readonly<Record<string, string>>,
-): Map<string, SecondNumber> {
-  const typedNumber = (clientId: string) =>
-    normalizeSerial(secondSerialText(typed[clientId] ?? ''));
-  const owners = new Map<string, Set<string>>();
-  const own = (number: string, serial: string) => {
-    const set = owners.get(number);
-    if (set) set.add(serial);
-    else owners.set(number, new Set([serial]));
-  };
-  for (const row of rows) {
-    const second = row.serial2 ?? typedNumber(row.clientId);
-    for (const number of [row.serial, second]) if (number) own(number, row.serial);
-  }
-  const out = new Map<string, SecondNumber>();
-  for (const row of rows) {
-    const number = typedNumber(row.clientId);
-    if (row.serial2 || !number) continue;
-    const bad = serialProblem(number);
-    const error = bad
-      ? SERIAL_REASONS[bad].replace('Serial Number', 'SN 2')
-      : number === row.serial
-        ? 'SN 2 sama dengan SN 1'
-        : [...(owners.get(number) ?? [])].some((serial) => serial !== row.serial)
-          ? 'SN 2 sudah dipakai baris lain di berkas'
-          : null;
-    out.set(row.clientId, error ? { serial2Error: error } : { serial2: number });
-  }
-  return out;
 }
 
 /** Potongan yang tidak memuat dua baris bernomor sama (server merantai baris dalam satu permintaan pratinjau). */

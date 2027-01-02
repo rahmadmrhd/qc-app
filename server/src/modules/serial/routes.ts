@@ -65,6 +65,7 @@ import {
 } from './service-locations';
 import { removeSerial, removeSerialBatch, restoreSerial, restoreSerialBatch } from './soft-delete';
 import { applyStickersBatch } from './stickers-batch';
+import { checkSerialTypes } from './type-check';
 import {
   validateApplyStickersBatch,
   validateGetSerial,
@@ -84,6 +85,7 @@ import {
   validateSerialReportNew,
   validateSerialRowStickerOptions,
   validateSerialStickerOptions,
+  validateSerialTypeCheck,
   validateUpdateSerial,
   validateUpdateSerialBatch,
   validateUpdateSerialInject,
@@ -96,6 +98,7 @@ type SerialMethod =
   | 'serials.stickerOptions'
   | 'serials.rowStickerOptions'
   | 'serials.importPreview'
+  | 'serials.typeCheck'
   | 'serials.locationOptions'
   | 'serials.serviceLocations'
   | 'serials.lookup'
@@ -190,6 +193,11 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
         const actor = await resolver.actorFor(recorder, input.buId, input.itemId);
         return stickerOptions(ctx.env, actor.effective, input);
       },
+    },
+    'serials.typeCheck': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateSerialTypeCheck,
+      handler: (input, ctx) => checkSerialTypes(ctx.env, ctx.user, input),
     },
     // Pratinjau halaman impor (menurut tanggal catat).
     'serials.importPreview': {

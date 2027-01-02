@@ -713,6 +713,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   },
   'serials.lookupMany': { serials: ['SN-1', 'SN-2'] },
   'serials.rowStickerOptions': { itemId: 'i1', buId: 'b1', recorder: 'bukti' },
+  'serials.typeCheck': { types: ['C9200'] },
   'serials.importPreview': { buId: 'b1', rows: [{ serial: 'SN-1', testDate: '2026-11-12' }] },
   'serials.updateInject': {
     serial: 'SN-1',

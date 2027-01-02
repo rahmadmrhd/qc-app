@@ -14,7 +14,7 @@ import { assertArrivalBu } from './access';
 
 const SUGGESTION_MAX = 5;
 
-interface CandidateItem {
+export interface CandidateItem {
   id: string;
   model: string;
   key: string;
@@ -22,7 +22,7 @@ interface CandidateItem {
   boxSize: number;
 }
 
-const compactOf = (key: string): string => key.replace(/\s+/g, '');
+export const compactOf = (key: string): string => key.replace(/\s+/g, '');
 
 function sharedPrefixLength(a: string, b: string): number {
   const limit = Math.min(a.length, b.length);
@@ -35,7 +35,7 @@ function sharedPrefixLength(a: string, b: string): number {
  * Saran tipe mirip (maks. 5) dari daftar Item hidup milik Brand dan BU entry:
  * kemiripan berdasar kunci tanpa pemisah (jarak edit kecil atau awalan sama).
  */
-function suggestItems(
+export function suggestItems(
   skuKey: string,
   candidates: readonly CandidateItem[],
 ): Array<{ itemId: string; name: string }> {

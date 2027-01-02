@@ -273,12 +273,12 @@ export function serialItemOptionsQueryOptions(query: string) {
   });
 }
 
-/** Calon Item untuk satu teks kolom Tipe pada impor Excel (dicocokkan persis di klien). */
-export function serialItemMatchQueryOptions(query: string) {
+/** Pemeriksaan teks kolom Tipe pada impor (maks. 200 teks per permintaan). */
+export function serialTypeCheckQueryOptions(texts: readonly string[]) {
   return queryOptions({
-    queryKey: [...serialKeys.itemOptions(query), 'match'] as const,
-    queryFn: () => api('serials.itemOptions', { query, limit: 50 }),
-    // Puluhan teks Tipe sekaligus: jangan ikut muat ulang berkala bawaan.
+    queryKey: ['serial', 'typeCheck', [...texts]] as const,
+    queryFn: () => api('serials.typeCheck', { types: [...texts] }),
+    // Hanya berubah bila pengguna mengubah Tipe; jangan ikut muat ulang berkala bawaan.
     staleTime: 5 * 60_000,
     refetchInterval: false,
   });

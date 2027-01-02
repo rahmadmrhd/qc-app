@@ -81,6 +81,10 @@ export const pwaOptions: Partial<VitePWAOptions> = {
       'assets/use-qr-export-*.js',
       // Terminal Country Lock hanya berguna di desktop (aset lokal): tidak dipra-cache.
       'assets/terminal-xterm-*.js',
+      // Tabel impor Serial Number (`@revolist/react-datagrid`, dimuat malas): tidak dipra-cache agar anggaran tetap aman.
+      'assets/import-grid-*.js',
+      'assets/import-grid-*.css',
+      'assets/revogrid-*.js',
       // Worker OCR Country Lock (onnxruntime-web / ppu-paddle-ocr): tidak dipra-cache agar anggaran 5,5 MB terjaga.
       'assets/ocr.worker-*.js',
     ],
@@ -102,7 +106,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
         handler: 'CacheFirst',
         options: {
           cacheName: 'qc-assets',
-          expiration: { maxEntries: 30 },
+          // Grid impor Serial menambah ~18 potongan kecil; 30 membuat potongan lain tergusur.
+          expiration: { maxEntries: 60 },
           cacheableResponse: { statuses: [200] },
         },
       },

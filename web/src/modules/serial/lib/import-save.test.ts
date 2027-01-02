@@ -1,78 +1,15 @@
 import type { SerialRowInput } from '@shared/contract';
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import {
   chosenOutcome,
+  holdOf,
   importChunks,
-  importRejection,
   newestFirst,
   nextWave,
   planImport,
-  rejectionOf,
   stickerPicks,
   summarizeImport,
-  typedSeconds,
 } from './import-save';
-
-const plain = {};
-
-describe('importRejection', () => {
-  test('tanpa Item ditolak; Item wajib foto atau berform QC boleh diimpor', () => {
-    expect(importRejection({}, undefined)).toContain('Tipe belum');
-    const strict = { proofRequired: true, qcForm: {} };
-    expect(importRejection({}, strict as never)).toBeNull();
-    expect(importRejection({}, plain)).toBeNull();
-  });
-
-  test('galat SN 2 ketikan menjadi alasannya', () => {
-    const pair = { serialCount: 2 as const };
-    expect(importRejection({ serial2Error: 'salah' }, pair)).toBe('salah');
-  });
-
-  test('jumlah nomor harus cocok dengan Item', () => {
-    const pair = { serialCount: 2 as const };
-    expect(importRejection({}, pair)).toContain('SN 2');
-    expect(importRejection({ serial2: 'B' }, pair)).toBeNull();
-    expect(importRejection({ serial2: 'B' }, plain)).toContain('satu nomor');
-  });
-});
-
-describe('typedSeconds', () => {
-  const rows = [
-    { clientId: 'a', serial: 'S1' },
-    { clientId: 'b', serial: 'S1' },
-    { clientId: 'c', serial: 'S2' },
-    { clientId: 'd', serial: 'S3', serial2: 'T3' },
-  ];
-
-  test('dinormalisasi seperti dari berkas; serial sama boleh memakai SN 2 sama; kosong diabaikan', () => {
-    const out = typedSeconds(rows, {
-      a: ' aa:bb:cc:dd:ee:ff ',
-      b: 'AABBCCDDEEFF',
-      c: '  ',
-      d: 'x',
-    });
-    expect(typedSeconds(rows, { a: '-', c: ' n/a ' }).size).toBe(0);
-    expect([...out]).toEqual([
-      ['a', { serial2: 'AABBCCDDEEFF' }],
-      ['b', { serial2: 'AABBCCDDEEFF' }],
-    ]);
-  });
-
-  test.each([
-    ['s1', 'sama dengan SN 1'],
-    ['S2', 'baris lain'],
-    ['T3', 'baris lain'],
-    ['x\u0007', 'karakter kontrol'],
-  ])('%j ditolak', (value, reason) => {
-    expect(typedSeconds(rows, { a: value }).get('a')?.serial2Error).toContain(reason);
-  });
-
-  test('SN 2 ketikan yang sama pada dua serial berbeda ditolak keduanya', () => {
-    const out = typedSeconds(rows, { a: 'Z9', c: 'z9' });
-    expect(out.get('a')?.serial2Error).toContain('baris lain');
-    expect(out.get('c')?.serial2Error).toContain('baris lain');
-  });
-});
 
 test('importChunks membagi berurutan', () => {
   const rows = [1, 2, 3].map((n) => ({ clientId: String(n) }) as SerialRowInput);
@@ -161,14 +98,6 @@ test('planImport: baris terbaru yang ditolak tidak dihitung menulis', () => {
   expect(plan.get('b')?.outcome).toBe('create');
 });
 
-test('rejectionOf: gerbang Barang Masuk hanya untuk hasil yang menulis catatan; aturan Item selalu', () => {
-  for (const outcome of ['create', 'revive', 'recheck', 'move'] as const)
-    expect(rejectionOf({}, plain, 'salah tipe', outcome)).toBe('salah tipe');
-  for (const outcome of ['history', 'skip', 'choose', 'refuse-case', undefined] as const)
-    expect(rejectionOf({}, plain, 'salah tipe', outcome)).toBeNull();
-  expect(rejectionOf({}, { serialCount: 2 }, null, 'history')).toMatch(/isi SN 2/);
-});
-
 test('nextWave: baris lama serial yang sama menunggu yang terbaru berhasil pasti', () => {
   const rows = [
     dated('a', 'S1', '2027-03-01', 'T1'),
@@ -183,13 +112,6 @@ test('nextWave: baris lama serial yang sama menunggu yang terbaru berhasil pasti
   expect(ids(['a', 'c'])).toEqual(['b', 'd']);
 });
 
-test('rejectionOf: baris yang sudah tercatat tidak diminta SN 2', () => {
-  const pair = { serialCount: 2 as const };
-  expect(rejectionOf({}, pair, null, 'skip')).toBeNull();
-  expect(rejectionOf({}, pair, null, 'recheck')).toMatch(/isi SN 2/);
-  expect(rejectionOf({}, pair, null, undefined)).toMatch(/isi SN 2/);
-});
-
 test('planImport: baris terbaru yang dilewati tidak menutupi baris berikutnya yang menulis', () => {
   const plan = planImport(
     [
@@ -200,4 +122,27 @@ test('planImport: baris terbaru yang dilewati tidak menutupi baris berikutnya ya
     [{ outcome: 'skip' }, { outcome: 'recheck' }, { outcome: 'recheck' }],
   );
   expect([...plan.values()].map((entry) => entry.outcome)).toEqual(['skip', 'recheck', 'history']);
+});
+
+test('holdOf: urutan alasan baris ditahan', () => {
+  const ok = { unit: null, duplicate: false, recorded2: false, gateReason: null } as const;
+  const of = (patch: Partial<Parameters<typeof holdOf>[0]>) =>
+    holdOf({ ...ok, outcome: 'create', ...patch });
+  expect(of({})).toBeNull();
+  expect(of({ unit: 'no_item', outcome: 'skip' })).toBe('no_item');
+  expect(of({ duplicate: true, unit: 'missing2', outcome: 'skip' })).toBe('duplicate');
+  // Yang sudah tercatat tidak dikirim, jadi tidak ada yang perlu diputuskan.
+  expect(of({ unit: 'missing2', outcome: 'skip' })).toBeNull();
+  expect(of({ unit: 'swap', recorded2: true })).toBe('swap');
+  expect(of({ recorded2: true })).toBe('recorded2');
+  for (const outcome of ['refuse-case', 'refuse-broken', 'refuse-recorded'] as const) {
+    expect(of({ outcome })).toBe('refused');
+  }
+  // Gerbang Barang Masuk hanya untuk hasil yang menulis catatan.
+  expect(of({ gateReason: 'salah tipe', outcome: 'move' })).toBe('refused');
+  expect(of({ gateReason: 'salah tipe', outcome: 'history' })).toBeNull();
+  expect(of({ outcome: 'choose' })).toBe('choose');
+  // Pratinjau belum datang: hanya alasan dari berkas.
+  expect(of({ outcome: undefined, unit: 'same' })).toBe('same');
+  expect(of({ outcome: undefined, gateReason: 'salah tipe' })).toBeNull();
 });

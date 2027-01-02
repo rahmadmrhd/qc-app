@@ -2776,6 +2776,8 @@ export interface ApiContract {
     /** Urut masukan. */
     output: { rows: { outcome: EntryOutcome; currentBuCode?: string }[] };
   };
+  /** Pencocokan teks Tipe dari berkas impor (spek 2027-01-01 §5). Maks. 200 teks; jawaban urut masukan. */
+  'serials.typeCheck': { input: { types: string[] }; output: { types: SerialTypeCheckDto[] } };
   'serials.locationOptions': { input: null; output: SerialLocationOptionsDto };
   'serials.buOptions': { input: null; output: SerialBuOptionsDto };
   'serials.serviceLocations': { input: null; output: SerialLocationOptionsDto };
@@ -3776,6 +3778,19 @@ export interface SerialExistingDto {
    * Hanya bila BU saat ini serial terbaca pengguna (gerbang yang sama dengan `qcResult`/`unitLocationId`).
    */
   qcForm?: SerialItemQcFormDto;
+}
+export interface SerialTypeCheckDto {
+  text: string;
+  /** `match`/`warn`: satu Item; `multi`: semua yang cocok; `missing`: saran (maks. 5). */
+  status: 'match' | 'warn' | 'multi' | 'missing';
+  items: {
+    itemId: string;
+    label: string;
+    model: string;
+    serialCount: 1 | 2;
+    /** `item: edit` pada semua BU Item (syarat "Samakan nama"). */
+    canRename: boolean;
+  }[];
 }
 export interface SerialLookupManyOutput {
   found: SerialExistingDto[];

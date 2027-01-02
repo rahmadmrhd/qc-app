@@ -2166,6 +2166,12 @@
     "status": 200
   },
   {
+    "id": "serials.typeCheck",
+    "verb": "POST",
+    "path": "/serials/type-check",
+    "status": 200
+  },
+  {
     "id": "serials.update",
     "verb": "PUT",
     "path": "/serials/{id}",

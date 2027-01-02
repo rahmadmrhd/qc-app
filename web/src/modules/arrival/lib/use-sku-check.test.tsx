@@ -137,4 +137,30 @@ describe('useSkuCheck', () => {
     });
     await waitFor(() => expect(result.current.isPaused).toBe(false));
   });
+
+  test('hasil lama bertahan saat hanya pemetaan berubah, tidak saat daftar SKU berubah', async () => {
+    const first = [
+      { sku: 'A', key: 'a', status: 'missing', itemId: null, itemName: null, suggestions: [] },
+    ];
+    apiMock.mockResolvedValueOnce(first).mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook(
+      (props: { skus: string[]; skuMap: { sku: string; itemId: string }[] }) =>
+        useSkuCheck({ brandId: 'b1', buId: 'bu-1', ...props }),
+      {
+        wrapper: makeWrapper(),
+        initialProps: { skus: ['A'], skuMap: [] as { sku: string; itemId: string }[] },
+      },
+    );
+    await waitFor(() => expect(result.current.results).toEqual(first));
+
+    rerender({ skus: ['A'], skuMap: [{ sku: 'A', itemId: 'i1' }] });
+    expect(result.current.results).toEqual(first);
+    expect(result.current.isLoading).toBe(false);
+    // Simpan dan pembuangan pemetaan bergantung pada tanda ini.
+    expect(result.current.isFetching).toBe(true);
+
+    rerender({ skus: ['B'], skuMap: [] });
+    expect(result.current.results).toEqual([]);
+    expect(result.current.isLoading).toBe(true);
+  });
 });
