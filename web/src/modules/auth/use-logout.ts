@@ -6,6 +6,7 @@ import { runBusy } from '@/app/pwa/busy';
 import { announceLogout } from '@/app/session-broadcast';
 import { CSRF_HEADERS } from '@/lib/api/client';
 import { getBridge } from '@/lib/platform';
+import { forgetPhoneTarget } from '@/modules/countrylock/use-phone-link';
 import { clearAllOutboxesWithin, suspendOutboxWrites } from '@/modules/handover/lib/outbox';
 import { clearSending } from '@/modules/handover/lib/outbox-status';
 import { clearLastActive } from '@/modules/location/last-active';
@@ -53,6 +54,7 @@ export function useLogout(): () => void {
       else if (!import.meta.env.DEV) await postLogout();
       clearSession();
       clearLastActive(owner);
+      forgetPhoneTarget();
       // Draft Catat Serial Number TIDAK dibuang (tersimpan per akun); penjaga halamannya tak menahan navigasi keluar.
       markDraftLogout();
       clearAllWarehouseDrafts();

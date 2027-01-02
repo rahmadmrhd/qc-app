@@ -299,6 +299,21 @@ describe('perilaku', () => {
     expect(seen).toEqual([]);
   });
 
+  test('renderer berhenti membaca (cancel body) membatalkan permintaan ke server', async () => {
+    let signal: AbortSignal | undefined;
+    const res = await proxy({
+      fetchImpl: (async (_input: string | URL | Request, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        return new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array([1])) }));
+      }) as typeof fetch,
+    })(req('/api/v1/aliran'));
+    const reader = res.body!.getReader();
+    expect((await reader.read()).value).toEqual(new Uint8Array([1]));
+    expect(signal?.aborted).toBe(false);
+    await reader.cancel();
+    expect(signal?.aborted).toBe(true);
+  });
+
   test('server mati = 503 problem+json UNAVAILABLE, bukan crash, tanpa membocorkan alamat/token', async () => {
     const res = await proxy({
       settings: () => ({ serverUrl: 'http://127.0.0.1:1' }),

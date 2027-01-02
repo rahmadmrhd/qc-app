@@ -936,6 +936,28 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     scripts: [{ path: 'mikrotik/AC.rsc', text: ':put 1', brandId: 'b1' }],
     firmwares: [{ brandId: 'b1', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' }],
   },
+  'ocrLink.computers': null,
+  'ocrLink.code': { computerId: 'pc-1' },
+  'ocrLink.claim': { code: 'A'.repeat(43) },
+  'ocrLink.publish': {
+    computerId: 'pc-1',
+    snapshot: {
+      session: 's1',
+      mode: 'single',
+      brandId: 'b1',
+      brandName: 'Mikrotik',
+      format: { username: '{user}', password: '{pass}', charset: 'upper' },
+      source: 'phone',
+      rows: [],
+      more: 0,
+    },
+  },
+  'ocrLink.reply': { computerId: 'pc-1', commandId: 'cmd-1', result: 'ok' },
+  'ocrLink.command': {
+    computerId: 'pc-1',
+    proof: `v1.abc.1999999999.${'A'.repeat(43)}`,
+    command: { id: 'cmd-1', type: 'camera', open: true },
+  },
 };
 
 const ROUNDTRIP_IDS = IDS;

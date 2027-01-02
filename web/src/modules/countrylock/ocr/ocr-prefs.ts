@@ -17,12 +17,15 @@ export interface OcrPrefs {
   enabled: boolean;
   cameraId: string;
   rotate: OcrRotate;
+  /** Sumber scan; `phone` hanya berlaku bila sambungan ponsel tersedia (jembatan >= 33, sudah masuk). */
+  source: 'computer' | 'phone';
 }
 
 const DEFAULT_OCR_PREFS: OcrPrefs = {
   enabled: false,
   cameraId: '',
   rotate: 0,
+  source: 'computer',
 };
 
 function isRotate(value: unknown): value is OcrRotate {
@@ -43,6 +46,7 @@ function normalizeOcrPrefs(raw: unknown): OcrPrefs {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_OCR_PREFS.enabled,
     cameraId: typeof raw.cameraId === 'string' ? raw.cameraId : DEFAULT_OCR_PREFS.cameraId,
     rotate: isRotate(raw.rotate) ? raw.rotate : DEFAULT_OCR_PREFS.rotate,
+    source: raw.source === 'phone' ? 'phone' : 'computer',
   };
 }
 

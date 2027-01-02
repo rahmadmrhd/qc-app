@@ -14,7 +14,7 @@ export const CREDENTIAL_TTL_MS = 30 * 60_000;
 /** Jeda antar pembersihan entri kedaluwarsa. */
 export const CREDENTIAL_SWEEP_MS = 60_000;
 
-export type CredentialSource = 'manual' | 'ocr-computer';
+export type CredentialSource = 'manual' | 'ocr-computer' | 'ocr-phone';
 export type RowState = 'waiting' | 'trying' | 'rejected' | 'success';
 
 export interface QueuedCredential extends Credential {
@@ -37,7 +37,7 @@ export interface ScanEntry {
   password: string;
   seen: string[];
   charset: Charset;
-  source: 'ocr-computer';
+  source: 'ocr-computer' | 'ocr-phone';
 }
 
 export type ScanOutcome = 'added' | 'replaced' | 'exists' | 'already-rejected' | 'invalid';
@@ -246,7 +246,11 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
       return queue.find((e) => e.username === c.username && e.password === c.password)?.id ?? 0;
     },
     addScan(entry, now) {
-      if (entry.username.trim() === '' || entry.password === '') {
+      if (
+        entry.username.trim() === '' ||
+        entry.password === '' ||
+        (entry.source !== 'ocr-computer' && entry.source !== 'ocr-phone')
+      ) {
         return { outcome: 'invalid', id: 0 };
       }
       // Password persis sama didahulukan dari baris yang hanya mirip.

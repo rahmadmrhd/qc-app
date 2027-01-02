@@ -116,6 +116,13 @@ function parsePattern(raw: string, fieldName: string): ParsedPattern {
 }
 
 export function labelFormatProblem(format: LabelFormat): string | null {
+  // Batas isian utuh: potret ke ponsel menolak format yang lebih panjang.
+  if (format.username.length > USERNAME_MAX) {
+    return `Isian Username maksimal ${USERNAME_MAX} karakter.`;
+  }
+  if (format.password.length > PASSWORD_MAX) {
+    return `Isian Password maksimal ${PASSWORD_MAX} karakter.`;
+  }
   const username = parsePattern(format.username, 'username');
   if (username.kind === 'error') {
     return username.problem;

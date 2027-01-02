@@ -24,10 +24,12 @@
  * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v29: `terminal` (terminal SSH ke router jump dan perangkat); di jembatan lama tab dan
  * tombolnya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v30: unduh pembaruan terpisah dari pasang. v31: hasil inject Tunggal
  * disimpan sampai di-ack. v32: OCR Scan (`credentials.addScan`, `attemptSession`); di jembatan lama saklar OCR tidak tampil,
- * `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * `UI_MIN_BRIDGE_VERSION` tidak naik. v33: OCR Link ponsel (`ocrLink.identity|rotate`, `source: 'ocr-phone'`); di jembatan
+ * lama sumber Ponsel tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 32;
+export const BRIDGE_VERSION = 33;
 export const OCR_BRIDGE_VERSION = 32;
+export const OCR_LINK_BRIDGE_VERSION = 33;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -91,6 +93,8 @@ export const BRIDGE_CHANNELS = {
   credentialUpdate: 'qc:credentials:update',
   credentialRemove: 'qc:credentials:remove',
   credentialTry: 'qc:credentials:try',
+  ocrLinkIdentity: 'qc:ocrlink:identity',
+  ocrLinkRotate: 'qc:ocrlink:rotate',
   routerPortInspect: 'qc:routerport:inspect',
   routerPortAdd: 'qc:routerport:add',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).

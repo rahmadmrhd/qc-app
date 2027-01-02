@@ -11,11 +11,21 @@ export interface Settings {
   serverUrl: string;
   /** MAC adapter Ethernet QC yang dipilih operator (`AA-BB-CC-DD-EE-FF`), atau null bila belum dipilih. */
   ethernetAdapterMac: string | null;
+  /** ID acak komputer untuk sambungan OCR ponsel (jembatan v33). */
+  ocrComputerId: string | null;
+  /** Epoch sambungan OCR ponsel; diganti saat "Putuskan ponsel" (jembatan v33). */
+  ocrEpoch: string | null;
 }
 
-const DEFAULTS: Settings = { serverUrl: DEFAULT_SERVER_URL, ethernetAdapterMac: null };
+const DEFAULTS: Settings = {
+  serverUrl: DEFAULT_SERVER_URL,
+  ethernetAdapterMac: null,
+  ocrComputerId: null,
+  ocrEpoch: null,
+};
 
 const ADAPTER_MAC = /^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/;
+const OCR_LINK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -50,6 +60,11 @@ function sanitize(value: unknown): Settings {
     result.serverUrl = normalizeServerUrl(record.serverUrl) ?? DEFAULT_SERVER_URL;
     const mac = record.ethernetAdapterMac;
     result.ethernetAdapterMac = typeof mac === 'string' && ADAPTER_MAC.test(mac) ? mac : null;
+    const computerId = record.ocrComputerId;
+    result.ocrComputerId =
+      typeof computerId === 'string' && OCR_LINK_ID.test(computerId) ? computerId : null;
+    const epoch = record.ocrEpoch;
+    result.ocrEpoch = typeof epoch === 'string' && OCR_LINK_ID.test(epoch) ? epoch : null;
   }
   return result;
 }

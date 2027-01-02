@@ -67,7 +67,12 @@ function defer<T>(): Deferred<T> {
 
 function setup(opts: { expected?: ExpectedNetwork | null; periodMs?: number } = {}) {
   let expected: ExpectedNetwork | null = opts.expected === undefined ? EXPECTED : opts.expected;
-  let stored: Settings = { serverUrl: 'https://qc.rhd.my.id', ethernetAdapterMac: null };
+  let stored: Settings = {
+    serverUrl: 'https://qc.rhd.my.id',
+    ethernetAdapterMac: null,
+    ocrComputerId: null,
+    ocrEpoch: null,
+  };
   let clock = 1000;
   let expectedThrows = 0;
   const reads: Array<() => Promise<NetworkSnapshot>> = [];

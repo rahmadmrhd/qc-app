@@ -1127,6 +1127,12 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'clBundles.get': { verb: 'GET', path: '/countrylock/bundles/{number}' },
   'clBundles.reactivate': { verb: 'POST', path: '/countrylock/bundles/{number}/reactivate' },
   'clImport.run': { verb: 'POST', path: '/countrylock/import' },
+  'ocrLink.computers': { verb: 'GET', path: '/ocr-link/computers' },
+  'ocrLink.code': { verb: 'POST', path: '/ocr-link/codes', status: 200 },
+  'ocrLink.claim': { verb: 'POST', path: '/ocr-link/claim', status: 200 },
+  'ocrLink.publish': { verb: 'POST', path: '/ocr-link/snapshot', status: 200 },
+  'ocrLink.reply': { verb: 'POST', path: '/ocr-link/replies', status: 200 },
+  'ocrLink.command': { verb: 'POST', path: '/ocr-link/commands', status: 200 },
 };
 
 export interface RequestParts {

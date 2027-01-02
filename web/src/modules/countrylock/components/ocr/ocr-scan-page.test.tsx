@@ -1,11 +1,15 @@
 import type { OcrWord } from '@countrylock/ocr/assets';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import type { OcrSnapshot } from '@shared/ocr-link';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { OcrEngine } from '../../ocr/ocr-engine';
-import { OcrScanPage } from './ocr-scan-page';
+import { PHONE_TARGET_KEY, RESEND_MS } from '../../use-phone-link';
+import { OcrScanPage, type OcrScanPageProps } from './ocr-scan-page';
 
 const stop = vi.fn();
+const PASSWORD = 'A0B1X9K2';
 
 const word = (text: string, x: number, y: number): OcrWord => ({
   text,
@@ -20,10 +24,89 @@ const WORDS = [
   word('User:', 0, 0),
   word('admin', 60, 0),
   word('Password:', 0, 30),
-  word('A0B1X9K2', 100, 30),
+  word(PASSWORD, 100, 30),
 ];
 
+const SNAPSHOT: OcrSnapshot = {
+  session: 'sesi-1',
+  mode: 'single',
+  brandId: 'brand-1',
+  brandName: 'Contoh',
+  format: { username: '{username|user}', password: '{password}', charset: 'upper' },
+  source: 'phone',
+  rows: [],
+  more: 0,
+};
+
+type Command = { id: string; type: string; [key: string]: unknown };
+
+function fakeServer() {
+  const streams: { url: string; send(event: string, data?: unknown): void; aborted: boolean }[] =
+    [];
+  const commands: Command[] = [];
+  const claim = { status: 200 };
+  /** Status gagal untuk POST perintah berikutnya, sekali per entri. */
+  const failures: number[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const json = (data: unknown, status = 200) =>
+        new Response(JSON.stringify(data), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        });
+      if (url.includes('phone-stream')) {
+        let controller!: ReadableStreamDefaultController<Uint8Array>;
+        const body = new ReadableStream<Uint8Array>({
+          start: (c) => {
+            controller = c;
+          },
+        });
+        const stream = {
+          url,
+          aborted: false,
+          send(event: string, data: unknown = {}) {
+            controller.enqueue(
+              new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+            );
+          },
+        };
+        init?.signal?.addEventListener('abort', () => {
+          stream.aborted = true;
+        });
+        streams.push(stream);
+        stream.send('ready');
+        return new Response(body);
+      }
+      if (url.endsWith('/computers')) {
+        return json([
+          { computerId: 'pc-1', name: 'PC Meja', phoneConnected: false, linkId: 'link-1' },
+        ]);
+      }
+      if (url.endsWith('/claim')) {
+        return claim.status === 200
+          ? json({ computerId: 'pc-2', name: 'PC Lain', linkId: 'link-2', proof: 'bukti' })
+          : json({ code: 'NOT_FOUND', detail: 'x' }, claim.status);
+      }
+      commands.push((JSON.parse(String(init?.body)) as { command: Command }).command);
+      const failed = failures.shift();
+      return failed ? json({ code: 'UNAVAILABLE' }, failed) : json(null);
+    }),
+  );
+  return {
+    streams,
+    commands,
+    claim,
+    failures,
+    stream: () => streams.at(-1) as (typeof streams)[number],
+    of: (type: string) => commands.filter((command) => command.type === type),
+  };
+}
+
 beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   const track = {
     stop,
@@ -44,61 +127,213 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   stop.mockClear();
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
 
-function renderPage(recognize = vi.fn(async () => WORDS)) {
-  const engine: OcrEngine = { recognize, dispose: vi.fn() };
+function renderPage(props: Partial<OcrScanPageProps> = {}) {
+  const engine: OcrEngine = { recognize: vi.fn(async () => WORDS), dispose: vi.fn() };
   render(
-    <OcrScanPage
-      createEngine={async () => engine}
-      captureFrame={async () => ({ width: 640, height: 480, close() {} }) as ImageBitmap}
-      frameIntervalMs={1}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <OcrScanPage
+        createEngine={async () => engine}
+        captureFrame={async () => ({ width: 640, height: 480, close() {} }) as ImageBitmap}
+        frameIntervalMs={1}
+        {...props}
+      />
+    </QueryClientProvider>,
   );
 }
 
-const results = () => screen.queryByRole('list', { name: 'Hasil scan', hidden: true });
+async function addManual(user: ReturnType<typeof userEvent.setup>, password: string) {
+  await user.click(screen.getByRole('button', { name: 'Tambah' }));
+  await user.type(screen.getByLabelText('Username'), 'admin');
+  await user.type(screen.getByLabelText('Password'), password);
+  await user.click(screen.getByRole('button', { name: 'Simpan' }));
+}
+
+async function connect(server: ReturnType<typeof fakeServer>) {
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole('button', { name: /PC Meja/ }));
+  await waitFor(() => expect(server.streams).toHaveLength(1));
+  act(() => server.stream().send('snapshot', SNAPSHOT));
+  await screen.findByText(/Mode Tunggal/);
+  return user;
+}
+
+function storageDump() {
+  return JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
+}
 
 describe('OcrScanPage', () => {
-  test('scan masuk sekali, kamera mati saat ditutup, lalu bisa diulang', async () => {
-    const user = userEvent.setup();
-    renderPage();
-
+  test('lima bacaan mengirim satu perintah add, sandi tidak disimpan', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
     await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
-    await waitFor(() => expect(results()).not.toBeNull());
-    await screen.findByText('Sudah ada di daftar');
-    const list = results() as HTMLElement;
-    expect(within(list).getAllByRole('listitem', { hidden: true })).toHaveLength(1);
-    expect(list.textContent).toContain('admin');
-    expect(screen.getByText(/Bingkai 640×480/)).toBeDefined();
+    await waitFor(() => expect(server.of('add')).toHaveLength(1));
+    await screen.findByText('Sudah ada atau masih dikirim');
+    expect(server.of('add')).toHaveLength(1);
+    expect(server.of('add')[0]).toMatchObject({ username: 'admin', password: PASSWORD });
+    expect(server.of('camera')[0]).toMatchObject({ open: true });
+    expect(storageDump()).not.toContain(PASSWORD);
 
-    await user.click(screen.getByRole('button', { name: 'Tutup Kamera OCR' }));
+    await user.click(screen.getByRole('button', { name: 'Selesai' }));
+    await waitFor(() => expect(server.of('camera').at(-1)).toMatchObject({ open: false }));
+  });
+
+  test('kamera komputer mengambil alih: kamera ponsel ditutup', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
+    act(() => server.stream().send('snapshot', { ...SNAPSHOT, source: 'computer' }));
+    await screen.findByText('Kamera komputer sedang dipakai.');
     await waitFor(() => expect(stop).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'Hapus semua' }));
-    expect(results()).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
-    await waitFor(() => expect(results()).not.toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Ambil alih' }));
+    expect(screen.getByRole('button', { name: 'Selesai' })).toBeDefined();
   });
 
-  test('hasil tidak ditulis ke localStorage', async () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+  test('perintah belum dibalas dikirim ulang dengan id sama sesudah tersambung lagi', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    await user.click(screen.getByRole('button', { name: 'Tambah' }));
+    await user.type(screen.getByLabelText('Username'), 'admin');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(server.of('add')).toHaveLength(1));
+    const first = server.of('add')[0] as Command;
+    expect(first.manual).toBe(true);
+
+    act(() => server.stream().send('offline'));
+    await screen.findByText(/Menyambungkan lagi/);
+    // `ready` berikutnya = sambungan pulih.
+    act(() => server.stream().send('ready'));
+    await waitFor(() => expect(server.of('add')).toHaveLength(2));
+    expect((server.of('add')[1] as Command).id).toBe(first.id);
+
+    act(() => server.stream().send('reply', { commandId: first.id, result: 'ok' }));
+    await screen.findByText('Diterima komputer');
+    await new Promise((resolve) => setTimeout(resolve, RESEND_MS + 1200));
+    expect(server.of('add')).toHaveLength(2);
+    expect(storageDump()).not.toContain(PASSWORD);
+  }, 15_000);
+
+  test('kirim gagal: perintah sesudahnya tidak menyalip', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    server.failures.push(503);
+    await addManual(user, 'satu');
+    await waitFor(() => expect(server.of('add')).toHaveLength(1));
+    await addManual(user, 'dua');
+    await waitFor(() => expect(server.of('add')).toHaveLength(3), { timeout: 3_000 });
+    expect(server.of('add').map((c) => c.password)).toEqual(['satu', 'satu', 'dua']);
+    expect(server.of('add')[1]?.id).toBe(server.of('add')[0]?.id);
+  });
+
+  test('sesudah dibalas, stiker yang sama tidak dikirim lagi', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
+    await waitFor(() => expect(server.of('add')).toHaveLength(1));
+    act(() => {
+      server.stream().send('snapshot', {
+        ...SNAPSHOT,
+        rows: [
+          { id: 1, username: 'admin', password: PASSWORD, source: 'ocr-phone', state: 'waiting' },
+        ],
+      });
+      server.stream().send('reply', { commandId: server.of('add')[0]?.id, result: 'ok' });
+    });
+    await screen.findByText(/· 1 antrean/);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(server.of('add')).toHaveLength(1);
+  });
+
+  test('QR komputer dipindai lalu tersambung', async () => {
+    const server = fakeServer();
+    vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+    const text = `https://qc.example/ocr-scan?code=${'k'.repeat(43)}`;
+    renderPage({
+      createBarcodeEngine: async () => ({
+        kind: 'native',
+        detect: async () => [text],
+        detectCodes: async () => [{ text, format: 'qr_code', box: null }],
+      }),
+    });
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Scan QR di layar komputer' }));
+    await screen.findByText('PC Lain', undefined, { timeout: 3_000 });
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+  });
+
+  test('diputus komputer: bukti dibuang dan kembali ke daftar', async () => {
+    const server = fakeServer();
+    localStorage.setItem(
+      PHONE_TARGET_KEY,
+      JSON.stringify({ computerId: 'pc-2', name: 'PC Lain', proof: 'bukti' }),
+    );
     renderPage();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Mulai scan' }));
-    await waitFor(() => expect(results()).not.toBeNull());
-    expect(JSON.stringify(setItem.mock.calls)).not.toContain('A0B1X9K2');
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    act(() => server.stream().send('disconnected'));
+    await screen.findByText(/Komputer memutus sambungan/);
+    expect(localStorage.getItem(PHONE_TARGET_KEY)).toBeNull();
+    expect(server.stream().aborted).toBe(true);
   });
 
-  test('kandidat yang diketuk ditandai manual', async () => {
-    let calls = 0;
-    renderPage(vi.fn(async () => (calls++ === 0 ? WORDS : [])));
-    const user = userEvent.setup();
+  test('kode dari tautan diklaim sekali lalu dibuang dari alamat', async () => {
+    const server = fakeServer();
+    const onCodeUsed = vi.fn();
+    renderPage({ code: 'k'.repeat(43), onCodeUsed });
+    await screen.findByText('PC Lain');
+    expect(onCodeUsed).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(PHONE_TARGET_KEY)).toContain('bukti');
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    expect(server.stream().url).toContain('linkId=link-2');
+  });
+
+  test('klaim gagal menulis kode habis', async () => {
+    const server = fakeServer();
+    server.claim.status = 404;
+    renderPage({ code: 'k'.repeat(43) });
+    await screen.findByText('Kode habis, scan QR lagi.');
+    expect(screen.getByRole('button', { name: 'Scan QR di layar komputer' })).toBeDefined();
+  });
+
+  test('linkId komputer yang dipilih diingat dan dikirim pada aliran', async () => {
+    const server = fakeServer();
+    await connect(server);
+    expect(server.stream().url).toContain('linkId=link-1');
+    expect(localStorage.getItem(PHONE_TARGET_KEY)).toContain('link-1');
+  });
+
+  test('komputer menyambung ulang: kamera ponsel dilaporkan lagi', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
     await user.click(screen.getByRole('button', { name: 'Mulai scan' }));
-    await user.click(await screen.findByRole('button', { name: /admin \// }));
-    await waitFor(() => expect(results()).not.toBeNull());
-    expect(results()?.textContent).toContain('dipilih manual');
+    await waitFor(() => expect(server.of('camera')).toHaveLength(1));
+    // Sudah dibalas, jadi bukan pengiriman ulang biasa.
+    act(() =>
+      server.stream().send('reply', { commandId: server.of('camera')[0]?.id, result: 'ok' }),
+    );
+    await screen.findAllByText('Diterima komputer');
+    act(() => server.stream().send('ready'));
+    act(() => server.stream().send('snapshot', SNAPSHOT));
+    await waitFor(() => expect(server.of('camera')).toHaveLength(2), { timeout: 3_000 });
+    expect(server.of('camera')[1]).toMatchObject({ open: true });
+  });
+
+  test('balasan stale menyebut baris yang sedang dipakai', async () => {
+    const server = fakeServer();
+    const user = await connect(server);
+    await addManual(user, 'satu');
+    await waitFor(() => expect(server.of('add')).toHaveLength(1));
+    act(() =>
+      server.stream().send('reply', { commandId: server.of('add')[0]?.id, result: 'stale' }),
+    );
+    await screen.findByText(/sedang dipakai/);
   });
 });

@@ -627,15 +627,32 @@ Spek: `docs/superpowers/specs/2027-01-01-serial-pencatat-dan-catat-ulang-design.
 | PC8 | Sunting draft lalu langsung tutup tab, buka lagi | Suntingan terakhir ada |
 | PC9 | Buka halaman laporan publik untuk serial yang disimpan orang lain dari pencatat | Tidak ada nama penyimpan |
 
-## Halaman uji OCR Scan di ponsel, Gerbang 1 (2027-01-02)
+## OCR Scan di ponsel tersambung ke komputer, Gerbang 1 (2027-01-02; BELUM diuji)
 
-Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §10. Jalankan di Android (Chrome) **dan** iPhone (Safari) lewat HTTPS, dengan akun berizin `countrylock: view`. Catat model ponsel, perkiraan lama baca (stopwatch bila ragu), ukuran bingkai, dan milidetik per bingkai yang tampil di bawah kamera.
+Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §3, §6, §10. Jalankan di Android (Chrome) **dan** iPhone (Safari) lewat HTTPS, dengan akun berizin `countrylock: view`. Komputer: desktop berjembatan 33, sudah masuk, halaman Country Lock terbuka, saklar OCR Scan menyala. Catat model ponsel, perkiraan lama baca (stopwatch bila ragu), ukuran bingkai, dan milidetik per bingkai yang tampil di bawah kamera. OS1-OS6 memakai komputer dengan akun yang sama.
 
 | # | Langkah | Hasil yang diharapkan |
 |---|---|---|
-| OS1 | Menu > Operasional > OCR Scan > Mulai scan, izinkan kamera | Model termuat dengan persen, lalu kamera belakang tampil |
-| OS2 | Jauhkan dari teks, lalu arahkan ke satu stiker yang jelas | Hasil masuk daftar dalam **5 detik** atau kurang; username dan password sama dengan stiker |
-| OS3 | Catat hasil segera (hilang bila halaman dimuat ulang). Ketuk "Hapus hasil" di bawah kamera, ulangi OS2 sepuluh kali dengan beberapa stiker dan pencahayaan | Catat berapa yang lulus 5 detik dan berapa yang salah baca |
-| OS4 | Stiker dengan label selain `User`/`Password` | Atur "Format label"; hasil terbaca |
-| OS5 | Tombol kembali ponsel saat kamera terbuka | Kamera mati, kembali ke daftar hasil |
-| OS6 | Muat ulang halaman | Daftar hasil kosong |
+| OS1 | Menu > Operasional > OCR Scan, pilih komputer, Mulai scan, izinkan kamera | Terhubung; model termuat dengan persen, lalu kamera belakang tampil; komputer beralih ke sumber Ponsel dan menulis "sedang membaca" |
+| OS2 | Jauhkan dari teks, lalu arahkan ke satu stiker yang jelas | Baris "OCR ponsel" masuk antrean di ponsel dan komputer dalam **5 detik** atau kurang; username dan password sama dengan stiker |
+| OS3 | Hapus baris hasil dari antrean, lalu ulangi OS2 sepuluh kali dengan beberapa stiker dan pencahayaan | Catat berapa yang lulus 5 detik dan berapa yang salah baca |
+| OS4 | Pilih Merk di komputer; stiker dengan label selain `User`/`Password`; atur "Format label" di ponsel | Format tersimpan di komputer untuk Merk itu; hasil terbaca |
+| OS5 | Tombol kembali ponsel saat kamera terbuka | Kamera mati, kembali ke antrean bersama |
+| OS6 | Muat ulang halaman ponsel | Tersambung lagi sendiri dan antrean dari komputer tampil utuh |
+| OS7 | Akun ponsel beda: di komputer tekan Kode QR, di ponsel "Scan QR di layar komputer" | Terhubung; dialog QR di komputer menutup |
+| OS8 | Ponsel belum masuk: buka QR dengan kamera bawaan, masuk dengan Google | Kembali ke `/ocr-scan` dan terhubung |
+| OS9 | Pakai QR yang sudah dipakai atau lewat 2 menit | "Kode habis, scan QR lagi." |
+| OS10 | Ponsel kedua menyambung ke komputer yang sama, saat kamera ponsel pertama terbuka | Yang pertama: kamera tertutup, "Diambil alih ponsel lain", ada "Sambungkan lagi" |
+| OS11 | Komputer tekan Putuskan | Ponsel diberi tahu dan lupa komputer itu, juga pada akun yang sama |
+| OS11b | Kunci layar ponsel (akun sama), komputer tekan Putuskan, lalu buka kunci ponsel | Ponsel tidak tersambung diam-diam: "Komputer memutus sambungan" dan kembali ke daftar |
+| OS12 | Restart server dengan ponsel beda akun tersambung; ulangi sesudah Putuskan | Sebelum Putuskan tersambung lagi sendiri; sesudah Putuskan tidak tersambung tanpa QR baru |
+| OS13 | Muat ulang halaman Country Lock di komputer (tersambung lagi dalam 10 detik) | Ponsel tetap "Terhubung" dan menerima antrean baru; perintah yang dikirim di sela itu dikirim ulang |
+| OS13b | Tutup aplikasi komputer lebih dari 10 detik, lalu buka lagi | Ponsel "Menyambungkan lagi", lalu "Komputer offline atau sambungan sudah diputus..."; tersambung lagi sendiri saat komputer kembali |
+| OS14 | Saat kamera ponsel terbuka, pilih Kamera komputer di desktop; lalu di ponsel "Ambil alih" | Kamera ponsel tertutup dengan "Kamera komputer sedang dipakai"; Ambil alih mengembalikan sumber ke Ponsel |
+| OS15 | Matikan jaringan ponsel, ketik satu kredensial yang huruf-hurufnya mirip (mis. berisi 0/O), nyalakan lagi | "Mengirim", lalu masuk sekali saja; baris tidak mendapat percobaan huruf mirip |
+| OS16 | Ubah dan hapus baris dari ponsel, termasuk baris yang sedang dipakai inject | Antrean sama di kedua sisi; baris yang sedang dipakai tidak berubah (catat pesan yang tampil) |
+| OS17 | Cabut izin `countrylock` akun ponsel saat terhubung | Perintah ditolak; dalam sekitar 5 menit aliran ditutup dan ponsel menulis "Tidak diizinkan" |
+| OS18 | Antrean lebih dari 100 baris | Ponsel menulis "N baris lain hanya di komputer" |
+| OS19 | Keluar akun di ponsel yang tersambung, masuk dengan akun lain, buka `/ocr-scan` | Daftar komputer tampil; komputer akun lama tidak diingat |
+| OS20 | Satu akun: buka komputer ke-4, lalu ponsel ke-6 | Keduanya tidak tersambung ("Menyambungkan lagi" di ponsel); yang sudah tersambung tidak terganggu |
+| OS21 | Matikan paksa jaringan satu dari 3 komputer, segera sambungkan komputer ke-4 | Catat berapa lama sampai komputer ke-4 diterima (aliran mati masih dihitung sampai server mengetahuinya) |
