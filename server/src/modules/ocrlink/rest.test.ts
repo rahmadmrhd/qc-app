@@ -502,7 +502,9 @@ describe('rute REST dan SSE ocrLink', () => {
 
       // Periksa log, audit_log, dan rate_limits
       expect(captured.join('\n')).not.toContain(sentinel);
-      const auditRows = await env.DB.prepare('SELECT target, `before`, `after` FROM audit_log').all<{
+      const auditRows = await env.DB.prepare(
+        'SELECT target, `before`, `after` FROM audit_log',
+      ).all<{
         target: string;
       }>();
       expect(JSON.stringify(auditRows.results)).not.toContain(sentinel);
