@@ -21,7 +21,7 @@ Halaman disamakan dengan Impor Barang Masuk (kartu, lencana, pemeriksaan tipe), 
 - Edit hanya mengubah data yang diimpor, bukan berkas asli. Edit disimpan menurut tab, nomor baris Excel, dan kolom asli. Mengedit sel membuang nilai angka mentah sel itu, sehingga teks baru yang dipakai.
 - **Angka:** sel angka Excel dan Google Spreadsheet dibaca dari **nilai mentahnya**, bukan tampilan sel, dan tabel menampilkan angka lengkap (permintaan pemilik produk 2027-01-01; pembacaan ini sudah dilakukan `resolveNumericMeta`). Yang tetap ditahan: teks notasi ilmiah yang memang tersimpan di berkas (mis. CSV berisi `4.50E+11`, digitnya sudah hilang) dan angka di atas 15 digit (Excel hanya menyimpan 15 digit).
 - `-` dan `N/A` dianggap kosong di SN 1 dan SN 2.
-- **Tanggal** angka Excel tampil sebagai `YYYY-MM-DD` agar salin-tempel tidak menukar hari dan bulan. Baris baru di sel serial tampil sebagai " / " (editor satu baris akan membuangnya).
+- **Tanggal** angka Excel tampil sebagai `YYYY-MM-DD` di kolom berperan Tanggal uji, dan di kolom Abaikan yang selnya berformat tanggal, agar salin-tempel tidak menukar hari dan bulan. Kolom lain (Catatan, Tipe, Sample) menampilkan teks yang disimpan. Baris baru tampil sebagai " / " di sel serial dan sebagai spasi di sel lain (editor satu baris akan membuangnya).
 - **Tempelan selalu dibaca sebagai teks**, bukan HTML, karena pengurai HTML library menjalankan skrip dari halaman asal salinan.
 
 Masalah di Langkah 1: notasi ilmiah, angka di atas 15 digit, dua nomor dalam satu sel, nomor tidak sah, tanggal tidak sah, catatan terlalu panjang, serial ganda (SN 1 dan tanggal sama). Baris tanpa SN 1 dan SN 2 dilewati dan tidak menahan.
@@ -70,7 +70,8 @@ Serial ganda diperiksa ulang atas **nomor final** (SN 2 yang diabaikan tidak iku
 - Setiap keputusan **menampilkan hasilnya**: SN 2 yang diketik tampil di bawah SN 1; "Ubah" membuka lagi isian berisi nilainya; lencana menyebut keputusannya ("SN 2 diisi", "Ditukar", "Tetap di RTL", "Pindah ke DST"). Jangan hanya "Sudah diputuskan".
 - SN 2 ketikan yang tidak sah, sama dengan SN 1, atau ganda tetap menahan.
 - Mengedit baris atau mengganti tipe menghapus keputusan dan status abaikan baris itu.
-- Tanggal sama di BU lain: pilihan per serial dan pilihan untuk semua tetap ada.
+- Mengganti peran kolom membatalkan "Pakai apa adanya" pada baris yang SN 1 atau SN 2-nya berubah. "Abaikan" hanya batal bila nomor pengenal baris berubah (SN 1, atau SN 2 bila SN 1 kosong), jadi memetakan SN 2 tidak menghidupkan lagi baris yang diabaikan.
+- Tanggal sama di BU lain: pilihan per serial dan pilihan untuk semua tetap ada. Memperbaiki satu baris tidak menghapus pilihan baris lain; hanya pilihan untuk semua yang direset.
 
 - Baris yang ditolak pratinjau (laporan rusak terbuka, serial Rusak, dan sejenisnya) atau tidak cocok dengan Barang Masuk juga menahan; satu-satunya aksi: Abaikan.
 - Baris tanpa tipe saat Tipe default kosong tampil sebagai "(tanpa tipe)" di Pemeriksaan tipe dan menahan sampai dipilih atau diabaikan.
