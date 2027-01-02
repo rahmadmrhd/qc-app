@@ -1,10 +1,13 @@
 import type { ItemDto } from '@shared/contract';
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
+import type { ItemFormInitialValues } from '../lib/use-item-form-controller';
 import { ItemFormDialog } from './item-form-dialog';
 
 export interface ItemCreateRequest {
   /** Membatasi BU dialog (mis. irisan hak modul lain); kosong = semua BU yang boleh diedit pengguna. */
   allowedBuIds?: readonly string[] | undefined;
+  /** Isian awal dialog (mis. nama tipe dari file impor). */
+  initialValues?: ItemFormInitialValues | undefined;
   /** Dipanggil dengan item yang tersimpan; dialog menutup sendiri. */
   onCreated: (item: ItemDto) => void;
 }
@@ -31,6 +34,7 @@ export function ItemCreateHost({ children }: { children: ReactNode }) {
             if (!next) setRequest(null);
           }}
           allowedBuIds={request.allowedBuIds}
+          initialValues={request.initialValues}
           onCreated={request.onCreated}
         />
       ) : null}

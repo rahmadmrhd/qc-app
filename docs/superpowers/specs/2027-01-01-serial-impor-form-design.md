@@ -45,7 +45,9 @@ Tabel di desktop, kartu di ponsel: tipe di file, jumlah serial, tipe di sistem, 
 | Ada di beberapa merk | saran per merk, Pilih tipe yang ada, Abaikan | ya |
 
 - "Samakan nama" mengubah nama tipe di seluruh sistem, jadi pakai dialog konfirmasi. Hanya bagi `item: edit` pada semua BU item; selain itu tombol nonaktif dengan alasan.
-- "Buat tipe" membuka `ItemFormDialog` dengan aturan `serialItemCreateAccess`.
+- "Buat tipe" membuka `ItemFormDialog` dengan aturan `serialItemCreateAccess`, **nama tipe dari file sudah terisi** di field Tipe. Tanpa hak, tombol nonaktif dengan alasan.
+- Tabel, saran, dan dialognya **komponen yang sama dengan Barang Masuk** (`web/src/modules/item/components/type-check.tsx`): "Pilih tipe yang ada" membuka dialog berisi field "Tipe di sistem" dan "Saran tipe mirip". Keputusan pemilik produk 2027-01-02; alasan: tampilan dan cara kerja kedua form harus sama. Menggantikan field sebaris dan "Buat tipe" tanpa nama terisi.
+- Memilih saran atau menautkan tipe tidak menggeser posisi gulir: tabel tetap terpasang selama data baru dimuat (berlaku juga di Barang Masuk; permintaan pemilik produk 2027-01-02).
 - Pemetaan hanya berlaku selama impor itu, tidak disimpan.
 
 ### 3.2 Nomor seri menurut jumlah serial per unit

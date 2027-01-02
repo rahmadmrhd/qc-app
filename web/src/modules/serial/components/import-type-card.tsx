@@ -1,27 +1,26 @@
 import type { ItemDto, SerialTypeCheckDto } from '@shared/contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Unlink } from 'lucide-react';
+import { Pencil, Unlink } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { MobileCard } from '@/components/mobile/mobile-card';
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { serialItemCreateAccess } from '@/lib/link-access';
 import { renameItemModel } from '@/modules/arrival/lib/rename-item';
 import { meQueryOptions } from '@/modules/auth/queries';
 import { useItemCreate } from '@/modules/item/components/item-create-host';
-import { SerialItemPicker } from './serial-item-picker';
+import {
+  MapItemDialog,
+  MissingTypeActions,
+  RenameNamePreview,
+  RenameTypeDialog,
+  TypeCheckCard,
+  type TypeCheckRow,
+  TypeCheckTable,
+} from '@/modules/item/components/type-check';
+import { serialItemOptionsQueryOptions } from '../queries';
 
 export interface PickedItem {
   itemId: string;
@@ -57,6 +56,46 @@ const ORDER: Record<TypeRow['status'], number> = {
   match: 4,
 };
 
+/** Isi dialog "Pilih tipe yang ada": pencarian Tipe dari `serials.itemOptions`. */
+function MapExistingTypeDialog({
+  row,
+  name,
+  onClose,
+  onMap,
+}: {
+  row: TypeRow | null;
+  name: string;
+  onClose: () => void;
+  onMap: (row: TypeRow, item: PickedItem) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const { data, isFetching } = useQuery({
+    ...serialItemOptionsQueryOptions(search.trim()),
+    enabled: row !== null,
+  });
+
+  return (
+    <MapItemDialog
+      open={row !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      fieldId="serial-import-map-item"
+      noun="tipe"
+      subject={name}
+      suggestions={(row?.suggestions ?? []).map((s) => ({ itemId: s.itemId, name: s.label }))}
+      items={(data?.items ?? []).map((item) => ({ id: item.id, label: item.label }))}
+      loading={isFetching && data === undefined}
+      hasMore={data?.nextCursor != null}
+      search={search}
+      onSearchChange={setSearch}
+      onMap={(itemId, itemLabel) => {
+        if (row) onMap(row, { itemId, itemLabel });
+      }}
+    />
+  );
+}
+
 /** Kartu "Pemeriksaan tipe" di langkah 2 impor Serial Number. */
 export function ImportTypeCard({
   rows,
@@ -73,12 +112,12 @@ export function ImportTypeCard({
   /** Data Tipe di server berubah (samakan nama atau buat tipe). */
   onChanged: () => void;
 }) {
-  const desktop = useIsDesktop();
   const queryClient = useQueryClient();
   const me = useQuery(meQueryOptions()).data;
   const create = serialItemCreateAccess(me);
   const itemCreate = useItemCreate();
   const [renaming, setRenaming] = useState<TypeRow | null>(null);
+  const [mapping, setMapping] = useState<TypeRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   // Dialog "Tambah tipe" hidup di luar form; jawabannya memakai pemanggil terbaru.
@@ -113,11 +152,32 @@ export function ImportTypeCard({
       </Badge>
     ) : (
       <Badge color={STATUS[row.status].color} variant="soft">
-        {STATUS[row.status].label}
+        {row.status === 'mapped' && row.item
+          ? `Dipetakan ke ${row.item.itemLabel}`
+          : STATUS[row.status].label}
       </Badge>
     );
 
-  function actions(row: TypeRow) {
+  function pick(row: TypeRow, item: PickedItem) {
+    onPick(row.key, item);
+    toast.success(`Tipe ${nameOf(row)} dipetakan ke ${item.itemLabel}`);
+  }
+
+  function createItem(row: TypeRow) {
+    itemCreate.open({
+      allowedBuIds: create.allowedBuIds,
+      initialValues: { model: row.text },
+      onCreated: (item: ItemDto) => {
+        latest.current.onPick(row.key, {
+          itemId: item.id,
+          itemLabel: `${item.brand} ${item.model}`,
+        });
+        latest.current.onChanged();
+      },
+    });
+  }
+
+  function actions(row: TypeRow, fullWidth: boolean) {
     const name = nameOf(row);
     if (row.ignored) {
       return (
@@ -142,6 +202,7 @@ export function ImportTypeCard({
             size="sm"
             variant="outline"
             color="warning"
+            className={fullWidth ? 'w-full' : undefined}
             disabled={disabled || !row.canRename}
             aria-label={`Samakan nama ${name}`}
             onClick={() => {
@@ -165,9 +226,13 @@ export function ImportTypeCard({
           size="sm"
           variant="outline"
           color="secondary"
+          className={fullWidth ? 'w-full' : undefined}
           disabled={disabled}
           aria-label={`Lepas ${name}`}
-          onClick={() => onPick(row.key, null)}
+          onClick={() => {
+            onPick(row.key, null);
+            toast.success(`Pemetaan tipe ${name} dilepas`);
+          }}
         >
           <Unlink className="size-3.5" aria-hidden />
           Lepas
@@ -176,64 +241,17 @@ export function ImportTypeCard({
     }
     if (row.status === 'match') return null;
     return (
-      <div className="space-y-2">
-        {row.suggestions.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Saran:</span>
-            {row.suggestions.map((suggestion) => (
-              <Button
-                key={suggestion.itemId}
-                type="button"
-                size="sm"
-                variant="soft"
-                color="info"
-                disabled={disabled}
-                onClick={() =>
-                  onPick(row.key, { itemId: suggestion.itemId, itemLabel: suggestion.label })
-                }
-              >
-                {suggestion.label}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-        <SerialItemPicker
-          id={`serial-import-item-${row.key}`}
-          label={`Tipe untuk "${name}"`}
-          hideLabel
-          disabled={disabled}
-          value={{ itemId: '', itemLabel: '' }}
-          onChange={(value) => value && onPick(row.key, value)}
-        />
-        <div className="flex flex-wrap gap-1.5">
-          {row.status === 'missing' &&
-          row.key !== '' &&
-          create.canCreate &&
-          itemCreate.available ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              color="info"
-              disabled={disabled}
-              aria-label={`Buat tipe ${name}`}
-              onClick={() =>
-                itemCreate.open({
-                  allowedBuIds: create.allowedBuIds,
-                  onCreated: (item: ItemDto) => {
-                    latest.current.onPick(row.key, {
-                      itemId: item.id,
-                      itemLabel: `${item.brand} ${item.model}`,
-                    });
-                    latest.current.onChanged();
-                  },
-                })
-              }
-            >
-              <Plus className="size-3.5" aria-hidden />
-              Buat tipe
-            </Button>
-          ) : null}
+      <MissingTypeActions
+        suggestions={row.suggestions.map((s) => ({ itemId: s.itemId, name: s.label }))}
+        onSuggestion={(itemId, itemLabel) => pick(row, { itemId, itemLabel })}
+        onChoose={() => setMapping(row)}
+        onCreate={row.status === 'missing' && row.key !== '' ? () => createItem(row) : undefined}
+        createDisabled={!create.canCreate || !itemCreate.available}
+        createReason="Butuh izin ubah Tipe untuk membuat tipe baru."
+        disabled={disabled}
+        fullWidth={fullWidth}
+        nameFor={name}
+        extra={
           <Button
             type="button"
             size="sm"
@@ -245,104 +263,93 @@ export function ImportTypeCard({
           >
             Abaikan
           </Button>
-        </div>
-      </div>
+        }
+      />
     );
   }
 
+  const missing = count('missing') + count('multi');
+  const warn = count('warn');
+  const tableRows: TypeCheckRow[] = sorted.map((row) => ({
+    key: row.key,
+    name: nameOf(row),
+    cells: [row.count],
+    itemName: row.item?.itemLabel ?? null,
+    badge: <span key="status">{badge(row)}</span>,
+    tone: row.ignored
+      ? undefined
+      : row.status === 'missing' || row.status === 'multi'
+        ? 'error'
+        : row.status === 'warn'
+          ? 'warn'
+          : undefined,
+    actions: (fullWidth) => actions(row, fullWidth),
+    subtitle: [
+      `${row.count} serial`,
+      ...(row.item ? [`di sistem: ${row.item.itemLabel}`] : []),
+    ].join(' · '),
+  }));
+
   return (
-    <section aria-label="Pemeriksaan tipe" className="rounded-lg border bg-card">
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
-        <h2 className="text-sm font-semibold">Pemeriksaan tipe</h2>
-        <Badge color="success" variant="soft">
-          {count('match')} cocok
-        </Badge>
-        {count('mapped') > 0 ? (
-          <Badge color="info" variant="soft">
-            {count('mapped')} dipetakan
-          </Badge>
-        ) : null}
-        {count('warn') > 0 ? (
-          <Badge color="warning" variant="soft">
-            {count('warn')} peringatan
-          </Badge>
-        ) : null}
-        {count('missing') + count('multi') > 0 ? (
-          <Badge color="destructive" variant="soft">
-            {count('missing') + count('multi')} perlu dipilih
-          </Badge>
-        ) : null}
-      </header>
-
-      {desktop ? (
-        <div className="overflow-x-auto p-3">
-          <table className="w-full border-separate border-spacing-0 text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted-foreground">
-                {['Tipe di file', 'Serial', 'Tipe di sistem', 'Status', 'Aksi'].map((title) => (
-                  <th key={title} className="border-b px-2.5 py-2 font-medium">
-                    {title}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((row) => (
-                <tr key={row.key} className="align-top">
-                  <td className="border-b px-2.5 py-2 break-all">{nameOf(row)}</td>
-                  <td className="border-b px-2.5 py-2 tabular-nums">{row.count}</td>
-                  <td className="border-b px-2.5 py-2">{row.item?.itemLabel ?? '—'}</td>
-                  <td className="border-b px-2.5 py-2">{badge(row)}</td>
-                  <td className="border-b px-2.5 py-2">{actions(row)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <ul className="space-y-2 p-3">
-          {sorted.map((row) => (
-            <MobileCard
-              key={row.key}
-              title={nameOf(row)}
-              badges={[<span key="status">{badge(row)}</span>]}
-              meta={[
-                { id: 'count', label: 'Serial', value: row.count },
-                { id: 'item', label: 'Tipe di sistem', value: row.item?.itemLabel ?? '—' },
-              ]}
-              footer={actions(row)}
-            />
-          ))}
-        </ul>
-      )}
-
-      <AlertDialog
-        open={renaming !== null}
-        onOpenChange={(open) => {
-          if (!open && !busy) setRenaming(null);
-        }}
+    <>
+      <TypeCheckCard
+        counts={{ match: count('match'), mapped: count('mapped'), warn, missing }}
+        missingLabel="perlu dipilih"
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Samakan nama tipe?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Nama {renaming?.item?.itemLabel} diubah menjadi "{renaming?.text}" di seluruh sistem,
-              bukan hanya untuk impor ini.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {renameError ? (
-            <p role="alert" className="text-sm text-destructive-text">
-              {renameError}
-            </p>
-          ) : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel>
-            <Button type="button" color="warning" disabled={busy} onClick={() => void rename()}>
-              Samakan nama
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </section>
+        {missing > 0 ? (
+          <Alert color="destructive">
+            <AlertTitle>{missing} tipe belum ada atau belum dipilih</AlertTitle>
+            <AlertDescription>
+              Impor belum bisa disimpan. Pilih tipe yang sudah ada, buat tipe baru, atau abaikan
+              lewat tombol di bawah.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {warn > 0 ? (
+          <Alert color="warning">
+            <AlertTitle>{warn} tipe berbeda penulisan dengan tipe di sistem</AlertTitle>
+            <AlertDescription>
+              Tetap bisa disimpan. Gunakan &ldquo;Samakan nama&rdquo; agar penulisan tipe mengikuti
+              file.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <TypeCheckTable
+          nameTitle="Tipe di file"
+          columns={[{ id: 'serial', title: 'Serial', align: 'right' }]}
+          rows={tableRows}
+          pinned={rows.filter((row) => row.status !== 'match').length}
+          noun="tipe"
+        />
+      </TypeCheckCard>
+
+      <MapExistingTypeDialog
+        row={mapping}
+        name={mapping ? nameOf(mapping) : ''}
+        onClose={() => setMapping(null)}
+        onMap={pick}
+      />
+
+      <RenameTypeDialog
+        open={renaming !== null}
+        title="Samakan nama tipe?"
+        description="Nama tipe di sistem akan diubah mengikuti penulisan di file."
+        busy={busy}
+        confirmLabel="Terapkan"
+        onClose={() => setRenaming(null)}
+        onConfirm={() => void rename()}
+      >
+        {renaming ? (
+          <div className="space-y-3 text-sm">
+            <RenameNamePreview from={renaming.item?.itemLabel ?? ''} to={renaming.text} />
+            {renameError ? (
+              <Alert color="destructive">
+                <AlertDescription>{renameError}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+        ) : null}
+      </RenameTypeDialog>
+    </>
   );
 }

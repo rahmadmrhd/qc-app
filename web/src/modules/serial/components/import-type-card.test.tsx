@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { meQueryKey } from '@/modules/auth/queries';
+import { pickLink } from '@/test/link-field';
 import { ImportTypeCard, type TypeRow } from './import-type-card';
 
 vi.mock('@/lib/api', async () => ({
@@ -65,7 +66,7 @@ describe('ImportTypeCard', () => {
     for (const text of [
       'Cocok',
       'Beda penulisan',
-      'Dipetakan',
+      'Dipetakan ke Merk C',
       'Belum ada',
       'Ada di beberapa merk',
     ]) {
@@ -76,7 +77,9 @@ describe('ImportTypeCard', () => {
     expect(button('Lepas C')).toBeInTheDocument();
     expect(button('Merk D')).toBeInTheDocument();
     expect(button('Abaikan D')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Tipe untuk "D"' })).toBeInTheDocument();
+    expect(button('Pilih tipe yang ada untuk D')).toBeInTheDocument();
+    // Bentuknya sama dengan Barang Masuk: tanpa field pencarian di baris.
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(button('Satu E')).toBeInTheDocument();
     expect(button('Dua E')).toBeInTheDocument();
     // Baris cocok tidak punya aksi.
@@ -99,6 +102,26 @@ describe('ImportTypeCard', () => {
     await user.click(screen.getByRole('button', { name: 'Batal abaikan E' }));
     expect(handlers.onIgnore).toHaveBeenLastCalledWith('E', false);
     expect(screen.getByText('Diabaikan')).toBeInTheDocument();
+  });
+
+  test('Pilih tipe yang ada membuka dialog, saran tampil, Petakan memanggil pemanggil', async () => {
+    const user = userEvent.setup();
+    const handlers = draw([
+      row({ key: 'D', status: 'missing', suggestions: [item('d', 'Merk D')] }),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Pilih tipe yang ada untuk D' }));
+    expect(screen.getByRole('button', { name: 'Petakan' })).toBeDisabled();
+    await pickLink(screen, /Tipe di sistem/, /Merk D/);
+    expect(handlers.onPick).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Petakan' }));
+    expect(handlers.onPick).toHaveBeenLastCalledWith('D', { itemId: 'd', itemLabel: 'Merk D' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('Buat tipe nonaktif beralasan bila tidak berhak', () => {
+    draw([row({ key: 'D', status: 'missing' })]);
+    expect(button('Buat tipe D')).toBeDisabled();
+    expect(screen.getByText(/Butuh izin/)).toBeInTheDocument();
   });
 
   test('Samakan nama nonaktif beralasan bila tidak berhak', () => {

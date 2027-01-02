@@ -50,9 +50,10 @@ export interface ItemFormLists {
 }
 
 export interface ItemFormInitialValues {
-  brandId: string;
+  /** Kosong = Merk/BU tidak diisi dan tidak dikunci (impor Serial tidak tahu Merk). */
+  brandId?: string | undefined;
   model: string;
-  businessUnitIds: readonly string[];
+  businessUnitIds?: readonly string[] | undefined;
   /** Pcs per kardus awal (mis. dari file Barang Masuk); bawaan 0 = belum diisi. */
   boxSize?: number | undefined;
 }
@@ -117,9 +118,11 @@ export function useItemFormController({
     !item && initialValues
       ? {
           ...baseDefaults,
-          brandId: initialValues.brandId,
+          ...(initialValues.brandId ? { brandId: initialValues.brandId } : {}),
           model: initialValues.model,
-          businessUnitIds: [...initialValues.businessUnitIds],
+          ...(initialValues.businessUnitIds
+            ? { businessUnitIds: [...initialValues.businessUnitIds] }
+            : {}),
           ...(initialValues.boxSize !== undefined ? { boxSize: initialValues.boxSize } : {}),
         }
       : baseDefaults;
