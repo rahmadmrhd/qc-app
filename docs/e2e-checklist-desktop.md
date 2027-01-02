@@ -678,8 +678,20 @@ Spek `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md`. Butu
 | OC1 | Nyalakan saklar OCR Scan, tunjukkan stiker asli tiap Merk ke webcam | Username dan password terbaca, masuk antrean dengan lencana "OCR komputer" |
 | OC2 | Tanpa internet dan tanpa login, ulangi OC1 | Tetap membaca |
 | OC3 | Pasang lewat installer, ulangi OC1 | Model termuat dari aplikasi terpasang, tanpa galat |
-| OC4 | Desktop lama dengan UI baru | Saklar OCR Scan tidak tampil |
+| OC4 | Desktop berjembatan di bawah 32 dengan UI baru | Saklar OCR Scan tidak tampil |
 | OC5 | Panel web disembunyikan, mode Tunggal dan Multi | Panel Kamera OCR tetap tampil |
 | OC6 | Password dengan huruf mirip (mis. 0/O) terbaca salah | Alternatif dicoba; yang berhasil menggantikan password baris |
 | OC7 | Kasus terburuk: bawaan + antrean + diingat + 6 alternatif semuanya ditolak, Mikrotik dan Ubiquiti | Akun perangkat tidak terkunci |
 | OC8 | Stiker yang sudah ditolak tetap di depan kamera | Tidak ada percobaan login baru |
+
+## AG. OCR Scan dari ponsel, sisi komputer (2027-01-02; BELUM diuji)
+
+Spek `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §3, §6, §7. Langkah di ponsel ada di `docs/e2e-checklist.md` (OS1-OS18).
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| AG1 | Pasang lewat installer, masuk, nyalakan OCR Scan, pilih sumber Ponsel | Tanpa panel kamera; status "Belum ada ponsel"; Kode QR aktif dan ponsel dapat tersambung (aliran lewat `app://qc`) |
+| AG2 | Desktop berjembatan 32 dengan UI baru | Saklar dan kamera komputer jalan; pilihan sumber tidak tampil |
+| AG3 | Belum masuk, atau akun tanpa izin `countrylock` | Ponsel nonaktif dengan alasan; Kamera komputer tetap jalan |
+| AG4 | Tutup lalu buka lagi aplikasi | Komputer tetap dikenali ponsel (identitas sama); ponsel menampilkan antrean sesi baru |
+| AG5 | Password dari scan ponsel salah di huruf mirip | Alternatif dicoba seperti hasil kamera komputer |
