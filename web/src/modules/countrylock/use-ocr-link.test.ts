@@ -206,18 +206,25 @@ describe('useOcrLink', () => {
       { ...entry, id: 3, password: 'benar', original: 'salah', state: 'success' },
       // Alternatif huruf mirip yang sudah ditolak sementara barisnya masih berjalan.
       { ...entry, id: 4, password: 'A0B', rejected: ['AOB'], state: 'waiting' },
+      // Password utama sudah ditolak, alternatifnya belum habis.
+      { ...entry, id: 5, password: 'C0D', rejected: ['C0D'], state: 'waiting' },
+      // Sama dengan alternatif ditolak milik baris 4, tetapi sudah menjadi baris sendiri (diketik di komputer).
+      { ...entry, id: 6, password: 'E0F', rejected: ['EOF'], state: 'waiting' },
+      { ...entry, id: 7, password: 'EOF', state: 'waiting' },
     ]);
     const initial = options({ bridge });
     const { server } = await mount(initial);
-    for (const password of ['ditolak', 'menunggu', 'salah', 'AOB']) {
+    for (const password of ['ditolak', 'menunggu', 'salah', 'AOB', 'C0D', 'EOF']) {
       server.stream().send('command', { ...add, id: `i4-${password}`, password, manual: true });
     }
-    await waitFor(() => expect(server.of('replies')).toHaveLength(4));
+    await waitFor(() => expect(server.of('replies')).toHaveLength(6));
     expect(server.of('replies').map((reply) => reply.result)).toEqual([
       'already-rejected',
       'exists',
       'already-rejected',
       'already-rejected',
+      'already-rejected',
+      'exists',
     ]);
     expect(initial.add).not.toHaveBeenCalled();
   });

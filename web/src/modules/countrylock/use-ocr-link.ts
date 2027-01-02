@@ -146,19 +146,23 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
           case 'add': {
             if (command.manual) {
               // `add` menghapus ingatan penolakan dan mencoba ulang di semua perangkat Multi.
-              const known = (await current.bridge.credentials.list()).find(
-                (row) =>
-                  row.username === command.username &&
-                  (row.password === command.password ||
-                    row.original === command.password ||
-                    row.rejected?.includes(command.password)),
+              const rows = (await current.bridge.credentials.list()).filter(
+                (row) => row.username === command.username,
               );
-              if (known) {
-                // Selain password utama baris yang belum ditolak, yang cocok di sini sudah pernah ditolak.
-                return known.state === 'rejected' || known.password !== command.password
-                  ? 'already-rejected'
-                  : 'exists';
+              // Password utama yang persis sama didahulukan dari riwayat baris lain.
+              const same = rows.find((row) => row.password === command.password);
+              if (same) {
+                const rejected =
+                  same.state === 'rejected' ||
+                  (same.state !== 'success' && same.rejected?.includes(command.password));
+                return rejected ? 'already-rejected' : 'exists';
               }
+              // `original` = password yang ditolak sebelum alternatifnya berhasil.
+              const tried = rows.some(
+                (row) =>
+                  row.original === command.password || row.rejected?.includes(command.password),
+              );
+              if (tried) return 'already-rejected';
               await current.add({ username: command.username, password: command.password });
               return 'ok';
             }

@@ -155,7 +155,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Komputer dianggap offline setelah alirannya hilang 10 detik; selama jeda itu ia tetap ada di daftar komputer. Bila komputer menyambung lagi, ponsel yang masih terpasang diberi `ready` lagi agar melaporkan ulang kamera yang terbuka.
 - Aliran yang antrean keluarnya melewati 128 KB (klien berhenti membaca) diputus dan antreannya dibuang; klien menyambung ulang dan mendapat potret utuh.
 - Asumsi yang sudah berlaku di notifikasi dipakai lagi: satu proses server, keadaan di memori, detak 5 detik. Batas koneksinya terpisah dari notifikasi agar tidak saling menutup.
-- Batas koneksi: 500 total, dan per akun 3 komputer serta 5 ponsel. Sambungan di atas batas ditolak, bukan menggusur yang lama (penggusuran membuat keduanya bergantian menyambung); menyambung ulang ke komputer yang sama tidak dihitung (2027-01-02, disetujui pemilik produk; alasan: satu akun tidak boleh menghabiskan slot semua pengguna).
+- Batas koneksi: 500 total, dan per akun 3 komputer serta 5 ponsel. Sambungan di atas batas ditolak, bukan menggusur yang lama (penggusuran membuat keduanya bergantian menyambung); menyambung ulang ke komputer yang sama tidak dihitung; komputer dihitung per komputer, termasuk selama jeda offline (2027-01-02, disetujui pemilik produk; alasan: satu akun tidak boleh menghabiskan slot semua pengguna).
 
 ### 6.4 Batas
 Pesan maks. 64 KB; username 128 dan password 256 karakter tanpa karakter kontrol; antrean yang dikirim maks. 100 baris; 20 pesan per detik per sambungan. Potret yang melebihi 100 baris atau 64 KB dipotong dari belakang, dan ponsel menulis "N baris lain hanya di komputer" (2027-01-02, disetujui pemilik produk).
@@ -166,7 +166,7 @@ Keputusan pelaksanaan 2027-01-02: isian format label (§4) dibatasi sama, Userna
 
 Versi 32 untuk kamera komputer dan **33** (`OCR_LINK_BRIDGE_VERSION`) untuk ponsel; `UI_MIN_BRIDGE_VERSION` tetap 12 (v33: 2027-01-02, disetujui pemilik produk; alasan: v32 sudah ada di `dev` dan menolak asal selain `ocr-computer`). Jembatan di bawah 32 = saklar OCR tidak tampil. Jembatan 32 = saklar dan kamera komputer jalan, sumber Ponsel tidak tampil.
 - `credentials.add` menerima alternatif dan asal.
-- `credentials.list` memuat asal, keadaan, kemajuan alternatif, dan bacaan asal.
+- `credentials.list` memuat asal, keadaan, kemajuan alternatif, bacaan asal, dan password yang sudah ditolak (`rejected`).
 - v33: `ocrLink.identity` (id komputer acak, nama komputer untuk daftar di ponsel, epoch, id sesi antrean) dan `ocrLink.rotate` (epoch baru); `credentials.addScan` menerima asal `ocr-phone`.
 
 Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`, dipakai Tunggal dan Multi. Penguraian teks OCR menjadi pasangan dan hitungan kandidat juga murni dan dipakai komputer dan ponsel, satu definisi.

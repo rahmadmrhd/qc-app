@@ -159,7 +159,6 @@ function stopTimersIfIdle(): void {
 }
 
 /** Komputer dihitung per slot, jadi yang sedang dalam jeda offline tetap memegang tempatnya. */
-/** Komputer dihitung per slot, jadi yang sedang dalam jeda offline tetap memegang tempatnya. */
 function userFull(kind: StreamConn['kind'], email: string): boolean {
   let count = 0;
   if (kind === 'computer') {
