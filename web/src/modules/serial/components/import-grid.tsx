@@ -361,12 +361,26 @@ export default function ImportGrid({
     if (changes.length > 0) onEdit(changes);
   }
 
-  // Enter di dalam sel/editor grid (mulai edit atau commit) tidak boleh men-submit <form> induk.
+  // Ganti tab atau saring baris membuang editor yang terbuka tanpa peristiwa apa pun. Simpan lebih dulu, selagi
+  // grid masih memuat data asalnya. `pointerdown` mendahului `click` yang mengganti data.
+  useEffect(() => {
+    const commit = (event: Event) => {
+      const input = wrapRef.current?.querySelector<HTMLInputElement>('revogr-edit input');
+      if (!input || event.target === input) return;
+      input.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }),
+      );
+    };
+    document.addEventListener('pointerdown', commit, true);
+    return () => document.removeEventListener('pointerdown', commit, true);
+  }, []);
+
+  // Enter di isian editor tidak boleh men-submit <form> induk. Di sel terfokus jangan dicegah: RevoGrid
+  // mengabaikan peristiwa yang sudah dicegah, sehingga editor tidak terbuka.
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'Enter') return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('button')) return;
-    event.preventDefault();
+    if (event.key === 'Enter' && (event.target as HTMLElement).closest('input')) {
+      event.preventDefault();
+    }
   }
 
   return (
