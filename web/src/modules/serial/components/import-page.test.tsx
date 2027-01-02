@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { meQueryKey } from '@/modules/auth/queries';
@@ -711,6 +712,22 @@ describe('SerialImportPage', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Baris pertama adalah judul kolom' }));
     expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
+  }, 60_000);
+
+  test('Abaikan yang batal karena sel disunting atau peran kolom diganti diberi tahu', async () => {
+    const info = vi.spyOn(toast, 'info');
+    const { user } = await toFile('Serial Number,Tipe,Kode\nABC1,X1,K1\nABC2,X1,K2\n');
+    await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));
+    await edit(user, 3, 'FIX2');
+    expect(info).toHaveBeenLastCalledWith('1 baris tidak lagi diabaikan');
+    info.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));
+    await user.click(screen.getByRole('button', { name: 'Jadikan SN 2: Serial Number' }));
+    // SN 1 kosong: nomor pengenal tetap sama, jadi Abaikan bertahan.
+    expect(info).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Jadikan SN 2: Kode' }));
+    expect(info).toHaveBeenLastCalledWith('1 baris tidak lagi diabaikan');
+    info.mockRestore();
   }, 60_000);
 
   test('memetakan SN 2 tidak membatalkan Abaikan', async () => {

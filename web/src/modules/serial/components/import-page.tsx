@@ -10,6 +10,7 @@ import { SERIAL_LIMITS, serialProblem } from '@shared/serials';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { type FormEvent, useDeferredValue, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { ImportStepper } from '@/components/import/import-stepper';
 import { FormPage } from '@/components/page/form-page';
@@ -556,6 +557,13 @@ export function SerialImportPage() {
     reviewed.clear();
   }
 
+  /** Abaikan yang batal sendiri (sel disunting, peran kolom diganti) tidak boleh hilang diam-diam. */
+  function releaseIgnored(update: (prev: ReadonlySet<string>) => ReadonlySet<string>) {
+    const released = ignored.size - update(ignored).size;
+    if (released > 0) toast.info(`${released} baris tidak lagi diabaikan`);
+    setIgnored(update);
+  }
+
   function editCells(changes: CellChange[]) {
     const touched = new Set(changes.map((change) => change.rowKey));
     setEdits((prev) => ({
@@ -569,7 +577,7 @@ export function SerialImportPage() {
       [...prev].some((key) => touched.has(key))
         ? new Set([...prev].filter((key) => !touched.has(key)))
         : prev;
-    setIgnored(untouched);
+    releaseIgnored(untouched);
     setAsIs(untouched);
     forget(touched);
   }
@@ -1007,7 +1015,7 @@ export function SerialImportPage() {
               };
               setAsIs(keep(false));
               // Memetakan SN 2 tidak boleh menghidupkan lagi baris yang sengaja diabaikan.
-              setIgnored(keep(true));
+              releaseIgnored(keep(true));
               setRoles(next);
             }}
             extract={extract}

@@ -16,6 +16,7 @@ Halaman disamakan dengan Impor Barang Masuk (kartu, lencana, pemeriksaan tipe), 
   - sel bisa diedit dan menerima tempelan banyak sel;
   - sel bermasalah berwarna, dengan alasan di kolom "Pemeriksaan";
   - pemilih peran kolom ada di header tabel (menggantikan `ColumnMapping` di halaman ini saja) dan berlaku untuk semua tab menurut judul kolom;
+  - judul `SN`, `SN 1`, `SN1`, dan `No SN 1` ditebak sebagai Serial Number, `SN 2` sebagai SN 2 (keputusan pemilik produk 2027-01-02: sebelumnya `SN 1` harus dipilih manual);
   - filter "Hanya bermasalah".
 - **Tab berkas di bawah tabel:** ganti tampilan per tab, centang ikut diimpor, hari atau bulan tab, jumlah baris dan jumlah masalah.
 - Edit hanya mengubah data yang diimpor, bukan berkas asli. Edit disimpan menurut tab, nomor baris Excel, dan kolom asli. Mengedit sel membuang nilai angka mentah sel itu, sehingga teks baru yang dipakai.
@@ -73,6 +74,7 @@ Serial ganda diperiksa ulang atas **nomor final** (SN 2 yang diabaikan tidak iku
 - SN 2 ketikan yang tidak sah, sama dengan SN 1, atau ganda tetap menahan.
 - Mengedit baris atau mengganti tipe menghapus keputusan dan status abaikan baris itu.
 - Mengganti peran kolom membatalkan "Pakai apa adanya" pada baris yang SN 1 atau SN 2-nya berubah. "Abaikan" hanya batal bila nomor pengenal baris berubah (SN 1, atau SN 2 bila SN 1 kosong), jadi memetakan SN 2 tidak menghidupkan lagi baris yang diabaikan.
+- Bila Abaikan batal sendiri (sel disunting atau ditempel, peran kolom diganti), muncul toast "N baris tidak lagi diabaikan" (keputusan pemilik produk 2027-01-02: jangan hilang diam-diam).
 - Tanggal sama di BU lain: pilihan per serial dan pilihan untuk semua tetap ada. Memperbaiki satu baris tidak menghapus pilihan baris lain; hanya pilihan untuk semua yang direset.
 
 - Baris yang ditolak pratinjau (laporan rusak terbuka, serial Rusak, dan sejenisnya) atau tidak cocok dengan Barang Masuk juga menahan; satu-satunya aksi: Abaikan.
