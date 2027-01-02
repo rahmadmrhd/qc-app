@@ -653,3 +653,6 @@ Spek: `docs/superpowers/specs/2027-01-01-country-lock-ocr-stiker-design.md` §3,
 | OS16 | Ubah dan hapus baris dari ponsel, termasuk baris yang sedang dipakai inject | Antrean sama di kedua sisi; baris yang sedang dipakai tidak berubah (catat pesan yang tampil) |
 | OS17 | Cabut izin `countrylock` akun ponsel saat terhubung | Perintah ditolak; dalam sekitar 5 menit aliran ditutup dan ponsel menulis "Tidak diizinkan" |
 | OS18 | Antrean lebih dari 100 baris | Ponsel menulis "N baris lain hanya di komputer" |
+| OS19 | Keluar akun di ponsel yang tersambung, masuk dengan akun lain, buka `/ocr-scan` | Daftar komputer tampil; komputer akun lama tidak diingat |
+| OS20 | Satu akun: buka komputer ke-4, lalu ponsel ke-6 | Keduanya tidak tersambung ("Menyambungkan lagi" di ponsel); yang sudah tersambung tidak terganggu |
+| OS21 | Matikan paksa jaringan satu dari 3 komputer, segera sambungkan komputer ke-4 | Catat berapa lama sampai komputer ke-4 diterima (aliran mati masih dihitung sampai server mengetahuinya) |

@@ -372,6 +372,24 @@ describe('hub OCR link', () => {
     expect((await phone('a1')).ok).toBe(true);
   });
 
+  test('komputer dalam jeda offline tetap memegang tempatnya dan diterima lagi', () => {
+    const env = fakeEnv({ now: BASE });
+    const open = (computerId: string) =>
+      openComputerStream(env, OWNER_A, {
+        computerId,
+        name: computerId,
+        epoch: 'e',
+        expiresAt: BASE + 600_000,
+      });
+    const first = open('a1');
+    for (const id of ['a2', 'a3']) expect(open(id).ok).toBe(true);
+    if (!first.ok) throw new Error('aliran tidak terbuka');
+    void first.response.body?.cancel();
+    expect(activeOcrStreamCount()).toBe(2);
+    expect(open('a4')).toEqual({ ok: false, reason: 'full' });
+    expect(open('a1').ok).toBe(true);
+  });
+
   test('komputer putus melewati jeda offline -> ponsel menerima offline, tanpa antrean pesan', async () => {
     const clock = { now: BASE };
     const env = fakeEnv(clock);
