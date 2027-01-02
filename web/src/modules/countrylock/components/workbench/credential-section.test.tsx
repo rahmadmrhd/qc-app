@@ -29,6 +29,13 @@ function dialog() {
 }
 
 describe('CredentialSection', () => {
+  test('asal ocr-phone: badge "OCR ponsel" dan huruf mirip bergaris bawah', () => {
+    const rows: CredentialRow[] = [{ id: 1, username: 'op', password: 'AB0', source: 'ocr-phone' }];
+    render(<CredentialSection {...baseProps({ rows })} />);
+    expect(screen.getByText('OCR ponsel')).toBeInTheDocument();
+    expect(screen.getByText('0')).toHaveClass('underline');
+  });
+
   test('merender satu baris per rows[] dengan username DAN password terlihat apa adanya', () => {
     render(<CredentialSection {...baseProps()} />);
     expect(screen.getByText('op1 / Sandi1')).toBeInTheDocument();
