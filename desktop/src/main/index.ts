@@ -110,6 +110,7 @@ import {
 import { forwardNotificationsChanged } from './notify/forward';
 import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
+import { createOcrLinkIdentity } from './ocr-link';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
@@ -478,6 +479,7 @@ function runApp(): void {
       join(userData, 'settings.json'),
       betaServer ? BETA_SERVERS[betaServer] : undefined,
     );
+    const ocrLinkIdentity = createOcrLinkIdentity(settings);
     // Token Bearer: terenkripsi safeStorage bila tersedia; bila tidak, hanya di memori.
     const tokens = createTokenStore(
       join(userData, 'auth.json'),
@@ -1210,6 +1212,7 @@ function runApp(): void {
       router: routerService,
       deviceWeb,
       terminal,
+      ocrLink: ocrLinkIdentity,
       // Terapkan selisih router jump, langkah 3 (jembatan v18): I/O nyata (REST, cadangan berkas) disuntik sama
       // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
       routerSync: {

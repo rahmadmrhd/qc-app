@@ -170,6 +170,10 @@ const bridge: QcBridge = {
     inspect: () => invoke(BRIDGE_CHANNELS.routerPortInspect),
     add: (request) => invoke(BRIDGE_CHANNELS.routerPortAdd, request),
   },
+  ocrLink: {
+    identity: () => invoke(BRIDGE_CHANNELS.ocrLinkIdentity),
+    rotate: () => invoke(BRIDGE_CHANNELS.ocrLinkRotate),
+  },
   credentials: {
     add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
     addScan: (entry) => invoke(BRIDGE_CHANNELS.credentialAddScan, entry),

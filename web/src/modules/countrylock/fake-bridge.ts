@@ -42,6 +42,7 @@ export type FakeOverrides = {
   routerMode?: Partial<QcBridge['routerMode']>;
   routerSetup?: Partial<QcBridge['routerSetup']>;
   routerPort?: Partial<QcBridge['routerPort']>;
+  ocrLink?: Partial<NonNullable<QcBridge['ocrLink']>>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   terminal?: Partial<NonNullable<QcBridge['terminal']>>;
   device?: Partial<QcBridge['device']>;
@@ -365,6 +366,8 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const multiListeners = new Set<(s: MultiSnapshot) => void>();
   let multiState = createFakeMultiSnapshot();
   const credentialAdds: Array<{ username: string; password: string }> = [];
+  let ocrEpoch = 'fake-epoch-1';
+  let ocrRotateSeq = 1;
   let credentialCount = 0;
   // Entri antrean untuk `credentials.list/update/remove` (Task 15): sandi disimpan ASLI apa adanya, sama seperti
   // proses utama nyata (keputusan pemilik produk 2026-12-07).
@@ -792,6 +795,19 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       }),
       add: async () => ({ ok: true as const }),
       ...overrides.routerPort,
+    },
+    ocrLink: {
+      identity: async () => ({
+        computerId: 'fake-computer-1',
+        name: 'PC-FAKE',
+        epoch: ocrEpoch,
+        session: 'fake-session-1',
+      }),
+      rotate: async () => {
+        ocrRotateSeq += 1;
+        ocrEpoch = `fake-epoch-${ocrRotateSeq}`;
+      },
+      ...overrides.ocrLink,
     },
     credentials: {
       add: async (cred) => {

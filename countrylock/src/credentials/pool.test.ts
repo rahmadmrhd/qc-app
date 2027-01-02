@@ -218,6 +218,22 @@ describe('OCR scan dan huruf mirip (Task 5)', () => {
     expect(s.entries()).toEqual([]);
   });
 
+  test('addScan menerima sumber ocr-phone dan menolak sumber lain', () => {
+    const s = createCredentialStore(() => 10);
+    const res = s.addScan(scan({ password: 'B02', source: 'ocr-phone' }), 10);
+    expect(res).toEqual({ outcome: 'added', id: 1 });
+    expect(s.entries()[0]?.source).toBe('ocr-phone');
+    expect(s.addScan(scan({ password: 'C03', source: 'manual' as never }), 10)).toEqual({
+      outcome: 'invalid',
+      id: 0,
+    });
+    expect(s.addScan(scan({ password: 'D04', source: 'lain' as never }), 10)).toEqual({
+      outcome: 'invalid',
+      id: 0,
+    });
+    expect(s.entries()).toHaveLength(1);
+  });
+
   test('addScan exists: baris sama up to similar tidak ditambah; bacaan beda menjadi alternatives[0] kecuali bila sudah success', () => {
     const s = createCredentialStore(() => 10);
     const first = s.addScan(scan({ password: 'A01' }), 0);
