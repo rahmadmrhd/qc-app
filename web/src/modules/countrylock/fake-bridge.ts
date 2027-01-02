@@ -9,6 +9,7 @@ import type {
   BundleDto,
   BundleStatus,
   CatalogStatus,
+  CredentialListDto,
   DeviceWebStatus,
   DeviceWebTarget,
   InjectedEvent,
@@ -94,8 +95,8 @@ export interface FakeBridge extends QcBridge {
    * Entri antrean kredensial yang dibaca `credentials.list` (Task 15, jembatan v17; sandi ASLI apa adanya seperti
    * proses utama nyata). Tes dapat menaruh entri langsung lewat `setCredentialEntries` tanpa lewat `credentials.add`.
    */
-  readonly credentialEntries: Array<{ id: number; username: string; password: string }>;
-  setCredentialEntries(entries: Array<{ id: number; username: string; password: string }>): void;
+  readonly credentialEntries: CredentialListDto[];
+  setCredentialEntries(entries: CredentialListDto[]): void;
   /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
   readonly bundleCalls: { get: number; apply: number; sync: number; status: number };
   /** Nilai `force` tiap panggilan `bundle.sync` menurut urutan (tombol manual = true, halaman dibuka = false). */
@@ -367,7 +368,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let credentialCount = 0;
   // Entri antrean untuk `credentials.list/update/remove` (Task 15): sandi disimpan ASLI apa adanya, sama seperti
   // proses utama nyata (keputusan pemilik produk 2026-12-07).
-  const credentialEntries: Array<{ id: number; username: string; password: string }> = [];
+  const credentialEntries: CredentialListDto[] = [];
   let nextCredentialEntryId = 1;
   const credentialListeners = new Set<(s: { count: number }) => void>();
   const setCredentialCount = (count: number) => {
@@ -797,6 +798,18 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         credentialAdds.push({ ...cred });
         credentialEntries.push({ id: nextCredentialEntryId++, ...cred });
         setCredentialCount(credentialCount + 1);
+      },
+      addScan: async (entry) => {
+        if (entry.username.trim() === '' || entry.password === '') return 'invalid' as const;
+        credentialEntries.push({
+          id: nextCredentialEntryId++,
+          username: entry.username,
+          password: entry.password,
+          source: entry.source,
+          state: 'waiting',
+        });
+        setCredentialCount(credentialCount + 1);
+        return 'added' as const;
       },
       status: async () => ({ count: credentialCount }),
       list: async () => credentialEntries.map((e) => ({ ...e })),

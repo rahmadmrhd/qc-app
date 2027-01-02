@@ -234,7 +234,7 @@ async function runSmokeUi(): Promise<void> {
   }, SMOKE_UI_TIMEOUT_MS);
   try {
     await app.whenReady();
-    protocol.handle(APP_SCHEME, createAppHandler(uiRoot()));
+    protocol.handle(APP_SCHEME, createAppHandler(uiRoot(), undefined, undefined, uiRoot()));
     lockDownSession();
     const win = createMainWindow({
       preloadPath: PRELOAD_PATH,
@@ -594,9 +594,14 @@ function runApp(): void {
     });
     protocol.handle(
       APP_SCHEME,
-      createAppHandler(() => bundles.activeRoot(), proxy, {
-        read: (id) => catalogStore.readFile(id),
-      }),
+      createAppHandler(
+        () => bundles.activeRoot(),
+        proxy,
+        {
+          read: (id) => catalogStore.readFile(id),
+        },
+        uiRoot(),
+      ),
     );
     let pending: ReturnType<typeof openPendingStore>;
     try {
@@ -1187,12 +1192,17 @@ function runApp(): void {
       computerArp: readArp,
       credentials: {
         add: (cred) => multiHost.addCredential(cred),
+        addScan: (entry) => multiHost.addScanned(entry),
         count: () => credentialPool.count(),
         candidates: (base) => credentialPool.candidates(base),
         touch: (id) => credentialPool.touch(id),
+        report: (id, password, result, serial, username) =>
+          credentialPool.report(id, password, result, serial, username),
+        nextAlternative: (tried) => credentialPool.nextAlternative(tried),
         list: async () => credentialPool.list(),
         update: async (id, cred) => credentialPool.update(id, cred),
         remove: async (id) => credentialPool.remove(id),
+        pairs: (id) => credentialPool.pairs(id),
         holdSingleAttempt: (id) => credentialPool.holdSingleAttempt(id),
         releaseSingleAttempt: () => credentialPool.releaseSingleAttempt(),
       },

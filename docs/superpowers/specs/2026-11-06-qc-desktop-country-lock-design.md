@@ -207,6 +207,8 @@ Identitas perangkat = MAC (bukan IP); penemuan lewat DHCP lease router (`/ip dhc
 **Dikerjakan 2026-11-19** [Pemilik: "Satu Tipe per batch", Arsitektur B = mesin di proses utama dengan logika murni di `countrylock/`]; rancangan lengkap, 14 pilihan perancang, dan risiko: `docs/superpowers/specs/2026-11-19-desktop-multi-device-design.md`, rencana `docs/superpowers/plans/2026-11-19-desktop-multi-device.md`. Ringkas: mesin `countrylock/src/multi/` (`createMultiEngine(ports)`, tanpa I/O langsung; penemuan lewat `LEASE_COMMAND`, host SSH router = `config.server.ip`, BUKAN `ipServer`) dijalankan `desktop/src/main/multi/host.ts`; satu batch memakai SATU Tipe/Firmware/BU/Lokasi (field wajib sama dengan mode tunggal) dan kredensial dicoba sekali per sesi IP; jembatan v9 (`multi.*`, `MULTI_BRIDGE_VERSION`; UI menyembunyikan Multi bila jembatan < 9); inject sukses menambah baris draft (`source: 'countrylock'`, peristiwa `injected` ditahan di tabel `multi_injected` pada `draft.db` sampai renderer meng-ack). Mode tunggal dan Multi saling mengecualikan.
 
 ### 6.5 OCR stiker
+**Diubah 2027-01-01** (keputusan pemilik): OCR Scan lewat kamera komputer dibangun 2027-01-01 (spek `2027-01-01-country-lock-ocr-stiker-design.md`); spek itu menggantikan paragraf lama di bawah (Tesseract.js, pola `\w+`, ambang 7 kali).
+
 Kamera lewat `getUserMedia`; pengenalan teks Tesseract.js dengan **satu worker yang dipakai ulang** (lama: mesin baru tiap frame); pola `{key}` pada kotak Username/Password, kandidat sah dihitung, kemunculan ke-7 (`Count > 5`) mempromosikan ke antrean kredensial, timer bersih 5 dtk, antrean dicoba berurutan lewat SSH dan semua `IsFailed` direset tiap perangkat berganti. Kredensial tertangkap hanya `\w+` (aturan lama dipertahankan).
 
 ### 6.6 Data hasil dan unggah
@@ -244,7 +246,7 @@ Ringkas (selengkapnya di lampiran §8.1): router jump selalu Mikrotik; serial = 
 | 1 | Shell Electron, jembatan SSH/ping, `qc://`, installer dengan **UI dasar dibundel** dan penyaji `app://`; Country Lock mode tunggal; antrean lokal | spike lulus |
 | 2 | Modul server paket konfigurasi + editor web + unduhan klien (**bagian server dibangun 2026-11-28 sebagai fase 1 spek sinkron bundel; komputer dan router menyusul**); sinkron router; katalog Tipe offline (cache item `isCountryLock` + gambar stiker + instruksi penempelan stiker per item beserta aturan jenis→stiker, keputusan pemilik 2026-11-16, §6.6); **pengiriman bundel UI bertanda tangan dengan `minBridge` (§3.4)** | migrasi VPS/REST selesai (sudah); katalog offline dikerjakan lebih dulu sebagai potongan sendiri (`feat/desktop-katalog-offline`), paket konfigurasi/sinkron router menyusul (gerbang uji perangkat nyata) |
 | 3 | Mode Multi-Device: **dikerjakan 2026-11-19** (§6.4; menunggu uji perangkat nyata, checklist E2E bagian J) | fase 1 |
-| 4 | OCR stiker | fase 1 — **DITUNDA 2026-11-28** (keputusan pemilik): tidak dikerjakan sampai pemilik membukanya lagi |
+| 4 | OCR stiker: **OCR Scan kamera komputer dikerjakan 2027-01-01** (ponsel menyusul; §6.5) | fase 1 |
 | 5 | Unggah hasil ke server: **dikerjakan 2026-11-18 sebagai Catat Serial Number bersama** (§6.6; menggantikan antrean pending + tombol unggah) | proyek 2 (Daftar Serial Number; sudah ada) |
 
 ## 10. Kriteria sukses

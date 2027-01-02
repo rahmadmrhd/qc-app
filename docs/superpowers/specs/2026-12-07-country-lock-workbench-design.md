@@ -178,7 +178,9 @@ Dicatat di sini sebagai referensi desain untuk fase mendatang (belum punya nama 
 - **Rancangan UI yang disetujui pemilik di mockup** (untuk dibangun nanti, setelah fase 6 mendefinisikan backend-nya): bar di panel kontrol Tunggal, tepat di bawah "Pengaturan inject" dan di atas "Kredensial dinamis", berisi: tombol ◀ (interface sebelumnya), trigger dropdown bertuliskan nama interface aktif + model perangkat di belokan itu (klik membuka daftar semua interface konfigurasi untuk loncat langsung), tombol ▶ (interface berikutnya); rotasi berputar (loop) dari daftar; pintasan usulan `Ctrl+Alt+[`/`Ctrl+Alt+]` (TIDAK didaftarkan di tabel pintasan nyata, §5.11, sampai kontrolnya benar beroperasi).
 - Pekerjaan yang masih dibutuhkan sebelum ini dapat dibangun: rute/kanal jembatan untuk menjalankan `SwitchBridgePort` dari desktop (saat ini rotasi bridge Tunggal dimatikan sementara, spek sinkron bundel §9 butir 20b), UI pengaturan daftar interface per komputer, dan keputusan pemilik tentang di mana daftar itu disimpan (per `settings.json` desktop lokal, bukan di bundel server — bundel server dibagikan ke semua komputer, sedangkan daftar interface adalah properti satu komputer fisik).
 
-### 5.14 OCR dan pairing ponsel (rancangan maju — TIDAK dibangun)
+### 5.14 OCR dan pairing ponsel
+
+**Diubah 2027-01-01** (keputusan pemilik): OCR Scan lewat kamera komputer dibangun 2027-01-01 (spek `2027-01-01-country-lock-ocr-stiker-design.md`). Paragraf di bawah adalah catatan lama; yang berlaku spek tersebut. Ponsel (`/ocr-scan`) menyusul di PR 2.
 
 Dicatat sebagai referensi desain, konsisten dengan penundaan OCR stiker yang sudah berlaku (CLAUDE.md) dan L4.6 (OCR = Fase 4 terpisah di spek Multi-Device). Rancangan di mockup (papan `Dinamis.dc.html`): kredensial dari OCR via kamera bawaan (panel persisten yang membaca label kredensial pabrik dari kamera) ATAU lewat ponsel yang di-pairing per akun (kode QR sekali, ponsel mengambil foto dan mengenali teksnya, hasilnya masuk ke antrean kredensial yang sama seperti tambah manual). Tidak ada task implementasi untuk ini di rencana §-nya; akan dirancang ulang sebagai spek tersendiri saat fase OCR dikerjakan.
 

@@ -85,6 +85,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
       'assets/import-grid-*.js',
       'assets/import-grid-*.css',
       'assets/revogrid-*.js',
+      // Worker OCR Country Lock (onnxruntime-web / ppu-paddle-ocr): tidak dipra-cache agar anggaran 5,5 MB terjaga.
+      'assets/ocr.worker-*.js',
     ],
     importScripts: ['push-sw.js', 'sync-sw.js'],
     maximumFileSizeToCacheInBytes: PRECACHE_MAX_FILE_BYTES,

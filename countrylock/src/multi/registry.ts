@@ -1,6 +1,7 @@
 // Registri perangkat Multi (legacy L4.3): identitas perangkat = MAC, bukan IP. Fungsi murni yang
 // merekonsiliasi daftar perangkat dengan hasil pemindaian lease; tidak mengubah masukan.
 
+import { type AttemptMemory, createAttemptMemory } from '../credentials/attempt-memory';
 import type { DeviceStatus, Lease } from './types';
 
 export interface DeviceRecord {
@@ -31,6 +32,10 @@ export interface DeviceRecord {
   rememberedRejected: boolean;
   /** Berapa kali perangkat tak menjawab saat sandi tersimpan dicoba. */
   rememberedFailures: number;
+  /** Pasangan yang sudah ditolak dan jumlah percobaan alternatif pada sesi IP ini. Sandi tidak masuk snapshot/disk. */
+  memory: AttemptMemory;
+  /** Alternatif huruf mirip yang sedang dicoba saat ini; `null` bila mencoba kredensial utama. */
+  alternative: { id: number; password: string } | null;
   /** Serial sudah ada di draft (Auto Inject melewatinya; inject manual tetap boleh). */
   alreadyRegistered: boolean;
   /** Sudah sukses di-inject selama mode Multi berjalan (Auto Inject melewatinya). */
@@ -67,6 +72,8 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     currentRejected: false,
     rememberedRejected: false,
     rememberedFailures: 0,
+    memory: createAttemptMemory(),
+    alternative: null,
     alreadyRegistered: false,
     injectedThisSession: false,
     lastSeenAt: now,
@@ -91,7 +98,15 @@ export interface ReconcileResult {
 }
 
 function clone(device: DeviceRecord): DeviceRecord {
-  return { ...device, log: [...device.log] };
+  return {
+    ...device,
+    log: [...device.log],
+    memory: {
+      rejected: new Set(device.memory.rejected),
+      alternatives: device.memory.alternatives,
+    },
+    alternative: device.alternative ? { ...device.alternative } : null,
+  };
 }
 
 /** Kembali ke `waiting` dengan kredensial dari awal (sesi IP baru). */
@@ -107,6 +122,8 @@ function resetToWaiting(device: DeviceRecord): void {
   device.currentRejected = false;
   device.rememberedRejected = false;
   device.rememberedFailures = 0;
+  device.memory = createAttemptMemory();
+  device.alternative = null;
 }
 
 /**

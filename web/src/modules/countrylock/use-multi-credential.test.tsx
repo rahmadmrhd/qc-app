@@ -73,3 +73,20 @@ test('sandi ditolak: dialog tetap; berhasil: tertutup dan menunggu perangkat pul
   accepted.rerender([device(1, { status: 'ready', credentialsExhausted: false }), device(2)]);
   expect(accepted.result.current.prompt?.key).toBe('AA:2');
 });
+
+test('canAutoOpen=false (mis. OCR menyala) tidak membuka dialog sendiri, tetapi open(mac) tetap membukanya', () => {
+  const bridge = { credentials: { tryDevice: vi.fn() } } as unknown as QcBridge;
+  const { result } = renderHook(() =>
+    useMultiCredential({
+      bridge,
+      devices: [device(1), device(2)],
+      brand: 'ubiquiti',
+      username: 'ubnt',
+      canAutoOpen: false,
+    }),
+  );
+  expect(result.current.prompt).toBeNull();
+  expect(result.current.exhaustedMac).toBe('AA:1');
+  act(() => result.current.open('AA:1'));
+  expect(result.current.prompt?.key).toBe('AA:1');
+});

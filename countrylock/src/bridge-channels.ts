@@ -22,9 +22,12 @@
  * `UI_MIN_BRIDGE_VERSION` tidak naik. v24: `routerSetup` juga menyiapkan router tanpa konfigurasi (`inspect` membawa
  * `kind`, `via`, `port`); jembatan lama mengabaikannya, `UI_MIN_BRIDGE_VERSION` tidak naik. v25: `auth.requestAccess`. v26: `credentials.tryDevice`
  * dan `routerPort`; di jembatan lama keduanya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v29: `terminal` (terminal SSH ke router jump dan perangkat); di jembatan lama tab dan
- * tombolnya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * tombolnya tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v30: unduh pembaruan terpisah dari pasang. v31: hasil inject Tunggal
+ * disimpan sampai di-ack. v32: OCR Scan (`credentials.addScan`, `attemptSession`); di jembatan lama saklar OCR tidak tampil,
+ * `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 31;
+export const BRIDGE_VERSION = 32;
+export const OCR_BRIDGE_VERSION = 32;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -82,6 +85,7 @@ export const BRIDGE_CHANNELS = {
   // `docs/superpowers/specs/2026-12-07-country-lock-workbench-design.md` §5.10) agar panel kontrol dapat
   // menampilkan dan menyunting sandi tersimpan apa adanya, bukan disamarkan.
   credentialAdd: 'qc:credentials:add',
+  credentialAddScan: 'qc:credentials:addScan',
   credentialStatus: 'qc:credentials:status',
   credentialList: 'qc:credentials:list',
   credentialUpdate: 'qc:credentials:update',

@@ -86,6 +86,8 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     setBundleHold: vi.fn(),
     setNetworkHold: vi.fn(),
     addCredential: vi.fn(),
+    addScanned: vi.fn((entry) => pool.store.addScan(entry, clock.now).outcome),
+    forgetCredentials: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
   // Kolam kredensial NYATA dengan jam terkendali, sama dengan `index.ts` nyata (butir 71: "held" kini PER-ID, bukan
@@ -104,14 +106,23 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     add: vi.fn((cred: { username: string; password: string }) => {
       pool.store.add(cred, clock.now);
     }),
+    addScan: vi.fn((entry) => multi.addScanned(entry)),
     count: () => pool.count(),
     candidates: (base: { username: string; password: string } | null) => pool.candidates(base),
     touch: (id: number) => pool.touch(id),
+    report: (
+      id: number,
+      password: string,
+      result: 'trying' | 'rejected' | 'success' | 'released',
+      serial?: string,
+    ) => pool.report(id, password, result, serial),
+    nextAlternative: (tried: ReadonlySet<string>) => pool.nextAlternative(tried),
     list: vi.fn(async () => pool.list()),
     update: vi.fn(async (id: number, cred: { username: string; password: string }) =>
       pool.update(id, cred),
     ),
     remove: vi.fn(async (id: number) => pool.remove(id)),
+    pairs: (id: number) => pool.pairs(id),
     holdSingleAttempt: (id: number) => pool.holdSingleAttempt(id),
     releaseSingleAttempt: () => pool.releaseSingleAttempt(),
   };
@@ -818,6 +829,306 @@ describe('registerIpc', () => {
       expect(result).toEqual({ ok: false, error: 'PERMISSION_DENIED' });
       expect(JSON.stringify(result)).not.toContain('RahasiaX999');
       expect(readDeviceInfo).toHaveBeenCalledTimes(3);
+      store.close();
+    });
+
+    test('OCR v32: addScan menolak field asing dan diteruskan ke multiHost', async () => {
+      const { call, deps, store } = setup();
+      const entry = {
+        username: 'admin',
+        password: 'A01',
+        seen: ['AO1'],
+        charset: 'upper' as const,
+        source: 'ocr-computer' as const,
+      };
+      await expect(call(BRIDGE_CHANNELS.credentialAddScan, { ...entry, extra: 1 })).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      expect(deps.credentials.addScan).not.toHaveBeenCalled();
+      expect(await call(BRIDGE_CHANNELS.credentialAddScan, entry)).toBe('added');
+      expect(deps.credentials.addScan).toHaveBeenCalledWith(entry);
+      expect(deps.multi.addScanned).toHaveBeenCalledWith(entry);
+      store.close();
+    });
+
+    test('OCR v32: alternatif berhasil di deviceReadInfo mempromosikan password dan mengisi original', async () => {
+      const readDeviceInfo = readAcceptingOnly('AO18');
+      const { call, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAddScan, {
+        username: 'admin',
+        password: 'A018',
+        seen: [],
+        charset: 'upper',
+        source: 'ocr-computer',
+      });
+      const result = await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(result).toMatchObject({
+        ok: true,
+        credential: { id: 1, username: 'admin' },
+      });
+      expect(readDeviceInfo.mock.calls.map(([, c]) => c.password)).toEqual([
+        'ubnt',
+        'A018',
+        'AO18',
+      ]);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        {
+          id: 1,
+          username: 'admin',
+          password: 'AO18',
+          source: 'ocr-computer',
+          state: 'success',
+          serial: 's',
+          original: 'A018',
+        },
+      ]);
+      store.close();
+    });
+
+    test('OCR v32: attemptSession sama tidak mengirim ulang pasangan ditolak; sesi berbeda mengirim lagi; credentialAdd menghapus dari memori', async () => {
+      const sessionA = '11111111-2222-4333-8444-555555555551';
+      const sessionB = '11111111-2222-4333-8444-555555555552';
+      const readDeviceInfo = readAcceptingOnly('tidak-cocok');
+      const { call, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'PW1' });
+      await call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, attemptSession: sessionA });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(2); // ubnt, PW1
+      // Sesi sama: tidak mengirim ulang
+      await call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, attemptSession: sessionA });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(2);
+      // credentialAdd manual menghapus PW1 dari memori semua sesi
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'PW1' });
+      await call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, attemptSession: sessionA });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(3); // hanya PW1
+      // Sesi berbeda: mengirim ulang dari awal
+      await call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, attemptSession: sessionB });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(5); // ubnt, PW1
+      store.close();
+    });
+
+    test('OCR v32: deviceReadInfo berhenti di 6 alternatif dengan hint similar-exhausted', async () => {
+      const readDeviceInfo = readAcceptingOnly('tidak-cocok');
+      const { call, store } = setup({ readDeviceInfo });
+      for (const [u, p] of [
+        ['u1', '018'],
+        ['u2', '520'],
+        ['u3', '185'],
+      ]) {
+        await call(BRIDGE_CHANNELS.credentialAddScan, {
+          username: u,
+          password: p,
+          seen: [],
+          charset: 'upper',
+          source: 'ocr-computer',
+        });
+      }
+      const res = await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(res).toEqual({
+        ok: false,
+        error: 'PERMISSION_DENIED',
+        hint: 'similar-exhausted',
+      });
+      // ubnt + 3 utama + tepat 6 alternatif = 10
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1 + 3 + 6);
+      store.close();
+    });
+
+    test('OCR v32: injectRun tanpa kredensial memakai urutan bawaan -> antrean -> diingat -> alternatif', async () => {
+      const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
+      remembered.add({
+        serial: 'SN1',
+        host: '10.0.0.5',
+        username: 'rem',
+        password: 'REM_PW',
+      });
+      const tried: string[] = [];
+      const runInject = vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        tried.push(opts.password);
+        if (opts.password === 'AO18') {
+          return { ok: true, reason: 'completed' };
+        }
+        return { ok: false, reason: 'auth' };
+      });
+      const { call, store } = setup({
+        remembered,
+        runInject,
+        readDeviceInfo: vi.fn(async () => ({
+          ok: true as const,
+          info: { model: 'M', serial: 'SN-OCR', country: '' },
+        })),
+        fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
+      });
+      await call(BRIDGE_CHANNELS.credentialAddScan, {
+        username: 'admin',
+        password: 'A018',
+        seen: [],
+        charset: 'upper',
+        source: 'ocr-computer',
+      });
+      const res = await call(BRIDGE_CHANNELS.injectRun, {
+        id: 'inj-ocr-1',
+        brand: 'ubiquiti',
+        firmwareCode: 'WA',
+        target: { ip: '10.0.0.5' },
+        knownInfo: { model: 'M', serial: 'SN-OCR', country: '' },
+      });
+      expect(res).toMatchObject({ ok: true, stage: 'completed' });
+      expect(tried).toEqual(['ubnt', 'A018', 'REM_PW', 'AO18']);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        {
+          id: 1,
+          username: 'admin',
+          password: 'AO18',
+          source: 'ocr-computer',
+          state: 'success',
+          serial: 'SN-OCR',
+          original: 'A018',
+          devices: [{ serial: 'SN-OCR' }],
+        },
+      ]);
+      store.close();
+    });
+
+    const scanOf = (username: string, password: string) => ({
+      username,
+      password,
+      seen: [],
+      charset: 'upper' as const,
+      source: 'ocr-computer' as const,
+    });
+
+    test('scan yang masuk selagi login: password utamanya dicoba sebelum alternatif (readInfo)', async () => {
+      const tried: string[] = [];
+      let add: () => Promise<unknown> = async () => undefined;
+      const readDeviceInfo = vi.fn(async (_brand: string, conn: { password: string }) => {
+        tried.push(conn.password);
+        if (conn.password === 'A018') await add();
+        return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+      });
+      const { call, store } = setup({ readDeviceInfo });
+      add = () => call(BRIDGE_CHANNELS.credentialAddScan, scanOf('b', 'XYWW'));
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', 'A018'));
+      await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(tried.slice(0, 3)).toEqual(['ubnt', 'A018', 'XYWW']);
+      store.close();
+    });
+
+    test('scan yang masuk selagi login: password utamanya dicoba sebelum alternatif (injectRun)', async () => {
+      const tried: string[] = [];
+      let add: () => Promise<unknown> = async () => undefined;
+      const runInject = vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        tried.push(opts.password);
+        if (opts.password === 'A018') await add();
+        return { ok: false, reason: 'auth' };
+      });
+      const { call, store } = setup({
+        runInject,
+        fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
+      });
+      add = () => call(BRIDGE_CHANNELS.credentialAddScan, scanOf('b', 'XYWW'));
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', 'A018'));
+      await call(BRIDGE_CHANNELS.injectRun, {
+        id: 'inj-ocr-2',
+        brand: 'ubiquiti',
+        firmwareCode: 'WA',
+        target: { ip: '10.0.0.5' },
+      });
+      expect(tried.slice(0, 3)).toEqual(['ubnt', 'A018', 'XYWW']);
+      store.close();
+    });
+
+    test('sandi tersimpan yang dihapus selagi login berjalan tidak dikirim lagi (readInfo dan injectRun)', async () => {
+      const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
+      const keep = () => {
+        for (const n of [1, 2]) {
+          const password = `REM${n}`;
+          remembered.add({ serial: `SN${n}`, host: '10.0.0.5', username: 'rem', password });
+        }
+      };
+      const tried: string[] = [];
+      const drop = (password: string) => {
+        tried.push(password);
+        if (!password.startsWith('REM')) return;
+        remembered.remove('rem', 'REM1');
+        remembered.remove('rem', 'REM2');
+      };
+      const { call, store } = setup({
+        remembered,
+        readDeviceInfo: vi.fn(async (_brand, conn) => {
+          drop(conn.password);
+          return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+        }),
+        runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+          drop(opts.password);
+          return { ok: false, reason: 'auth' };
+        }),
+        fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
+      });
+      keep();
+      await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(tried.filter((p) => p.startsWith('REM'))).toHaveLength(1);
+      tried.length = 0;
+      keep();
+      await call(BRIDGE_CHANNELS.injectRun, ubntInject());
+      expect(tried.filter((p) => p.startsWith('REM'))).toHaveLength(1);
+      store.close();
+    });
+
+    test('sandi yang diingat dan berhasil masuk antrean sebagai Berhasil + SN (readInfo dan credentialTry)', async () => {
+      const remembered = createRememberedCredentials(join(tmp, 'device-cred.json'), null);
+      remembered.add({ serial: 'SN1', host: '10.0.0.5', username: 'rem', password: 'REM_PW' });
+      const readDeviceInfo = readAcceptingOnly('REM_PW');
+      const first = setup({ remembered, readDeviceInfo });
+      await first.call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(await first.call(BRIDGE_CHANNELS.credentialList)).toMatchObject([
+        { password: 'REM_PW', state: 'success', serial: 's' },
+      ]);
+      first.store.close();
+
+      const second = setup({ readDeviceInfo });
+      await second.call(BRIDGE_CHANNELS.credentialTry, {
+        brand: 'ubiquiti',
+        host: '10.0.0.5',
+        username: 'rem',
+        password: 'REM_PW',
+      });
+      expect(await second.call(BRIDGE_CHANNELS.credentialList)).toMatchObject([
+        { password: 'REM_PW', state: 'success', serial: 's' },
+      ]);
+      second.store.close();
+    });
+
+    test('baris diubah atau dihapus: ingatan penolakan pasangannya dibersihkan', async () => {
+      const session = '11111111-2222-4333-8444-555555555553';
+      const tried: string[] = [];
+      const readDeviceInfo = vi.fn(async (_brand: string, conn: { password: string }) => {
+        tried.push(conn.password);
+        return { ok: false as const, error: 'PERMISSION_DENIED' as const };
+      });
+      const { call, deps, store } = setup({ readDeviceInfo });
+      const read = () => call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, attemptSession: session });
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', '0WW'));
+      await read();
+      tried.length = 0;
+      // Dihapus lalu dipindai ulang: utama dan alternatifnya dicoba lagi.
+      await call(BRIDGE_CHANNELS.credentialRemove, 1);
+      await call(BRIDGE_CHANNELS.credentialAddScan, scanOf('a', '0WW'));
+      await read();
+      expect(tried).toEqual(['0WW', 'OWW']);
+      expect(deps.multi.forgetCredentials).toHaveBeenCalledWith(
+        expect.arrayContaining([{ username: 'a', password: '0WW' }]),
+        undefined,
+      );
+      // Diubah ke pasangan yang pernah ditolak lalu diubah kembali.
+      tried.length = 0;
+      await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'a', password: 'QWW' });
+      await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'a', password: '0WW' });
+      await read();
+      expect(tried).toEqual(['0WW']);
+      expect(deps.multi.forgetCredentials).toHaveBeenLastCalledWith(
+        expect.arrayContaining([{ username: 'a', password: '0WW' }]),
+        2,
+      );
       store.close();
     });
 

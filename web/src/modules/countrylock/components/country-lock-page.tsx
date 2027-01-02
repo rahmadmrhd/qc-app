@@ -44,6 +44,7 @@ import {
 import { shiftCandidate } from '../lib/rotation-nav';
 import { useCountryLockRuntime, wantCountryLock } from '../lib/runtime-store';
 import { tipeOptionsFor } from '../lib/type-firmware';
+import { loadLabelFormat, type OcrRotate, saveLabelFormat, useOcrPrefs } from '../ocr/ocr-prefs';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
 import { CREDENTIALS_EXHAUSTED_MESSAGE, routerSyncBlockerOf } from '../use-country-lock';
 import type { CountryLockCore } from '../use-country-lock-core';
@@ -62,6 +63,8 @@ import { CredentialDialog } from './credential-dialog';
 import { type DeviceWebForcedHidden, DeviceWebPanel } from './device-web-panel';
 import { MultiPanel, multiRowOf } from './multi-panel';
 import { NetworkCard } from './network-card';
+import { LabelFormatDialog } from './ocr/label-format-dialog';
+import { OcrCameraPanel } from './ocr/ocr-camera-panel';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
 import { RouterModeAlert, RouterModeDialog } from './router-mode-dialog';
@@ -196,6 +199,7 @@ function CountryLockView({
     progress,
     credentialPrompt,
     credentialsExhausted,
+    similarExhausted,
     canTestCredential,
     credentialQueue,
     injectBlocker,
@@ -205,6 +209,9 @@ function CountryLockView({
   } = lock;
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  const [ocrPrefs, setOcrPrefs] = useOcrPrefs();
+  const [formatOpen, setFormatOpen] = useState(false);
+  const [formatRev, setFormatRev] = useState(0);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
@@ -257,6 +264,8 @@ function CountryLockView({
   });
   const overlayOpen = useOverlayOpen();
   const supportsCredentialTry = (bridge?.version ?? 0) >= CREDENTIAL_TRY_BRIDGE_VERSION;
+  const ocrSupported = credentialQueue.ocrSupported;
+  const ocrEnabled = ocrSupported && ocrPrefs.enabled;
   const multiCredential = useMultiCredential({
     bridge,
     devices: multi.snapshot?.devices ?? [],
@@ -265,7 +274,7 @@ function CountryLockView({
         ? (profile?.driver ?? null)
         : null,
     username: profile?.username ?? '',
-    canAutoOpen: !overlayOpen,
+    canAutoOpen: !overlayOpen && !ocrEnabled,
   });
   // --- Susunan ruang kerja, kredensial, dan rentang ------------------------------------------
   const layout = useWorkbenchLayout(isAuthenticated() ? getSession().email : null);
@@ -599,6 +608,11 @@ function CountryLockView({
       (multiParts?.footer ?? null)
     );
 
+  // formatRev memicu baca ulang setelah simpan dialog; brandId berganti otomatis memuat format Merk baru.
+  void formatRev;
+  const ocrFormat = loadLabelFormat(brandId ?? '');
+  const selectedBrandName = brandChoices.find((b) => b.brandId === brandId)?.name;
+
   const controlPanel = bundle ? (
     <ControlPanel
       sections={{
@@ -610,7 +624,7 @@ function CountryLockView({
               applying={routerMode.applying}
               onApply={() => void routerMode.start()}
             />
-            {activeMode === 'single' && credentialsExhausted ? (
+            {activeMode === 'single' && credentialsExhausted && !ocrEnabled ? (
               <Alert color="destructive">
                 <TriangleAlert aria-hidden />
                 <AlertDescription>{CREDENTIALS_EXHAUSTED_MESSAGE}</AlertDescription>
@@ -624,6 +638,39 @@ function CountryLockView({
           <CredentialSection
             rows={credentialQueue.rows}
             supported={credentialQueue.supported}
+            ocr={
+              ocrSupported
+                ? {
+                    enabled: ocrPrefs.enabled,
+                    format: ocrFormat,
+                    formatDisabled: brandId === null,
+                    onToggle: (enabled) => setOcrPrefs({ enabled }),
+                    onEditFormat: () => setFormatOpen(true),
+                  }
+                : undefined
+            }
+            manualNotice={
+              ocrEnabled && activeMode === 'single' && credentialsExhausted
+                ? {
+                    message: similarExhausted
+                      ? 'Jatah huruf mirip habis. Scan ulang stiker atau ketik manual.'
+                      : 'Login perangkat ditolak. Scan stiker atau ketik manual.',
+                    onManual: actions.openCredentials,
+                  }
+                : ocrEnabled &&
+                    activeMode === 'multi' &&
+                    multiRunning &&
+                    multiCredential.exhaustedMac !== null
+                  ? {
+                      message: 'Login perangkat ditolak. Scan stiker atau ketik manual.',
+                      onManual: () => {
+                        const mac = multiCredential.exhaustedMac;
+                        if (supportsCredentialTry && mac !== null) multiCredential.open(mac);
+                        else openCredentials();
+                      },
+                    }
+                  : null
+            }
             onAdd={(c) =>
               void credentialQueue.add(c).catch((cause: unknown) => {
                 toast.error(cause instanceof Error ? cause.message : 'Gagal menambah kredensial.');
@@ -665,6 +712,19 @@ function CountryLockView({
   const showPanelButton = wide ? !layout.prefs.showPanel : !panelOpenMobile;
   const onShowPanel = () => (wide ? layout.setFlag('showPanel', true) : setPanelOpenMobile(true));
   const onToggleWeb = () => layout.setFlag('showWeb', !layout.prefs.showWeb);
+
+  const nextRotate = (current: OcrRotate): OcrRotate => ((current + 90) % 360) as OcrRotate;
+  const ocrPanel = ocrEnabled ? (
+    <OcrCameraPanel
+      cameraId={ocrPrefs.cameraId}
+      rotate={ocrPrefs.rotate}
+      format={ocrFormat}
+      onCameraChange={(cameraId) => setOcrPrefs({ cameraId })}
+      onRotate={() => setOcrPrefs({ rotate: nextRotate(ocrPrefs.rotate) })}
+      onClose={() => setOcrPrefs({ enabled: false })}
+      onAddScan={credentialQueue.addScan}
+    />
+  ) : undefined;
 
   const editor = (toolbar: ReactNode) => (
     <EditorArea
@@ -1047,6 +1107,7 @@ function CountryLockView({
             showPanelButton={showPanelButton}
             onShowPanel={onShowPanel}
             onToggleWeb={onToggleWeb}
+            ocr={ocrPanel}
           />
         )}
       </div>
@@ -1147,6 +1208,19 @@ function CountryLockView({
       />
 
       {brandSwitch.dialog}
+
+      <LabelFormatDialog
+        open={formatOpen}
+        onOpenChange={setFormatOpen}
+        brandName={selectedBrandName}
+        format={ocrFormat}
+        onSave={(next) => {
+          if (brandId) {
+            saveLabelFormat(brandId, next);
+            setFormatRev((r) => r + 1);
+          }
+        }}
+      />
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
     </>

@@ -5,6 +5,7 @@
 // renderer hanya `IpcError` berpesan buatan sendiri.
 
 import type { BRIDGE_CHANNELS } from '@countrylock/bridge-contract';
+import type { ScanEntry, ScanOutcome } from '@countrylock/credentials/pool';
 import { isValidHost } from '@countrylock/host';
 import { PlanError } from '@countrylock/inject-plan';
 import { createMultiEngine, type MultiPorts } from '@countrylock/multi/engine';
@@ -105,6 +106,13 @@ export interface MultiHost {
    * habis dicoba sekali lagi, dan jumlah antrean ikut terpancar. Dipakai kanal `multiAddCredential` dan `credentialAdd`.
    */
   addCredential(cred: { username: string; password: string }): void;
+  /** Menambah hasil scan OCR ke kolam bersama lewat engine (berlaku juga tanpa batch). */
+  addScanned(entry: ScanEntry): ScanOutcome;
+  /** Entri kolam diubah atau dihapus: penolakan pasangannya dilupakan mesin; `retryId` dicoba lagi. */
+  forgetCredentials(
+    pairs: ReadonlyArray<{ username: string; password: string }>,
+    retryId?: number,
+  ): void;
   dispose(): void;
 }
 
@@ -307,6 +315,12 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     },
     addCredential(cred) {
       if (!disposed) engine.addCredential(cred);
+    },
+    addScanned(entry) {
+      return disposed ? 'invalid' : engine.addScanned(entry);
+    },
+    forgetCredentials(pairs, retryId) {
+      if (!disposed) engine.forgetCredentials(pairs, retryId);
     },
     dispose() {
       if (disposed) return;

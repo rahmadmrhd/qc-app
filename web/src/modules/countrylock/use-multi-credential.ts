@@ -86,7 +86,18 @@ export function useMultiCredential(p: {
     if (next) ask(next);
   });
 
+  const exhaustedDevice =
+    brand !== null
+      ? (devices.find(
+          (d) =>
+            d.status === 'waiting' &&
+            (d.credentialsExhausted || d.credentialsLapsed === true) &&
+            d.pingable,
+        ) ?? null)
+      : null;
+
   return {
+    exhaustedMac: exhaustedDevice?.mac ?? null,
     prompt: current
       ? ({
           key: current.mac,

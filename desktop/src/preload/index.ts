@@ -172,6 +172,7 @@ const bridge: QcBridge = {
   },
   credentials: {
     add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
+    addScan: (entry) => invoke(BRIDGE_CHANNELS.credentialAddScan, entry),
     status: () => invoke(BRIDGE_CHANNELS.credentialStatus),
     list: () => invoke(BRIDGE_CHANNELS.credentialList),
     update: (id, cred) => invoke(BRIDGE_CHANNELS.credentialUpdate, { id, ...cred }),

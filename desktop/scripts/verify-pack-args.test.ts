@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { OCR_BASE_PATH, OCR_FILES, OCR_RUNTIME_FILES } from '../../countrylock/src/ocr/assets';
 import { removeTempDirSync } from '../test-support/safe-rm';
 import {
   baselineManifestProblem,
+  baselineOcrProblem,
   canRun,
   exeBrandingProblem,
   parseArch,
@@ -94,5 +96,33 @@ describe('nama dan ikon exe', () => {
   test('menolak nama tanpa (Desktop) atau ikon lain', () => {
     expect(exeBrandingProblem(image, ico, 'QC App (Desktop)')).toContain('nama');
     expect(exeBrandingProblem(name, ico, 'QC App (Desktop)')).toContain('ikon');
+  });
+});
+
+describe('baselineOcrProblem (aset OCR di UI dasar harus lengkap)', () => {
+  let dir: string;
+  const required = [...Object.values(OCR_FILES), ...Object.values(OCR_RUNTIME_FILES)];
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'qc-verify-pack-ocr-'));
+  });
+  afterEach(() => {
+    removeTempDirSync(dir);
+  });
+
+  test('semua berkas ocr/<versi>/ ada = tanpa masalah', () => {
+    const ocrDir = join(dir, 'ui-baseline', ...OCR_BASE_PATH.split('/').filter(Boolean));
+    mkdirSync(ocrDir, { recursive: true });
+    for (const name of required) writeFileSync(join(ocrDir, name), 'x');
+    expect(baselineOcrProblem(join(dir, 'ui-baseline'))).toBeNull();
+  });
+
+  test('tanpa folder atau kurang berkas = masalah menyebut nama berkas yang hilang', () => {
+    expect(baselineOcrProblem(join(dir, 'ui-baseline'))).toContain(required[0] as string);
+    const ocrDir = join(dir, 'ui-baseline', ...OCR_BASE_PATH.split('/').filter(Boolean));
+    mkdirSync(ocrDir, { recursive: true });
+    for (const name of required.slice(1)) writeFileSync(join(ocrDir, name), 'x');
+    const problem = baselineOcrProblem(join(dir, 'ui-baseline'));
+    expect(problem).toContain(required[0] as string);
   });
 });

@@ -154,3 +154,143 @@ test('badge perangkat, dan "Hapus semua" baru menghapus sesudah dikonfirmasi', a
   await user.click(within(dialog()).getByRole('button', { name: 'Hapus' }));
   expect(onRemoveAll).toHaveBeenCalledWith([1, 2]);
 });
+
+describe('Task 9: saklar OCR Scan, keadaan baris, dan pemberitahuan Ketik manual', () => {
+  test('saklar OCR Scan hanya tampil bila ocr disediakan; saat menyala tampil baris Format label', async () => {
+    const onToggleOcr = vi.fn();
+    const onEditFormat = vi.fn();
+    const user = userEvent.setup();
+
+    const withoutOcr = render(<CredentialSection {...baseProps()} />);
+    expect(screen.queryByRole('switch', { name: 'OCR Scan' })).not.toBeInTheDocument();
+    withoutOcr.unmount();
+
+    const { rerender } = render(
+      <CredentialSection
+        {...baseProps({
+          ocr: {
+            enabled: false,
+            format: {
+              username: '{username|user}',
+              password: '{password|pass|pw}',
+              charset: 'upper',
+            },
+            onToggle: onToggleOcr,
+            onEditFormat,
+          },
+        })}
+      />,
+    );
+
+    const sw = screen.getByRole('switch', { name: 'OCR Scan' });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByText('Format label')).not.toBeInTheDocument();
+    await user.click(sw);
+    expect(onToggleOcr).toHaveBeenCalledWith(true);
+
+    rerender(
+      <CredentialSection
+        {...baseProps({
+          ocr: {
+            enabled: true,
+            format: {
+              username: '{username|user}',
+              password: '{password|pass|pw}',
+              charset: 'upper',
+            },
+            onToggle: onToggleOcr,
+            onEditFormat,
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('switch', { name: 'OCR Scan' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByText('Format label')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /ubah format/i }));
+    expect(onEditFormat).toHaveBeenCalledOnce();
+  });
+
+  test('menampilkan asal, keadaan, huruf rawan bergaris bawah text-warning-text, dan Bacaan awal', () => {
+    const rows: CredentialRow[] = [
+      { id: 1, username: 'u1', password: 'A0B', source: 'ocr-computer', state: 'waiting' },
+      { id: 2, username: 'u2', password: 'XY', source: 'manual', state: 'trying' },
+      {
+        id: 3,
+        username: 'u3',
+        password: 'P1Q',
+        source: 'ocr-computer',
+        state: 'trying',
+        altIndex: 2,
+        altTotal: 3,
+      },
+      { id: 4, username: 'u4', password: 'ZZ', source: 'ocr-computer', state: 'rejected' },
+      {
+        id: 5,
+        username: 'u5',
+        password: 'AOB',
+        source: 'ocr-computer',
+        state: 'success',
+        serial: 'SN-555',
+        original: 'A0B',
+      },
+    ];
+    render(<CredentialSection {...baseProps({ rows })} />);
+
+    expect(screen.getAllByText('OCR komputer')).toHaveLength(4);
+    expect(screen.getByText('Manual')).toBeInTheDocument();
+    expect(screen.getByText('Menunggu')).toBeInTheDocument();
+    expect(screen.getByText('Dicoba')).toBeInTheDocument();
+    expect(screen.getByText('Coba huruf mirip 2/3')).toBeInTheDocument();
+    expect(screen.getByText('Ditolak')).toBeInTheDocument();
+    expect(screen.getByText('Berhasil')).toBeInTheDocument();
+    expect(screen.getByText('SN SN-555')).toBeInTheDocument();
+    expect(screen.getByText('Bacaan awal: A0B')).toBeInTheDocument();
+
+    const row1 = screen
+      .getByText((_, el) => el?.tagName === 'DIV' && el.textContent === 'u1 / A0B')
+      .closest('li') as HTMLElement;
+    const underlined = row1.querySelectorAll('span.text-warning-text');
+    expect([...underlined].map((el) => el.textContent)).toEqual(['0', 'B']);
+  });
+
+  test('manualNotice menampilkan pemberitahuan dan tombol Ketik manual', async () => {
+    const onManual = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <CredentialSection
+        {...baseProps({
+          manualNotice: {
+            message: 'Login perangkat ditolak. Scan stiker atau ketik manual.',
+            onManual,
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Login perangkat ditolak/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ketik manual' }));
+    expect(onManual).toHaveBeenCalledOnce();
+  });
+});
+
+test('tanpa Merk: tombol Ubah format nonaktif dengan petunjuk', () => {
+  render(
+    <CredentialSection
+      {...baseProps({
+        ocr: {
+          enabled: true,
+          format: { username: 'admin', password: '{password}', charset: 'upper' },
+          formatDisabled: true,
+          onToggle: vi.fn(),
+          onEditFormat: vi.fn(),
+        },
+      })}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /ubah format/i })).toBeDisabled();
+  expect(screen.getByText('Pilih Merk dulu')).toBeInTheDocument();
+});

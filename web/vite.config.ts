@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 import { BUILD_ID_FILE } from '../shared/build-id.ts';
+import { ocrAssetsPlugin, ortWasmEntryPath } from './ocr-assets-plugin.ts';
 import { devProxy } from './src/app/dev-proxy.ts';
 import { pwaOptions } from './src/app/pwa/pwa-config.ts';
 
@@ -28,13 +29,19 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA(pwaOptions),
+    ocrAssetsPlugin(),
   ],
+  worker: {
+    format: 'es',
+  },
   resolve: {
-    alias: {
-      '@shared': fromHere('../shared'),
-      '@countrylock': fromHere('../countrylock/src'),
-      '@': fromHere('./src'),
-    },
+    alias: [
+      { find: '@shared', replacement: fromHere('../shared') },
+      { find: '@countrylock', replacement: fromHere('../countrylock/src') },
+      { find: '@', replacement: fromHere('./src') },
+      // Pakai build WASM-eksternal (14,8 MB, bukan JSEP 29,5 MB) dan hindari `.wasm` duplikat di `assets/`.
+      { find: /^onnxruntime-web$/, replacement: ortWasmEntryPath() },
+    ],
   },
   server: {
     port: 3000,

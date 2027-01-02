@@ -3,15 +3,18 @@
 // pemetaan jalur (anti path traversal), CSP, dan penangan `Request -> Response`.
 
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import { CATALOG_FILES_PATH } from '@countrylock/bridge-channels';
+import { OCR_BASE_PATH } from '@countrylock/ocr/assets';
 import { CATALOG_FILE_ID } from '@shared/desktop-catalog';
 import { isProxyRoute } from './api-proxy';
 
 export const APP_SCHEME = 'app';
 export const APP_HOST = 'qc';
 export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
+/** Awalan aset model OCR terkemas (`/ocr/`): disajikan dari `ocrRoot`, tidak pernah fallback `index.html`. */
+const OCR_PREFIX = `/${OCR_BASE_PATH.split('/').filter(Boolean)[0]}/`;
 
 /** Susun CSP; `scriptHashes` = hash sha256 skrip inline resmi (mis. skrip tema di index.html). */
 export function buildAppCsp(scriptHashes: readonly string[] = []): string {
@@ -66,7 +69,11 @@ export function isAppUrl(url: string): boolean {
  * dan jalur yang mencurigakan (`..`, `\`, `:`, NUL) menghasilkan `null`. Rute tanpa ekstensi
  * (rute SPA) dipetakan ke `index.html`.
  */
-export function resolveAppFile(root: string, requestUrl: string): string | null {
+export function resolveAppFile(
+  root: string,
+  requestUrl: string,
+  allowSpaFallback = true,
+): string | null {
   let parsed: URL;
   try {
     parsed = new URL(requestUrl);
@@ -91,7 +98,10 @@ export function resolveAppFile(root: string, requestUrl: string): string | null 
   const last = segments[segments.length - 1];
   const hasExtension = last !== undefined && extname(last) !== '';
   const rootAbs = resolve(root);
-  const target = hasExtension ? resolve(rootAbs, ...segments) : resolve(rootAbs, 'index.html');
+  const target =
+    hasExtension || !allowSpaFallback
+      ? resolve(rootAbs, ...segments)
+      : resolve(rootAbs, 'index.html');
 
   const rel = relative(rootAbs, target);
   if (
@@ -123,6 +133,7 @@ const MIME: Record<string, string> = {
   '.ttf': 'font/ttf',
   '.map': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
 };
 
 function baseHeaders(contentType: string, csp: string): Record<string, string> {
@@ -161,6 +172,17 @@ function isApiPath(requestUrl: string): boolean {
   }
 }
 
+/** True bila permintaan mengarah ke aset OCR berversi di `app://qc/ocr/...`. */
+function isOcrPath(requestUrl: string): boolean {
+  try {
+    const parsed = new URL(requestUrl);
+    if (parsed.protocol !== `${APP_SCHEME}:` || parsed.hostname !== APP_HOST) return false;
+    return decodeURIComponent(parsed.pathname).startsWith(OCR_PREFIX);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Penangan `protocol.handle('app', ...)`: jalur tak sah 403, berkas tak ada 404. Jalur `/api/` dan
  * `/auth/` diserahkan ke `proxy`; tanpa proxy (mis. `--smoke-ui`, agar tak menyentuh jaringan) 404.
@@ -171,51 +193,86 @@ export function createAppHandler(
   proxy?: (request: Request) => Promise<Response>,
   /** Gambar katalog Tipe offline di `/catalog-files/<id>` (cache lokal); tanpa ini jalur itu 404. */
   catalogFiles?: { read(id: string): { data: Buffer; mime: string } | null },
+  /** Akar aset OCR terkemas (`ui-baseline`, atau `server/dist` saat pengembangan); dipakai untuk `/ocr/*`. */
+  ocrRoot?: string,
 ): (request: Request) => Promise<Response> {
   return async (request) => {
+    const isHead = request.method === 'HEAD';
     const catalogId = catalogFileIdOf(request.url);
     if (catalogId !== undefined) {
       const file = catalogId === null ? null : (catalogFiles?.read(catalogId) ?? null);
       if (!file) {
-        return new Response('Tidak ditemukan', {
+        return new Response(isHead ? null : 'Tidak ditemukan', {
           status: 404,
           headers: baseHeaders('text/plain', APP_CSP),
         });
       }
-      return new Response(new Uint8Array(file.data), {
+      const headers = {
+        ...baseHeaders(file.mime, APP_CSP),
+        'Content-Length': String(file.data.byteLength),
+      };
+      return new Response(isHead ? null : new Uint8Array(file.data), {
         status: 200,
-        headers: baseHeaders(file.mime, APP_CSP),
+        headers,
       });
     }
     if (isApiPath(request.url)) {
       return proxy
         ? proxy(request)
-        : new Response('Tidak ditemukan', {
+        : new Response(isHead ? null : 'Tidak ditemukan', {
             status: 404,
             headers: baseHeaders('text/plain', APP_CSP),
           });
     }
-    const root = typeof rootOf === 'function' ? rootOf() : rootOf;
-    const file = resolveAppFile(root, request.url);
+    const isOcr = isOcrPath(request.url);
+    const root = isOcr
+      ? (ocrRoot ?? (typeof rootOf === 'function' ? rootOf() : rootOf))
+      : typeof rootOf === 'function'
+        ? rootOf()
+        : rootOf;
+    const file = resolveAppFile(root, request.url, !isOcr);
     if (file === null) {
-      return new Response('Terlarang', {
+      return new Response(isHead ? null : 'Terlarang', {
         status: 403,
         headers: baseHeaders('text/plain', APP_CSP),
+      });
+    }
+    const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
+    if (isHead && !type.startsWith('text/html')) {
+      let size: number;
+      try {
+        const info = await stat(file);
+        if (!info.isFile()) {
+          return new Response(null, {
+            status: 404,
+            headers: baseHeaders('text/plain', APP_CSP),
+          });
+        }
+        size = info.size;
+      } catch {
+        return new Response(null, {
+          status: 404,
+          headers: baseHeaders('text/plain', APP_CSP),
+        });
+      }
+      return new Response(null, {
+        status: 200,
+        headers: { ...baseHeaders(type, APP_CSP), 'Content-Length': String(size) },
       });
     }
     let data: Buffer;
     try {
       data = await readFile(file);
     } catch {
-      return new Response('Tidak ditemukan', {
+      return new Response(isHead ? null : 'Tidak ditemukan', {
         status: 404,
         headers: baseHeaders('text/plain', APP_CSP),
       });
     }
-    const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
     const csp = type.startsWith('text/html')
       ? buildAppCsp(inlineScriptHashes(data.toString('utf8')))
       : APP_CSP;
-    return new Response(new Uint8Array(data), { status: 200, headers: baseHeaders(type, csp) });
+    const headers = { ...baseHeaders(type, csp), 'Content-Length': String(data.byteLength) };
+    return new Response(isHead ? null : new Uint8Array(data), { status: 200, headers });
   };
 }
