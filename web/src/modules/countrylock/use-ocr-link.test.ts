@@ -21,6 +21,7 @@ function options(patch: Partial<UseOcrLinkOptions> = {}): UseOcrLinkOptions {
       rows: [],
     },
     addScan: vi.fn(async () => 'added' as const),
+    add: vi.fn(async () => {}),
     update: vi.fn(async () => {}),
     remove: vi.fn(async () => {}),
     onFormat: vi.fn(),
@@ -57,6 +58,15 @@ async function mount(initial: UseOcrLinkOptions) {
 }
 
 describe('useOcrLink', () => {
+  test('ketikan manual ponsel masuk sebagai entri manual, bukan scan', async () => {
+    const initial = options();
+    const { server } = await mount(initial);
+    server.stream().send('command', { ...add, manual: true });
+    await waitFor(() => expect(server.of('replies')).toHaveLength(1));
+    expect(initial.add).toHaveBeenCalledWith({ username: 'op', password: SECRET });
+    expect(initial.addScan).not.toHaveBeenCalled();
+  });
+
   test('phone-joined mengirim potret bersesi; ledakan perubahan digabung dan yang terakhir terbaru', async () => {
     const initial = options();
     const { server, rerender, result } = await mount(initial);

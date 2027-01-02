@@ -300,6 +300,7 @@ function CountryLockView({
       rows: toOcrRows(credentialQueue.rows),
     },
     addScan: credentialQueue.addScan,
+    add: credentialQueue.add,
     update: credentialQueue.update,
     remove: credentialQueue.remove,
     onFormat: saveOcrFormat,

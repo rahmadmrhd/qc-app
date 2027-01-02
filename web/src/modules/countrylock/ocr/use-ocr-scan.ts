@@ -47,6 +47,8 @@ export interface UseOcrScanOptions {
   /** `picked` = kandidat diketuk operator, bukan lolos 5 bacaan. */
   onAddScan: (entry: ScanEntry, picked?: boolean) => Promise<ScanOutcome>;
   onFrame?: (info: OcrFrameInfo) => void;
+  /** Asal yang dicatat pada hasil scan (bawaan kamera komputer). */
+  source?: ScanEntry['source'];
   /** Suntikan pembuat mesin OCR untuk tes. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
   /** Suntikan penangkap bingkai video untuk tes (jsdom tanpa kanvas/ImageBitmap). */
@@ -131,6 +133,7 @@ export function useOcrScan({
   format,
   onAddScan,
   onFrame,
+  source = 'ocr-computer',
   createEngine = createOcrEngine,
   captureFrame = defaultCaptureFrame,
   frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS,
@@ -214,7 +217,7 @@ export function useOcrScan({
           password: accepted.password,
           seen: accepted.seen,
           charset: formatRef.current.charset,
-          source: 'ocr-computer',
+          source,
         };
         outcome = await (picked ? onAddScanRef.current(entry, true) : onAddScanRef.current(entry));
       } catch {
@@ -229,7 +232,7 @@ export function useOcrScan({
       else if (outcome === 'already-rejected') setScanPhase('already-rejected');
       else setScanPhase('mismatch');
     },
-    [],
+    [source],
   );
 
   // Perbarui hitung mundur 5 detik selama ada kandidat yang menunggu.

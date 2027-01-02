@@ -6,14 +6,17 @@ import type { ScanEntry, ScanOutcome } from '@countrylock/credentials/pool';
 import { READINGS_NEEDED } from '@countrylock/ocr/candidates';
 import type { LabelFormat } from '@countrylock/ocr/label-format';
 import { RotateCw, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type MouseEvent, useEffect, useRef } from 'react';
 import { formatZoom } from '@/components/camera/camera-caps';
+import { nextDevice, ScanCameraControls } from '@/components/camera/camera-controls';
 import { CAMERA_ERROR_TEXT } from '@/components/camera/use-camera-stream';
+import { usePinchZoom } from '@/components/camera/use-pinch-zoom';
 import { ZoomSlider } from '@/components/camera/zoom-slider';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { isDesktop } from '@/lib/platform';
+import { cn } from '@/lib/utils';
 import type { OcrEngine } from '../../ocr/ocr-engine';
 import type { OcrRotate } from '../../ocr/ocr-prefs';
 import { type OcrFrameInfo, type OcrScanPhase, useOcrScan } from '../../ocr/use-ocr-scan';
@@ -31,6 +34,9 @@ export interface OcrCameraPanelProps {
   /** Ganti teks status bawaan (bawaannya berbicara soal antrean desktop). */
   phaseText?: Partial<Record<OcrScanPhase, string>>;
   onFrame?: (info: OcrFrameInfo) => void;
+  /** Layar sentuh ponsel: senter, ganti kamera, zoom mengambang, cubit, dan ketuk untuk fokus. */
+  touch?: boolean;
+  source?: ScanEntry['source'];
   /** Suntikan untuk tes unit. */
   createEngine?: (onProgress?: (loaded: number, total: number) => void) => Promise<OcrEngine>;
   captureFrame?: (video: HTMLVideoElement, rotate: OcrRotate) => Promise<ImageBitmap | null>;
@@ -47,6 +53,8 @@ export function OcrCameraPanel({
   onAddScan,
   onFrame,
   phaseText,
+  touch,
+  source,
   createEngine,
   captureFrame,
   frameIntervalMs,
@@ -57,6 +65,7 @@ export function OcrCameraPanel({
     format,
     onAddScan,
     onFrame,
+    source,
     createEngine,
     captureFrame,
     frameIntervalMs,
@@ -87,6 +96,26 @@ export function OcrCameraPanel({
     : cameraOptions.some((o) => o.value === camera.activeDeviceId)
       ? camera.activeDeviceId
       : (cameraOptions[0]?.value ?? '');
+
+  const pinch = usePinchZoom({
+    zoom: camera.zoom,
+    range: camera.zoomRange,
+    setZoom: (value) => void camera.setZoom(value),
+  });
+  const gestures = touch
+    ? {
+        onPointerDown: pinch.onPointerDown,
+        onPointerMove: pinch.onPointerMove,
+        onPointerUp: pinch.onPointerUp,
+        onPointerCancel: pinch.onPointerCancel,
+        onClick: (event: MouseEvent<HTMLDivElement>) => {
+          // Gambar yang diputar tak bisa dipetakan ke titik sensor.
+          if (rotate !== 0 || pinch.wasPinching()) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          camera.focusAt({ x: event.clientX - box.left, y: event.clientY - box.top }, box);
+        },
+      }
+    : {};
 
   const progressPct =
     scan.progress && scan.progress.total > 0
@@ -155,7 +184,13 @@ export function OcrCameraPanel({
         </Button>
       </div>
 
-      <div className="relative min-h-[160px] flex-1 overflow-hidden bg-black">
+      <div
+        {...gestures}
+        className={cn(
+          'relative min-h-[160px] flex-1 overflow-hidden bg-black',
+          touch && 'touch-none',
+        )}
+      >
         <video
           ref={camera.videoRef}
           autoPlay
@@ -165,7 +200,15 @@ export function OcrCameraPanel({
           style={rotate === 0 ? undefined : { transform: `rotate(${rotate}deg)` }}
         />
 
-        {camera.zoomRange ? (
+        {touch ? (
+          <ScanCameraControls
+            camera={camera}
+            onSwitchCamera={() => {
+              const next = nextDevice(camera, selectedCamera);
+              if (next) onCameraChange(next.id);
+            }}
+          />
+        ) : camera.zoomRange ? (
           <div className="absolute top-1/2 right-2 flex -translate-y-1/2 flex-col items-center gap-1">
             <span className="rounded bg-black/60 px-1.5 py-0.5 font-mono text-[11px] text-white">
               {formatZoom(camera.zoom)}

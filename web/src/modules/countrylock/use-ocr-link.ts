@@ -48,6 +48,8 @@ export interface UseOcrLinkOptions {
   enabled: boolean;
   snapshot: Omit<OcrSnapshot, 'session' | 'more'>;
   addScan(entry: ScanEntry): Promise<ScanOutcome>;
+  /** Ketikan manual dari ponsel: tanpa alternatif huruf mirip (spek §5). */
+  add(c: { username: string; password: string }): Promise<void>;
   update(id: number, c: { username: string; password: string }): Promise<void>;
   remove(id: number): Promise<void>;
   onFormat(format: LabelFormat): void;
@@ -133,6 +135,10 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
         const current = optionsRef.current;
         switch (command.type) {
           case 'add': {
+            if (command.manual) {
+              await current.add({ username: command.username, password: command.password });
+              return 'ok';
+            }
             const outcome = await current.addScan({
               username: command.username,
               password: command.password,

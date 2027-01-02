@@ -74,6 +74,8 @@ export type OcrCommand = { id: string } & (
       seen: string[];
       charset: OcrCharset;
       picked: boolean;
+      /** Diketik di ponsel, bukan hasil scan. */
+      manual?: true;
     }
   | { type: 'update'; session: string; rowId: number; username: string; password: string }
   | { type: 'remove'; session: string; rowId: number }
@@ -318,7 +320,16 @@ export function parseOcrCommand(raw: unknown): OcrCommand | null {
         if (clean === null) return null;
         seen.push(clean);
       }
-      return { id, type: 'add', username, password, seen, charset, picked: raw.picked };
+      return {
+        id,
+        type: 'add',
+        username,
+        password,
+        seen,
+        charset,
+        picked: raw.picked,
+        ...(raw.manual === true && { manual: true as const }),
+      };
     }
     case 'update': {
       const session = readId(raw.session);

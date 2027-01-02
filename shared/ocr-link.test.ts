@@ -258,6 +258,8 @@ describe('parseOcrCommand', () => {
     expect(parseOcrCommand({ ...baseAdd, seen: ['ok\tb'] })).toBeNull();
     expect(parseOcrCommand({ ...baseAdd, charset: 'lower' })).toBeNull();
     expect(parseOcrCommand({ ...baseAdd, picked: 'yes' })).toBeNull();
+    expect(parseOcrCommand({ ...baseAdd, manual: true })).toMatchObject({ manual: true });
+    expect(parseOcrCommand({ ...baseAdd, manual: 'ya' })).not.toHaveProperty('manual');
     expect(
       parseOcrCommand({
         id: 'c2',
