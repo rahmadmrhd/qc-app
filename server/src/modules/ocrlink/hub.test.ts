@@ -322,7 +322,7 @@ describe('hub OCR link', () => {
     const clock = { now: BASE };
     const env = fakeEnv(clock);
     for (let i = 0; i < OCR_STREAM_MAX_TOTAL; i++) {
-      const res = openComputerStream(env, OWNER_A, {
+      const res = openComputerStream(env, `akun-${i}@gmail.com`, {
         computerId: `pc-${i}`,
         name: `PC-${i}`,
         epoch: 'ep-1',
@@ -338,6 +338,38 @@ describe('hub OCR link', () => {
       expiresAt: BASE + 600_000,
     });
     expect(overflow).toEqual({ ok: false, reason: 'full' });
+  });
+
+  test('batas per akun: 3 komputer dan 5 ponsel; menyambung ulang tidak dihitung', async () => {
+    const env = fakeEnv({ now: BASE });
+    const computer = (owner: string, computerId: string) =>
+      openComputerStream(env, owner, {
+        computerId,
+        name: computerId,
+        epoch: 'e',
+        expiresAt: BASE + 600_000,
+      });
+    const phone = (computerId: string, proof?: string) =>
+      openPhoneStream(env, OWNER_A, { computerId, proof, expiresAt: BASE + 600_000 });
+
+    for (const id of ['a1', 'a2', 'a3']) expect(computer(OWNER_A, id).ok).toBe(true);
+    expect(computer(OWNER_A, 'a4')).toEqual({ ok: false, reason: 'full' });
+    expect(computer(OWNER_A, 'a1').ok).toBe(true);
+    expect(computer(OWNER_B, 'b1').ok).toBe(true);
+
+    for (const id of ['a1', 'a2', 'a3']) expect((await phone(id)).ok).toBe(true);
+    // Ponsel ke-4 dan ke-5 menyambung ke komputer akun lain lewat bukti.
+    const others = ['b1', 'b2', 'b3'];
+    for (const id of others.slice(1)) expect(computer(OWNER_B, id).ok).toBe(true);
+    const proofFor = (computerId: string) =>
+      signOcrProof(
+        SECRET,
+        { phoneEmail: OWNER_A, ownerEmail: OWNER_B, computerId, epoch: 'e' },
+        BASE,
+      );
+    for (const id of ['b1', 'b2']) expect((await phone(id, await proofFor(id))).ok).toBe(true);
+    expect(await phone('b3', await proofFor('b3'))).toEqual({ ok: false, reason: 'full' });
+    expect((await phone('a1')).ok).toBe(true);
   });
 
   test('komputer putus melewati jeda offline -> ponsel menerima offline, tanpa antrean pesan', async () => {

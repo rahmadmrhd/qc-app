@@ -155,6 +155,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Komputer dianggap offline setelah alirannya hilang 10 detik; selama jeda itu ia tetap ada di daftar komputer. Bila komputer menyambung lagi, ponsel yang masih terpasang diberi `ready` lagi agar melaporkan ulang kamera yang terbuka.
 - Aliran yang antrean keluarnya melewati 128 KB (klien berhenti membaca) diputus dan antreannya dibuang; klien menyambung ulang dan mendapat potret utuh.
 - Asumsi yang sudah berlaku di notifikasi dipakai lagi: satu proses server, keadaan di memori, detak 5 detik. Batas koneksinya terpisah dari notifikasi agar tidak saling menutup.
+- Batas koneksi: 500 total, dan per akun 3 komputer serta 5 ponsel. Sambungan di atas batas ditolak, bukan menggusur yang lama (penggusuran membuat keduanya bergantian menyambung); menyambung ulang ke komputer yang sama tidak dihitung (2027-01-02, disetujui pemilik produk; alasan: satu akun tidak boleh menghabiskan slot semua pengguna).
 
 ### 6.4 Batas
 Pesan maks. 64 KB; username 128 dan password 256 karakter tanpa karakter kontrol; antrean yang dikirim maks. 100 baris; 20 pesan per detik per sambungan. Potret yang melebihi 100 baris atau 64 KB dipotong dari belakang, dan ponsel menulis "N baris lain hanya di komputer" (2027-01-02, disetujui pemilik produk).

@@ -19,6 +19,8 @@ import { generateQrCode, hashQrCode, verifyOcrProof } from './proof';
 
 export const OCR_STREAM_HEARTBEAT_MS = 5_000;
 export const OCR_STREAM_MAX_TOTAL = 500;
+/** Per akun, agar satu akun tak menghabiskan slot semua orang. Ditolak, bukan menggusur: penggusuran bergantian. */
+const MAX_PER_USER = { computer: 3, phone: 5 } as const;
 export const OCR_STREAM_REVALIDATE_MS = 5 * 60 * 1000;
 /** Antrean keluar per aliran: satu potret 64 KB dan beberapa detak selalu muat. */
 const QUEUE_MAX_BYTES = 2 * OCR_LINK_LIMITS.messageBytes;
@@ -154,6 +156,12 @@ function stopTimersIfIdle(): void {
     clearInterval(revalidateTimer);
     revalidateTimer = undefined;
   }
+}
+
+function userFull(kind: StreamConn['kind'], email: string): boolean {
+  let count = 0;
+  for (const conn of activeStreams) if (conn.kind === kind && conn.email === email) count += 1;
+  return count >= MAX_PER_USER[kind];
 }
 
 function clearOfflineTimer(slot: ComputerSlot): void {
@@ -353,7 +361,10 @@ export function openComputerStream(
   const key = computerKey(email, input.computerId);
   const existing = computers.get(key);
   const replacingActive = existing?.stream !== null && existing?.stream !== undefined;
-  if (!replacingActive && activeStreams.size >= OCR_STREAM_MAX_TOTAL) {
+  if (
+    !replacingActive &&
+    (activeStreams.size >= OCR_STREAM_MAX_TOTAL || userFull('computer', email))
+  ) {
     return { ok: false, reason: 'full' };
   }
 
@@ -504,12 +515,15 @@ export async function openPhoneStream(
     return { ok: true, response: new Response(gone, { headers: sseHeaders() }) };
   }
 
-  const replacingPhone = slot.phone !== null;
-  if (!replacingPhone && activeStreams.size >= OCR_STREAM_MAX_TOTAL) {
+  const normalizedPhone = normEmail(phoneEmail);
+  if (slot.phone === null && activeStreams.size >= OCR_STREAM_MAX_TOTAL) {
+    return { ok: false, reason: 'full' };
+  }
+  // Mengganti ponsel akun sendiri di komputer ini tidak menambah aliran.
+  if (slot.phone?.email !== normalizedPhone && userFull('phone', normalizedPhone)) {
     return { ok: false, reason: 'full' };
   }
 
-  const normalizedPhone = normEmail(phoneEmail);
   const oldPhone = slot.phone;
   if (oldPhone !== null) {
     slot.phone = null;
