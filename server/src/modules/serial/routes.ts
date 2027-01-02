@@ -194,12 +194,12 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
         return stickerOptions(ctx.env, actor.effective, input);
       },
     },
-    // Pratinjau halaman impor (menurut tanggal catat).
     'serials.typeCheck': {
       permission: { module: 'serial', level: 'edit' },
       validate: validateSerialTypeCheck,
       handler: (input, ctx) => checkSerialTypes(ctx.env, ctx.user, input),
     },
+    // Pratinjau halaman impor (menurut tanggal catat).
     'serials.importPreview': {
       permission: { module: 'serial', level: 'edit' },
       validate: validateSerialImportPreview,

@@ -16,10 +16,16 @@ import {
   columnsOf,
   gridOf,
   MONTH_OPTIONS,
+  reassignRole,
   SHEET_PATTERNS,
   type SheetBook,
 } from '../lib/sheet-book';
-import type { ProblemKind, SheetExtract, SheetRole } from '../lib/sheet-import';
+import {
+  headerNamesOf,
+  type ProblemKind,
+  type SheetExtract,
+  type SheetRole,
+} from '../lib/sheet-import';
 import { ImportSheetTabs } from './import-sheet-tabs';
 
 const ImportGrid = lazy(() => import('./import-grid'));
@@ -90,8 +96,8 @@ export function ImportFileStep({
     tabs.find((entry) => entry.checked) ??
     tabs[0];
   const grid = useMemo(
-    () => (tab ? gridOf(tab.sheet, roles, problems, ignored) : null),
-    [tab, roles, problems, ignored],
+    () => (tab ? gridOf(tab.sheet, roles, problems, ignored, book?.date1904) : null),
+    [tab, roles, problems, ignored, book?.date1904],
   );
   // Daftar baris dibekukan saat filter dinyalakan, agar baris yang baru diperbaiki tidak hilang.
   const [filter, setFilter] = useState<{ book: SheetBook; keys: ReadonlySet<string> } | null>(null);
@@ -111,14 +117,15 @@ export function ImportFileStep({
   const warning = describeLongNumberWarnings(extract?.warnings ?? [], 'entry');
 
   function changeRole(header: string, value: SheetRole) {
-    const next = { ...roles, [header]: value };
-    // Peran unik pindah: kolom lama menjadi Abaikan.
-    if (value !== 'ignore') {
-      for (const other of columns) {
-        if (other.header !== header && other.role === value) next[other.header] = 'ignore';
-      }
-    }
-    onRoles(next);
+    onRoles(
+      reassignRole(
+        tabs.map((entry) => headerNamesOf(entry.sheet)),
+        roles,
+        header,
+        value,
+        Object.fromEntries(columns.map((column) => [column.header, column.role])),
+      ),
+    );
   }
 
   function edit(changes: { rowKey: string; column: string; value: string }[]) {
@@ -126,7 +133,12 @@ export function ImportFileStep({
       const target = grid?.columns.find((entry) => entry.key === column);
       const row = grid?.rows.find((entry) => entry.key === rowKey);
       // Keluar dari sel tanpa mengubah isinya tidak boleh menghapus keputusan baris.
-      return target && row && row.cells[column] !== value
+      const shown = row?.cells[column];
+      // Editor satu baris membuang baris baru, jadi versi tanpa baris baru juga dianggap tidak berubah.
+      return target &&
+        shown !== undefined &&
+        value !== shown &&
+        value !== shown.replace(/[\r\n]/g, '')
         ? [{ rowKey, column: target.column, value }]
         : [];
     });

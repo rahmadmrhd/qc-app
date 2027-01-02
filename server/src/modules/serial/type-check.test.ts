@@ -1,5 +1,6 @@
 // Pemeriksaan tipe untuk Impor Serial Number (spek 2027-01-01 §5).
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { seedRole, seedUser } from '@server-test/access-fixtures';
 import { seedBrand, seedItem } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
@@ -67,6 +68,23 @@ describe('serials.typeCheck', () => {
     expect(await check('Gamma')).toMatchObject({ status: 'missing', items: [] });
     // Delta nonaktif; "Beta" yang mirip boleh disarankan.
     expect((await check('Delta')).items.map((i: Json) => i.itemId)).not.toContain('i-off');
+  });
+
+  test('canRename hanya bila item: edit pada semua BU Item', async () => {
+    const email = 'ubah-item@gmail.com';
+    await seedRole(env, {
+      id: 'r-item',
+      name: 'Serial dan item',
+      permissions: { serial: 'edit', item: 'edit' },
+    });
+    await seedUser(env, {
+      id: 'u-item',
+      email,
+      buAssignments: [{ buId: 'bu-a', roleIds: ['r-item'] }],
+    });
+    const out = await call(['AC Lite', 'Beta'], email);
+    // "Beta" (i-a2) juga milik BU B yang di luar hak pengguna.
+    expect(out.data.types.map((t: Json) => t.items[0].canRename)).toEqual([true, false]);
   });
 
   test('tanpa serial: edit ditolak; lebih dari 200 teks ditolak', async () => {

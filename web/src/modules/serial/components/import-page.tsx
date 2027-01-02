@@ -52,7 +52,7 @@ import {
 } from '../lib/import-units';
 import { todayWib } from '../lib/locations';
 import { type BookSettings, extractBook, type SheetBook, tabsOf } from '../lib/sheet-book';
-import { type CellEdits, editKeyOf } from '../lib/sheet-edits';
+import { type CellEdits, editKeyOf, rowKeyOf } from '../lib/sheet-edits';
 import {
   guessPattern,
   guessPeriodFromFileName,
@@ -101,6 +101,9 @@ const NO_ITEM: PickedItem = { itemId: '', itemLabel: '' };
 
 type ImportRow = SheetRow & { clientId: string };
 type RowUnit = ImportRow & Unit;
+
+/** Sama dengan batas `validateSerialTypeCheck`; teks lebih panjang pasti bukan nama Tipe. */
+const TYPE_TEXT_MAX = 200;
 
 class TooManyStickers extends Error {}
 
@@ -235,10 +238,11 @@ export function SerialImportPage() {
     if (key !== '' && !typeTexts.has(key)) typeTexts.set(key, row.type);
   }
   const types = [...typeTexts];
+  const askedTypes = types.filter(([, text]) => text.length <= TYPE_TEXT_MAX);
   const checks = useQueries({
-    queries: Array.from({ length: Math.ceil(types.length / TYPES_PER_REQUEST) }, (_, index) =>
+    queries: Array.from({ length: Math.ceil(askedTypes.length / TYPES_PER_REQUEST) }, (_, index) =>
       serialTypeCheckQueryOptions(
-        types
+        askedTypes
           .slice(index * TYPES_PER_REQUEST, (index + 1) * TYPES_PER_REQUEST)
           .map(([, text]) => text),
       ),
@@ -319,8 +323,9 @@ export function SerialImportPage() {
     ignoredTypes.has(normalizeModelKey(row.type)) ? 'type' : skipped.has(row.key) ? 'row' : null;
   const active = units.filter((unit) => !ignoredAs(unit));
   const duplicates = markDuplicates(active);
+  // Semua baris, termasuk yang diabaikan, agar Abaikan tidak menggeser batas potongan pratinjau.
   const gate = useArrivalSerialCheck(
-    active.flatMap((unit) => {
+    units.flatMap((unit) => {
       const { itemId } = itemFor(unit.type);
       const serials = unit.serial2 ? [unit.serial, unit.serial2] : [unit.serial];
       return serials.map((serial) => ({ serial, itemId }));
@@ -330,15 +335,21 @@ export function SerialImportPage() {
     const { itemId } = itemFor(unit.type);
     return gate.messageOf(unit.serial, itemId) ?? gate.messageOf(unit.serial2 ?? '', itemId);
   };
-  // Baris ganda dan SN 2 tidak sah tidak ditanyakan; SN 2 kosong tetap, agar yang sudah tercatat ketahuan.
-  const candidates = newestFirst(
-    active.filter((unit) => unit.hold !== 'bad2' && !duplicates.has(unit.key)),
+  // Baris ganda, tanpa Tipe, dan SN 2 tidak sah tidak ditanyakan; SN 2 kosong tetap, agar yang sudah tercatat
+  // ketahuan.
+  const ordered = newestFirst(units);
+  const candidates = ordered.filter(
+    (unit) =>
+      !ignoredAs(unit) &&
+      unit.hold !== 'bad2' &&
+      unit.hold !== 'no_item' &&
+      !duplicates.has(unit.key),
   );
   // Server merantai baris bernomor sama dalam satu permintaan pratinjau, jadi baris yang mungkin ditahan diminta
   // terpisah, satu baris per nomor. Ukurannya tidak bergantung pada isian SN 2, agar batas potongan tidak bergeser
   // (hanya potongan baris yang diisi yang diminta ulang).
   const mayBeHeld = new Set(
-    candidates
+    ordered
       .filter(
         (unit) =>
           (serialCountOf(unit) === 2 &&
@@ -348,10 +359,14 @@ export function SerialImportPage() {
       )
       .map((unit) => unit.key),
   );
+  // Potongan dibagi dari semua baris lalu disaring, agar satu Abaikan hanya meminta ulang satu potongan.
+  const asked = new Set(candidates.map((unit) => unit.key));
   const previewChunks = [
-    ...importChunks(candidates.filter((unit) => !mayBeHeld.has(unit.key))),
-    ...distinctChunks(candidates.filter((unit) => mayBeHeld.has(unit.key))),
-  ];
+    ...importChunks(ordered.filter((unit) => !mayBeHeld.has(unit.key))),
+    ...distinctChunks(ordered.filter((unit) => mayBeHeld.has(unit.key))),
+  ]
+    .map((chunk) => chunk.filter((unit) => asked.has(unit.key)))
+    .filter((chunk) => chunk.length > 0);
   const previewing = step === 2 && payload === null && bu.buId !== '';
   const previewEnabled = previewing && !loadingItems && !gate.pending;
   // Kunci kueri memuat BU dan isi baris: jawaban untuk BU atau berkas lama tidak pernah dipakai.
@@ -369,7 +384,7 @@ export function SerialImportPage() {
     })),
   });
   // SN 2 yang diabaikan ditanyakan terpisah, agar tidak memengaruhi penilaian baris lain.
-  const probeChunks = importChunks(recordedProbes(active));
+  const probeChunks = importChunks(recordedProbes(units));
   const probes = useQueries({
     queries: probeChunks.map((chunk) => ({
       ...serialImportPreviewQueryOptions(bu.buId, chunk),
@@ -456,6 +471,16 @@ export function SerialImportPage() {
     active.flatMap((unit) => (holds.has(unit.key) ? [] : (outcomeOf(unit) ?? []))),
   );
   const ignoredCount = units.length - active.length;
+  // Baris yang diabaikan di langkah 1 tidak ada di `units`, tetapi tetap dihitung di ringkasan akhir.
+  const blank = new Set(extract?.blank);
+  const ignoredInFile = tabs
+    .filter((tab) => tab.checked)
+    .flatMap((tab) =>
+      tab.sheet.rows.map((_, at) =>
+        rowKeyOf(tab.sheet.sheetName, tab.sheet.rowExcelNumbers?.[at] ?? at + 2),
+      ),
+    )
+    .filter((key) => ignored.has(key) && !blank.has(key)).length;
   // Belum diputuskan: tiap Tipe dihitung sekali, baris lain dihitung per serial.
   const openTypes = new Set(
     typeRows
@@ -488,6 +513,8 @@ export function SerialImportPage() {
     enableBeforeUnload: () => dirty,
   });
 
+  // Isi tiap baris saat terakhir masuk langkah 2; keputusannya hanya berlaku untuk isi itu.
+  const reviewed = useRef(new Map<string, string>()).current;
   const hasFixes =
     Object.keys(edits).length > 0 ||
     ignored.size > 0 ||
@@ -503,6 +530,7 @@ export function SerialImportPage() {
     setSkipped(new Set());
     setSameDate(NO_CHOICE);
     askSecond.clear();
+    reviewed.clear();
   }
 
   function editCells(changes: CellChange[]) {
@@ -577,6 +605,17 @@ export function SerialImportPage() {
 
   function next() {
     if (!canNext || !extract) return;
+    // Peran kolom atau tanggal tab bisa mengubah isi baris tanpa satu sel pun disunting.
+    const changed = new Set<string>();
+    for (const row of extract.rows) {
+      const now = JSON.stringify([row.first, row.second, row.type, row.testDate]);
+      if (reviewed.has(row.key) && reviewed.get(row.key) !== now) changed.add(row.key);
+      reviewed.set(row.key, now);
+    }
+    if (changed.size > 0) {
+      forget(changed);
+      setSameDate(NO_CHOICE);
+    }
     setRows(extract.rows.map((row) => ({ ...row, clientId: newUuid() })));
     setStep(2);
   }
@@ -599,6 +638,7 @@ export function SerialImportPage() {
       });
     }
     forget(keysOfType(key));
+    ignoreType(key, false);
   }
 
   function skipRows(keys: string[], value: boolean) {
@@ -1064,7 +1104,7 @@ export function SerialImportPage() {
 
             <p role="status" className="text-sm font-medium">
               {payload
-                ? `${saved} tersimpan, ${ignoredCount} diabaikan, ${rejected} ditolak, ${units.length - saved - ignoredCount - rejected - unsent.length} dilewati, ${unsent.length} belum terkirim`
+                ? `${saved} tersimpan, ${ignoredCount + ignoredInFile} diabaikan, ${rejected} ditolak, ${units.length - saved - ignoredCount - rejected - unsent.length} dilewati, ${unsent.length} belum terkirim`
                 : previewing && !previewPending && !loadingItems
                   ? `${summary.created} baru, ${summary.moved} pindah BU, ${summary.updated} diperbarui, ${summary.history} hanya masuk riwayat, ${summary.skipped} dilewati${ignoredCount > 0 ? `, ${ignoredCount} diabaikan` : ''}`
                   : `${units.length} baris`}

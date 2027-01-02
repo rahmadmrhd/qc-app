@@ -90,7 +90,10 @@ export function recordedProbes(
 ): { serial: string; testDate: string }[] {
   const out = new Map<string, string>();
   for (const unit of units) {
-    if (unit.dropped2 && !out.has(unit.dropped2)) out.set(unit.dropped2, unit.testDate);
+    const number = unit.dropped2;
+    // Nomor tak sah menolak seluruh permintaan pratinjau, dan tidak mungkin sudah tercatat.
+    if (number && serialProblem(number) === null && !out.has(number))
+      out.set(number, unit.testDate);
   }
   return [...out].map(([serial, testDate]) => ({ serial, testDate }));
 }

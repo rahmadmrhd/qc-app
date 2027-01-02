@@ -21,6 +21,7 @@ import {
 } from 'react';
 import { Select } from '@/components/select';
 import { Button } from '@/components/ui/button';
+import { forcePlainPaste } from '../lib/plain-paste';
 import { SHEET_ROLE_OPTIONS, type SheetRole } from '../lib/sheet-import';
 import './import-grid.css';
 
@@ -221,6 +222,14 @@ export default function ImportGrid({
 }: ImportGridProps): JSX.Element {
   const idPrefix = useId().replace(/:/g, '');
   const dark = useDarkClass();
+  // `beforepaste` berasal dari elemen di dalam grid, jadi tidak ada sebagai prop pembungkus React.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const listen = forcePlainPaste as unknown as EventListener;
+    wrap?.addEventListener('beforepaste', listen);
+    return () => wrap?.removeEventListener('beforepaste', listen);
+  }, []);
   const callbacksRef = useRef<GridCallbacks>({
     onRole,
     onToggleIgnore,
@@ -362,7 +371,7 @@ export default function ImportGrid({
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: pembungkus hanya mencegah Enter dari grid men-submit form induk
-    <div className="import-grid-wrap" onKeyDown={handleKeyDown}>
+    <div ref={wrapRef} className="import-grid-wrap" onKeyDown={handleKeyDown}>
       <RevoGrid
         theme={dark ? 'darkCompact' : 'compact'}
         columns={gridColumns}
@@ -370,6 +379,8 @@ export default function ImportGrid({
         range
         rowSize={ROW_SIZE}
         resize
+        // Tanpa ini ketikan dibuang bila pengguna mengklik tempat lain.
+        applyOnClose
         onAfteredit={handleAfterEdit as unknown as (e: CustomEvent<AfterEditEvent>) => void}
       />
     </div>

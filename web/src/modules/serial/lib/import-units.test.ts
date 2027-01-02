@@ -72,3 +72,13 @@ test('ganda dinilai dari nomor akhir pada tanggal sama; SN 2 diabaikan diperiksa
     ]),
   ).toEqual([{ serial: 'M1', testDate: '2027-01-01' }]);
 });
+
+test('SN 2 diabaikan yang tidak sah tidak ditanyakan ke server', () => {
+  const unit = { serial: 'A', from2: false, hold: null, testDate: '2026-01-01' } as const;
+  expect(
+    recordedProbes([
+      { ...unit, dropped2: 'B'.repeat(70) },
+      { ...unit, dropped2: 'OK2' },
+    ]),
+  ).toEqual([{ serial: 'OK2', testDate: '2026-01-01' }]);
+});

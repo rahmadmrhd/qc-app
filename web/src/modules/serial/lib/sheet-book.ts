@@ -8,8 +8,10 @@ import {
 import type { GridColumn, GridRow } from '../components/import-grid';
 import { applyEdits, type CellEdits, rowKeyOf } from './sheet-edits';
 import {
+  cellDate,
   extractSheetRows,
   headerNamesOf,
+  isoDateOf,
   parseTabName,
   rolesOf,
   type SheetPattern,
@@ -167,12 +169,51 @@ export const isSerialRole = (role: string) => role === 'serial' || role === 'ser
 export const allowsAsIs = (problem: SheetProblem) =>
   problem.kind === 'two_numbers' && !/[\r\n]/.test(problem.value);
 
+/** Teks sel di tabel: tanggal dalam satu bentuk agar salin-tempel tidak menukar hari dan bulan. */
+function shownCell(
+  sheet: ParsedSheet,
+  row: number,
+  col: number,
+  role: SheetRole,
+  date1904: boolean,
+): string {
+  if (role === 'date' && sheet.numericMeta?.[row]?.[col]) {
+    const parts = cellDate(sheet, row, col, date1904);
+    const iso =
+      parts?.year && parts.month && parts.day && isoDateOf(parts.year, parts.month, parts.day);
+    if (iso) return iso;
+  }
+  const text = resolveSheetCellText(sheet, row, col, isSerialRole(role));
+  // Editor satu baris membuang baris baru, sehingga "A\nB" akan tersimpan sebagai "AB".
+  return isSerialRole(role) ? text.replace(/\r\n|[\r\n]/g, ' / ') : text;
+}
+
+/** Peran unik pindah: kolom lain yang setab dengan kolom terpilih dan berperan sama menjadi Abaikan. */
+export function reassignRole(
+  tabs: readonly (readonly string[])[],
+  chosen: Readonly<Record<string, SheetRole>>,
+  header: string,
+  value: SheetRole,
+  effective: Readonly<Record<string, SheetRole>> = chosen,
+): Record<string, SheetRole> {
+  const next = { ...chosen, [header]: value };
+  if (value === 'ignore') return next;
+  for (const headers of tabs) {
+    if (!headers.includes(header)) continue;
+    for (const other of headers) {
+      if (other !== header && (next[other] ?? effective[other]) === value) next[other] = 'ignore';
+    }
+  }
+  return next;
+}
+
 /** Kolom dan semua baris satu tab untuk tabel pratinjau; `column` = indeks asli di berkas (kunci edit). */
 export function gridOf(
   sheet: ParsedSheet,
   roles: Readonly<Record<string, SheetRole>>,
   problems: ReadonlyMap<string, SheetProblem>,
   ignored: ReadonlySet<string>,
+  date1904 = false,
 ): { columns: (GridColumn & { column: number })[]; rows: GridRow[] } {
   const headers = headerNamesOf(sheet);
   const columns = rolesOf(headers, roles).map((role, index) => ({
@@ -192,7 +233,7 @@ export function gridOf(
       cells: Object.fromEntries(
         columns.map((column, index) => [
           column.key,
-          resolveSheetCellText(sheet, at, index, column.mono),
+          shownCell(sheet, at, index, column.role, date1904),
         ]),
       ),
       badCells: problem

@@ -21,6 +21,8 @@ Halaman disamakan dengan Impor Barang Masuk (kartu, lencana, pemeriksaan tipe), 
 - Edit hanya mengubah data yang diimpor, bukan berkas asli. Edit disimpan menurut tab, nomor baris Excel, dan kolom asli. Mengedit sel membuang nilai angka mentah sel itu, sehingga teks baru yang dipakai.
 - **Angka:** sel angka Excel dan Google Spreadsheet dibaca dari **nilai mentahnya**, bukan tampilan sel, dan tabel menampilkan angka lengkap (permintaan pemilik produk 2027-01-01; pembacaan ini sudah dilakukan `resolveNumericMeta`). Yang tetap ditahan: teks notasi ilmiah yang memang tersimpan di berkas (mis. CSV berisi `4.50E+11`, digitnya sudah hilang) dan angka di atas 15 digit (Excel hanya menyimpan 15 digit).
 - `-` dan `N/A` dianggap kosong di SN 1 dan SN 2.
+- **Tanggal** angka Excel tampil sebagai `YYYY-MM-DD` agar salin-tempel tidak menukar hari dan bulan. Baris baru di sel serial tampil sebagai " / " (editor satu baris akan membuangnya).
+- **Tempelan selalu dibaca sebagai teks**, bukan HTML, karena pengurai HTML library menjalankan skrip dari halaman asal salinan.
 
 Masalah di Langkah 1: notasi ilmiah, angka di atas 15 digit, dua nomor dalam satu sel, nomor tidak sah, tanggal tidak sah, catatan terlalu panjang, serial ganda (SN 1 dan tanggal sama). Baris tanpa SN 1 dan SN 2 dilewati dan tidak menahan.
 

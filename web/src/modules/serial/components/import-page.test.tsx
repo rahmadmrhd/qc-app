@@ -22,9 +22,18 @@ vi.mock('@/hooks/use-stack-navigation', () => ({
 
 // Tabel asli (canvas virtual) tidak berjalan di jsdom; tiruan ini memakai kontrak `ImportGridProps` yang sama.
 vi.mock('./import-grid', () => ({
-  default: ({ columns, rows, onEdit, onToggleIgnore }: ImportGridProps) => (
+  default: ({ columns, rows, onEdit, onRole, onToggleIgnore }: ImportGridProps) => (
     <table aria-label="Tabel berkas">
       <tbody>
+        <tr>
+          <td>
+            {columns.map((column) => (
+              <button key={column.key} type="button" onClick={() => onRole(column.key, 'serial2')}>
+                Jadikan SN 2: {column.title}
+              </button>
+            ))}
+          </td>
+        </tr>
         {rows.slice(0, 20).map((row) => (
           <tr key={row.key}>
             <td>
@@ -582,6 +591,93 @@ describe('SerialImportPage', () => {
     await pickLink(screen, 'Tipe untuk "(tanpa tipe)"', /X1/);
     await vi.waitFor(() => expect(screen.queryByText('(tanpa tipe)')).not.toBeInTheDocument());
     expect(user).toBeDefined();
+  }, 60_000);
+
+  const back = () => screen.getAllByRole('button', { name: /Kembali/ })[0] as HTMLElement;
+  const asked = (id: string, field: 'rows' | 'types') =>
+    vi
+      .mocked(api)
+      .mock.calls.filter(([called]) => called === id)
+      .map(([, input]) => (input as unknown as Record<string, unknown[]>)[field] as unknown[]);
+
+  test('mengisi Tipe default membatalkan Abaikan "(tanpa tipe)"', async () => {
+    const user = await toReview([], {}, 'Serial Number,Tipe\nABC1,X1\nABC2,\n');
+    await user.click(await screen.findByRole('button', { name: 'Abaikan (tanpa tipe)' }));
+    await text(/1 diabaikan/);
+    await pickLink(screen, /Tipe \(baris tanpa tipe/, /X1/);
+    await text(/^2 baru/);
+    expect(screen.queryByText(/1 diabaikan/)).not.toBeInTheDocument();
+  }, 60_000);
+
+  test('peran kolom yang berubah membuang keputusan baris itu', async () => {
+    itemRule = { serialCount: 2 };
+    const user = await toReview([], {}, 'Serial Number,Tipe,Kode\nABC1,X1,ASLI2\n');
+    await user.type(await screen.findByLabelText('SN 2 untuk ABC1'), 'KETIK2{Enter}');
+    await text('KETIK2');
+    await user.click(back());
+    await user.click(screen.getByRole('button', { name: 'Jadikan SN 2: Kode' }));
+    await ready();
+    await user.click(nextButton());
+    await text('ASLI2');
+    expect(screen.queryByText('KETIK2')).not.toBeInTheDocument();
+  }, 60_000);
+
+  test('SN 2 tidak sah yang diabaikan dan baris tanpa Tipe tidak dikirim ke pratinjau', async () => {
+    const long = 'L'.repeat(70);
+    await toReview(
+      [],
+      {},
+      `Serial Number,Tipe,Serial Number 2\nABC1,X1,${long}\nABC2,Y9,${long}\n`,
+    );
+    await text(/^1 baru/);
+    const serials = asked('serials.importPreview', 'rows')
+      .flat()
+      .map((row) => (row as { serial: string }).serial);
+    expect(serials).toEqual(['ABC1']);
+  }, 60_000);
+
+  test('teks Tipe lebih dari 200 karakter tidak dikirim dan dianggap belum ada', async () => {
+    const long = 'P'.repeat(201);
+    await toReview([], {}, `Serial Number,Tipe\nABC1,X1\nABC2,${long}\n`);
+    await text('Belum ada');
+    expect(asked('serials.typeCheck', 'types').flat()).toEqual(['X1']);
+  }, 60_000);
+
+  test('ringkasan akhir ikut menghitung baris yang diabaikan di langkah 1', async () => {
+    const sent: unknown[] = [];
+    const user = await toReview(sent, {}, 'Serial Number,Tipe\nABC1,X1\nABC2,X1\n', () => ({
+      result: 'created',
+    }));
+    await user.click(back());
+    await user.click(screen.getByRole('button', { name: 'Abaikan baris 3' }));
+    await ready();
+    await user.click(nextButton());
+    await save(user, /^Simpan 1 baris/);
+    await text('1 tersimpan, 1 diabaikan, 0 ditolak, 0 dilewati, 0 belum terkirim');
+  }, 60_000);
+
+  test('mengabaikan satu serial hanya meminta ulang satu potongan pratinjau', async () => {
+    const serials = Array.from({ length: 450 }, (_, at) => `S${String(at).padStart(4, '0')}`);
+    const user = await toReview(
+      [],
+      {},
+      `Serial Number,Tipe\n${serials.map((n) => `${n},X1`).join('\n')}\n`,
+    );
+    await text(/^450 baru/);
+    const before = asked('serials.importPreview', 'rows').length;
+    await user.click(screen.getByRole('button', { name: 'Abaikan serial S0000' }));
+    await text(/^449 baru/);
+    expect(asked('serials.importPreview', 'rows')).toHaveLength(before + 1);
+  }, 120_000);
+
+  test('keluar dari sel berisi baris baru tanpa mengubahnya bukan suntingan', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user } = await toFile('Serial Number,Tipe,Catatan\nABC1,X1,"satu\ndua"\n');
+    await user.click(screen.getByLabelText('Catatan baris 2'));
+    await user.tab();
+    await user.click(screen.getByRole('checkbox', { name: 'Baris pertama adalah judul kolom' }));
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
   }, 60_000);
 
   const TWO_COLUMNS = 'Serial Number,Tipe,Serial Number 2\n';

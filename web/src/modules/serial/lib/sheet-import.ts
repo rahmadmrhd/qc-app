@@ -182,7 +182,7 @@ function fromExcelSerial(value: number, date1904: boolean): DateParts {
 }
 
 /** Sel tanggal: angka Excel dibaca dari nilai mentahnya (bukan teks tampilan yang bergantung format lokal). */
-function cellDate(
+export function cellDate(
   sheet: ParsedSheet,
   row: number,
   col: number,
