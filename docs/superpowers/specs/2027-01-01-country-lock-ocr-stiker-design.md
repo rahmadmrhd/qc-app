@@ -148,14 +148,14 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Keputusan pelaksanaan 2027-01-02: potret membawa nomor urut; server membuang potret yang tiba sesudah potret yang lebih baru.
 - Server hanya meneruskan antara peserta sambungan yang sama. Server tidak menyimpan isi pesan, juga tidak di memori setelah diteruskan.
 - Tiap perintah ponsel punya id. Komputer membalas tiap id (diterima, sudah ada, atau ditolak beserta alasannya) dan mengabaikan id yang sudah diproses, juga setelah baris itu diubah atau dihapus. Ponsel menandai "Mengirim" dan mengirim ulang hanya id yang belum dibalas. Perintah tertunda hanya di memori halaman.
-- Menambah ulang pasangan yang sudah ada tidak dilakukan, karena di Multi itu memicu login ulang pada perangkat yang daftarnya sudah habis. Penyimpangan yang diketahui: alternatif huruf mirip yang sudah ditolak masih dapat diketik manual dan dicoba lagi; diperbaiki terpisah karena butuh perubahan jembatan (2027-01-02, disetujui pemilik produk).
+- Menambah ulang pasangan yang sudah ada tidak dilakukan, karena di Multi itu memicu login ulang pada perangkat yang daftarnya sudah habis. Ini juga berlaku bagi password yang diketik di ponsel dan sama dengan alternatif huruf mirip yang sudah ditolak: daftar kredensial jembatan membawa `rejected` (tetap jembatan v33 karena v33 belum dirilis; 2027-01-02, disetujui pemilik produk). Ketikan manual di komputer tetap boleh mencoba ulang.
 - Mengubah atau menghapus dari ponsel berlaku sama seperti di komputer, termasuk membuang sandi yang diingat di disk [Usulan].
 - Aliran di komputer lewat proksi renderer adalah pemakaian baru (aliran notifikasi desktop memakai proses utama). Tidak memakai `Last-Event-ID`: tiap sambungan dimulai dengan potret utuh.
 - Aliran terputus = kedua sisi menyambung ulang sendiri; ponsel menulis "Menyambungkan lagi" dan tetap dapat membaca stiker.
 - Komputer dianggap offline setelah alirannya hilang 10 detik; selama jeda itu ia tetap ada di daftar komputer. Bila komputer menyambung lagi, ponsel yang masih terpasang diberi `ready` lagi agar melaporkan ulang kamera yang terbuka.
 - Aliran yang antrean keluarnya melewati 128 KB (klien berhenti membaca) diputus dan antreannya dibuang; klien menyambung ulang dan mendapat potret utuh.
 - Asumsi yang sudah berlaku di notifikasi dipakai lagi: satu proses server, keadaan di memori, detak 5 detik. Batas koneksinya terpisah dari notifikasi agar tidak saling menutup.
-- Batas koneksi: 500 total, dan per akun 3 komputer serta 5 ponsel. Sambungan di atas batas ditolak, bukan menggusur yang lama (penggusuran membuat keduanya bergantian menyambung); menyambung ulang ke komputer yang sama tidak dihitung (2027-01-02, disetujui pemilik produk; alasan: satu akun tidak boleh menghabiskan slot semua pengguna).
+- Batas koneksi: 500 total, dan per akun 3 komputer serta 5 ponsel. Sambungan di atas batas ditolak, bukan menggusur yang lama (penggusuran membuat keduanya bergantian menyambung); menyambung ulang ke komputer yang sama tidak dihitung; komputer dihitung per komputer, termasuk selama jeda offline (2027-01-02, disetujui pemilik produk; alasan: satu akun tidak boleh menghabiskan slot semua pengguna).
 
 ### 6.4 Batas
 Pesan maks. 64 KB; username 128 dan password 256 karakter tanpa karakter kontrol; antrean yang dikirim maks. 100 baris; 20 pesan per detik per sambungan. Potret yang melebihi 100 baris atau 64 KB dipotong dari belakang, dan ponsel menulis "N baris lain hanya di komputer" (2027-01-02, disetujui pemilik produk).
@@ -166,7 +166,7 @@ Keputusan pelaksanaan 2027-01-02: isian format label (§4) dibatasi sama, Userna
 
 Versi 32 untuk kamera komputer dan **33** (`OCR_LINK_BRIDGE_VERSION`) untuk ponsel; `UI_MIN_BRIDGE_VERSION` tetap 12 (v33: 2027-01-02, disetujui pemilik produk; alasan: v32 sudah ada di `dev` dan menolak asal selain `ocr-computer`). Jembatan di bawah 32 = saklar OCR tidak tampil. Jembatan 32 = saklar dan kamera komputer jalan, sumber Ponsel tidak tampil.
 - `credentials.add` menerima alternatif dan asal.
-- `credentials.list` memuat asal, keadaan, kemajuan alternatif, dan bacaan asal.
+- `credentials.list` memuat asal, keadaan, kemajuan alternatif, bacaan asal, dan password yang sudah ditolak (`rejected`).
 - v33: `ocrLink.identity` (id komputer acak, nama komputer untuk daftar di ponsel, epoch, id sesi antrean) dan `ocrLink.rotate` (epoch baru); `credentials.addScan` menerima asal `ocr-phone`.
 
 Aturan kolam dan pembuatan alternatif adalah logika murni di `countrylock/src/`, dipakai Tunggal dan Multi. Penguraian teks OCR menjadi pasangan dan hitungan kandidat juga murni dan dipakai komputer dan ponsel, satu definisi.

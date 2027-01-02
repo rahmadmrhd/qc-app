@@ -920,6 +920,7 @@ describe('registerIpc', () => {
           state: 'success',
           serial: 's',
           original: 'A018',
+          rejected: ['A018'],
         },
       ]);
       store.close();
@@ -1023,6 +1024,7 @@ describe('registerIpc', () => {
           state: 'success',
           serial: 'SN-OCR',
           original: 'A018',
+          rejected: ['A018'],
           devices: [{ serial: 'SN-OCR' }],
         },
       ]);
