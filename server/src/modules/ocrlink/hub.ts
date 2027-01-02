@@ -158,9 +158,15 @@ function stopTimersIfIdle(): void {
   }
 }
 
+/** Komputer dihitung per slot, jadi yang sedang dalam jeda offline tetap memegang tempatnya. */
+/** Komputer dihitung per slot, jadi yang sedang dalam jeda offline tetap memegang tempatnya. */
 function userFull(kind: StreamConn['kind'], email: string): boolean {
   let count = 0;
-  for (const conn of activeStreams) if (conn.kind === kind && conn.email === email) count += 1;
+  if (kind === 'computer') {
+    for (const slot of computers.values()) if (slot.ownerEmail === email) count += 1;
+  } else {
+    for (const conn of activeStreams) if (conn.kind === kind && conn.email === email) count += 1;
+  }
   return count >= MAX_PER_USER[kind];
 }
 
@@ -361,12 +367,10 @@ export function openComputerStream(
   const key = computerKey(email, input.computerId);
   const existing = computers.get(key);
   const replacingActive = existing?.stream !== null && existing?.stream !== undefined;
-  if (
-    !replacingActive &&
-    (activeStreams.size >= OCR_STREAM_MAX_TOTAL || userFull('computer', email))
-  ) {
+  if (!replacingActive && activeStreams.size >= OCR_STREAM_MAX_TOTAL) {
     return { ok: false, reason: 'full' };
   }
+  if (!existing && userFull('computer', email)) return { ok: false, reason: 'full' };
 
   let slot = existing;
   if (!slot) {
