@@ -59,9 +59,12 @@ export function validateOcrPublishInput(raw: unknown): OcrPublishInput {
   if (snapshot === null) {
     reader.fail('snapshot', 'Potret antrean tidak valid');
   }
+  const seq = reader.raw('seq');
+  if (seq !== undefined && !Number.isSafeInteger(seq))
+    reader.fail('seq', 'Nomor potret tidak valid');
   reader.done();
   if (snapshot === null) throw new Error('unreachable');
-  return { computerId, snapshot };
+  return { computerId, snapshot, ...(seq !== undefined && { seq: seq as number }) };
 }
 
 export function validateOcrReplyInput(raw: unknown): OcrReplyInput {

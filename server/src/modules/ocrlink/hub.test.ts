@@ -653,4 +653,47 @@ describe('hub OCR link', () => {
     expect(close).toBeGreaterThan(-1);
     expect(close).toBeLessThan(source.indexOf('await server.stop()'));
   });
+
+  test('shutdown membuang antrean ponsel yang belum dibaca', async () => {
+    const env = fakeEnv({ now: BASE });
+    const comp = openComputerStream(env, OWNER_A, {
+      computerId: 'pc-q',
+      name: 'PC',
+      epoch: 'e',
+      expiresAt: BASE + 600_000,
+    });
+    const phone = await openPhoneStream(env, OWNER_A, {
+      computerId: 'pc-q',
+      proof: undefined,
+      expiresAt: BASE + 600_000,
+    });
+    if (!comp.ok || !phone.ok) throw new Error('aliran tidak terbuka');
+    sendSnapshotToPhone(OWNER_A, 'pc-q', sampleSnapshot('antre'), BASE);
+    closeAllOcrLinkStreams();
+    const reader = (phone.response.body as ReadableStream<Uint8Array>).getReader();
+    await expect(reader.read()).rejects.toBeUndefined();
+  });
+
+  test('potret bernomor lama tidak diteruskan', async () => {
+    const env = fakeEnv({ now: BASE });
+    const comp = openComputerStream(env, OWNER_A, {
+      computerId: 'pc-s',
+      name: 'PC',
+      epoch: 'e',
+      expiresAt: BASE + 600_000,
+    });
+    const phone = await openPhoneStream(env, OWNER_A, {
+      computerId: 'pc-s',
+      proof: undefined,
+      expiresAt: BASE + 600_000,
+    });
+    if (!comp.ok || !phone.ok) throw new Error('aliran tidak terbuka');
+    const frames = readFrames(phone.response);
+    expect((await frames.next())?.event).toBe('ready');
+    sendSnapshotToPhone(OWNER_A, 'pc-s', sampleSnapshot('baru'), BASE, 2);
+    sendSnapshotToPhone(OWNER_A, 'pc-s', sampleSnapshot('lama'), BASE, 1);
+    expect((await frames.next())?.data).toContain('baru');
+    expect(await frames.next(100)).toBeNull();
+    await frames.cancel();
+  });
 });

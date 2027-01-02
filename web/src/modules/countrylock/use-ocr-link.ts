@@ -24,6 +24,7 @@ export const PUBLISH_INTERVAL_MS = 200;
 const PUBLISH_RETRY_MS = 1_000;
 const MEMO_MAX = 500;
 /** Permintaan potret yang menggantung tak boleh menahan potret berikutnya. */
+let publishSeq = 0;
 const SEND_TIMEOUT_MS = 10_000;
 // Per komputer dan id perintah, tingkat modul: bertahan lintas sambung ulang, "Putuskan", dan pindah halaman.
 const processed = new Map<string, Promise<OcrReplyResult>>();
@@ -114,10 +115,12 @@ export function useOcrLink(options: UseOcrLinkOptions): UseOcrLink {
         sending = true;
         let wait = PUBLISH_INTERVAL_MS;
         try {
+          publishSeq = Math.max(Date.now(), publishSeq + 1);
           await api(
             'ocrLink.publish',
             {
               computerId,
+              seq: publishSeq,
               snapshot: fitSnapshot({ ...optionsRef.current.snapshot, session, more: 0 }),
             },
             { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) },

@@ -35,6 +35,8 @@ interface StreamConn {
   validatedAt: number;
   write(text: string): void;
   close(): void;
+  /** Putus dan buang antrean (shutdown): `close` menunggu antrean habis dibaca. */
+  abort(): void;
   sendEvent(event: string, data: unknown): void;
   isClosed(): boolean;
 }
@@ -59,6 +61,8 @@ interface ComputerSlot {
   epoch: string;
   stream: ComputerConn | null;
   phone: PhoneConn | null;
+  /** Nomor potret terakhir pada aliran komputer ini; yang datang terlambat dibuang. */
+  publishSeq?: number;
   offlineTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -209,7 +213,12 @@ function tearDownComputer(slot: ComputerSlot, notifyEvent: 'offline' | 'disconne
 }
 
 function makeStreamBody(
-  init: (write: (text: string) => void, close: () => void, isClosed: () => boolean) => StreamConn,
+  init: (
+    write: (text: string) => void,
+    close: () => void,
+    isClosed: () => boolean,
+    abort: () => void,
+  ) => StreamConn,
   onClose: (conn: StreamConn) => void,
   onReady?: (conn: StreamConn) => void,
 ): Response {
@@ -232,14 +241,19 @@ function makeStreamBody(
     }
   };
 
+  const abort = (): void => {
+    if (closed) return;
+    controller?.error();
+    close();
+  };
+
   const write = (text: string): void => {
     if (closed || controller === undefined) return;
     try {
       const bytes = encoder.encode(text);
       if (bytes.byteLength > (controller.desiredSize ?? 0)) {
         // Klien berhenti membaca. `error`, bukan `close`: antrean berisi sandi langsung dibuang.
-        controller.error();
-        close();
+        abort();
         return;
       }
       controller.enqueue(bytes);
@@ -252,7 +266,7 @@ function makeStreamBody(
     {
       start(c) {
         controller = c;
-        conn = init(write, close, () => closed);
+        conn = init(write, close, () => closed, abort);
         activeStreams.add(conn);
         ensureTimers();
         write('retry: 3000\nevent: ready\ndata: {}\n\n');
@@ -275,7 +289,7 @@ export function activeOcrStreamCount(): number {
 /** Menutup semua aliran dan menghapus seluruh timer (shutdown server / tes). */
 export function closeAllOcrLinkStreams(): void {
   for (const slot of computers.values()) clearOfflineTimer(slot);
-  for (const conn of [...activeStreams]) conn.close();
+  for (const conn of [...activeStreams]) conn.abort();
   for (const slot of computers.values()) clearOfflineTimer(slot);
   computers.clear();
   stopTimersIfIdle();
@@ -377,7 +391,7 @@ export function openComputerStream(
   const targetSlot = slot;
   const offlineMs = input.offlineMs ?? OCR_LINK_LIMITS.offlineMs;
   const response = makeStreamBody(
-    (write, close, isClosed) => {
+    (write, close, isClosed, abort) => {
       const conn: ComputerConn = {
         kind: 'computer',
         env,
@@ -388,12 +402,14 @@ export function openComputerStream(
         validatedAt: nowOf(env),
         write,
         close,
+        abort,
         isClosed,
         sendEvent(event, data) {
           write(formatEvent(event, data));
         },
       };
       targetSlot.stream = conn;
+      targetSlot.publishSeq = undefined;
       if (prevStream !== null) prevStream.close();
       return conn;
     },
@@ -503,7 +519,7 @@ export async function openPhoneStream(
   }
 
   const response = makeStreamBody(
-    (write, close, isClosed) => {
+    (write, close, isClosed, abort) => {
       const conn: PhoneConn = {
         kind: 'phone',
         env,
@@ -514,6 +530,7 @@ export async function openPhoneStream(
         validatedAt: nowOf(env),
         write,
         close,
+        abort,
         isClosed,
         sendEvent(event, data) {
           write(formatEvent(event, data));
@@ -599,10 +616,15 @@ export function sendSnapshotToPhone(
   computerId: string,
   snapshot: OcrSnapshot,
   nowMs: number,
+  seq?: number,
 ): DeliverResult {
   const slot = computers.get(computerKey(ownerEmail, computerId));
   if (!slot || slot.stream === null || slot.phone === null) return 'not-found';
   if (!checkMessageRate(`c:${slot.key}`, nowMs)) return 'rate-limited';
+  if (seq !== undefined) {
+    if (seq <= (slot.publishSeq ?? 0)) return 'ok';
+    slot.publishSeq = seq;
+  }
   slot.phone.sendEvent('snapshot', snapshot);
   return 'ok';
 }

@@ -116,7 +116,7 @@ export async function claimOcrCode(
 
 export function publishOcrSnapshot(env: Env, ownerEmail: string, input: OcrPublishInput): null {
   return handleDeliver(
-    sendSnapshotToPhone(ownerEmail, input.computerId, input.snapshot, nowOf(env)),
+    sendSnapshotToPhone(ownerEmail, input.computerId, input.snapshot, nowOf(env), input.seq),
   );
 }
 

@@ -19,6 +19,8 @@ export function ComputerPicker({
     queryFn: () => api('ocrLink.computers', null),
     refetchInterval: 5_000,
     staleTime: 0,
+    // `linkId` lama dari cache ditolak sesudah "Putuskan".
+    gcTime: 0,
   });
   const list = computers.data ?? [];
 

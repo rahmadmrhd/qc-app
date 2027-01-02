@@ -4697,6 +4697,8 @@ export interface OcrClaimOutput {
 export interface OcrPublishInput {
   computerId: string;
   snapshot: OcrSnapshot;
+  /** Naik tiap kiriman; server membuang potret yang tiba terlambat. */
+  seq?: number;
 }
 
 export interface OcrReplyInput {

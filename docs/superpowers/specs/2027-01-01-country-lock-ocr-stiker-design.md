@@ -144,6 +144,7 @@ Acuan visual: mockup `https://claude.ai/artifact/XUTQphG5ZidrarDEuhxuYc` (privat
 - Komputer adalah **sumber kebenaran** antrean. Ia mengirim potret (id sesi antrean, mode, Merk, format, sumber, antrean beserta keadaannya; dipotong sesuai §6.4) saat ponsel tersambung dan tiap berubah. Perintah ubah dan hapus membawa id sesi itu; dari sesi lama ditolak, karena nomor baris dipakai ulang sesudah aplikasi dibuka ulang (2027-01-02, disetujui pemilik produk).
 - Ponsel mengirim perintah: tambah, ubah, hapus, ubah format, kamera dibuka/ditutup. Tidak ada perintah lain.
 - Keputusan pelaksanaan 2027-01-02: perintah tambah punya tanda opsional `manual: true` untuk password yang diketik di ponsel, sehingga tidak dibuatkan alternatif (mengikuti §5).
+- Keputusan pelaksanaan 2027-01-02: potret membawa nomor urut; server membuang potret yang tiba sesudah potret yang lebih baru.
 - Server hanya meneruskan antara peserta sambungan yang sama. Server tidak menyimpan isi pesan, juga tidak di memori setelah diteruskan.
 - Tiap perintah ponsel punya id. Komputer membalas tiap id (diterima, sudah ada, atau ditolak beserta alasannya) dan mengabaikan id yang sudah diproses, juga setelah baris itu diubah atau dihapus. Ponsel menandai "Mengirim" dan mengirim ulang hanya id yang belum dibalas. Perintah tertunda hanya di memori halaman.
 - Menambah ulang pasangan yang sudah ada tidak dilakukan, karena di Multi itu memicu login ulang pada perangkat yang daftarnya sudah habis.
