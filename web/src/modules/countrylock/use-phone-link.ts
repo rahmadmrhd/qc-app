@@ -54,6 +54,11 @@ const REPLY_TEXT: Record<OcrReplyResult, string> = {
 
 const CLAIM_EXPIRED = 'Kode habis, scan QR lagi.';
 
+/** Dipanggil saat keluar akun: akun berikutnya di ponsel yang sama tak mewarisi komputer tersimpan. */
+export function forgetPhoneTarget(): void {
+  saveTarget(null);
+}
+
 function loadTarget(): PhoneTarget | null {
   try {
     const raw = JSON.parse(localStorage.getItem(PHONE_TARGET_KEY) ?? 'null') as PhoneTarget | null;

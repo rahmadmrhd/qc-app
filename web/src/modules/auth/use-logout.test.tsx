@@ -9,6 +9,7 @@ vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ navigate }) }));
 
 import { isBusy, resetBusyForTests } from '@/app/pwa/busy';
 import * as deviceDb from '@/lib/device-db';
+import { PHONE_TARGET_KEY } from '@/modules/countrylock/use-phone-link';
 import { enqueueCheck } from '@/modules/handover/lib/check-outbox';
 import {
   outboxWritesSuspended,
@@ -70,6 +71,7 @@ test('postLogout menelan galat jaringan', async () => {
 
 test('keluar saat jaringan gagal: cache query tersimpan dibuang, queryClient kosong, ke /login', async () => {
   localStorage.setItem(PERSISTED_CACHE_KEY, '{"owner":"a@x.com"}');
+  localStorage.setItem(PHONE_TARGET_KEY, '{"computerId":"c","name":"PC"}');
   client.setQueryData(['items'], [{ id: 'i1' }]);
   const { result } = renderHook(() => useLogout(), { wrapper });
 
@@ -77,6 +79,7 @@ test('keluar saat jaringan gagal: cache query tersimpan dibuang, queryClient kos
 
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/login' }));
   expect(localStorage.getItem(PERSISTED_CACHE_KEY)).toBeNull();
+  expect(localStorage.getItem(PHONE_TARGET_KEY)).toBeNull();
   expect(client.getQueryCache().getAll()).toHaveLength(0);
   expect(client.getQueryData(['items'])).toBeUndefined();
 });
